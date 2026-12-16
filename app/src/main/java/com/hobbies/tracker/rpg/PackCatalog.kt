@@ -14,14 +14,18 @@ object PackCatalog {
     /** The tag colour of pack collections (the app's warm gold accent). */
     const val FRAME = 0xFFE3C58BL
 
-    @Volatile var registry: CardPacks.Registry = CardPacks.Registry()
-        private set
-    @Volatile var byId: Map<String, Sticker> = emptyMap()
-        private set
-    @Volatile var current: List<Sticker> = emptyList()
-        private set
-    @Volatile private var bySet: Map<String, List<Sticker>> = emptyMap()
-    @Volatile private var labels: Map<String, String> = emptyMap()
+    /** Everything the catalog knows, replaced as one piece (a reader never sees half of a change). */
+    private class Snap(
+        val registry: CardPacks.Registry = CardPacks.Registry(),
+        val byId: Map<String, Sticker> = emptyMap(),
+        val current: List<Sticker> = emptyList(),
+        val bySet: Map<String, List<Sticker>> = emptyMap(),
+        val labels: Map<String, String> = emptyMap(),
+    )
+    @Volatile private var snap = Snap()
+    val registry: CardPacks.Registry get() = snap.registry
+    val byId: Map<String, Sticker> get() = snap.byId
+    val current: List<Sticker> get() = snap.current
     /** Set when the phone's registry file can't be read: shown on the Card packs page; nothing is installed meanwhile. */
     @Volatile var problem: String? = null
 
@@ -47,26 +51,31 @@ object PackCatalog {
                 if (!s.retired) { cur += s; sets.getOrPut(s.collection) { ArrayList() } += s }
             }
         }
-        registry = r
-        byId = all
-        current = cur
-        bySet = sets
-        labels = lab
+        snap = Snap(r, all, cur, sets, lab)
     }
 
     fun clear() = load(CardPacks.Registry())
 
     /** The current cards of one pack set. */
-    fun inSet(ns: String, set: String): List<Sticker> = bySet["$ns/$set"].orEmpty()
+    fun inSet(ns: String, set: String): List<Sticker> = snap.bySet["$ns/$set"].orEmpty()
 
     /** The label of a pack collection key (`<ns>/<set>`), or null. */
-    fun label(collection: String): String? = labels[collection]
+    fun label(collection: String): String? = snap.labels[collection]
 
     /** True for a card that can be crafted (P5-14): a current card of an installed pack (the craft rules decide the rest). */
     fun craftable(s: Sticker): Boolean = s.pack != null && !s.retired
 
     /** D238: the pack cards of rarity [r] in earned drop pools for an event decided at [t] (fixed order: namespace, id). */
-    fun pool(r: Rarity, t: Long): List<Sticker> = CardPacks.poolAt(registry, t).mapNotNull { byId[it] }.filter { it.rarity == r }
+    fun pool(r: Rarity, t: Long): List<Sticker> { val s = snap; return CardPacks.poolAt(s.registry, t).mapNotNull { s.byId[it] }.filter { it.rarity == r } }
+
+    /** True for a cosmetic title that comes from a card pack set (`set:<ns>:<setId>`; built-in set titles have one colon). */
+    fun isPackTitle(id: String?): Boolean = id != null && id.startsWith("set:") && id.count { it == ':' } == 2
+
+    /**
+     * Review B-F2 (design §3.4): the title text for the online copy. A pack set title is the owner's own pack text and
+     * never leaves the phone; a neutral word stands in for it.
+     */
+    fun cloudTitle(id: String?, text: String?): String = if (isPackTitle(id)) "Collector" else text ?: ""
 
     /**
      * D478: the moment whose drop pool an event [id] uses: the time it was first paid (its first non-correction ledger

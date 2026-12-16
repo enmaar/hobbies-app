@@ -57,7 +57,9 @@ object CardPacks {
     /** Reserved namespaces: the built-in sets (any case), the app's own id kinds, and anything starting with `hobbies`. */
     fun reserved(ns: String): Boolean {
         val n = ns.lowercase()
-        return n in setOf("ff9", "ffx", "so3", "crd", "ent", "craft") || n.startsWith("hobbies")
+        // Review B-F8: also the app's other id kinds (D128 / wire contract), so a pack id never reads like one of them.
+        return n in setOf("ff9", "ffx", "so3", "crd", "ent", "craft", "run", "enc", "rwd", "ast", "job", "imp", "pack", "cpk", "set", "undo", "fix", "drop", "kill", "chest", "level", "shop") ||
+            n.startsWith("hobbies")
     }
 
     /** A pack card's id everywhere (save, ledger, card records): `<namespace>:<id>`. */
@@ -486,7 +488,7 @@ object CardPacks {
             if (o.rarity != d.rarity) no("A card's rarity can't change in an update (${d.id}).")
             if (o.mythic != d.mythic) no("A card's one-of-a-kind flag can't change in an update (${d.id}).")
             // The same pack version with other picture bytes would collide with the pictures already kept for it.
-            if (m.version == o.av && c.image(d).sha256 != o.sha256) no("This card pack's version ${m.version} had other pictures before. Raise its version.")
+            if ((m.version == o.av || (how == How.REINSTALL && m.version == old.version)) && c.image(d).sha256 != o.sha256) no("This card pack's version ${m.version} had other pictures before. Raise its version.")
         }
         val newIds = m.cards.map { it.id }.toSet()
         val oldCur = old?.cards?.filter { !it.retired }?.map { it.id }?.toSet().orEmpty()

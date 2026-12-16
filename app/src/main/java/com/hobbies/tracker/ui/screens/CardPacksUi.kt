@@ -39,6 +39,11 @@ private object CardPackPage {
     var drops by mutableStateOf(false)
     /** Bumped after every change, so the list of packs is read again. */
     var tick by mutableIntStateOf(0)
+    /** Review B-F4: a change outlives the page (leaving or rotating never cancels it half-way), and busy always clears. */
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    fun change(work: suspend () -> Unit) {
+        scope.launch { busy = true; try { work() } finally { busy = false; tick++ } }
+    }
 }
 
 private fun names(l: List<String>): String = if (l.size <= 8) l.joinToString(", ") else l.take(8).joinToString(", ") + " and ${l.size - 8} more"
@@ -100,10 +105,10 @@ fun LazyListScope.cardPackItems() {
                 SwitchRow("Add to drops", "Its cards can drop from rewards from now on (the odds of each rarity don't change). Off: craft only.", CardPackPage.drops) { CardPackPage.drops = it }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     PrimaryButton(if (p.how == CardPacks.How.UPDATE) "Update" else "Install", {
-                        scope.launch {
-                            CardPackPage.busy = true
-                            val why = CardPackFiles.install(ctx, s, CardPackPage.drops)
-                            CardPackPage.staged = null; CardPackPage.busy = false; CardPackPage.tick++
+                        val app = ctx.applicationContext
+                        CardPackPage.change {
+                            val why = CardPackFiles.install(app, s, CardPackPage.drops)
+                            CardPackPage.staged = null
                             if (why == null) CardPackPage.done = "${p.title} is installed." else CardPackPage.error = why
                         }
                     }, Modifier.weight(1f), enabled = !CardPackPage.busy)
@@ -125,10 +130,9 @@ fun LazyListScope.cardPackItems() {
                 CardTitle(p.title, if (p.installed) "Version ${p.version} · $cur cards" else "Removed · cards you own stay in your card book")
                 if (p.installed) {
                     SwitchRow("Add to drops", "From the moment you switch; earlier rewards never change.", p.drops, enabled = !CardPackPage.busy) { on ->
-                        scope.launch {
-                            CardPackPage.busy = true
-                            val why = CardPackFiles.setDrops(ctx, p.ns, on)
-                            CardPackPage.busy = false; CardPackPage.tick++
+                        val app = ctx.applicationContext
+                        CardPackPage.change {
+                            val why = CardPackFiles.setDrops(app, p.ns, on)
                             if (why != null) CardPackPage.error = why
                         }
                     }
@@ -144,10 +148,9 @@ fun LazyListScope.cardPackItems() {
                 confirmButton = {
                     TextButton(onClick = {
                         confirm = null
-                        scope.launch {
-                            CardPackPage.busy = true
-                            val why = CardPackFiles.remove(ctx, p.ns)
-                            CardPackPage.busy = false; CardPackPage.tick++
+                        val app = ctx.applicationContext
+                        CardPackPage.change {
+                            val why = CardPackFiles.remove(app, p.ns)
                             if (why == null) CardPackPage.done = "${p.title} was removed. Your cards stay." else CardPackPage.error = why
                         }
                     }) { Text("Remove") }

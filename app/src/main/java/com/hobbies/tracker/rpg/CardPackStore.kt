@@ -34,6 +34,8 @@ class CardPackStore(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Tests only: called at each step ("stage", "prepare", "assets", "commit", "cleanup"); throwing stops there. */
     private val checkpoint: (String) -> Unit = {},
+    /** Called right after every committed registry write (the phone refreshes its catalog there, review B-F1). */
+    private val published: (CardPacks.Registry) -> Unit = {},
 ) {
     val registryFile get() = File(root, REGISTRY)
     val journalFile get() = File(root, JOURNAL)
@@ -51,7 +53,9 @@ class CardPackStore(
         CardPacks.problem(r)?.let { throw IllegalStateException("card packs: $it") }
         root.mkdirs()
         LocalFiles.writeAtomic(registryFile, CardPacks.encode(r))
-        if (CardPacks.fingerprint(read()) != CardPacks.fingerprint(r)) throw IllegalStateException("The card packs didn't save correctly.")
+        val back = read()
+        published(back)
+        if (CardPacks.fingerprint(back) != CardPacks.fingerprint(r)) throw IllegalStateException("The card packs didn't save correctly.")
     }
 
     /** Start-up: an install that stopped before its commit leaves its staging copy and journal; both go. Nothing else changes. */
@@ -73,6 +77,8 @@ class CardPackStore(
      * registry. Any refusal removes the staging copy: nothing else was written.
      */
     fun stage(open: () -> InputStream): Staged {
+        // Review A-F6: a refused file leaves no folder behind either (a phone that never had a pack stays without one).
+        val made = listOf(root, staging).filter { !it.exists() }
         staging.mkdirs()
         val f = File(staging, "pack-${clock()}-${System.nanoTime()}.zip")
         try {
@@ -97,6 +103,7 @@ class CardPackStore(
             return Staged(f, checked, plan, CardPacks.fingerprint(now))
         } catch (e: Throwable) {
             f.delete()
+            made.asReversed().forEach { d -> if (d.list()?.isEmpty() == true) d.delete() }
             throw e
         }
     }
@@ -158,12 +165,15 @@ class CardPackStore(
             }
             checkpoint("assets")
             if (lib.generationNow() != g0 || !ours()) throw stale()
-            write(after)
+            // Review B-F1: the drop step is dated at the commit, not when the pictures started copying, so a reward paid
+            // meanwhile (from the old pool) keeps that pool on a redo. The pictures depend only on versions, not on time.
+            val committed = CardPacks.install(before, s.checked, drops, maxOf(now, clock()))
+            write(committed)
             checkpoint("commit")
             s.file.delete()
             journalFile.delete()
             checkpoint("cleanup")
-            return after
+            return committed
         } catch (e: CardPacks.Refused) {
             cleanUp(s); throw e
         } catch (e: IOException) {

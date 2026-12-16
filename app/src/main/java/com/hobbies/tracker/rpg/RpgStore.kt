@@ -934,7 +934,7 @@ class RpgStore(private val context: Context) {
             put("home", h.homeName)
             put("weapon", h.weapon)
             put("armor", h.armor)
-            put("title", h.titleText ?: "")
+            put("title", PackCatalog.cloudTitle(st.title, h.titleText))
             put("stickersOwned", st.stickers.size)
             put("stickersTotal", Stickers.all.size + PackCatalog.current.size)
             put("missedDays", h.missedDays.size)

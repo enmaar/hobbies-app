@@ -337,7 +337,15 @@ class RestoreEngine(
         // P4-12a (D153): the picture rows. A backup from before format 14 says nothing about pictures: the phone's stay
         // exactly as they are (not even rewritten). A rollback or recovery passes the safety copy (format 14), so the
         // phone's own picture rows always come back with it.
-        val library = BackupFormat.libraryOf(data)
+        val packs = BackupFormat.packsOf(data)
+        // P5-14b review A-F1: a backup from before format 26 says nothing about card packs, so the phone keeps its packs;
+        // their picture rows (refs only `cpk:`) stay with them, or a later backup would carry the packs without their art.
+        val library = BackupFormat.libraryOf(data)?.let { l ->
+            if (packs != null) l else {
+                val have = l.map { it.assetId to it.version }.toSet()
+                l + stores.readLibrary().filter { e -> e.refs.isNotEmpty() && e.refs.all { it.startsWith("cpk:") } && (e.assetId to e.version) !in have }
+            }
+        }
         if (library != null) stores.replaceLibrary(library)
         // P5-01 (D170): the story canon, exactly. A backup from before format 16 holds no story: the story goes back to
         // empty, keeping only the moment it was switched on, so owed chapters are rebuilt from the restored hero's
@@ -347,7 +355,6 @@ class RestoreEngine(
         // P5-14b (D475): the card packs, exactly. A backup from before format 26 says nothing about packs: the phone's stay
         // as they are (not even rewritten). A rollback or recovery passes the safety copy (format 26), so the phone's own
         // packs always come back with it.
-        val packs = BackupFormat.packsOf(data)
         if (packs != null) stores.replacePacks(packs)
         checkpoint("stores-written")
         val expected = BackupFormat.fingerprint(data.items, data.logs, hero, settings)

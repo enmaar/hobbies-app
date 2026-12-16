@@ -34,6 +34,8 @@ object CardPackFiles {
             library = { Libraries.get(c.applicationContext) },
             decodes = ::decodes,
             checkpoint = { step -> if (BuildConfig.IS_TEST) testCheckpoint?.invoke(step) },
+            // Review B-F1: the catalog follows the registry at its commit, before anything else runs.
+            published = { r -> publish(c.applicationContext, r) },
         ).also { store = it }
     }
 
@@ -48,15 +50,26 @@ object CardPackFiles {
      */
     fun loadOnStart(c: Context) {
         if (!root(c).exists()) { PackCatalog.clear(); return }
-        runCatching { store(c).recover() }.onFailure { CrashLog.error(c, "card packs recover", it) }
+        runCatching { store(c).recover() }.onFailure { CrashLog.error(c, "card packs recover", Quiet(it)) }
         reload(c)
+    }
+
+    /**
+     * Review B-F3: crash logs may go online with the phone status, and a JSON error quotes the file (pack titles and
+     * names). Only the kind of error is kept.
+     */
+    private class Quiet(e: Throwable) : Exception(e::class.java.simpleName)
+
+    private fun publish(c: Context, r: CardPacks.Registry) {
+        PackCatalog.problem = null
+        PackCatalog.load(r) { sha -> fileOf(c, sha) }
     }
 
     /** Fills the catalog from the registry file. A damaged file shows a problem and installs nothing meanwhile. */
     fun reload(c: Context) {
         val r = runCatching { store(c).read() }
-        r.onSuccess { PackCatalog.problem = null; PackCatalog.load(it) { sha -> fileOf(c, sha) } }
-            .onFailure { CrashLog.error(c, "card packs read", it); PackCatalog.clear(); PackCatalog.problem = "The card packs list on this phone can't be read." }
+        r.onSuccess { publish(c, it) }
+            .onFailure { CrashLog.error(c, "card packs read", Quiet(it)); PackCatalog.clear(); PackCatalog.problem = "The card packs list on this phone can't be read." }
     }
 
     /** Copies, checks and previews a picked file. Throws [CardPacks.Refused] with the reason to show. */
@@ -66,7 +79,7 @@ object CardPackFiles {
             try { store(c).stage(open) }
             catch (e: CardPacks.Refused) { throw e }
             catch (e: OutOfMemoryError) { throw CardPacks.Refused("This card pack is too large for this phone.") }
-            catch (e: Exception) { CrashLog.error(c, "card pack read", e); throw CardPacks.Refused("This card pack couldn't be read.") }
+            catch (e: Exception) { CrashLog.error(c, "card pack read", Quiet(e)); throw CardPacks.Refused("This card pack couldn't be read.") }
         }
     }
 
@@ -87,7 +100,7 @@ object CardPackFiles {
                 if (RestoreGuard.active) return@withLock "A restore is running. Try again in a moment."
                 // The whole save, checked, before anything about packs changes (kept as "Before an import").
                 try { Backups.safetyCopy(c, "import") } catch (e: Exception) {
-                    CrashLog.error(c, "card pack safety copy", e)
+                    CrashLog.error(c, "card pack safety copy", Quiet(e))
                     return@withLock "Couldn't make a safety copy first, so nothing was changed."
                 }
                 try {
@@ -95,8 +108,10 @@ object CardPackFiles {
                     null
                 } catch (e: CardPacks.Refused) {
                     e.message ?: "That can't be done right now."
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    CrashLog.error(c, "card pack $what", e)
+                    CrashLog.error(c, "card pack $what", Quiet(e))
                     "That can't be done right now. Nothing changed."
                 } finally {
                     reload(c)

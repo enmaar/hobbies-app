@@ -38,16 +38,20 @@ import java.nio.file.Files
  * moment (B37-T03: built-in cards and odds unchanged), crafting pack cards, set titles, the card book and the backup.
  */
 class P514bTest {
+    private class Killed : Error("killed")
+
     private lateinit var dir: File
     private lateinit var store: MemoryLibraryStore
     private lateinit var lib: PictureLibrary
     private var now = 1_000_000L
     private var free = 10L shl 30
+    private var sourced = 0
 
     @Before fun setUp() {
         dir = Files.createTempDirectory("p514b").toFile()
         store = MemoryLibraryStore()
-        lib = PictureLibrary(File(dir, "library"), store, source = { null }, freeBytes = { free }, generation = { 0L }, now = { now })
+        // No picture source at all: an install that tried to download anything would fail (design AC6: no network).
+        lib = PictureLibrary(File(dir, "library"), store, source = { sourced++; null }, freeBytes = { free }, generation = { 0L }, now = { now })
         PackCatalog.clear()
     }
 
@@ -58,7 +62,7 @@ class P514bTest {
     private fun CardPackStore.stageBytes(b: ByteArray) = stage { b.inputStream() }
 
     private fun state(s: CardPackStore) = Triple(
-        s.registryFile.takeIf { it.isFile }?.readText(),
+        s.root.exists().toString() + ":" + s.registryFile.takeIf { it.isFile }?.readText(),
         s.staging.listFiles()?.map { it.name }.orEmpty() + listOfNotNull(s.journalFile.takeIf { it.exists() }?.name),
         runBlocking { lib.rows().size } to (File(dir, "library/blobs").listFiles()?.size ?: 0),
     )
@@ -92,6 +96,7 @@ class P514bTest {
             assertTrue(lib.blobFile(c.sha256).isFile)
         }
         assertEquals(CardPacks.fingerprint(r), CardPacks.fingerprint(s.read()))
+        assertEquals("no picture source asked (no network)", 0, sourced)
     }
 
     @Test fun `every hostile fixture is refused and nothing is written`() = runBlocking {
@@ -138,14 +143,18 @@ class P514bTest {
             val first = packs()
             first.install(first.stageBytes(CardPackSamples.pack()), drops = true)
             val old = first.read()
-            val crash = packs { if (it == point) throw IOException("power cut at $it") }
+            // An Error the install doesn't catch = the app killed there: its staging copy and journal really stay behind.
+            val crash = packs { if (it == point) throw Killed() }
             try {
                 crash.install(crash.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2)), drops = true)
                 fail("no stop at $point")
-            } catch (e: IOException) { }
+            } catch (e: Killed) { }
+            if (point in listOf("prepare", "assets", "commit")) assertTrue("journal left at $point", crash.journalFile.exists())
+            File(crash.root, CardPackStore.REGISTRY + ".tmp").writeText("half")
             // Start-up after the stop.
             val again = packs()
-            again.recover()
+            assertTrue(again.recover())
+            assertFalse(File(again.root, CardPackStore.REGISTRY + ".tmp").exists())
             assertFalse(again.journalFile.exists())
             assertTrue(again.staging.listFiles().orEmpty().isEmpty())
             val now0 = again.read()
@@ -396,12 +405,59 @@ class P514bTest {
         assertEquals(7, ids.count { it.startsWith("sample-pack:") })
     }
 
+    @Test fun `the drop step is dated when the install commits, not when it started`() = runBlocking {
+        val s = packs { if (it == "assets") now += 60_000 }
+        val start = now
+        val r = s.install(s.stageBytes(CardPackSamples.pack()), drops = true)
+        val at = r.pack(CardPackSamples.NS)!!.steps.single().at
+        assertEquals(start + 60_000, at)
+        // A reward paid while the pictures were copied keeps the old (built-in only) pool on a redo.
+        assertTrue(CardPacks.poolAt(r, start + 30_000).isEmpty())
+    }
+
+    @Test fun `the catalog is refreshed at the commit itself`() = runBlocking {
+        var seen: CardPacks.Registry? = null
+        val s = CardPackStore(File(dir, "card-packs"), { lib }, clock = { now }, published = { seen = it })
+        val r = s.install(s.stageBytes(CardPackSamples.pack()), drops = false)
+        assertEquals(r, seen)
+    }
+
+    @Test fun `a same-version reinstall with other pictures is refused even for older pictures`() = runBlocking {
+        val s = packs()
+        s.install(s.stageBytes(CardPackSamples.pack()), drops = false)
+        now += 10
+        s.install(s.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2)), drops = false)
+        now += 10
+        s.remove(CardPackSamples.NS)
+        // Same pack.json (version 2), but ember-fox (picture version 1) has other bytes now.
+        val other = CardPackSamples.V2.map { if (it.id == "ember-fox") it.copy(seed = 42) else it }
+        try { s.stageBytes(CardPackSamples.pack(other, 2)); fail() } catch (e: CardPacks.Refused) { }
+        // The very same file comes back.
+        assertEquals(CardPacks.How.REINSTALL, s.stageBytes(CardPackSamples.pack(CardPackSamples.V2, 2)).plan.how)
+    }
+
+    @Test fun `pack set titles never go online`() {
+        assertTrue(PackCatalog.isPackTitle("set:sample-pack:forest"))
+        assertFalse(PackCatalog.isPackTitle("set:FF9"))
+        assertEquals("Collector", PackCatalog.cloudTitle("set:sample-pack:forest", "Keeper of the Forest"))
+        assertEquals("Hero of Gaia", PackCatalog.cloudTitle("set:FF9", "Hero of Gaia"))
+        assertEquals("", PackCatalog.cloudTitle(null, null))
+        assertTrue(CardPacks.reserved("run") && CardPacks.reserved("cpk") && CardPacks.reserved("Hobbies-x"))
+    }
+
+    @Test fun `a refused file leaves no folder on a phone without packs`() {
+        val s = packs()
+        try { s.stageBytes("not a zip".toByteArray()); fail() } catch (e: Exception) { }
+        assertFalse(s.root.exists())
+    }
+
     // ------------------------------------------------------------------ backup format 26
 
     private class Phone(var packs: CardPacks.Registry = CardPacks.Registry()) : SaveStores {
         var items = listOf(Item(id = 1, title = "Test 1", type = MediaType.MANGA, moment = Moment.QUICK, description = "Synthetic test title"))
         var logs = emptyList<LogEntry>(); var settings = PortableSettings(dailyGoal = 2)
         var hero = RpgState()
+        var library = emptyList<com.hobbies.tracker.pictures.PictureEntry>()
         var writes = 0
         var failPacks = false
         override suspend fun readItems() = items
@@ -411,6 +467,8 @@ class P514bTest {
         override suspend fun writeSettings(s: PortableSettings) { settings = s.over(settings) }
         override suspend fun readHero() = hero
         override suspend fun writeHero(s: RpgState) { hero = s }
+        override suspend fun readLibrary() = library
+        override suspend fun replaceLibrary(entries: List<com.hobbies.tracker.pictures.PictureEntry>) { library = entries }
         override suspend fun readPacks() = packs
         override suspend fun replacePacks(r: CardPacks.Registry) { if (failPacks) { failPacks = false; throw IllegalStateException("disk") }; writes++; packs = r }
     }
@@ -471,6 +529,24 @@ class P514bTest {
         // A format-26 file with an empty section: refused (an app writes none).
         val emptySec = BackupFormat.seal(snap.copy(extras = snap.extras + (BackupFormat.EXTRA_PACKS to kotlinx.serialization.json.Json.parseToJsonElement(CardPacks.encode(CardPacks.Registry(gen = 3))))))
         assertTrue(BackupCheck.inspect(BackupFormat.encode(emptySec), true) is Inspection.Problem)
+    }
+
+    private fun entry(id: String, ref: String) = com.hobbies.tracker.pictures.PictureEntry(
+        id, 1, "card", "a".repeat(64), 10, "image/png", 256, 256, "cpack:" + "a".repeat(64), createdAt = 1, refs = listOf(ref),
+        need = com.hobbies.tracker.pictures.PictureEntry.NEED_PENDING)
+
+    @Test fun `an older backup keeps the pack picture rows with the packs it leaves alone`() = runBlocking {
+        val r = loaded()
+        val snap = RestoreEngine(Phone(r), tmp(), true, "t").snapshot()
+        val v25 = BackupFormat.seal(snap.copy(version = 25, extras = snap.extras - BackupFormat.EXTRA_PACKS))
+        val c = Phone(r).also { it.library = listOf(entry("pack.sample-pack.ember-fox", "cpk:sample-pack:ember-fox"), entry("hero.a", "hero:a")) }
+        val res = RestoreEngine(c, tmp(), true, "t").restore(v25); assertTrue(res.toString(), res is RestoreResult.Restored)
+        // The backup had no pictures: the phone's own pictures go, its pack rows stay with its packs.
+        assertEquals(listOf("pack.sample-pack.ember-fox"), c.library.map { it.assetId })
+        // A format-26 backup restores the picture rows exactly (its packs come with their own rows).
+        val d = Phone(r).also { it.library = listOf(entry("pack.sample-pack.ember-fox", "cpk:sample-pack:ember-fox")) }
+        assertTrue(RestoreEngine(d, tmp(), true, "t").restore(snap) is RestoreResult.Restored)
+        assertTrue(d.library.isEmpty())
     }
 
     @Test fun `restore through the store writes the registry exactly and an empty one on a phone without packs writes nothing`() {
