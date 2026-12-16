@@ -12,7 +12,7 @@ Used for every LOW-RISK and DESIGN batch, and as the internal verification befor
 - The external ChatGPT prompt above is used once per RISKY batch (after internal verification) and for the phase-end audit.
 
 ## Recurring-findings checklist (D319, owner 2026-12-15) — mandatory in every review
-Most review findings so far were the same six kinds of problem, usually where **new code meets older code** that is not in the diff (restore, online copies, a crash mid-save). Every reviewer (both internal subagents, the RISKY design check and every ChatGPT prompt) answers **each item** with either **"checked, safe because …"** (cite file:line or test) or **"not applicable: …"** (one line why). A missing answer counts as a missing required check. Reviewers look outside the diff for these: open the restore, backup, sync and save paths the new data passes through.
+Most review findings so far were the same seven kinds of problem (R7 added by the Phase 5 audit), usually where **new code meets older code** that is not in the diff (restore, online copies, a crash mid-save). Every reviewer (both internal subagents, the RISKY design check and every ChatGPT prompt) answers **each item** with either **"checked, safe because …"** (cite file:line or test) or **"not applicable: …"** (one line why). A missing answer counts as a missing required check. Reviewers look outside the diff for these: open the restore, backup, sync and save paths the new data passes through.
 
 | # | Ask | Seen in | Shared fix to reuse (don't hand-roll) |
 |---|---|---|---|
@@ -22,6 +22,7 @@ Most review findings so far were the same six kinds of problem, usually where **
 | R4 | **Loose import?** Is every imported file, backup, pack or server answer checked strictly (version, size, type, hashes, required fields, unknown values) and refused whole, with the save untouched, when it fails? | ~5, no shared check yet | fail closed; keep the old data; say why |
 | R5 | **IDs stable?** No re-keying of existing item/log IDs (rule 4); new IDs follow the existing grammar, survive restore/sync, and never collide across devices. | ~4 | `node scripts/ids-check.mjs` |
 | R6 | **Privacy/secrets?** No key, token, real save, personal data or private wording in logs, error texts, backups, reports, fixtures or commits (rules 9, 16). | ~4 | `secrets` store (left out of backups), `system/Redact.kt`, `hobbies-privacy-guard` |
+| R7 | **Stale calculation / concurrent action?** (Phase 5 audit F01, D438 closeout) Can a round, job or screen that read data *before* another action (Undo, a newer round, a confirm, a restore, an online copy) save *after* it and undo that action: take back what a later read granted, or give back what a later read took away? Check both orders of every pair of writers, and a genuine Undo/redo. | P4-07, P5-09+10, P5-15 | read-order ticks in `rpg/HeroBook.kt` (`paidAfter`, `lifeReadAfter`, `cardRound`); `MarkGuard` / restore generation for saves |
 
 The ChatGPT prompt for a batch pastes this table and asks for the same item-by-item answers. Running batches (P5-05a wardrobe, P5-PICa picture buying) use it from their next review round. Update the table (add, merge or retire a row) when the phase-end audit shows a pattern has stopped or a new one repeats 3+ times; keep it at most 8 rows.
 

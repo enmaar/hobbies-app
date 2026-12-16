@@ -339,8 +339,15 @@ class RpgStore(private val context: Context) {
             fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
             // P5-11 + D338: milestone cards start (with this save's copy) and are granted, each with its vault line (played
             // now, or waiting in the car / at night), in this same save. HeroBook books every sticker change as a card record.
-            fun ward(x0: RpgState): RpgState = Cards.round(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
-                startOk = cardOk && markGuard.still(cardSave!!))
+            // P5-15 ChatGPT F01 (D319 R7): like surprises and companion falls, a card decided by a round that read the
+            // history after this one is left as it is (no stale take-back, no stale regrant); this round's own decisions
+            // are noted with its read tick, under the lock.
+            fun ward(x0: RpgState): RpgState = ward1(x0).let { inp ->
+                book.cardRound(readTick, inp) { keep ->
+                    Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
+                        startOk = cardOk && markGuard.still(cardSave!!), keep = keep)
+                }
+            }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 // P5-14b (D238, D478 amended by ChatGPT F07): a redo gives the card its first payment gave (from the ledger);

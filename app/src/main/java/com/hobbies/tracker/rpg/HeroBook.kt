@@ -89,6 +89,28 @@ class HeroBook(
     /** The surprises paid by a round that read its history after [tick]: a round that read at [tick] keeps them. */
     fun paidAfter(tick: Long): Set<String> = paidTick.filterValues { it > tick }.keys.toSet()
 
+    // P5-15 ChatGPT F01 (D319 R7): which round last decided each milestone card (granted or took it back), by ITS OWN
+    // [readTick]. A round that read the history before that decision leaves the card as it is: it never takes back a card
+    // a later read granted (stale revocation) nor gives back one a later read took back after an Undo (stale regrant).
+    private val cardTick = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Called under the lock, inside [update], for the milestone entitlements a round granted or took back. */
+    fun noteCards(ids: Collection<String>, deciderReadTick: Long) {
+        if (ids.isEmpty()) return
+        ids.forEach { cardTick.merge(it, deciderReadTick, ::maxOf) }
+        if (cardTick.size > PAID_KEEP) cardTick.entries.sortedBy { it.value }.take(cardTick.size - PAID_KEEP).forEach { cardTick.remove(it.key, it.value) }
+    }
+
+    /** The milestone entitlements decided by a round that read its history after [tick]: a round that read at [tick] keeps them. */
+    fun cardsDecidedAfter(tick: Long): Set<String> = cardTick.filterValues { it > tick }.keys.toSet()
+
+    /**
+     * One milestone-card round of a reward round that read its history at [readTick], under the lock (inside [update]):
+     * [round] gets the entitlements it must leave as they are, and what it decides is noted with [readTick].
+     */
+    fun cardRound(readTick: Long, st: RpgState, round: (keep: Set<String>) -> RpgState): RpgState =
+        round(cardsDecidedAfter(readTick)).also { noteCards(Cards.decided(st, it), readTick) }
+
     fun encode(s: RpgState): String = json.encodeToString(RpgState.serializer(), s)
     fun decode(text: String): RpgState = json.decodeFromString(RpgState.serializer(), text)
     fun hashOf(s: RpgState): String = Ledger.sha256(encode(s))

@@ -1,0 +1,154 @@
+package com.hobbies.tracker.rpg
+
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/**
+ * P5-15 ChatGPT phase audit F01 (D319 R7, stale calculations and concurrent actions): two reward rounds that read the
+ * history at different times and save one after the other through the real [HeroBook] (its lock, its [HeroBook.readTick]
+ * order and [HeroBook.cardRound], the code [RpgStore.process] runs), with [Cards.round] on a synthetic hero. A round that
+ * read before another round's milestone decision never undoes it: no stale take-back, no stale regrant. A genuine Undo
+ * and redo (read after the change) still work. Made-up titles only.
+ */
+class P515StaleCardsTest {
+    private lateinit var dir: File
+    private val t0 = 1_796_040_000_000L
+    private val tm = Cards.MS_FROM
+    private val min = 60_000L
+    private val i = Item(id = 5, title = "Made-up 5", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 10, totalChapters = 100)
+    private val e25 = Cards.entId("q25", 5, 1, 25)
+    private val card = Cards.cardOf(e25)
+
+    @Before fun setUp() { dir = kotlin.io.path.createTempDirectory("p515cards").toFile() }
+    @After fun tearDown() { dir.deleteRecursively() }
+
+    private fun boss(pct: Int) = Boss(i, 1000, 1000 - pct * 10, pct / 100f, 2, pct / 10, false, 1)
+
+    /** A rolled-out book with milestones started at 20 % (baseline), saved through [b]. */
+    private suspend fun start(b: HeroBook): RpgState {
+        var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000 * min, seed = 4242L, gold = 500)
+        st = Ledger.ensure(st, t0 - 100 * min, "update")
+        st = Cards.round(Cards.activate(st, t0), listOf(boss(20)), listOf(i), tm, null, calm = false, startOk = true, approved = true)
+        assertTrue(st.cards.ents.isEmpty())
+        return b.update { st }.state
+    }
+
+    /** One round's card step, saved: what [RpgStore.process] does for a round that read the titles at [tick]. */
+    private suspend fun save(b: HeroBook, tick: Long, pct: Int, at: Long) = b.update { s ->
+        b.cardRound(tick, s) { keep -> Cards.round(s, listOf(boss(pct)), listOf(i), at, null, calm = false, startOk = true, approved = true, keep = keep) }
+    }.state
+
+    private fun corrections(st: RpgState) = st.ledger.entries.count { it.cls == Ledger.CORRECTION && it.link == e25 }
+    private fun line(st: RpgState) = st.vault.entries.singleOrNull { it.reward == e25 }
+
+    private fun assertHeld(st: RpgState, why: String) {
+        assertEquals(why, 1, st.stickers[card])
+        assertTrue(why, e25 in st.claimed)
+        assertFalse(why, st.cards.ents[e25]!!.revoked)
+        assertTrue(why, line(st)!!.state != Vault.REVOKED)
+        assertTrue(why, Cards.invariant(st))
+        assertNull(why, Cards.problem(st, approved = true))
+    }
+
+    private fun assertTakenBack(st: RpgState, why: String) {
+        assertNull(why, st.stickers[card])
+        assertFalse(why, e25 in st.claimed)
+        assertTrue(why, st.cards.ents[e25]!!.revoked)
+        assertEquals(why, Vault.REVOKED, line(st)!!.state)
+        assertTrue(why, Cards.invariant(st))
+        assertNull(why, Cards.problem(st, approved = true))
+    }
+
+    @Test fun staleRevocation_anOlderReadNeverTakesBackACardALaterReadGranted() = runBlocking {
+        val b = HeroBook(dir)
+        start(b)
+        val tA = b.readTick() // round A reads the titles at 20 %
+        val tB = b.readTick() // the user logs progress; round B reads 30 %
+        var st = save(b, tB, 30, tm + min)
+        assertHeld(st, "B granted the 25 % card")
+        val ledger = st.ledger.entries.size
+        // A saves last with its stale 20 %: inside the Undo window, but B read after A, so nothing is taken back.
+        st = save(b, tA, 20, tm + 2 * min)
+        assertHeld(st, "A's stale read takes nothing back")
+        assertEquals("no correction entry", 0, corrections(st))
+        assertEquals("ledger untouched", ledger, st.ledger.entries.size)
+        // A later round (read after both) changes nothing either: one grant, one card, one vault line.
+        st = save(b, b.readTick(), 30, tm + 3 * min)
+        assertHeld(st, "settled")
+        assertEquals(1, st.vault.entries.count { it.reward == e25 })
+    }
+
+    @Test fun staleRegrant_anOlderReadNeverGivesBackACardALaterReadTookBackAfterUndo() = runBlocking {
+        val b = HeroBook(dir)
+        start(b)
+        var st = save(b, b.readTick(), 30, tm + min)
+        assertHeld(st, "granted at 30 %")
+        val tA = b.readTick() // round A reads 30 % (before the Undo)
+        val tB = b.readTick() // the user taps Undo; round B reads 20 %
+        st = save(b, tB, 20, tm + 2 * min)
+        assertTakenBack(st, "B took it back after the Undo")
+        assertEquals(1, corrections(st))
+        val ledger = st.ledger.entries.size
+        // A saves last with its stale 30 %: it must not grant the card again.
+        st = save(b, tA, 30, tm + 3 * min)
+        assertTakenBack(st, "A's stale read gives nothing back")
+        assertEquals("ledger untouched", ledger, st.ledger.entries.size)
+    }
+
+    @Test fun bothOrders_theOlderReadSavingFirst_isCorrectedByTheLaterRead() = runBlocking {
+        // A read 30 % before the Undo and saves FIRST (granting); B read 20 % after the Undo and saves next: B wins.
+        val b = HeroBook(dir)
+        start(b)
+        val tA = b.readTick(); val tB = b.readTick()
+        var st = save(b, tA, 30, tm + min)
+        assertHeld(st, "A granted (its read was right when it read)")
+        st = save(b, tB, 20, tm + 2 * min)
+        assertTakenBack(st, "B read after A: the Undo wins")
+        // And the mirror: B read 30 % after A read 20 %; A saves first (nothing due), B grants.
+        val b2 = HeroBook(File(dir, "two").also { it.mkdirs() })
+        start(b2)
+        val uA = b2.readTick(); val uB = b2.readTick()
+        var s2 = save(b2, uA, 20, tm + min)
+        assertTrue(s2.cards.ents.isEmpty())
+        s2 = save(b2, uB, 30, tm + 2 * min)
+        assertHeld(s2, "B read the progress: granted")
+    }
+
+    @Test fun genuineUndoAndRedo_stillWork_sameCardSameLine() = runBlocking {
+        val b = HeroBook(dir)
+        start(b)
+        var st = save(b, b.readTick(), 30, tm + min)
+        assertHeld(st, "grant")
+        st = save(b, b.readTick(), 20, tm + 2 * min)
+        assertTakenBack(st, "Undo (read after the grant)")
+        st = save(b, b.readTick(), 30, tm + 3 * min)
+        assertHeld(st, "redo (read after the take-back)")
+        assertEquals("the same frozen card and rarity", "COMMON", st.cards.ents[e25]!!.rarity)
+        assertEquals("one line, back to ready", Vault.READY, line(st)!!.state)
+        assertEquals("one correction for the one take-back", 1, corrections(st))
+        assertEquals("grant + redo: two payments of the same id", 2, st.ledger.entries.count { it.cls == Ledger.MILESTONE_CARD && it.ref == e25 })
+    }
+
+    @Test fun keep_isPureInCardsRound_andDecidedListsOnlyChanges() {
+        var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000 * min, seed = 4242L, gold = 500)
+        st = Ledger.ensure(st, t0 - 100 * min, "update")
+        st = Cards.round(Cards.activate(st, t0), listOf(boss(20)), listOf(i), tm, null, calm = false, startOk = true, approved = true)
+        val kept = Cards.round(st, listOf(boss(30)), listOf(i), tm + min, null, calm = false, startOk = true, approved = true, keep = setOf(e25))
+        assertEquals("a kept entitlement is not granted", st.stickers, kept.stickers)
+        assertTrue(Cards.decided(st, kept).isEmpty())
+        val got = Cards.round(st, listOf(boss(30)), listOf(i), tm + min, null, calm = false, startOk = true, approved = true)
+        assertEquals(setOf(e25), Cards.decided(st, got))
+        assertTrue("nothing new on a repeat", Cards.decided(got, Cards.round(got, listOf(boss(30)), listOf(i), tm + 2 * min, null, calm = false, startOk = true, approved = true)).isEmpty())
+    }
+}
