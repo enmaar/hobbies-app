@@ -619,6 +619,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - [Low] An unreadable hero file is now kept aside and reported (D380); a next step could block hero writes and show the owner a notice until it is looked at (needs a UI line and an owner choice). `completions.json` unreadable still starts empty (recaps only). | P7-09 | Open
 - [Low] Web: a cover link inside CSS `url('...')` can break out of the CSS (CSS only, no script; no more reach than a cover link already has). Encode for CSS or set it via `style.backgroundImage`. | P7-05 | Open
 - [Info] The sign-in link scheme is hard-coded `hobbies` (`MainActivity`, `CloudAuth`); Hobbies Test registers `hobbies-test`, so link sign-in can't work there (it has no online profile, so nothing breaks today). | P7-04 | Open
+- [Low] Fix-review lows (PR B): the new no-delete fallback in `LocalFiles.replace` has no test that makes the first rename fail (needs a test switch); the bedtime clamp on read (`Prefs`) and the damaged-box-pointer branch in `Backups.localBoxNames` are verified by reading only (need an Android context). | P7-09 | Open
 - [Process] Database tests (`supabase/tests/*-db*`, `hero-readback`) need a disposable Postgres and were not run in this dry run; P7-12 step 1 must run them. | P7-12 | Open
 
 ## P5-06a (encounters), 2026-12-15 (for P5-06b)
