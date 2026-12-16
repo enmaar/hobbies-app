@@ -534,12 +534,20 @@ class P511Test {
     }
 
     /**
-     * One ordinary sync pull on the writer phone. P7-04a (D532): the online hero row is only noted there (SyncEngine.applyPage
-     * never applies it; the merge path and Cards.keepPhoneMilestones are retired), so the phone's milestone decisions stay
-     * whole. Still run through HeroBook.update's steps (Ledger.guard, then the card records).
+     * One ordinary sync pull on the writer phone, through the REAL sync engine and database functions (P7-04a ChatGPT
+     * closeout F06; a throwaway database, skipped only where none is set up, never in CI): the phone's hero is [local],
+     * the online hero row is [online] (stale), and the engine must leave the phone's hero exactly as it was (P7-04a,
+     * D532: the writer never takes or merges the online row). Then HeroBook.update's steps (Ledger.guard, the card
+     * records) run on what the engine left, as on the phone.
      */
-    @Suppress("UNUSED_PARAMETER")
-    private fun pull(local: RpgState, online: RpgState, now: Long) = Cards.note(Ledger.guard(local, local, now), now)
+    private fun pull(local: RpgState, online: RpgState, now: Long): RpgState {
+        val engineJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val mine = engineJson.encodeToJsonElement(RpgState.serializer(), local) as JsonObject
+        val after = com.hobbies.tracker.cloud.WriterSync.pull(mine, engineJson.encodeToJsonElement(RpgState.serializer(), online) as JsonObject)
+        assertEquals("the writer phone's hero is untouched by the stale online row", mine, after)
+        val back = engineJson.decodeFromJsonElement(RpgState.serializer(), after)
+        return Cards.note(Ledger.guard(local, back, now), now)
+    }
 
     private fun exact(st: RpgState, card: String, held: Boolean, e: String) {
         assertEquals(if (held) 1 else null, st.stickers[card])

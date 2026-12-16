@@ -136,6 +136,12 @@ data class SyncState(
      * passes (an app update that knows the format, or the online hero went back to a known format).
      */
     val heroNewer: Boolean = false,
+    /**
+     * P7-04a ChatGPT closeout F02: the online hero's format was looked at by this app version at least once. False for a
+     * sync state from before P7-04a (whose cursor may already be past a newer hero): the next sync reads the hero row
+     * once more before anything is sent.
+     */
+    val heroChecked: Boolean = false,
     /** Short notes about conflicts that were settled (shown once in Settings). */
     val notes: List<String> = emptyList(),
     /** A replacement of the online profile that was sent but not yet confirmed here: [restoreId] to [newEpoch]. */
@@ -273,6 +279,13 @@ class SyncEngine(
         // Every phone-band number seen online (also deleted ones and other phones') is below the next new one.
         raiseFloors()
         state.needs?.let { return Outcome.Needs(it) }
+        // ChatGPT closeout F02: the first sync of this app version looks at the online hero's format once, whatever the
+        // cursor says, before anything is sent.
+        if (!state.heroChecked) {
+            val h = remote.get("rpg", "hero")
+            if (h != null && !h.deleted && HeroSections.newerThanMe(h.data)) markHeroNewer()
+            save(state.copy(heroChecked = true))
+        }
         wireBlock?.let { return Outcome.Failed(it) }
         pushOutbox()?.let { return it }
         pushEdits(sendStatus)?.let { return it }
@@ -832,7 +845,14 @@ class SyncEngine(
         val (h, fp) = local.heroCloudExact() ?: return null
         val hero = h as? JsonObject ?: return null
         val acked = state.hashes["rpg:hero"] == fp
-        return HeroPush(if (acked) null else hero, HeroView.build(hero, gen, state.epoch), fp, viewFp(fp, gen, state.epoch), gen)
+        if (!acked) return HeroPush(hero, HeroView.build(hero, gen, state.epoch), fp, viewFp(fp, gen, state.epoch), gen)
+        // ChatGPT closeout F03: a view alone is built from the hero row exactly as it is online (read now, never from data
+        // recomputed here) and names that row's rev; if the online hero is not the one this phone last confirmed, no view.
+        val online = remote.get("rpg", "hero") ?: return null
+        if (online.deleted || online.rev != state.revs["rpg:hero"]) return null
+        val data = online.data as? JsonObject ?: return null
+        if (HeroSections.newerThanMe(data)) { markHeroNewer(); return null }
+        return HeroPush(null, HeroView.build(data, gen, state.epoch, heroRev = online.rev), fp, viewFp(fp, gen, state.epoch), gen)
     }
 
     /** The hero row (null: only the view is sent), the view, and the fingerprints recorded once the server confirms. */
@@ -892,7 +912,7 @@ class SyncEngine(
      * lost answer after an applied write therefore converges on the next try. A refused view never holds the hero back:
      * the hero is sent again alone (the hero is what counts) and a note is kept.
      */
-    private suspend fun pushHero(p: HeroPush, attempt: Int = 0, bases: Map<String, JsonElement> = emptyMap()) {
+    private suspend fun pushHero(p: HeroPush, attempt: Int = 0, bases: Map<String, JsonElement> = emptyMap(), viewRefused: Boolean = false) {
         val heroBase = bases["rpg:hero"] ?: baseOf("rpg:hero")
         val viewBase = bases[VIEW_KEY] ?: baseOf(VIEW_KEY)
         val writes = listOfNotNull(p.hero?.let { rpgWrite("hero", it, heroBase) }, p.view?.let { rpgWrite(HeroView.ID, it, viewBase) })
@@ -909,6 +929,8 @@ class SyncEngine(
                 val gen = lng(res, "heroGen")?.toInt()
                 val mine = if (gen != null && (state.heroGen == null || state.heroGen != gen)) gen else state.heroGen
                 save(state.copy(revs = revs, hashes = hashes, heroGen = mine))
+                // F07: the note that the view was refused (and the hero sent) only once the server confirmed the hero.
+                if (viewRefused) note(VIEW_REFUSED)
                 if (gen != null) headGen = gen
                 if (attempt < 2 && p.view != null && gen != null && gen != p.gen) heroPushNow()?.let { if (it.hero == null) pushHero(it, attempt + 1) }
             }
@@ -917,7 +939,12 @@ class SyncEngine(
                 // Only this phone may write the hero (the server checks), so a newer row is its own earlier write whose
                 // answer got lost, or one from before there was a writer: both rows are read again (the answer carries
                 // their current rev) and both bases patched before the retry.
-                if (attempt < 2) pushHero(p, attempt + 1, rows.associate { r -> r.key to (if (r.data is JsonNull) JsonNull else JsonPrimitive(r.rev)) })
+                // ChatGPT closeout F02: a hero row from a newer app in the answer is never written over (no retry).
+                val onlineHero = rows.firstOrNull { it.id == "hero" }
+                if (onlineHero != null && onlineHero.data !is JsonNull && HeroSections.newerThanMe(onlineHero.data)) { markHeroNewer(); return }
+                // F07: an exhausted retry is reported, never silent (the hero stays waiting and is sent by the next sync).
+                if (attempt >= 2) throw ServerError("The hero changed online while it was being sent. It stays on this phone and is sent again by the next sync.")
+                pushHero(p, attempt + 1, rows.associate { r -> r.key to (if (r.data is JsonNull) JsonNull else JsonPrimitive(r.rev)) }, viewRefused)
             }
             "invalid", "deleted", "aside" -> {
                 // Review round 1 (A MAJOR-2 / B minor 4): a view row the server refuses in any way (invalid, or a deleted
@@ -927,14 +954,23 @@ class SyncEngine(
                 val viewRow = rows.firstOrNull { it.id == HeroView.ID }
                 val status = str(res, "status")
                 if (p.hero != null && viewRow?.updatedBy in refused && heroRow?.updatedBy !in refused) {
-                    note(VIEW_REFUSED)
-                    pushHero(HeroPush(p.hero, null, p.heroFp, p.viewFp, p.gen), attempt, bases)
+                    pushHero(HeroPush(p.hero, null, p.heroFp, p.viewFp, p.gen), attempt, bases, viewRefused = true)
                 } else if (status == "invalid") note(if (p.hero == null) VIEW_REFUSED else "The hero couldn't be sent (refused).")
                 else if (p.hero == null) note(VIEW_REFUSED)
                 else throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
             }
             else -> throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
         }
+    }
+
+    /**
+     * P7-04a (D531, ChatGPT closeout F02): the online hero comes from a newer app. Remembered at once (survives restarts),
+     * the hero key is read again on every sync, and this phone's hero becomes read-only.
+     */
+    private suspend fun markHeroNewer() {
+        if (!state.heroNewer) note(NEWER_NOTE)
+        save(state.copy(heroNewer = true, heroChecked = true, unreadable = withSessions(state.unreadable + "rpg:hero")))
+        local.setHeroReadOnly(true)
     }
 
     /** A note for Settings, not repeated when it is already the latest one. */
@@ -1235,18 +1271,33 @@ class SyncEngine(
             // New titles and sessions made on this phone get numbers far from the ones other devices use.
             local.reserveIds(above)
             var elsewhere = gated
+            var newerAfter = false
+            var adopted = live
             if (hero != null && !gated && p.heroWriter != device) {
                 val c = remote.claimHero(device, p.heroGen)
                 elsewhere = str(c, "status") != "claimed"
+                // ChatGPT closeout F01: the old writer may have sent a newer hero between the read above and the claim (the
+                // server checks only the generation until P7-04b). Once the claim holds nobody else can write it, so the
+                // hero is read once more: a newer one replaces the one just taken, a newer-format one is never taken.
+                val inspected = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }?.rev
+                val after = if (!elsewhere) remote.get("rpg", "hero") else null
+                if (after != null && !after.deleted && after.rev != inspected) {
+                    if (HeroSections.newerThanMe(after.data)) newerAfter = true
+                    else if (!local.heroReadable(after.data) || !local.exclusive { local.replaceHero(after.data) }) {
+                        save(state.copy(needs = "recovery"))
+                        return Choice.Failed(HERO_NOT_REPLACED)
+                    }
+                    adopted = live.map { if (it.key == after.key) after else it }
+                }
             }
             // Closeout (correction 3): adopt() sets aside the same rows again, plus valid sessions whose title is set aside.
             // P4-14b re-review F03-R: the recovered hero is not taken as this phone's sent hero: a change made during the
             // recovery stays waiting, and the next sync sends the hero once (unchanged content is a harmless rewrite).
-            val asideAll = adopt(live, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere, heroFp = null, newerHero = gated)
-            local.setHeroReadOnly(elsewhere)
+            val asideAll = adopt(adopted, maxOf(all.maxOfOrNull { it.rev } ?: 0, adopted.maxOfOrNull { it.rev } ?: 0), p.epoch, heroElsewhere = elsewhere, heroFp = null, newerHero = gated || newerAfter)
+            local.setHeroReadOnly(elsewhere || newerAfter)
             local.changedFromRemote()
             val asideNote = if (asideAll == 0) "" else " $asideAll old online row(s) with an unusual number (or a session without a title) were left online untouched and not brought over."
-            if (gated) return Choice.Done("Your titles, sessions and settings are on this phone now. $NEWER_NOTE" + asideNote)
+            if (gated || newerAfter) return Choice.Done("Your titles, sessions and settings are on this phone now. $NEWER_NOTE" + asideNote)
             return Choice.Done((if (elsewhere) "Your online profile is on this phone now. The hero is kept by another phone." else "Your online profile is on this phone now, hero included.") + asideNote)
         } catch (e: OfflineError) {
             return Choice.Failed("No connection. Nothing was changed; try again when you're online.")
@@ -1328,7 +1379,7 @@ class SyncEngine(
         // The cursor is the last change actually read, so a change made meanwhile is still received by the next sync.
         save(state.copy(version = 2, rev = rev, revs = revs, bases = bases, hashes = hashes,
             epoch = epoch, needs = null, pendingReplace = null, unreadable = (aside + if (newerHero) setOf("rpg:hero") else emptySet()).sorted(),
-            heroElsewhere = heroElsewhere, heroNewer = newerHero, lastGood = clock()))
+            heroElsewhere = heroElsewhere, heroNewer = newerHero, heroChecked = true, lastGood = clock()))
         return aside.size
     }
 

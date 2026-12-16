@@ -14,6 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import org.junit.AfterClass
@@ -48,7 +49,16 @@ class P704aSyncDbTest {
     class Wrap(val db: DbRemote) : Remote by db {
         var refuseView = false
         var writes = mutableListOf<JsonArray>()
+        /** Runs right before every hero write (race injection between the phone's read and its write). */
+        var beforeHeroWrite: (suspend () -> Unit)? = null
+        /** Runs once right before the writer claim (race injection between a recovery's read and its claim). */
+        var duringClaim: (suspend () -> Unit)? = null
+        override suspend fun claimHero(device: String, expectedGen: Int): JsonObject {
+            duringClaim?.let { duringClaim = null; it() }
+            return db.claimHero(device, expectedGen)
+        }
         override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject {
+            if (writes.any { it.jsonObject["kind"]?.jsonPrimitive?.content == "rpg" }) beforeHeroWrite?.invoke()
             val w = if (!refuseView) writes else JsonArray(writes.map { e -> val o = e.jsonObject; if (o["id"]?.jsonPrimitive?.content == HeroView.ID) JsonObject(o + ("mode" to JsonPrimitive("merge"))) else o })
             this.writes += w
             return db.write(w, atomic, opId, opHash, epoch, device, heroGen)
@@ -95,7 +105,8 @@ class P704aSyncDbTest {
         val s = d.shown()
         if (s is HeroView.Shown.Fresh) {
             val h = d.head()
-            val built = HeroView.build(d.hero()!!.data as JsonObject, h["heroGen"]!!.jsonPrimitive.content.toInt(), h["epoch"]?.jsonPrimitive?.contentOrNull)
+            val heroRev = s.view["heroRev"]?.jsonPrimitive?.contentOrNull?.toLong()
+            val built = HeroView.build(d.hero()!!.data as JsonObject, h["heroGen"]!!.jsonPrimitive.content.toInt(), h["epoch"]?.jsonPrimitive?.contentOrNull, heroRev)
             assertEquals("a fresh view shows exactly the online hero", built, s.view)
         } else assertTrue("never nothing while a hero is online: $s", s is HeroView.Shown.Updating || s is HeroView.Shown.OlderApp)
     }
@@ -212,6 +223,105 @@ class P704aSyncDbTest {
         val r = c.engine.replaceOnline(user, c.engine.preview { null })
         assertTrue("refused: $r", r is SyncEngine.Choice.Failed && r.message == SyncEngine.NEWER_REFUSED)
         assertEquals("2", c.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+    }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (F01, F02, F07)
+
+    private fun gold(r: RemoteRow?) = r!!.data.jsonObject["gold"]!!.jsonPrimitive.content.toInt()
+
+    @Test fun f01_oldWriterSendsANewerHeroBetweenTheRecoveryReadAndTheClaim_theNewOneIsTaken() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        a.gold(100); assertEquals(Outcome.Done, a.sync())
+        val b = Dev(user, "phoneB")
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        val p = b.engine.preview { null }
+        // Phone A earns more and sends it after B read the profile, before B claims (the generation is unchanged).
+        b.remote.duringClaim = { a.gold(150); assertEquals(Outcome.Done, a.sync()) }
+        val r = b.engine.recoverOnline(user, p)
+        assertTrue(r.toString(), r is SyncEngine.Choice.Done)
+        assertEquals("B holds the newer hero", 150, b.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
+        assertEquals(Outcome.Done, b.sync())
+        assertEquals("never rolled back online", 150, gold(b.hero()))
+        assertEquals("phoneB", b.head()["heroWriter"]!!.jsonPrimitive.content)
+        // A learns it lost the hero and shows B's (the same 150).
+        assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroElsewhere)
+        assertEquals(150, a.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
+        assertHonest(b)
+    }
+
+    @Test fun f01_oldWriterSendsANewerFormatBetweenTheReadAndTheClaim_neverTakenNeverOverwritten() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        val b = Dev(user, "phoneB")
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        val p = b.engine.preview { null }
+        b.remote.duringClaim = { a.gold(170); assertEquals(Outcome.Done, a.sync()); setOnline(user, HeroSections.FORMAT_KEY, "2") }
+        val r = b.engine.recoverOnline(user, p)
+        assertTrue(r.toString(), r is SyncEngine.Choice.Done && r.message.contains("newer version"))
+        assertTrue(b.engine.state.heroNewer); assertTrue(b.local.heroRO)
+        val rev = b.hero()!!.rev
+        b.gold(5); assertEquals(Outcome.Done, b.sync())
+        assertEquals("never written over", rev, b.hero()!!.rev)
+        assertEquals("2", b.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+    }
+
+    @Test fun f02_firstRunAfterTheUpdate_cursorAlreadyPastANewerHero_itIsFoundBeforeAnythingIsSent() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        val rev = a.hero()!!.rev
+        // As an app from before P7-04a left it: the cursor already past that hero row, no format check yet.
+        a.store.s = a.store.s.copy(rev = a.head()["rev"]!!.jsonPrimitive.long, heroChecked = false, heroNewer = false)
+        a.restart(); a.gold(999)
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.engine.state.heroNewer); assertTrue(a.engine.state.heroChecked); assertTrue(a.local.heroRO)
+        assertTrue("rpg:hero" in a.engine.state.unreadable)
+        assertEquals("never written over", rev, a.hero()!!.rev)
+        // Checked once: later syncs don't read it again by this path (the unreadable list keeps watching it).
+        assertEquals(Outcome.Done, a.sync()); assertEquals(rev, a.hero()!!.rev)
+    }
+
+    @Test fun f02_aConflictAnswerWithANewerHero_isNeverRetriedOver() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        a.gold(222)
+        // Between the phone's pull and its hero write, the online hero becomes a newer app's (rev moves: conflict).
+        a.remote.beforeHeroWrite = { a.remote.beforeHeroWrite = null; setOnline(user, HeroSections.FORMAT_KEY, "3") }
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.engine.state.heroNewer); assertTrue(a.local.heroRO)
+        assertEquals("3", a.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+        assertFalse("not overwritten", gold(a.hero()) == 222)
+        val heroWrites = a.remote.writes.count { w -> w.any { it.jsonObject["id"]?.jsonPrimitive?.content == "hero" } }
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("no hero write while blocked", heroWrites, a.remote.writes.count { w -> w.any { it.jsonObject["id"]?.jsonPrimitive?.content == "hero" } })
+    }
+
+    @Test fun f07_aConflictThatKeepsComing_isReportedNotSilent_andTheNextSyncSends() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        a.gold(333)
+        var n = 0
+        a.remote.beforeHeroWrite = { n++; asWriter(user, "data || jsonb_build_object('shards', $n)") }
+        val r = a.sync()
+        assertTrue("reported: $r", r is Outcome.Failed)
+        assertTrue(n >= 3)
+        assertFalse("never counted as sent", a.engine.state.hashes["rpg:hero"] == a.local.heroFingerprint())
+        a.remote.beforeHeroWrite = null
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(333, gold(a.hero()))
+        assertTrue(a.shown() is HeroView.Shown.Fresh); assertHonest(a)
+    }
+
+    @Test fun f07_theViewRefusedNote_onlyOnceTheHeroWasConfirmed() = runBlocking {
+        val user = newUser(); val a = seeded(user)
+        a.remote.refuseView = true
+        a.gold(444)
+        // The hero-alone retry fails (connection lost after the refusal): no note claims the hero was sent.
+        var calls = 0
+        a.remote.beforeHeroWrite = { if (++calls == 2) a.db.fail = { c -> if (c == "hobbies_write") "before" else null } }
+        val r = a.sync()
+        assertTrue("$r", r is Outcome.Failed)
+        a.db.fail = null; a.remote.beforeHeroWrite = null
+        assertFalse(a.engine.state.notes.any { it == SyncEngine.VIEW_REFUSED })
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.engine.state.notes.any { it == SyncEngine.VIEW_REFUSED })
+        assertEquals(444, gold(a.hero()))
     }
 
     @Test fun ac4_twentyInterleavings_neverAFalseFresh_alwaysConverges() = runBlocking {

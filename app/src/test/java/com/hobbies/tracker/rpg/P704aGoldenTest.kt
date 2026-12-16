@@ -7,6 +7,10 @@ import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Snapshot
 import com.hobbies.tracker.data.Status
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +34,7 @@ class P704aGoldenTest {
     private val t0 = 1_796_040_000_000L
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private fun enc(st: RpgState) = json.encodeToString(RpgState.serializer(), st)
+    private fun el(st: RpgState) = json.encodeToJsonElement(RpgState.serializer(), st)
 
     // ------------------------------------------------------------------ frozen copies of the old rules (do not edit)
 
@@ -94,6 +99,14 @@ class P704aGoldenTest {
             val rpg = (o["rpg"] ?: o["hero"])?.takeIf { it is kotlinx.serialization.json.JsonObject } ?: continue
             out += json.decodeFromJsonElement(RpgState.serializer(), rpg)
         }
+        // ChatGPT closeout F06: the design's b04b fixture (zone histories, D121 day rules) as heroes with those histories.
+        // (p4-06/ids-golden.json holds id cases only, no hero; its ids are covered by scripts/ids-check.mjs.)
+        val zones = json.parseToJsonElement(File(root, "b04b/zone-history.json").readText()).jsonObject["cases"]!!.jsonArray
+        for (c in zones) {
+            val marks = c.jsonObject["zones"]!!.jsonArray.map { z -> com.hobbies.tracker.data.ZoneMark(z.jsonObject["from"]!!.jsonPrimitive.long, z.jsonObject["zone"]!!.jsonPrimitive.content) }
+            val h = heroOf(26)
+            out += h.copy(stable = h.stable.copy(zones = marks))
+        }
         return out
     }
 
@@ -121,6 +134,48 @@ class P704aGoldenTest {
             pairs++
         }
         assertTrue("pairs: $pairs", pairs > 2000)
+    }
+
+    /**
+     * ChatGPT closeout F05: every rule in the table is enforced on the real output, field by field (not only listed):
+     * upload YES = as on the phone, NO = the empty value; replace ONLINE = the online value, PHONE = the phone's, RESET =
+     * the empty value; every ONLINE field of StableRewards = the online value. CUSTOM fields have their own tests.
+     */
+    @Test fun f05_everyTableRuleIsWhatTheOutputDoes_fieldByField() {
+        val heroes = (14..com.hobbies.tracker.backup.BackupFormat.CURRENT).map { heroOf(it) } + fixtures() + RpgState()
+        val empty = el(RpgState()).jsonObject
+        val emptyStable = empty["stable"]!!.jsonObject
+        val differed = mutableSetOf<String>()
+        for (h in heroes) {
+            val st = el(h).jsonObject; val out = el(HeroSections.forCloud(h)).jsonObject
+            for (f in HeroSections.hero) when (f.sent) {
+                HeroSections.Sent.YES -> assertEquals("upload ${f.name}", st[f.name], out[f.name])
+                HeroSections.Sent.NO -> assertEquals("never sent: ${f.name}", empty[f.name], out[f.name])
+                HeroSections.Sent.PART -> {}
+            }
+        }
+        for (cur in heroes) for (base in heroes) for (online0 in variants(base)) {
+            val online = TestReplace.online(online0)
+            val res = el(HeroSections.compose(cur, online, Identity.forReplace(cur.identity, online.identity))).jsonObject
+            val c = el(cur).jsonObject; val o = el(online).jsonObject
+            for (f in HeroSections.hero) {
+                if (c[f.name] != o[f.name]) differed += f.name
+                when (f.policy) {
+                    HeroSections.Policy.ONLINE, HeroSections.Policy.ONLINE_NOT_SENT -> assertEquals("replace ${f.name}", o[f.name], res[f.name])
+                    HeroSections.Policy.PHONE -> assertEquals("kept on the phone: ${f.name}", c[f.name], res[f.name])
+                    HeroSections.Policy.RESET -> assertEquals("starts again: ${f.name}", empty[f.name], res[f.name])
+                    HeroSections.Policy.CUSTOM -> {}
+                }
+            }
+            val cs = c["stable"]!!.jsonObject; val os = o["stable"]!!.jsonObject; val rs = res["stable"]!!.jsonObject
+            for (f in HeroSections.stable) {
+                if (cs[f.name] != os[f.name]) differed += "stable.${f.name}"
+                if (f.policy == HeroSections.Policy.ONLINE) assertEquals("replace stable.${f.name}", os[f.name] ?: emptyStable[f.name], rs[f.name] ?: emptyStable[f.name])
+            }
+        }
+        // Not vacuous: the pairs really differ in the fields that decide payouts and the phone-only ones.
+        for (k in listOf("claimed", "gold", "goldEarned", "stickers", "log", "vault", "ledger", "pending", "stable.zones", "stable.quests", "stable.tiers", "stable.xp", "stable.bosses"))
+            assertTrue("some pair differs in $k", k in differed)
     }
 
     @Test fun ac2_theOneSourceListAndTheDeclaredExceptionsHoldExactly() {

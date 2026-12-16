@@ -82,6 +82,25 @@ class P704aViewTest {
         assertNull("name not text", HeroView.read(JsonObject(v + ("name" to JsonPrimitive(5)))))
         assertNull("look not text", HeroView.read(JsonObject(v + ("look" to JsonArray(emptyList())))))
         assertNull("a nested summary value", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("gold" to JsonObject(emptyMap())))))))
+        // ChatGPT closeout F04: every nested value's meaning.
+        fun withSummary(extra: Map<String, kotlinx.serialization.json.JsonElement>) = JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + extra)))
+        assertNull("extra summary key", HeroView.read(withSummary(mapOf("seed" to JsonPrimitive(1)))))
+        assertNull("gold true", HeroView.read(withSummary(mapOf("gold" to JsonPrimitive(true)))))
+        assertNull("level as text", HeroView.read(withSummary(mapOf("level" to JsonPrimitive("14")))))
+        assertNull("home as a number", HeroView.read(withSummary(mapOf("home" to JsonPrimitive(3)))))
+        assertNull("empty summary with a class", HeroView.read(JsonObject(v + ("summary" to JsonObject(emptyMap())))))
+        assertNull("summary without the required gold", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject - "gold")))))
+        assertNull("a summary without a class", HeroView.read(JsonObject(v + ("heroClass" to JsonNull))))
+        assertNull("zones of the wrong shape", HeroView.read(JsonObject(v + ("zones" to json.parseToJsonElement("[false, 42]")))))
+        assertNull("zone with an extra key", HeroView.read(JsonObject(v + ("zones" to json.parseToJsonElement("""[{"from":0,"zone":"UTC","x":1}]""")))))
+        assertNull("zone with text from", HeroView.read(JsonObject(v + ("zones" to json.parseToJsonElement("""[{"from":"0","zone":"UTC"}]""")))))
+        assertNull("something in story", HeroView.read(JsonObject(v + ("story" to json.parseToJsonElement("""[{"a":1}]""")))))
+        assertNull("something in assets", HeroView.read(JsonObject(v + ("assets" to json.parseToJsonElement("""["x"]""")))))
+        assertNull("a look id", HeroView.read(JsonObject(v + ("look" to JsonPrimitive("private-look-id")))))
+        assertNull("heroFormat 0", HeroView.read(JsonObject(v + ("heroFormat" to JsonPrimitive(0)))))
+        assertNull("heroRev as text", HeroView.read(JsonObject(v + ("heroRev" to JsonPrimitive("3")))))
+        assertNotNull("heroRev a number", HeroView.read(JsonObject(v + ("heroRev" to JsonPrimitive(3)))))
+        assertNotNull("a hero without a class: empty summary", HeroView.read(JsonObject(v + ("heroClass" to JsonNull) + ("summary" to JsonObject(emptyMap())))))
         assertNull("2^53 as a number", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("gold" to JsonPrimitive(9_007_199_254_740_992L)))))))
         assertNotNull("2^53 - 1 is fine", HeroView.read(JsonObject(v + ("summary" to JsonObject(v["summary"]!!.jsonObject + ("gold" to JsonPrimitive(9_007_199_254_740_991L)))))))
         val edge = HeroView.build(heroRow(gold = 9_007_199_254_740_992L), 3, "e1")
@@ -92,9 +111,22 @@ class P704aViewTest {
     @Test fun ac4_freshnessRule_viewOlder_otherGeneration_otherHistory_noView_neverStaleNumbersOrNothing() {
         val hero = heroRow()
         val v = HeroView.build(hero, 3, "e1")
+        // Sent in one call with its hero: the view's rev is above the hero's.
         assertTrue(HeroView.shown(10, hero, 11, v, 3, "e1") is HeroView.Shown.Fresh)
         assertTrue("view older than hero", HeroView.shown(12, hero, 11, v, 3, "e1") is HeroView.Shown.Updating)
         assertTrue("same rev never counts", HeroView.shown(11, hero, 11, v, 3, "e1") is HeroView.Shown.Updating)
+        // ChatGPT closeout F03: a view is fresh only for exactly the hero row it describes.
+        // A view sent with its hero has a rev above it with nothing between (one transaction, head row lock): a view of rev
+        // 15 read with hero 10 describes hero 10 or a later one, never an earlier one.
+        assertTrue(HeroView.shown(10, hero, 15, v, 3, "e1") is HeroView.Shown.Fresh)
+        val alone = HeroView.build(hero, 3, "e1", heroRev = 12)
+        assertTrue("view sent alone, for hero rev 12", HeroView.shown(12, hero, 13, alone, 3, "e1") is HeroView.Shown.Fresh)
+        assertTrue("reader holds hero 10 (read before), view describes 12", HeroView.shown(10, hero, 13, alone, 3, "e1") is HeroView.Shown.Updating)
+        assertTrue("hero written again (14) after the view of 12", HeroView.shown(14, hero, 13, alone, 3, "e1") is HeroView.Shown.Updating)
+        // Interleaved reads (hero 10 read, then a hero-alone write 12, then view 11 read): view 11 describes exactly hero
+        // 10, the row this reader holds, so its numbers are that row's (never older); with hero 12 read it is "updating".
+        assertTrue(HeroView.shown(10, hero, 11, v, 3, "e1") is HeroView.Shown.Fresh)
+        assertTrue(HeroView.shown(12, hero, 11, v, 3, "e1") is HeroView.Shown.Updating)
         assertTrue("other generation (first write / replace)", HeroView.shown(10, hero, 11, v, 4, "e1") is HeroView.Shown.Updating)
         assertTrue("other history", HeroView.shown(10, hero, 11, v, 3, "e2") is HeroView.Shown.Updating)
         assertTrue("no view", HeroView.shown(10, hero, null, null, 3, "e1") is HeroView.Shown.OlderApp)
@@ -103,12 +135,16 @@ class P704aViewTest {
         // The fallback: the summary without the look pointer, the name and the zones; nothing else.
         val f = (HeroView.shown(12, hero, 11, v, 3, "e1") as HeroView.Shown.Updating).summary
         assertEquals(setOf("summary", "name", "zones"), f.keys)
+        // Closeout F04: the fallback has the view's allow-list (no character words, hp, stats or look ids).
+        assertEquals(HeroView.build(hero, 3, "e1")["summary"], f["summary"])
+        for (secret in listOf("secret words", "calm", "missedDays", "strength", "hp\"", "wardrobeV")) assertFalse(secret, f.toString().contains(secret))
+        assertEquals(1, (f["zones"] as JsonArray).size)
         assertFalse(f.toString().contains("wlk_")); assertFalse(f.toString().contains("9007199254740993")); assertFalse(f.toString().contains("LUCKY"))
     }
 
     @Test fun ac3_formatOf_missingIsOne_wholeNumbersAndDigits_anythingElseIsNewer() {
         fun f(v: String?) = HeroSections.formatOf(if (v == null) JsonObject(emptyMap()) else json.parseToJsonElement("""{"heroFormat":$v}"""))
-        assertEquals(1, f(null)); assertEquals(1, f("null")); assertEquals(1, f("1")); assertEquals(1, f("\"1\"")); assertEquals(2, f("2"))
+        assertEquals(1, f(null)); assertNull("explicit null is malformed (closeout F07)", f("null")); assertEquals(1, f("1")); assertEquals(1, f("\"1\"")); assertEquals(2, f("2"))
         for (bad in listOf("0", "-1", "1.5", "\"1.0\"", "\"two\"", "true", "{}", "[]", "1e3", "\"\"", "9999999")) assertNull(bad, f(bad))
         assertFalse(HeroSections.newerThanMe(JsonObject(emptyMap())))
         assertTrue(HeroSections.newerThanMe(json.parseToJsonElement("""{"heroFormat":2}""")))

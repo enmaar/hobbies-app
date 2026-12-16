@@ -101,8 +101,30 @@ object HeroSections {
         return Cards.alignEnts(acc.copy(cards = Cards.forReplace(cur.cards, online.cards)))
     }
 
-    /** What this phone sends online in the hero row (before the summary and [FORMAT_KEY] are added). */
-    fun forCloud(st: RpgState): RpgState = Ledger.forCloud(st).copy(pending = emptyList())
+    /**
+     * What this phone sends online in the hero row (before the summary and [FORMAT_KEY] are added), driven by the table's
+     * [Sent] column (ChatGPT closeout F05): YES as it is, NO as the empty value, PART through the field's own cloud rule.
+     * A field marked NO or PART without a rule here stops every upload (and every test) at once. Byte-equal to the old
+     * `Ledger.forCloud(st).copy(pending = emptyList())` (golden test).
+     */
+    fun forCloud(st: RpgState): RpgState {
+        var acc = st
+        for (f in hero) acc = when (f.sent) {
+            Sent.YES -> acc
+            Sent.NO -> when (f.name) {
+                "pending" -> acc.copy(pending = emptyList())
+                "ledger" -> acc.copy(ledger = RewardLedger())
+                "vault" -> acc.copy(vault = RewardVault())
+                else -> error("no cloud rule for the unsent field ${f.name}")
+            }
+            Sent.PART -> when (f.name) {
+                "wardrobe" -> acc.copy(wardrobe = Wardrobe.forCloud(st.wardrobe))
+                "cards" -> acc.copy(cards = Cards.forCloud(st.cards))
+                else -> error("no cloud rule for the partly sent field ${f.name}")
+            }
+        }
+        return acc
+    }
 
     // ------------------------------------------------------------------ the format gate (design §4.2)
 
@@ -112,8 +134,9 @@ object HeroSections {
      */
     fun formatOf(e: kotlinx.serialization.json.JsonElement?): Int? {
         val o = e as? kotlinx.serialization.json.JsonObject ?: return null
+        // A missing key is format 1 (every hero before P7-04a). An explicit null is malformed (ChatGPT closeout F07).
         val v = o[FORMAT_KEY] ?: return 1
-        if (v is kotlinx.serialization.json.JsonNull) return 1
+        if (v is kotlinx.serialization.json.JsonNull) return null
         val p = v as? kotlinx.serialization.json.JsonPrimitive ?: return null
         val text = p.content.trim()
         if (!Regex("[0-9]{1,6}").matches(text)) return null
