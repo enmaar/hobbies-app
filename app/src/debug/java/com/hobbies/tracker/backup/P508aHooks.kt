@@ -101,7 +101,8 @@ object P508aHooks {
                 val data = i?.data
                 val hero = data?.rpg?.let { BackupFormat.decodeHero(it) }
                 if (data == null || hero == null) line("OLD_RESTORE", "no-file") else {
-                    val bare = hero.copy(stable = hero.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0))
+                    // (P5-11 merged: a format-22 save has no card book either.)
+                    val bare = hero.copy(cards = com.hobbies.tracker.rpg.CardBook(), stable = hero.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0))
                     val canon = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
                     val old = BackupFormat.seal(data.copy(version = 22, rpg = canon.encodeToJsonElement(com.hobbies.tracker.rpg.RpgState.serializer(), bare), checksum = null))
                     val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok
