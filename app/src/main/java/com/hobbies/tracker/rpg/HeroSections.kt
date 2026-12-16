@@ -100,7 +100,7 @@ object HeroSections {
             Policy.RESET -> acc.copy(ledger = RewardLedger())
             Policy.PHONE -> when (f.name) { "vault" -> acc.copy(vault = cur.vault); else -> error("unknown PHONE field ${f.name}") }
             Policy.CUSTOM -> when (f.name) {
-                "stable" -> acc.copy(stable = CollectionBook.forReplace(Companions.forReplace(cur.stable, online.stable, sameHero = sameHero)))
+                "stable" -> acc.copy(stable = CollectionBook.forReplace(Companions.forReplace(cur.stable, online.stable, sameHero = sameHero), online.claimed))
                 "identity" -> acc.copy(identity = kept)
                 "wardrobe" -> acc.copy(wardrobe = Wardrobe.forReplace(cur.wardrobe, online.wardrobe, sameHero = sameHero))
                 "cards" -> acc

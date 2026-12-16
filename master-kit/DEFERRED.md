@@ -1011,3 +1011,4 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Owned card-pack cards (P5-14b) still count in no collection (see "P6-08").
 - Review B-F4: unit tests for the remaining dating rules of `Collections.times` (core moments, boss wins, replays dated per record, companions' final form, cards with legacy, folded or not-yet-rolled-out books); all date conservatively.
 - Review A-F3.3: no unit test drives the store's `colOk` binding (safety copy tied to its save) directly; covered by the device section's failcopy/okcopy and by `CollectionBook.switchOn` tests.
+- ChatGPT F01 (P6-09 closeout): the companions' final-form path into a collection is covered by the same ward order as cards (settle runs after `Companions.round` and `Cards.round`), but has no dedicated same-round companion test yet; add one with the P6-05 world follow-ups.

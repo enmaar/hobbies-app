@@ -11,7 +11,9 @@ import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Snapshot
 import com.hobbies.tracker.data.Status
 import com.hobbies.tracker.museum.Collections
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +46,8 @@ class CollectionBookTest {
     /** Two small test sets: manga (milestones 1, 2) and a big game set (11 members, 500 gold). */
     private val catalog = """{"version":1,"sets":[
         {"slug":"t-manga","v":1,"name":"Test shelf","blurb":"x","rule":{"kind":"finish","type":"MANGA"},"milestones":[1,2],"monument":"TOWER"},
-        {"slug":"t-games","v":1,"name":"Big games","blurb":"x","rule":{"kind":"finish","type":"GAME"},"milestones":[1,11],"monument":"STATUE"}]}"""
+        {"slug":"t-games","v":1,"name":"Big games","blurb":"x","rule":{"kind":"finish","type":"GAME"},"milestones":[1,11],"monument":"STATUE"},
+        {"slug":"t-cards","v":1,"name":"Two cards","blurb":"x","rule":{"kind":"cards","set":"FF9"},"milestones":[1,2],"monument":"SHRINE"}]}"""
     private val sets = Collections.sets(Collections.parse(catalog))
 
     private fun manga(id: Long, finishedAt: Long?, status: Status = Status.FINISHED) =
@@ -57,6 +60,8 @@ class CollectionBookTest {
         val items = start.associateBy { it.id }.toMutableMap()
         var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 20 * day, seed = 4242L, gold = 500)
         val paid = mutableListOf<RpgEvent>()
+        /** The store's earlier ward steps (companions, cards) of the next round: they run after its pay, before collections. */
+        var ward: (RpgState) -> RpgState = { it }
         fun snap() = Snapshot(items.values.toList(), emptyList<LogEntry>(), true, 0, emptySet(), asOf = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate())
         /** As the store: the reward round, then the collection switch-on (its safety copy is the store's job) and the marks. */
         fun round(copied: Boolean = true): List<RpgEvent> {
@@ -66,9 +71,13 @@ class CollectionBookTest {
                 base = RewardRound.pay(base, ev, now, false) { _, _ -> null }.state.copy(lastLevel = h.level)
                 paid += ev
             }
+            base = ward(base)
             if (copied) base = CollectionBook.activate(base, now)
-            st = CollectionBook.round(base, items.values.toList(), sets, now)
-            return ev
+            // ChatGPT F01: as the store's ward, after the round's pay: collection milestones paid on the settled hero, then marks.
+            val (after, col) = CollectionBook.settleWith(base, items.values.toList(), sets, now)
+            st = after
+            paid += col
+            return ev + col
         }
         fun later(h: Long = hour) { now += h }
         fun col() = paid.filter { it.kind == CollectionBook.KIND }
@@ -201,14 +210,33 @@ class CollectionBookTest {
 
     @Test fun problem_refusesDamagedFields() {
         val ok = StableRewards(collectionsFrom = t0, colDone = listOf(CollDone("t-manga", t0, true)))
-        assertNull(CollectionBook.problem(ok))
-        assertNull(CollectionBook.problem(StableRewards()))
-        assertNotNull(CollectionBook.problem(StableRewards(collectionsFrom = -1)))
-        assertNotNull(CollectionBook.problem(StableRewards(colDone = listOf(CollDone("t-manga", t0, false)))))
-        assertNotNull(CollectionBook.problem(ok.copy(colDone = listOf(CollDone("Bad Slug", t0, true)))))
-        assertNotNull(CollectionBook.problem(ok.copy(colDone = listOf(CollDone("x".repeat(41), t0, true)))))
-        assertNotNull(CollectionBook.problem(ok.copy(colDone = ok.colDone + ok.colDone)))
-        assertNotNull(CollectionBook.problem(ok.copy(colDone = listOf(CollDone("t-manga", 0, true)))))
+        val claims = setOf("col:t-manga:done")
+        assertNull(CollectionBook.problem(ok, claims))
+        assertNull(CollectionBook.problem(StableRewards(), emptySet()))
+        assertNotNull(CollectionBook.problem(StableRewards(collectionsFrom = -1), emptySet()))
+        assertNotNull(CollectionBook.problem(StableRewards(colDone = listOf(CollDone("t-manga", t0, false))), emptySet()))
+        assertNotNull(CollectionBook.problem(ok.copy(colDone = listOf(CollDone("Bad Slug", t0, true))), setOf("col:Bad Slug:done")))
+        assertNotNull(CollectionBook.problem(ok.copy(colDone = listOf(CollDone("x".repeat(41), t0, true))), setOf("col:${"x".repeat(41)}:done")))
+        assertNotNull(CollectionBook.problem(ok.copy(colDone = ok.colDone + ok.colDone), claims))
+        assertNotNull(CollectionBook.problem(ok.copy(colDone = listOf(CollDone("t-manga", 0, true))), claims))
+    }
+
+    @Test fun chatgptF03_aMarkMustAgreeWithItsClaim_bothWays_andTheBackupRefusesOneThatDoesnt() {
+        val paid = StableRewards(collectionsFrom = t0, colDone = listOf(CollDone("t-manga", t0, true)))
+        assertNotNull("paid without its done claim", CollectionBook.problem(paid, emptySet()))
+        assertNotNull("paid with only a milestone claim", CollectionBook.problem(paid, setOf("col:t-manga:1")))
+        val before = StableRewards(collectionsFrom = t0, colDone = listOf(CollDone("t-manga", t0, false)))
+        assertNull(CollectionBook.problem(before, emptySet()))
+        assertNotNull("before records, yet its reward was claimed", CollectionBook.problem(before, setOf("col:t-manga:done")))
+        // In a backup: refused as a whole.
+        val hero = RpgState(heroClass = "MONK", stable = paid)
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), hero, PortableSettings(), true, "test", t0))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Problem)
+        val good = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), hero.copy(claimed = setOf("col:t-manga:done")), PortableSettings(), true, "test", t0))
+        assertTrue(BackupCheck.inspect(good, true) is Inspection.Ok)
+        // Online: a paid mark without its claim is not taken (the marks are rebuilt from the claims by the next round).
+        assertTrue(CollectionBook.forReplace(paid, emptySet()).colDone.isEmpty())
+        assertEquals(paid, CollectionBook.forReplace(paid, setOf("col:t-manga:done")))
     }
 
     @Test fun format29_holdsTheFieldsExactly_format28AppRefuses_olderFileWithFieldsRefused_emptyNotWritten() {
@@ -281,8 +309,10 @@ class CollectionBookTest {
         p.later(); p.round(); p.later(); p.round()
         assertEquals("nothing pays again", paidBefore, p.col().size)
         assertTrue(p.st.stable.collectionsFrom > t0)
+        // ChatGPT F03 (defined reconciliation): the marks are rebuilt from the claims: its done claim survived, so "paid".
         val mark = CollectionBook.done(p.st.stable, "t-manga")!!
-        assertFalse("marked again as before the new clock", mark.paid)
+        assertTrue("rebuilt as paid: its done claim survived", mark.paid)
+        assertNull(CollectionBook.problem(p.st))
         assertTrue("the earned title stays (its done claim is there)", p.hero().titles.any { it.id == "col:t-manga" })
     }
 
@@ -296,7 +326,7 @@ class CollectionBookTest {
         assertEquals(p.st.stable.colDone, good.stable.colDone)
         val damaged = p.st.copy(stable = p.st.stable.copy(colDone = p.st.stable.colDone + p.st.stable.colDone))
         val taken = TestReplace.pure(local, damaged)
-        assertNull(CollectionBook.problem(taken.stable))
+        assertNull(CollectionBook.problem(taken))
         assertEquals(0L, taken.stable.collectionsFrom)
         assertTrue(taken.stable.colDone.isEmpty())
         assertTrue("claims still one source", "col:t-manga:done" in taken.claimed)
@@ -313,6 +343,124 @@ class CollectionBookTest {
         p.st = CollectionBook.setOff(p.st, false); p.later(); p.round(); p.later(); p.round()
         assertTrue(p.st.stable.collectionsFrom > 0)
         assertTrue("the replaced member finished before the clock pays nothing", p.col().none { it.id.endsWith(":done") })
+    }
+
+    private val ff9 = Stickers.inSet(StickerSet.FF9).take(2).map { it.id }
+
+    /** A grant the store's cards step makes inside the round (one ledger entry; HeroBook books it as card records). */
+    private fun grant(x: RpgState, now: Long, ref: String, ids: List<String>): RpgState =
+        Cards.note(Ledger.record(x, x.copy(stickers = x.stickers + ids.associateWith { (x.stickers[it] ?: 0) + 1 }), ref, Ledger.MILESTONE_CARD, now), now)
+
+    /** A phone with the clock and the card book running (both after their checked copies). */
+    private fun cardPhone(): Phone {
+        val p = Phone()
+        p.round()
+        p.st = Cards.activate(p.st, p.now)
+        assertTrue(Cards.active(p.st.cards))
+        p.later()
+        return p
+    }
+
+    @Test fun chatgptF01_cardsGrantedInTheSameRound_payTheirMilestonesInThatRound_andTheMarkMatchesItsClaim() {
+        val p = cardPhone()
+        p.ward = { x -> grant(x, p.now, "ent:card:test:1:r1:1", ff9) }
+        val ev = p.round().filter { it.kind == CollectionBook.KIND }.map { it.id }
+        assertEquals("both milestones, in the round that brought the cards", setOf("col:t-cards:1", "col:t-cards:done"), ev.toSet())
+        val mark = CollectionBook.done(p.st.stable, "t-cards")!!
+        assertTrue(mark.paid)
+        assertTrue("col:t-cards:done" in p.st.claimed && "col:t-cards:1" in p.st.claimed)
+        assertNull(CollectionBook.problem(p.st))
+        assertEquals(150, p.st.ledger.entries.last { it.ref == "col:t-cards:done" }.d.gold)
+        assertTrue(Ledger.audit(p.st).ok)
+        assertTrue(Cards.invariant(p.st))
+        p.ward = { it }; p.later()
+        assertTrue("nothing again", p.round().none { it.kind == CollectionBook.KIND })
+    }
+
+    @Test fun chatgptF01_noMarkEverSaysPaidWithoutItsClaim_acrossManyRounds() {
+        val p = cardPhone()
+        p.ward = { x -> grant(x, p.now, "ent:card:test:1:r1:1", ff9.take(1)) }
+        p.round(); p.later()
+        p.ward = { x -> grant(x, p.now, "ent:card:test:2:r1:1", ff9.drop(1)) }
+        p.round(); p.ward = { it }
+        p.items[1] = manga(1, p.now); p.items[2] = manga(2, p.now); p.later(); p.round()
+        for (d in p.st.stable.colDone) assertEquals(d.slug, d.paid, CollectionBook.claimId(d.slug, CollectionBook.DONE) in p.st.claimed)
+        assertEquals(setOf("col:t-cards:1", "col:t-cards:done", "col:t-manga:1", "col:t-manga:done"), p.col().map { it.id }.toSet())
+    }
+
+    @Test fun chatgptF02_cardsAnOnlineReplacementBrings_countButNeverPay() {
+        val p = cardPhone()
+        // The online copy of this hero holds the two cards; the phone's own book has no record of them.
+        val remote = p.st.copy(stickers = p.st.stickers + ff9.associateWith { 1 })
+        val composed = TestReplace.pure(p.st, remote)
+        // What HeroBook.replaceFromCloud does next: the card note books the unexplained copies (as imports, now).
+        p.st = Cards.note(composed, p.now)
+        assertTrue(p.st.cards.acq.filter { it.card in ff9 }.all { it.src == "import" })
+        p.later()
+        assertTrue("imported cards pay no milestones", p.round().none { it.kind == CollectionBook.KIND })
+        assertEquals("they still count: the set is complete", 2, Collections.progress(sets, p.items.values.toList(), p.st).first { it.set.def.slug == "t-cards" }.have)
+        assertFalse(CollectionBook.done(p.st.stable, "t-cards")!!.paid)
+        assertTrue(p.hero().titles.none { it.id == "col:t-cards" })
+        // An earned copy AFTER the import does not re-date the card (the import is its earliest evidence).
+        p.ward = { x -> grant(x, p.now, "ent:card:test:3:r1:1", ff9) }
+        p.later(); assertTrue(p.round().none { it.kind == CollectionBook.KIND })
+    }
+
+    @Test fun chatgptF05_foldedGainsKeepTheirFirstDate_importAndUseFoldsDont() {
+        val p = cardPhone()
+        p.st = CollectionBook.setOff(p.st, true)
+        // Completed while collections are off.
+        p.ward = { x -> grant(x, p.now, "ent:card:test:1:r1:1", ff9) }
+        p.round(); p.ward = { it }
+        assertNull(CollectionBook.done(p.st.stable, "t-cards"))
+        val at = p.now
+        // The book folds those records (as it does past its size limit): per card and source, first date kept.
+        val c = p.st.cards
+        p.st = p.st.copy(cards = c.copy(acq = c.acq.filter { it.card !in ff9 }, folded = c.folded + ff9.map { CardFold(it, "milestone", 1, at, at) }))
+        assertEquals(listOf(at, at), Collections.times(sets, emptyList(), p.st).last())
+        // Collections back on: the crossings made meanwhile pay once, dated by the folds.
+        p.st = CollectionBook.setOff(p.st, false); p.later()
+        assertEquals(setOf("col:t-cards:1", "col:t-cards:done"), p.round().filter { it.kind == CollectionBook.KIND }.map { it.id }.toSet())
+        assertTrue(CollectionBook.done(p.st.stable, "t-cards")!!.paid)
+        p.later(); assertTrue(p.round().none { it.kind == CollectionBook.KIND })
+        // An import fold is no date; a use fold is ignored.
+        val imp = p.st.copy(cards = p.st.cards.copy(folded = ff9.map { CardFold(it, "import", 1, at, at) } + ff9.map { CardFold(it, "-craft", 1, at - day, at - day) }))
+        assertEquals(listOf(0L, 0L), Collections.times(sets, emptyList(), imp).last())
+    }
+
+    @Test fun chatgptF04_aPaidSetKeepsTitleAndMonument_afterARecoveryDroppedItsMarks_evenWhenNoLongerComplete() {
+        val p = Phone()
+        p.round(); p.later()
+        p.items[1] = manga(1, p.now); p.items[2] = manga(2, p.now); p.round()
+        // Online copy with damaged marks: the phone drops the fields, keeps the claims; and the set is no longer complete.
+        val damaged = p.st.copy(stable = p.st.stable.copy(colDone = p.st.stable.colDone + p.st.stable.colDone))
+        p.st = TestReplace.pure(RpgState(heroClass = "MONK", name = "Test"), damaged)
+        assertTrue(p.st.stable.colDone.isEmpty())
+        p.items.remove(2L); p.later(); p.round(); p.later(); p.round()
+        assertNull("no mark invented", CollectionBook.done(p.st.stable, "t-manga"))
+        assertTrue(CollectionBook.standing(p.st, "t-manga"))
+        assertTrue(CollectionBook.earned(p.st, "t-manga"))
+        assertTrue(p.hero().titles.any { it.id == "col:t-manga" })
+        val prog = Collections.progress(sets, p.items.values.toList(), p.st).first { it.set.def.slug == "t-manga" }
+        assertFalse(prog.complete)
+        assertTrue("its monument stands", com.hobbies.tracker.ui.screens.standing(prog, p.st))
+        assertFalse(CollectionBook.standing(p.st, "t-games"))
+    }
+
+    @Test fun chatgptF06_anOlderFileWithAnyCollectionKey_evenADefaultValue_isRefused() {
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), RpgState(heroClass = "MONK"), PortableSettings(), true, "test", t0))
+        val data = (BackupCheck.inspect(text, true) as Inspection.Ok).data
+        for ((k, v) in listOf("collectionsFrom" to JsonPrimitive(0), "colDone" to JsonArray(emptyList()), "collectionsOff" to JsonPrimitive(false))) {
+            val rpg = data.rpg as JsonObject
+            val stable = JsonObject((rpg["stable"] as JsonObject) + (k to v))
+            val withKey = JsonObject(rpg + ("stable" to stable))
+            val old = BackupFormat.encode(BackupFormat.seal(data.copy(version = 28, rpg = withKey, checksum = null)))
+            assertTrue("$k in a format 28 file", BackupCheck.inspect(old, true) is Inspection.Problem)
+            val now29 = BackupFormat.encode(BackupFormat.seal(data.copy(rpg = withKey, checksum = null)))
+            assertTrue("$k in a format 29 file is fine", BackupCheck.inspect(now29, true) is Inspection.Ok)
+        }
+        val plain28 = BackupFormat.encode(BackupFormat.seal(data.copy(version = 28, checksum = null)))
+        assertTrue(BackupCheck.inspect(plain28, true) is Inspection.Ok)
     }
 
     @Test fun theShippedCatalogStillParses_andEveryClaimIdIsAValidId() {

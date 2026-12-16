@@ -119,7 +119,7 @@ object P609Hooks {
         line("TEST_GOLD_WANT", need?.let { Math.round(CollectionBook.gold(it) * (1 + 0.15 * st.perk(com.hobbies.tracker.rpg.Perk.TREASURE))).toInt() } ?: -1)
         line("TEST_TITLE", runCatching { com.hobbies.tracker.rpg.Rpg.hero(repo.snapshotNow(), st, emptySet(), true).titles.any { it.id == "col:$SLUG" } }.getOrDefault(false))
         line("MARKS", sr.colDone.size)
-        line("PROBLEM", CollectionBook.problem(sr) ?: "none")
+        line("PROBLEM", CollectionBook.problem(st) ?: "none")
         line("AUDIT", Ledger.audit(st).ok)
         line("FORMAT", BackupFormat.CURRENT)
         line("SHIPPED", Collections.shipped.count { it.def.slug != SLUG })

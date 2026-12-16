@@ -351,12 +351,13 @@ class RpgStore(private val context: Context) {
             // now, or waiting in the car / at night), in this same save. HeroBook books every sticker change as a card record.
             fun ward2(x0: RpgState): RpgState = Cards.round(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
                 startOk = cardOk && markGuard.still(cardSave!!))
-            // P6-09: collection rewards switch on (with this save's copy) and completed sets get their marks, in this same
-            // save (after the cards, so a card this round granted counts for its set's mark).
+            // P6-09: collection rewards switch on (with this save's copy); then (ChatGPT F01) the milestones are paid and the
+            // completed sets get their marks on the SETTLED hero, after the companions and cards, so a card or final form
+            // this round brought counts, and a mark says "paid" only with its claim. All in this same save.
             fun ward(x0: RpgState): RpgState {
                 val sets = com.hobbies.tracker.museum.Collections.shipped
                 val x = CollectionBook.switchOn(ward2(x0), now, if (colOk) colSave else null, markGuard)
-                return CollectionBook.round(x, snap.items, sets, now)
+                return CollectionBook.settle(x, snap.items, sets, now, firstTime)
             }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->

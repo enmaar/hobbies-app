@@ -155,8 +155,8 @@ object Collections {
      * (counts as "before records": it never makes a milestone pay). Milestone m of a set was crossed at `times[m - 1]`.
      * The same members as [progress], always: a finish is its title's first known finish (the earliest of the title's
      * own finish time and its kept run records), a moment its earliest finished title, a boss win its win time, a replay
-     * its record's finish, a companion its first final-form evolution, a card its first recorded copy (legacy or folded
-     * copies: 0).
+     * its record's finish, a companion its first final-form evolution, a card its earliest record or fold (0 when that is an
+     * import, an Undo's spare or a legacy count: ChatGPT F02/F05).
      */
     fun times(sets: List<Set>, items: List<Item>, hero: RpgState?): List<List<Long>> {
         val recs = hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty().filter { !it.withdrawn }.groupBy { it.itemId }
@@ -177,9 +177,15 @@ object Collections {
             .map { c -> c.evos.filter { it.form == c.forms - 1 }.minOfOrNull { it.at }?.takeIf { e -> e > 0 && c.evos.none { it.form == c.forms - 1 && it.base } } ?: 0L }
         val owned = hero?.stickers.orEmpty().filterValues { it > 0 }.keys
         val book = hero?.cards
+        // ChatGPT F02 / F05: a card is dated by its EARLIEST evidence. Copies that were not earned here (an `import` or
+        // reconcile after a replacement or restore, an Undo giving spares back, legacy counts) are "unknown, before
+        // records": when one of them is the earliest evidence, the card is 0. Folded gains keep their first date.
         fun cardAt(id: String): Long {
-            if (book == null || book.from <= 0 || (book.legacy[id] ?: 0) > 0 || book.folded.any { it.card == id && it.n > 0 }) return 0L
-            return book.acq.filter { it.card == id }.minOfOrNull { it.at }?.coerceAtLeast(0) ?: 0L
+            if (book == null || book.from <= 0 || (book.legacy[id] ?: 0) > 0) return 0L
+            val ev = book.acq.filter { it.card == id }.map { it.src to it.at } +
+                book.folded.filter { it.card == id && it.n > 0 && !it.src.startsWith("-") }.map { it.src to it.first }
+            val first = ev.minByOrNull { it.second } ?: return 0L
+            return if (first.first in UNKNOWN_CARD_SOURCES || first.second <= 0) 0L else first.second
         }
         return sets.map { s ->
             val r = s.def.rule
@@ -198,6 +204,9 @@ object Collections {
             t.sorted()
         }
     }
+
+    /** Card sources that are not an earning here (their time is when they were booked, not earned): never a date. */
+    val UNKNOWN_CARD_SOURCES = setOf("import", "undo", "legacy")
 
     /**
      * P6-09: the catalog the phone ships, parsed once at start-up ([com.hobbies.tracker.HobbiesApp]); empty until then and

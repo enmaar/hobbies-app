@@ -597,10 +597,12 @@ object BackupCheck {
         }
         if (hero != null && !hero.cards.empty && data.version < 24) return Inspection.Problem("The cards in this backup are damaged: cards in a format ${data.version} file.")
         // P6-08+09 save part (D430): the collection marks must be valid, and only a format-29 (or newer) file can carry them.
-        hero?.let { com.hobbies.tracker.rpg.CollectionBook.problem(it.stable) }?.let {
+        hero?.let { com.hobbies.tracker.rpg.CollectionBook.problem(it) }?.let {
             return Inspection.Problem("The collections in this backup are damaged: $it.")
         }
-        if (hero != null && com.hobbies.tracker.rpg.CollectionBook.present(hero.stable) && data.version < 29)
+        // ChatGPT F06: by the saved keys, not their values (a format 1-28 file never wrote any of them, not even a default).
+        val stableKeys = ((data.rpg as? kotlinx.serialization.json.JsonObject)?.get("stable") as? kotlinx.serialization.json.JsonObject)?.keys.orEmpty()
+        if (hero != null && data.version < 29 && (com.hobbies.tracker.rpg.CollectionBook.present(hero.stable) || stableKeys.any { it in com.hobbies.tracker.rpg.CollectionBook.FIELDS }))
             return Inspection.Problem("The collections in this backup are damaged: collection marks in a format ${data.version} file.")
         // D385: a look key appears only in format 25+; a malformed key is refused (never "fixed" into a new name).
         if (hero != null && hero.wardrobe.key.isNotEmpty() && (data.version < 25 || !com.hobbies.tracker.rpg.Wardrobe.KEY.matches(hero.wardrobe.key)))

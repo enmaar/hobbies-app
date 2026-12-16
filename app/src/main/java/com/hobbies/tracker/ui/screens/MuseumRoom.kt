@@ -65,8 +65,11 @@ internal fun MuseumRoom(items: List<Item>, hero: RpgState?, sets: List<Collectio
 private fun MonumentPlaza(sets: List<Collections.Progress>, hero: RpgState?, t: () -> Float) =
     MonumentScene(sets.map { MonumentPlot(it.set.monument, it.tier, standing(it, hero)) }, t)
 
-/** D443: the saved mark keeps a monument standing (an Undo or a bigger set never takes it away). */
+/**
+ * D443: the saved mark keeps a monument standing (an Undo or a bigger set never takes it away); ChatGPT F04: so does a
+ * surviving `done` claim after a recovery dropped the marks.
+ */
 internal fun standing(p: Collections.Progress, hero: RpgState?): Boolean =
-    (hero != null && com.hobbies.tracker.rpg.CollectionBook.done(hero.stable, p.set.def.slug) != null) ||
+    (hero != null && com.hobbies.tracker.rpg.CollectionBook.standing(hero, p.set.def.slug)) ||
         // D579 (review A-F4): while collections are off, only marked sets stand (progress is hidden).
         (p.complete && hero?.stable?.collectionsOff != true)

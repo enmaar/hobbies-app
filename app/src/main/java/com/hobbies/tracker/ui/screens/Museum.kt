@@ -599,14 +599,20 @@ private fun LazyListScope.collectionItems(sets: List<Collections.Progress>, hero
             com.hobbies.tracker.ui.components.SwitchRow("Collections", "Track sets and earn their rewards", checked = !off) { onOff(!it) }
         }
     }
-    val shown = if (off) sets.filter { p -> sr?.let { CollectionBook.done(it, p.set.def.slug) } != null } else sets
+    // ChatGPT F04: a paid completion stands by its mark or its surviving claim.
+    val shown = if (off) sets.filter { p -> hero != null && CollectionBook.standing(hero, p.set.def.slug) } else sets
     if (shown.isEmpty()) item(key = "snone") { Note(if (off) "No finished collections yet." else "No collections yet.", Modifier.padding(16.dp)) }
-    items(shown, key = { "set:" + it.set.def.slug }) { p -> CollectionRow(p, sr?.let { CollectionBook.done(it, p.set.def.slug) }, hidden = off) }
+    items(shown, key = { "set:" + it.set.def.slug }) { p ->
+        val slug = p.set.def.slug
+        val status = if (hero == null || !CollectionBook.standing(hero, slug)) null else CollectionBook.earned(hero, slug)
+        CollectionRow(p, status, hidden = off)
+    }
 }
 
 @Composable
-private fun CollectionRow(p: Collections.Progress, mark: com.hobbies.tracker.rpg.CollDone?, hidden: Boolean) {
-    val done = mark != null || p.complete
+private fun CollectionRow(p: Collections.Progress, earned: Boolean?, hidden: Boolean) {
+    // [earned]: null = no saved completion; true = its reward was paid; false = completed before records.
+    val done = earned != null || p.complete
     HCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -629,7 +635,7 @@ private fun CollectionRow(p: Collections.Progress, mark: com.hobbies.tracker.rpg
                     append(" · ")
                 }
                 append("monument: ").append(p.set.monument.label)
-                if (mark != null) append(if (mark.paid) " · reward earned" else " · before records")
+                if (earned != null) append(if (earned) " · reward earned" else " · before records")
             },
             color = C.Faint, fontSize = 11.sp,
         )
