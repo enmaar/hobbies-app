@@ -90,17 +90,27 @@ fi
 # here (newest tag) and broke the core-set update step (the number gates below assume one app line). A candidate
 # must contain the P4-11 commit that added the picture library and its hooks: GitHub's compare says "ahead" or
 # "identical" for that. "behind"/"diverged" = lab line, skipped. If the API can't answer, keep the old behaviour.
+# [smoke-from:…] skips this filter on purpose: it must name a build of the app's own line.
 P411_COMMIT=33aabfe51fc277cd5f14fd51b67ce91563957e20
+prev_lab_skipped=0
 if [ -z "$prev_tag" ]; then
-  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
+  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
   while read -r cand_tag cand_sha; do
-    [ -z "$cand_tag" ] && continue
-    cand_rel=$(gh api "repos/$GITHUB_REPOSITORY/compare/$P411_COMMIT...$cand_sha?per_page=1" --jq .status 2>/dev/null < /dev/null)
-    case "$cand_rel" in
-      behind|diverged) echo "Update test skips $cand_tag: built from a lab branch (an older app line, D540)" ;;
-      *) prev_tag=$cand_tag; break ;;
-    esac
+    printf '%s' "$cand_tag" | grep -Eq '^hobbies-test-[0-9]+$' || continue
+    if cand_rel=$(gh api "repos/$GITHUB_REPOSITORY/compare/$P411_COMMIT...$cand_sha?per_page=1" --jq .status 2>/dev/null < /dev/null); then
+      case "$cand_rel" in
+        ahead|identical) prev_tag=$cand_tag; break ;;
+        *) echo "Update test skips $cand_tag: built from a lab branch (an older app line, D540)"; prev_lab_skipped=$((prev_lab_skipped + 1)) ;;
+      esac
+    else
+      echo "Update test: could not check $cand_tag against P4-11 (GitHub API); using it as before (D540)"
+      prev_tag=$cand_tag; break
+    fi
   done <<< "$prev_cands"
+  if [ -z "$prev_tag" ] && [ "$prev_lab_skipped" -gt 0 ]; then
+    echo "FAILED: update test: all $prev_lab_skipped recent Hobbies Test releases are lab builds, none to update from (D540)"
+    crashes=$((crashes + 1))
+  fi
 fi
 if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir smoke/prev 2>/dev/null; then
   echo "Update test: from $prev_tag to this build"
