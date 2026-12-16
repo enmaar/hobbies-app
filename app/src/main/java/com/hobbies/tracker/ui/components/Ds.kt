@@ -309,7 +309,7 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Mo
  * the keyboard kept clear. Back (arrow or the phone's back gesture) returns to the Settings overview.
  */
 @Composable
-fun PageScaffold(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+fun PageScaffold(title: String, onBack: () -> Unit, state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(), content: LazyListScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = Space.xxs, end = Space.m, top = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
@@ -318,6 +318,7 @@ fun PageScaffold(title: String, onBack: () -> Unit, content: LazyListScope.() ->
         }
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = state,
             contentPadding = PaddingValues(start = Space.screen, end = Space.screen, top = Space.s, bottom = Space.xl),
             verticalArrangement = Arrangement.spacedBy(Space.cards),
             content = content,

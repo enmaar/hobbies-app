@@ -85,7 +85,7 @@ class P415SyncNonInterferenceTest {
                 val n = engineBox.beginSetup()
                 assertTrue(engineBox.finishSetup(n, mapOf(0 to n.groups[0], 5 to n.groups[5])).ok)
                 val s = PrayerHabit.Settings(on = true).withSetup(PrayerHabit.Setup(lat = 51.5, lng = -0.1), LocalDate.of(2027, 1, 15))
-                assertTrue(store.saveSettings(PrayerHabit.ID, Json { encodeDefaults = true }.encodeToString(PrayerHabit.Settings.serializer(), s), null).ok)
+                assertTrue(store.saveSettings(PrayerHabit.ID, json.encodeToString(PrayerHabit.Settings.serializer(), s), null).ok)
             }
             val user = UUID.randomUUID().toString().also { DbRemote.addUser(dbUrl, it) }
             val db = DbRemote(dbUrl, user)
