@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
                 } catch (e: com.hobbies.tracker.cloud.CloudError) {
                     e.message ?: com.hobbies.tracker.cloud.LoginLink.GENERIC
                 } catch (e: Exception) {
-                    com.hobbies.tracker.system.CrashLog.error(app, "signin-link", e)
+                    com.hobbies.tracker.system.CrashLog.error(app, "signin-link", com.hobbies.tracker.cloud.LoginLink.forLog(e))
                     com.hobbies.tracker.cloud.LoginLink.GENERIC
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {

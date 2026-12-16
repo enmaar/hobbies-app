@@ -41,3 +41,13 @@ None now (Hobbies Test has no online profile). Real-app check is in RELEASE_GATE
 
 ## Corrective round (rule 19)
 Both reviewers re-checked every fix on the final code: **9.3 / 9.3, accept**, no blocker. Small follow-ups applied without another round: the store-write check is a tested pure helper (`LoginLink.mayStore`), each single error key is tested, the emulator section requires a positive "Starting: Intent", the link handler holds no screen reference and logs unexpected errors through `CrashLog`, one store snapshot per check, neutral test addresses, D340 table cells. Info only: a session the server issues for a refused other-account link is dropped on the phone, not revoked on the server (it belongs to that other account and touches nothing here).
+
+## ChatGPT review: 8.6, closeout F01–F05 (2026-12-16)
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| F01 | Exchange and final write tied only to the email | "Send link" saves a random request id (`pending_id`); `take` and the in-write check (`mayStore`) require the very same request, so a cancel + new request for the same email before saving wins (`REPLACED`) | `aNewOrCancelledRequestDuringTheExchangeWins`, `theStoreWriteChecksTheSameRequestOnceMore`, `aRequestWithoutIdCountsAsTooOld` |
+| F02 | Server answer not checked whole on the link path | `LoginLink.session`: non-blank access and refresh tokens (text), server user id (text), expiry a whole number 1 s – 7 days; otherwise refused, nothing saved. The link path saves only through `storeLink` | `anIncompleteOrOddServerAnswerIsRefused` (16 malformed 2xx answers), `serverFailureSavesNothing` |
+| F03 | SIGNIN could pass falsely | Store state ABSENT / CLEAN / SESSION / READFAIL told apart (READFAIL fails); Hobbies Test logs a fixed refusal code, and the run requires one new `refused NOT_REQUESTED` after the link (proves the handler ran and refused at the first step) | emulator run on the head |
+| F04 | Error log could carry server wording | An unexpected link error is logged only by its kind (`LoginLink.forLog`: no message, no cause); the log text also passes `Redact` | `unexpectedErrorsReachTheLogWithoutTheirWording` |
+| F05 | Loose link parameters | A part without '=', an empty or encoded-duplicate name, a bad escape or two refresh tokens make the whole link `MALFORMED` (after the request check, before any server call) | `damagedOrAmbiguousLinksAreRefusedWhole`, `damagedLinksNeverReachTheServer` |
+Also: RELEASE_GATE gains wrong-account, cancelled-request and Send again checks. The 6-digit code path is unchanged (it saves through `store`, which also clears the request id). The "Send again" crash stays deferred. Unit tests: 1,701 green locally (`LoginLinkTest` 21).
