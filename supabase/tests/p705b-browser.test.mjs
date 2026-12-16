@@ -4,7 +4,7 @@
 // stand-in that passes each call to that database; every other network request is refused, so nothing can reach the
 // live profile. Covers the changed failure paths as the person sees them: what the screen and the message show.
 //   PGHOST/PGPORT/PGUSER (default localhost:5432 postgres) - a throwaway server.
-//   node supabase/tests/p705b-browser.test.mjs   (needs the `playwright` package and a Chromium; run by hand, see the P7-05b report)
+//   node supabase/tests/p705b-browser.test.mjs   (needs the `playwright` package and a Chromium; CI: build.yml installs both)
 import pg from "pg";
 import http from "node:http";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -204,11 +204,14 @@ await check("browser F04: the profile replaced from the phone while the editor i
   // A restore on the phone: a new save history, and the old title is not in the restored profile.
   await su("delete from public.records where user_id = $1", [u]);
   await su("update public.sync_heads set epoch = $2 where user_id = $1", [u, `epoch-${randomUUID()}`]);
-  await writeAs(u, { p_writes: [{ kind: "item", id: String(Y), mode: "create", data: title(Y, { title: "Restored title" }) }], p_epoch: await headEpoch(u) });
+  // (Another moment than X's, so an old copy wrongly put back would be visible as QUICK's pick.)
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(Y), mode: "create", data: title(Y, { title: "Restored title", type: "GAME", moment: "DECK" }) }], p_epoch: await headEpoch(u) });
   await page.fill('dialog [data-f="chapter"]', "40");
   await page.click("#e-save");
-  await waitToast(page, /replaced from your phone/);
+  await waitToast(page, /Couldn't save; nothing was changed/); // the editor's final message (after the reload)
+  ok((await page.evaluate(() => window.__toasts)).some((t) => /replaced from your phone/.test(t)), "the replacement was said");
   await page.waitForSelector(`[data-plus="${Y}"]`);
+  await sleep(300);
   eq([await shown(page, "Old profile title"), await shown(page, "Restored title"), await rowOf(u, "item", X)], [false, true, undefined]);
   eq(errors, []); await ctx.close();
 });

@@ -205,7 +205,7 @@ async function undoPlus() {
   if (lastPlus === n) lastPlus = null;
   if (res.status === "applied" || res.status === "duplicate") { lastPlusAt.delete(n.key); render(); toast(`↩ Undone: ${n.title}`); return; }
   render();
-  toast(res.status === "refused" ? (res.reason === "STALE" ? `${n.title} changed since that +1, so it stays.` : res.reason === "UNSURE" ? "That +1 can only be undone on your phone." : "That +1 was already undone.")
+  toast(res.status === "refused" ? (res.reason === "STALE" ? `${n.title} changed since that +1, so it stays.` : res.reason === "UNSURE" ? "Couldn't check that +1 safely here, so nothing was undone. Correct it in Edit instead." : "That +1 was already undone.")
     : res.status === "logchanged" ? "That +1 was already undone or changed on another device, so nothing was changed."
     : res.status === "deleted" ? `${n.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't undo; nothing was changed."));
 }

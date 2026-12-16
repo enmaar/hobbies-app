@@ -159,7 +159,8 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   // sent when this page took a newer history over), and a try after a full read again only goes on when that read was
   // complete and is still the same profile. make() is called on each try, so places and pick are planned on that read.
   async function createTitle(make, { epoch = p.epoch, still = () => true } = {}) {
-    let reread = p.queueStale;
+    // Review A L1: a profile that was not read in full (or a queue known to be stale) is read again before the first try.
+    let reread = p.queueStale || !p.complete;
     const res = await withFreshIds(async () => {
       // P7-05b (T12): after a witness clash the queue is read again first, so the new front is planned on what is online.
       if (reread) {

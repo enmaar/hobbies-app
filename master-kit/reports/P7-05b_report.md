@@ -32,9 +32,9 @@ An old row without its own `id` field is never written back as a witness (it wou
 
 ## Evidence (final code)
 - Shared cases `test-fixtures/p7-05b/cases.json` (made by `generate.mjs` from `web/opsb.js`, synthetic titles).
-  **Checked by the phone's REAL code (`P705bFixtureTest`): 36 cases** = Undo (9), correction (4), own length (7), Clear
-  mine (3), length shapes (13), plus **13 correction-number cases** added in the closeout (F05; `progressShapeIsSafe`).
-  **Web-only: 4 top-place cases** (the phone has no top insert of this kind; checked by `web-parity-check.mjs` and on
+  **Checked by the phone's REAL code (`P705bFixtureTest`): 49 cases** = the original **36** (Undo 9, correction 4, own
+  length 7, Clear mine 3, length shapes 13) + **13 correction-number cases** added in the closeout (F05;
+  `progressShapeIsSafe`). **Web-only: 4 top-place cases** (53 in all) (the phone has no top insert of this kind; checked by `web-parity-check.mjs` and on
   the database). Phone code used: `ProgressRules.undo`, `ProgressFields.applyTo` as `OpReplay` SET,
   `LengthEstimate.manual`/`clearManual`, `CloudRows.itemOf`: **5/5 tests green** locally (`./gradlew testDebugUnitTest
   --tests P705bFixtureTest`, after the closeout). The web runs all cases in `scripts/web-parity-check.mjs`: 1,593 checks
@@ -93,7 +93,10 @@ Only F01-F05 fixed; existing behaviour and sync protections kept; no server chan
 - **Remaining serialization limits (documented, DEFERRED "P7-05b closeout"):** only a *top* add has a witness; two adds
   at the *end* of Up next at the same time can still share a place (D60: shown in a stable order by `addedAt`, nothing
   lost). The phone and the Claude connector write no witness, so their top adds can still meet a web top add in the same
-  place. An old front row the page can't write back unchanged is never a witness (no protection for that add). The full
+  place. An old front row the page can't write back unchanged is never a witness (no protection for that add). The
+  stale-queue signal is missed when the witness row was also really edited before this page reads it again (then the
+  add may still share a place until the new title's own live row arrives; D60 order, nothing lost). A live row whose read
+  never answers holds the later live rows until a reload. The full
   fix is server-side queue serialization (the database picking the front place for a top add under its existing
   per-profile lock, the same `min - 1` rule as its demotion step, so D60 stays): carried forward, needs owner approval
   (server change, rule 8).
@@ -103,7 +106,9 @@ Only F01-F05 fixed; existing behaviour and sync protections kept; no server chan
     right (session deleted in the same request; live order; pick changed or removed during a retry).
   - Real browser `p705b-browser.test.mjs` (new; the real page in Chromium, only the Supabase library replaced by a
     stand-in that passes calls to the isolated database, every other request refused): **8/8 failed on the old code,
-    8/8 pass** on the new code: Undo with an unreadable session, session deleted just before the Undo request, editor
+    8/8 pass** on the new code (after verification fix M1: the profile-replacement case first passed on the old code
+    and raced a short-lived message; it now waits for the final message, checks the message history and puts the
+    restored title in another moment, and was re-recorded failing first; 3 runs in a row green): Undo with an unreadable session, session deleted just before the Undo request, editor
     save after a deletion and after a profile replacement (screen and message), Clear mine after another device cleared,
     top add after an incomplete read, profile replaced between a clash and the retry, witness arriving live first. It
     found one real bug in the first closeout draft (a Supabase query has no `.catch`), fixed before review. Added to
@@ -111,6 +116,16 @@ Only F01-F05 fixed; existing behaviour and sync protections kept; no server chan
   - Unchanged and green: `p705a3-closeout-db` 24/24, `sync-db` 56/56, `p406-ids-db` 17/17, `p406-closeout-db` 16/16,
     `connector-db` (199 calls), parity 1,593 + connector 16, syncwrite 96, ids 300, eligibility 172, day rules, phone
     fixtures 5/5.
+
+## Closeout verification (D110, same two fresh-context reviewers, high effort)
+**A 9.1** (accept with a short fix list), **B 8.6** (one bounded correction). Both confirmed F01-F05 fixed on the final
+code and the F03 claim (atomic session check inside the existing `hobbies_write` contract, no server change). Taken: M1
+(both: the profile-replacement browser test did not discriminate and was flaky; fixed and re-recorded), A L1 (an add
+after an incomplete earlier read now reads everything first: `!p.complete`), A L3 (the UNSURE Undo message no longer
+points to the phone, whose Undo only covers its own +1), report wording (49 / 4 / 53), browser test header, D469 row
+order. Deferred (DEFERRED "P7-05b closeout"): B L1 plain number fields (totals) not range-checked (pre-existing), B L2
+a stale Clear mine still removes a NEWER own length typed elsewhere, B L3 a never-answering live read holds later live
+rows, B L4 the stale-queue signal gap (documented above).
 
 ## Owner
 - ChatGPT review (sync): pack in the project files `p7-05b/`.
