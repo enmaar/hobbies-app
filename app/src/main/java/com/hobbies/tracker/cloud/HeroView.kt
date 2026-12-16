@@ -49,7 +49,7 @@ object HeroView {
      * [heroGen] and save history [epoch]. Pure: the same row, generation and history always give the same view.
      * [heroRev] (ChatGPT closeout F03): the online `rev` of the hero row it describes, for a view sent alone (built from
      * that row as read online); null when sent in one call with the hero, where it describes the hero row written just
-     * before it (`view.rev == hero.rev + 1`).
+     * in the same transaction (`view.rev > hero.rev`).
      */
     fun build(hero: JsonObject, heroGen: Int, epoch: String?, heroRev: Long? = null): JsonObject {
         val summary = hero["summary"] as? JsonObject

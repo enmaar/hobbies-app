@@ -236,12 +236,14 @@ class P704aSyncDbTest {
         assertEquals(Outcome.Needs("recovery"), b.sync())
         val p = b.engine.preview { null }
         // Phone A earns more and sends it after B read the profile, before B claims (the generation is unchanged).
-        b.remote.duringClaim = { a.gold(150); assertEquals(Outcome.Done, a.sync()) }
+        // It also sends a new session (sent before its hero): B must still receive it (internal re-check B1).
+        b.remote.duringClaim = { a.local.store.logs[2] = log(2, 1); a.gold(150); assertEquals(Outcome.Done, a.sync()) }
         val r = b.engine.recoverOnline(user, p)
         assertTrue(r.toString(), r is SyncEngine.Choice.Done)
         assertEquals("B holds the newer hero", 150, b.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
         assertEquals(Outcome.Done, b.sync())
         assertEquals("never rolled back online", 150, gold(b.hero()))
+        assertNotNull("the old writer's session sent during the race is on B", a.db.row("log", "2")); assertNotNull(b.local.store.logs[2])
         assertEquals("phoneB", b.head()["heroWriter"]!!.jsonPrimitive.content)
         // A learns it lost the hero and shows B's (the same 150).
         assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroElsewhere)
@@ -262,6 +264,13 @@ class P704aSyncDbTest {
         b.gold(5); assertEquals(Outcome.Done, b.sync())
         assertEquals("never written over", rev, b.hero()!!.rev)
         assertEquals("2", b.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+        // Once that hero reads (an update that knows its format), B takes A's 170, never sends its held-back copy over it.
+        setOnline(user, HeroSections.FORMAT_KEY, "1")
+        assertEquals(Outcome.Done, b.sync())
+        assertFalse(b.engine.state.heroNewer); assertFalse(b.local.heroRO)
+        assertEquals(170, b.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
+        assertEquals(Outcome.Done, b.sync())
+        assertEquals(170, gold(b.hero()))
     }
 
     @Test fun f02_firstRunAfterTheUpdate_cursorAlreadyPastANewerHero_itIsFoundBeforeAnythingIsSent() = runBlocking {
@@ -378,14 +387,18 @@ class P704aSyncDbTest {
         assertTrue(r is SyncEngine.Choice.Failed && r.message == SyncEngine.NEWER_REFUSED)
         // Malformed is newer too.
         setOnline(user, HeroSections.FORMAT_KEY, "\"x\""); assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroNewer)
-        // The online hero back at a known format (an app update that knows it would read it the same way): cleared,
-        // and this phone sends its hero again.
+        // The online hero back at a known format (an app update that knows it would read it the same way): cleared. The
+        // online hero it was blocked on is newer than the copy held back here, so it is taken (closeout M2), never
+        // overwritten; the next change here is sent on top of it.
         setOnline(user, HeroSections.FORMAT_KEY, "1")
         assertEquals(Outcome.Done, a.sync())
         assertFalse(a.engine.state.heroNewer)
         assertFalse("rpg:hero" in a.engine.state.unreadable)
-        assertEquals(Outcome.Done, a.sync())
+        assertEquals("Newer", a.local.hero!!["name"]!!.jsonPrimitive.content)
+        assertEquals("not overwritten", "Newer", a.hero()!!.data.jsonObject["name"]!!.jsonPrimitive.content)
+        a.gold(1001); assertEquals(Outcome.Done, a.sync())
         assertEquals(1001, a.hero()!!.data.jsonObject["gold"]!!.jsonPrimitive.content.toInt())
+        assertEquals("Newer", a.hero()!!.data.jsonObject["name"]!!.jsonPrimitive.content)
     }
 
     @Test fun ac3_pullWhileAnotherPhoneWrites_andHeroLost_aNewerHeroIsShownNeverReplaced() = runBlocking {

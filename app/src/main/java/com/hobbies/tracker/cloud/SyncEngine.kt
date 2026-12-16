@@ -465,10 +465,16 @@ class SyncEngine(
                     newer = true
                     continue
                 }
+                val wasNewer = newer
                 newer = false
-                if (state.heroElsewhere) {
+                if (wasNewer && !state.heroElsewhere) {
+                    // Internal re-check (closeout M2): the hero this phone was blocked on (a newer app's, or the old writer's
+                    // sent during a handover) is readable now: it is newer than this phone's copy, so it is taken, never
+                    // overwritten by the copy held back while it was blocked.
+                    if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true; notes += "Your hero online can be read by this version now and was brought to this phone." } else bad += r.key
+                } else if (state.heroElsewhere) {
                     if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true } else bad += r.key
-                } else if (local.heroHasClass() && r.updatedBy != "phone") {
+                } else if (local.heroHasClass() && r.updatedBy != "phone" && r.rev != s.revs[r.key]) {
                     notes += "A hero change from ${r.updatedBy ?: "elsewhere"} was ignored: this phone keeps your hero."
                 }
             }
@@ -1293,7 +1299,9 @@ class SyncEngine(
             // Closeout (correction 3): adopt() sets aside the same rows again, plus valid sessions whose title is set aside.
             // P4-14b re-review F03-R: the recovered hero is not taken as this phone's sent hero: a change made during the
             // recovery stays waiting, and the next sync sends the hero once (unchanged content is a harmless rewrite).
-            val asideAll = adopt(adopted, maxOf(all.maxOfOrNull { it.rev } ?: 0, adopted.maxOfOrNull { it.rev } ?: 0), p.epoch, heroElsewhere = elsewhere, heroFp = null, newerHero = gated || newerAfter)
+            // Internal re-check (closeout B1): the cursor stays at the last change of the full read; the old writer's other
+            // rows sent during the race (sessions before its hero) come with the next pull. Only the hero's rev is the newer one.
+            val asideAll = adopt(adopted, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere, heroFp = null, newerHero = gated || newerAfter)
             local.setHeroReadOnly(elsewhere || newerAfter)
             local.changedFromRemote()
             val asideNote = if (asideAll == 0) "" else " $asideAll old online row(s) with an unusual number (or a session without a title) were left online untouched and not brought over."
