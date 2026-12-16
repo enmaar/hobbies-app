@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -921,7 +922,8 @@ class RpgStore(private val context: Context) {
     /** The saved state plus a short summary that the web version and Claude can read. */
     suspend fun cloudJson(st: RpgState = _state.value): JsonElement {
         // P4-07 (D141): the ledger is phone only; the online hero row never carries it.
-        val base = json.encodeToJsonElement(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList())) as JsonObject
+        // P7-04a (D530): what goes online is decided by the section contract; the envelope carries the hero's format.
+        val base = JsonObject((json.encodeToJsonElement(RpgState.serializer(), HeroSections.forCloud(st)) as JsonObject) + (HeroSections.FORMAT_KEY to JsonPrimitive(HeroSections.HERO_FORMAT)))
         if (st.cls == null) return base
         val h = hero(st)
         return JsonObject(base + ("summary" to buildJsonObject {
@@ -946,17 +948,6 @@ class RpgStore(private val context: Context) {
         }))
     }
 
-    /** A change made online (web version, Claude). The summary is ignored; the saved fields replace what's here. */
-    suspend fun applyRemote(e: JsonElement) {
-        val o = e as? JsonObject ?: return
-        val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return
-        // An old backup or an older device may still hold removed stickers: clean them up the same way.
-        val remote = runCatching { StickerMigration.migrate(decoded).state }.getOrDefault(decoded)
-        // Phone-only bookkeeping (surprises, the B03a stable reward data) stays as it is here; see RewardRound.mergeRemote.
-        update { local -> RewardRound.mergeRemote(local, remote) }
-        WidgetUpdater.update(context)
-    }
-
     /**
      * B04b: the hero exactly as it is online (when another device is its writer, or when recovering the profile).
      * Never merged. False when the online hero can't be read (nothing changes then).
@@ -965,6 +956,9 @@ class RpgStore(private val context: Context) {
 
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
+        // P7-04a (D531): a hero written by a newer app (or with a malformed format) never replaces this one (the sync engine
+        // checks first; this is the second line).
+        if (HeroSections.newerThanMe(o)) return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
         // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
@@ -974,7 +968,7 @@ class RpgStore(private val context: Context) {
         return ok
     }
 
-    /** B02b exact restore: the saved hero becomes exactly [s]. Nothing is merged (unlike [applyRemote]). */
+    /** B02b exact restore: the saved hero becomes exactly [s]. Nothing is merged. */
     suspend fun replaceExact(s: RpgState, why: String = "restore", imported: Boolean = true) {
         // P4-07 (D142): written exactly (the restore check compares it). Closeout (finding 6): only an imported hero gets
         // the mark (written first, bound to this hero's hash); the phone's own hero put back gets none ([HeroBook]).
@@ -995,7 +989,7 @@ class RpgStore(private val context: Context) {
     /** The full saved state for a backup file (pending celebrations included). */
     fun backupJson(): JsonElement = json.encodeToJsonElement(RpgState.serializer(), _state.value)
 
-    fun fingerprintSource(st: RpgState = _state.value): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList()))
+    fun fingerprintSource(st: RpgState = _state.value): String = json.encodeToString(RpgState.serializer(), HeroSections.forCloud(st))
 
     /** P4-14b re-review F03-R: the hero row and its fingerprint from ONE read of the hero (what is sent = what is acknowledged). */
     suspend fun cloudExact(): Pair<JsonElement, Int> { val st = _state.value; return cloudJson(st) to fingerprintSource(st).hashCode() }

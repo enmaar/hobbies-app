@@ -584,13 +584,13 @@
    "head": {
     "wireMin": 2
    },
-   "blocked": true
+   "blocked": false
   },
   {
    "head": {
     "wireMin": "2"
    },
-   "blocked": true
+   "blocked": false
   },
   {
    "head": {
@@ -615,6 +615,18 @@
     "wireMin": 1.0
    },
    "blocked": false
+  },
+  {
+   "head": {
+    "wireMin": 3
+   },
+   "blocked": true
+  },
+  {
+   "head": {
+    "wireMin": "3"
+   },
+   "blocked": true
   }
  ],
  "rawRow": [

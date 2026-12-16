@@ -35,6 +35,14 @@ function heroText(n) {
     `"stable":{"zones":[{"from":0,"zone":"Europe/Brussels"}],"empty":{},"list":[]},"log":[${log}]}`;
 }
 
+// P7-04a (AC7, D533): the hero's display row `rpg/hero_view` (shape of cloud/HeroView.kt), with a whole number beyond
+// 2^53 written as text and multi-byte names; read back string-exact over the same 20 chunk patterns.
+function viewText(n) {
+  return `{"v":1,"heroGen":${n},"epoch":"p402-epoch-${n}","heroFormat":1,"heroClass":"MONK","name":"Mönk 🧘 \\"Zen\\" ${n}",` +
+    `"summary":{"class":"Monk","level":${12 + n},"gold":"9007199254740993","title":"Ü 🐉 ${"·".repeat(n % 7)}"},"look":"own look","bosses":${n},` +
+    `"zones":[{"from":0,"zone":"Europe/Brussels"}],"story":[],"assets":[]}`;
+}
+
 // ---------------------------------------------------------------- sending a body in pieces that split characters
 /** Byte offsets that fall INSIDE a multi-byte UTF-8 character. */
 const innerCuts = (bytes) => { const c = []; for (let i = 1; i < bytes.length; i++) if ((bytes[i] & 0xc0) === 0x80) c.push(i); return c; };
@@ -113,13 +121,14 @@ try {
     n++;
     const hero = heroText(n);
     const rid = `p402-readback-${n}`;
-    const rows = `[{"kind":"rpg","id":"hero","data":${hero}},{"kind":"item","id":"1","data":{"id":1,"title":"Synthetic · Title ${n} 🐉","moment":"QUICK","status":"ACTIVE"}}]`;
+    const view = viewText(n);
+    const rows = `[{"kind":"rpg","id":"hero","data":${hero}},{"kind":"rpg","id":"hero_view","data":${view}},{"kind":"item","id":"1","data":{"id":1,"title":"Synthetic · Title ${n} 🐉","moment":"QUICK","status":"ACTIVE"}}]`;
     const st = await post(port, "/rest/v1/rpc/hobbies_restore_stage", `{"p_restore_id":"${rid}","p_rows":${rows}}`, auth, p.splits, p.chunk);
     assert.equal(st.status, 200, `stage ${n}: ${st.text}`);
     totalSplits += st.made;
     const head = await state();
     const cm = await post(port, "/rest/v1/rpc/hobbies_restore_commit",
-      JSON.stringify({ p_restore_id: rid, p_expected_rev: head.rev, p_expected_count: 2, p_new_epoch: `p402-epoch-${n}`, p_device: "p402-phone" }), auth, 0, 1 << 20);
+      JSON.stringify({ p_restore_id: rid, p_expected_rev: head.rev, p_expected_count: 3, p_new_epoch: `p402-epoch-${n}`, p_device: "p402-phone" }), auth, 0, 1 << 20);
     assert.equal(cm.status, 200, `commit ${n}: ${cm.text}`);
     assert.match(cm.text, /"status"\s*:\s*"replaced"/, `commit ${n}: ${cm.text}`);
     // Read back the way the phone does (records by kind and id), as text.
@@ -131,9 +140,16 @@ try {
     assert.equal(row.length, 1, `pattern ${n}: one hero row`);
     same(JSON.parse(hero), row[0].data, `pattern ${n} hero`);
     assert.equal((await state()).heroSeed, SEED, `pattern ${n}: the stored row's seed`);
+    // P7-04a: the display row comes back string-exact; its big number stays text.
+    const vback = await get(port, "/rest/v1/records?select=*&kind=eq.rpg&id=eq.hero_view", auth);
+    assert.ok(!vback.includes("�"), `pattern ${n}: a replacement character came back in the view`);
+    const vrow = JSON.parse(vback);
+    assert.equal(vrow.length, 1, `pattern ${n}: one view row`);
+    same(JSON.parse(view), vrow[0].data, `pattern ${n} view`);
+    assert.equal(vrow[0].data.summary.gold, "9007199254740993", `pattern ${n}: a number beyond 2^53 stays text`);
   }
   assert.ok(totalSplits >= 200, `characters split across pieces: ${totalSplits}`);
-  console.log(`PASS: ${patterns.length} chunk patterns, ${totalSplits} characters split across pieces, a ~${Math.round(Buffer.byteLength(heroText(1)) / 1024)} KB hero read back identical every time (seed ${SEED} exact, no replacement characters)`);
+  console.log(`PASS: ${patterns.length} chunk patterns, ${totalSplits} characters split across pieces, a ~${Math.round(Buffer.byteLength(heroText(1)) / 1024)} KB hero read back identical every time (seed ${SEED} exact, no replacement characters), and the hero_view row string-exact`);
 } finally {
   srv.kill();
   rmSync(dir, { recursive: true, force: true });

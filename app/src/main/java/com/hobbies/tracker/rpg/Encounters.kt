@@ -166,42 +166,6 @@ object Encounters {
 
     private fun rank(e: Encounter): Int = (if (e.state == ACTIVE) 0 else 2) + (if (e.frozenDrops >= 0) 1 else 0)
 
-    /**
-     * ChatGPT closeout F02: the fights after an online merge. The phone's own stable record stays the base, but fights,
-     * the activation time and new-season boss runs only the other copy has are kept (union by id); where both have a fight,
-     * the further one wins (won over open, frozen over not, the higher frozen cap: drops reached are never taken back, and
-     * claims are unioned, so nothing pays twice). A damaged other copy is ignored.
-     */
-    fun forMerge(local: StableRewards, remote: StableRewards): StableRewards {
-        if (remote.encounters.isEmpty() && remote.encountersFrom <= 0) return local
-        if (problem(remote) != null) return local
-        val keys = local.encounters.keys + remote.encounters.keys
-        val book = keys.associateWith { k ->
-            val mine = local.encounters[k].orEmpty().associateBy { it.id }
-            val theirs = remote.encounters[k].orEmpty().associateBy { it.id }
-            (mine.keys + theirs.keys).map { id ->
-                val a = mine[id]; val b = theirs[id]
-                when {
-                    a == null -> b!!
-                    b == null -> a
-                    rank(b) > rank(a) -> b
-                    rank(b) == rank(a) && b.frozenDrops > a.frozenDrops -> b
-                    else -> a
-                }
-            }.sortedWith(compareBy({ it.run }, { it.ord }))
-        }.filterValues { it.isNotEmpty() }
-        val bosses = local.bosses.toMutableMap()
-        book.values.flatten().filter { it.ord >= 2 }.forEach { e ->
-            val k = runKey(e.item, e.run, e.ord)
-            if (bosses[k] == null) remote.bosses[k]?.let { bosses[k] = it }
-        }
-        // P5-06b ChatGPT closeout F01: the phone's own stamp is never moved by a merge (the stamp decides which wins pay);
-        // the other copy's stamp is taken only when this phone has none yet.
-        val from = if (local.encountersFrom > 0) local.encountersFrom else remote.encountersFrom.coerceAtLeast(0L)
-        val merged = local.copy(encounters = book, encountersFrom = from, bosses = bosses)
-        return if (problem(merged) == null) merged else local
-    }
-
     // ------------------------------------------------------------------ ids
 
     private fun runPart(run: Int): Array<Any> = if (run <= 1) emptyArray() else arrayOf("r$run")

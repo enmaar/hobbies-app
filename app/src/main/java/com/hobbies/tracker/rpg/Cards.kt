@@ -520,24 +520,6 @@ object Cards {
         return st.copy(cards = c.copy(ents = ents), vault = v)
     }
 
-    /**
-     * ChatGPT D338 F01: in an ordinary merge of an online copy of the same history, the phone's milestone decisions win
-     * (the phone is their only writer and the online row never carries entitlements): a card the phone took back stays
-     * taken back (claim released, no copy), a card it granted after the online copy was made stays held, whatever the
-     * online claims and counts say, also after the Undo window and on repeated pulls. Claims, counts, provenance (the
-     * phone's book) and the vault (the phone's) stay consistent in the same write. An explicit online replacement
-     * (D45, after its checked safety copy) is separate: there the online copy wins ([alignEnts]).
-     */
-    fun keepPhoneMilestones(local: RpgState, merged: RpgState): RpgState {
-        val ents = local.cards.ents.values
-        if (ents.isEmpty()) return merged
-        val held = ents.filter { !it.revoked }.map { it.id }.toSet()
-        val gone = ents.filter { it.revoked }.map { it.id }.toSet()
-        val stickers = merged.stickers.toMutableMap()
-        for (e in ents) { val n = local.stickers[e.card]; if (n == null) stickers.remove(e.card) else stickers[e.card] = n }
-        return merged.copy(claimed = merged.claimed - gone + held, stickers = stickers)
-    }
-
     private val USE_WHY = setOf("undo", "album", "other", "reconcile", "craft")
     private val MS_KINDS = KINDS.toSet()
     /** ChatGPT D338 F03: the milestone kinds this version grants (Rule A); `vol` and `arc` are not granted yet. */
