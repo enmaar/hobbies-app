@@ -980,6 +980,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   - **Closeout review (both reviewers, F01 round 1):** surprises have the same shape as the card gap fixed in F01:
     `HeroBook.notePaid` records only payments, not a newer round that found a surprise already paid / already taken back.
     Lower risk (surprise ids come from log ids, so a redo is a new id), but re-check with an R7 test before release.
+  - **F01 final verification (9.4 / 9.3), Low:** some history changes start no reward round (`Repository.save(item)` typed
+    correction, add, delete, move, hold, make active, Kobo switch only call `changed()`); with the F01 skip, a stale
+    round's first sight of a just-added title or a typed take-back can then wait for the next round (+1, sync, app
+    start), past the Undo window. Never a wrong take-back or regrant. Fix: call `rpgUpdate()` from those paths and reword
+    the `HeroBook.cardRound` comment ("each change starts one"); drop the unused `HeroBook.cardsJudgeable`.
   - No paid rehearsal in Phase 5; paid generation stays switched off (P5-PICb rehearsal moves to Phase 6/7).
 
 ## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)

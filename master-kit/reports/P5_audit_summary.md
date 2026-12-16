@@ -103,7 +103,7 @@ before any `asset` is written; P5-11 milestone switch-on prerequisites (frozen d
 - Per batch: unit tests green on the final commit (CI `Build APK`), a targeted emulator run (rule 22) green on the head,
   and for RISKY batches the ChatGPT closeout verification (scores above). Run ids and Hobbies Test numbers are in each report.
 - Unit tests: 2,252 green at the last Phase 5 merge (#173); 2,345 on the final P5-15 head (with later Phase 6 merges); 24 new test files in Phase 5 (list in the diff pack INDEX).
-- Phase-end full sharded emulator run (P5-15, six shards, D435): four tries, see `P5-15.md` §1. Final full run FULLRUN; the first full run since 12-14 found test checks that only failed after other sections (all fixed, test-only) and one real start-up crash introduced by P6-03 #148 (fixed, D438).
+- Phase-end full sharded emulator run (P5-15, six shards, D435): four tries, see `P5-15.md` §1. Final full run: run 49913125981 on `50ff4669` (corrected candidate after the Phase 5 audit closeout): six of six shards green (shards 4 and 5 on attempt 2, after the emulator's launcher hung on attempt 1), 1,304 device checks ok, 0 failed, 0 app crashes; Build APK run 49913125968 green with 2,464 unit tests (0 failed); the first full run since 12-14 found test checks that only failed after other sections (all fixed, test-only) and one real start-up crash introduced by P6-03 #148 (fixed, D438).
 - Owner phone session for Phase 5: optional since D310; not done at the time of the audit (`P5-15.md` §3).
 
 ## 7. Open gates and producers waiting for consumers
