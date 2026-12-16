@@ -209,20 +209,34 @@ object Backups {
         val r = backupGameLocked(c)
         // Only with a box: an app without one never decodes its backups for this.
         // Closeout F02: the copies the folder's own game backups point to are roots too (null: not all readable = prune nothing).
-        if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c))
-            com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, localBoxNames(c), if (boxFolder == null) emptySet() else BoxRoots.inFolder(boxFolder))
+        if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c)) {
+            // D380: a phone backup that can't be read means "uncertain" (like [localNeeded]): no box copy is pruned.
+            val local = localBoxNames(c)
+            com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, local.orEmpty(), if (local == null) null else if (boxFolder == null) emptySet() else BoxRoots.inFolder(boxFolder))
+        }
         return r
     }
 
-    /** P4-12b: the box copies the backups kept on this phone point to (they must stay). */
-    private fun localBoxNames(c: Context): Set<String> = dir(c).listFiles().orEmpty()
-        .filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }
-        .mapNotNull { f -> runCatching { BackupFormat.privateBoxOf(BackupFormat.decode(readLimited(f.inputStream())))?.name }.getOrNull() }
-        .toSet()
+    /** P4-12b: the box copies the backups kept on this phone point to (they must stay); null when one can't be read (D380). */
+    private fun localBoxNames(c: Context): Set<String>? {
+        val files = dir(c).listFiles() ?: return null
+        val out = HashSet<String>()
+        for (f in files.filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }) {
+            val data = runCatching { BackupFormat.decode(readLimited(f.inputStream())) }.getOrNull() ?: return null
+            runCatching { BackupFormat.privateBoxOf(data) }.getOrElse { return null }?.let { out += it.name }
+        }
+        return out
+    }
 
     private suspend fun backupGameLocked(c: Context): Result<Unit> {
         val prefs = c.repo.prefs
-        val data = build(c)
+        // Bug Check dry run (D380): a snapshot that can't be made (the save kept changing, a picture or database read failed)
+        // is a failed backup like any other: recorded and returned, never thrown into the button or the daily job.
+        val data = runCatching { build(c) }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            prefs.setBackupError("The backup on this phone failed: ${friendly(e)}")
+            return Result.failure(e)
+        }
         val text = BackupFormat.encode(data)
         val local = runCatching { writeDailyLocal(c, text) }
         if (local.isFailure) {

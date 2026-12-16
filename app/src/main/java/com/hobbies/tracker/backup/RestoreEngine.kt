@@ -377,9 +377,11 @@ object LocalFiles {
 
     private fun replace(tmp: File, target: File) {
         if (!tmp.renameTo(target)) {
-            // Some file systems won't rename over an existing file. The checked temp file stays until this works.
-            target.delete()
-            if (!tmp.renameTo(target)) throw IllegalStateException("Couldn't save ${target.name}.")
+            // D380: never delete the target first (a crash in between would leave no file); one atomic replace instead.
+            // If that fails too, the old target stays as it was and the checked temp file stays.
+            try {
+                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: Exception) { throw IllegalStateException("Couldn't save ${target.name}.", e) }
         }
     }
 

@@ -891,5 +891,14 @@ class BackupRestoreTest {
         restoring = false
         assertEquals(2, gate.run(0) { gate.run(0) { 2 } })
     }
-}
 
+    // ------------------------------------------------------------------ D380 (Bug Check dry run)
+
+    @Test fun `D380 a bedtime outside the clock is refused whole`() {
+        assertTrue("bedtime" in problem(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeHour = 99) }))))
+        assertTrue("bedtime" in problem(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeMinute = 60) }))))
+        assertTrue("bedtime" in problem(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeHour = -1) }))))
+        ok(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeHour = 23, bedtimeMinute = 59) })))
+        ok(BackupFormat.encode(v3Of(phone().apply { settings = settings.copy(bedtimeHour = null, bedtimeMinute = null) })))
+    }
+}
