@@ -777,3 +777,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P6-04a save-free (2026-12-16, PR #151)
+| # | Finding | Severity | Where to fix |
+|---|---|---|---|
+| A-L3 / B-F5 | Talk silence covers quiet hours (21:00–04:00) and driving, not an owner bedtime set before 21:00 (same app-wide rule as the game master, `HeroCreator.calm`). | L | Real-app activation of P6-04 (with the memory part) or a shared calm helper |
+| B-F6 | The talk line is recomputed when its LazyColumn item scrolls back into view, so a reaction may turn into a greeting and an open answer closes. Cosmetic, nothing written. | L | P6-04 memory part (hoist the scene to the screen) |

@@ -129,7 +129,14 @@ class TalkLiveTest {
         // A locked phrase in a name never shows: the cached quiet line instead.
         val leaky = c.copy(title = "Sealed Gate")
         val shown = TalkLive.lines(leaky, TalkLive.Scene("finish", Talk.Moment.NORMAL, 1), day, listOf("Sealed Gate"))
+        assertTrue(shown.isNotEmpty())
         assertTrue(shown.none { it.text.contains("Sealed Gate", ignoreCase = true) })
+        // Review B-F2: a hero name holding a locked phrase never shows, not even in the cached line.
+        val named = TalkLive.context(view(), hero().copy(name = "Sealed Gate"), listOf(nine), 1L, emptyList(), 0)
+        for (ctx in listOf("open.day", "progress", "finish", "boss"))
+            assertTrue(TalkLive.lines(named, TalkLive.Scene(ctx, Talk.Moment.NORMAL, 1, bossFell = true), day, listOf("Sealed Gate")).none { it.text.contains("Sealed Gate", ignoreCase = true) })
+        // Screen and hook count growth's victories the same way (won, not rollout fights).
+        assertEquals(0, TalkLive.victories(hero()))
         val normal = TalkLive.Scene("open.day", Talk.Moment.NORMAL, 1)
         assertTrue("ask.next" in TalkLive.bubbles(c, normal))
         assertTrue("ask.who.companion" in TalkLive.bubbles(c, normal))

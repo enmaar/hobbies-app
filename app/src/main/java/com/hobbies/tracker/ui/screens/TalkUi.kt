@@ -62,13 +62,15 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
         try { value = Triple(Story.visibleStory(ctx), Story.lockedPhrases(ctx), Story.prologue(ctx)) } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk story", e) }
     }
     val (view, locked, legends) = story ?: return
-    val silent = com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs)
-    val shown = remember(hero.asOf, view, locked, legends, silent, logs.size) {
+    // Review A-L2: a minute tick, so a reaction ends after its minute and quiet hours starting on an open screen silence it.
+    val minute by produceState(System.currentTimeMillis() / 60_000L) { while (true) { kotlinx.coroutines.delay(60_000L); value = System.currentTimeMillis() / 60_000L } }
+    val silent = remember(minute, prefs) { com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs) }
+    val shown = remember(hero.asOf, view, locked, legends, silent, logs.size, items, minute) {
         runCatching {
             val now = System.currentTimeMillis()
             val st = hero.state
             val scene = TalkLive.scene(logs, now, silent, ZoneId.systemDefault()) { TalkLive.wonAt(st, it) }
-            val c = TalkLive.context(view, st, items, scene.item, legends, hero.bosses.count { it.dead })
+            val c = TalkLive.context(view, st, items, scene.item, legends, TalkLive.victories(st))
             Triple(c, scene, TalkLive.lines(c, scene, LocalDate.now(), locked))
         }.onFailure { CrashLog.error(ctx, "talk", it) }.getOrNull()
     } ?: return

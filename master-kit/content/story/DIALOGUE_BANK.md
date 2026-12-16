@@ -104,16 +104,16 @@ sentences, form 3 = normal short sentences, final form = speaks very well. `{com
 | `cmp.f2.open.1` | 2 | open | "Road long. We walk. Together." |
 | `cmp.f2.progress.1` | 2 | progress | "Good step. More steps!" |
 | `cmp.f2.boss.1` | 2 | boss | "Big one fall down. We strong now." |
-| `cmp.f2.quiet.1` | 2 | quiet | "Sleep now. I stay." |
+| `cmp.f2.quiet.1` | 2 | quiet | "Sleep now, I stay." |
 | `cmp.f3.open.1` | 3 | open | "Something stirs to the east. Let it come." |
 | `cmp.f3.progress.1` | 3 | progress | "Good. I felt that in my bones." |
 | `cmp.f3.boss.1` | 3 | boss | "It was afraid of us at the end. Did you see?" |
 | `cmp.f3.quiet.1` | 3 | quiet | "I'll watch. Sleep." |
 | `cmp.final.open.1` | final | open | "The road bends toward us now, and I have learned to love its long silences. Walk, and I walk with you." |
 | `cmp.final.progress.1` | final | progress | "Every step you take, I remember. They are the stones my whole life is built on." |
-| `cmp.final.boss.1` | final | boss | "Another shadow ended, and it went into the dark less afraid. There will be more. We will meet them all." |
+| `cmp.final.boss.1` | final | boss | "Another shadow ended, and it went into the dark less afraid. We will meet every one that follows." |
 | `cmp.final.finish.1` | final | finish | "{title} made me what I am. Whatever the road holds next, I will carry this tale to the end." |
-| `cmp.final.quiet.1` | final | quiet | "Rest now. Nothing walks near while I keep watch, and I have never grown tired of watching." |
+| `cmp.final.quiet.1` | final | quiet | "Rest now; nothing walks near while I keep watch." |
 | `cmp.sanctuary.1` | final, in the sanctuary (P5-09) | open | "This is a good place to grow old in. Go on without me; I will be here, remembering every road we shared." |
 
 ---
@@ -212,16 +212,16 @@ Memory recall lines (a character mentioning one remembered moment, at most one p
 
 ## 8. Sample dialogue (G21 approval sample, synthetic data)
 
-A made-up hero **Ilse** (temperament curious, role companion) with companion **Cinder** (form 2), synthetic world,
-after the side adventure of the invented title *Nine Bells* was finished at bedtime and the screen is opened the next
-morning:
+A made-up hero **Ilse** (temperament curious, role companion) with companion **Cinder** (form 2), synthetic world (the
+same sample as the G21 card, 2026-12-16). As the code shows it (P6-04a `TalkLive`):
 
-> "Road long. We walk. Together."
-> **Ilse:** So that is how *Nine Bells* ends. I'll be thinking about it for days.
-> **[What happens next?]**
-> **Ilse:** The road doesn't say, and neither will I. We find out together.
-> **[Tell me an old story.]**
-> **Ilse:** It is told that a traveller walked the road with a lamp that would not go out...
-> *Memory saved: The day the tale of Nine Bells closed behind us.*
+> *Morning open:* **Ilse:** Who built the first lantern, do you think? I keep wondering. · **Cinder:** "Road long. We walk. Together."
+> *Right after a +1:* **Ilse:** We did that. Together. · **Cinder:** "Good step. More steps!"
+> *Right after a boss fell:* **the Lantern Warden:** The dark keeps me no longer. Walk well, Ilse. · **Ilse:** What was it before it was a monster? Someone, once.
+> *Nine Bells finished at bedtime, next open within 12 hours (quiet lines only, D188):* **Ilse:** Sleep. Wonder tomorrow. · **Cinder:** "Sleep now, I stay."
+> *A +1 after 8 days away:* **Ilse:** Oh, you're here! I found things while you were gone. Strange things.
+> **[What happens next?]** **Ilse:** The road doesn't say, and neither will I. We find out together.
+> **[Tell me an old story.]** **Ilse:** It is told that Ilse once walked through the tale of Nine Bells and came out the other side changed.
+> *Later, with the memory part (D247 C):* a remembered moment "The day the tale of Nine Bells closed behind us." and an automatic chat summary.
 
-No reward word, no guilt, no locked fact, no private data; the bedtime finish was held until morning (D188).
+No reward word, no guilt, no locked fact, no private data; driving, bedtime and quiet hours show nothing.

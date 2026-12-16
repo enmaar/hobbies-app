@@ -2,7 +2,6 @@ package com.hobbies.tracker.backup
 
 import android.content.Context
 import com.hobbies.tracker.repo
-import com.hobbies.tracker.rpg.Encounters
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.story.Story
 import com.hobbies.tracker.story.Talk
@@ -18,7 +17,8 @@ import java.time.ZoneId
  *   test_p604a get           : what the Hero screen shows right now
  *   test_p604a get:awake     : the same, as if not driving and outside quiet hours (stable smoke checks at any hour)
  *   test_p604a get:silent    : the same, as if driving or in quiet hours now
- * Output: OFFERED, ON, SCENE (context:moment), LINES, KEYS, FIRST, BUBBLES, ANSWER (the hero's answer to "What happens
+ *   test_p604a get:normal    : get:awake in a normal moment (not after a car/bedtime event): the bubbles
+ * Output: OFFERED, ON, SCENE (context:moment), LINES, KEYS, FIRST, QUIET (every line a quiet one), BUBBLES, ANSWER (the hero's answer to "What happens
  * next?"), CHECKED (every line passes Talk.check again), LEAK (a locked phrase in any line). Reads only; writes nothing
  * but the switch.
  */
@@ -30,10 +30,12 @@ object P604aHooks {
         val st = app.rpgStore.state.value
         val view = Story.visibleStory(app)
         val locked = Story.lockedPhrases(app)
-        val silent = when (arg) { "get:awake" -> false; "get:silent" -> true; else -> com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs) }
+        val silent = when (arg) { "get:awake", "get:normal" -> false; "get:silent" -> true; else -> com.hobbies.tracker.ui.fx.Motion.nightOrDriving(prefs) }
         val now = System.currentTimeMillis()
-        val scene = TalkLive.scene(app.repo.allLogsOnce(), now, silent, ZoneId.systemDefault()) { TalkLive.wonAt(st, it) }
-        val victories = st.stable.encounters.values.sumOf { l -> l.count { it.state == Encounters.WON && !it.legacy } }
+        val real = TalkLive.scene(app.repo.allLogsOnce(), now, silent, ZoneId.systemDefault()) { TalkLive.wonAt(st, it) }
+        // get:normal: the same scene in a normal moment (the smoke save's +1 lands on a car title, which is calm).
+        val scene = if (arg == "get:normal") real.copy(moment = Talk.Moment.NORMAL) else real
+        val victories = TalkLive.victories(st)
         val c = TalkLive.context(view, st, app.repo.allItemsOnce(), scene.item, Story.prologue(app), victories)
         val lines = TalkLive.lines(c, scene, LocalDate.now(), locked)
         val all = lines + listOfNotNull(TalkLive.answer(c, scene, "ask.next", locked))
@@ -43,6 +45,7 @@ object P604aHooks {
         line("LINES", lines.size)
         line("KEYS", lines.joinToString("|") { it.key })
         line("FIRST", lines.firstOrNull()?.text ?: "")
+        line("QUIET", lines.isNotEmpty() && lines.all { ".quiet." in it.key })
         line("BUBBLES", TalkLive.bubbles(c, scene).joinToString("|"))
         line("ANSWER", TalkLive.answer(c, scene, "ask.next", locked)?.key ?: "")
         line("CHECKED", all.all { Talk.check(it, view, locked) != null })

@@ -152,7 +152,9 @@ object Talk {
     }
 
     /** [check], falling back to the cached quiet line. */
-    fun show(c: Context, s: Said?, locked: List<String>): Said? = if (s == null) null else check(s, c.view, locked) ?: cached(c, s.speaker, "talk.rejected")
+    fun show(c: Context, s: Said?, locked: List<String>): Said? = if (s == null) null
+        // P6-04a review B-F2: the cached line is checked too (a hero name could hold a locked phrase); refused → nothing.
+        else check(s, c.view, locked) ?: check(cached(c, s.speaker, "talk.rejected"), c.view, locked)
 }
 
 /**

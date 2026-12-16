@@ -1,7 +1,9 @@
 # P6-04a report, save-free part: characters talk on the Hero screen (local, behind a switch)
 
 **Batch:** the save-free part of P6-04a (design `reports/P6-01_P6-04_design.md` §3.2), built 2026-12-16 on owner request
-("as much Phase 6 coding as possible before Friday"). **Risk:** LOW-RISK (D144): no save format, backup, sync, ID kind,
+("as much Phase 6 coding as possible before Friday", 2026-12-16 09:16 UTC, passed on by the coordinator). The G21
+sample-dialogue card was posted to the owner before any code; until it is approved the talk is reachable only in
+Hobbies Test (D401), so G21 still gates every real-app exposure. **Risk:** LOW-RISK (D144): no save format, backup, sync, ID kind,
 reward, Room or story.db change; one new phone-only setting (not in `PortableSettings`, so not in backups). The memory
 part (`mem_` records, D247 automatic summaries, tombstones, the backup format bump) stays for the save-chain turn of
 P6-04a (RISKY, ChatGPT). **Gates:** G21 stays OPEN (sample dialogue card posted 2026-12-16; D247 memories not built yet).
@@ -30,7 +32,7 @@ memory part). D246/D247 are honoured: nothing is sent anywhere (no paid route ex
 - Docs: `content/story/DIALOGUE_BANK.md` §2 and §7, `STYLE_GUIDE.md` voice line, DECISIONS D400/D401.
 
 ## Evidence
-- Executed locally: full unit suite **2,022 tests, 0 failures** (incl. `TalkLiveTest` 5 new, `TalkTest`); `assembleDebug` OK;
+- Executed locally: full unit suite **2,022 tests, 0 failures** (also after the review fixes) (incl. `TalkLiveTest` 5 new, `TalkTest`); `assembleDebug` OK;
   `check-test-hooks.sh` clean; `smoke-select.sh --self-test` 0 failures; `.claude/hooks/test_hooks.py` 97/97.
 - CI build + targeted emulator run `[smoke-only:P6-04a,P6-04p]` on the head commit: see the PR (evidence of record).
 
@@ -40,6 +42,20 @@ memory part). D246/D247 are honoured: nothing is sent anywhere (no paid route ex
 - AC9 (local part): the context holds only the listed fields; no private field exists. The paid request body is P6-04b.
 - AC10 (local part): no live call, no auto chat on open (lines are local templates); nothing paid.
 - AC8 (memories) and AC11's `memories` emulator section: save-chain turn.
+
+## Review (D110/D199, LOW-RISK one round)
+Round 1: reviewer A **9.1** (accept with minor follow-up), reviewer B **8.6** (two bounded fixes). Fixed and verified by
+unit tests (rule 29: LOW-RISK, fixes verified, no second round):
+- B-F1 / A-L5: the smoke +1 lands on the save's car title (calm moment): the section now checks quiet lines only and no
+  bubbles there, and a `get:normal` probe checks the bubbles and the "What happens next?" deflection.
+- B-F2: the cached fallback line passes the check too (a hero name holding a locked phrase shows nothing); new test.
+- A-L1 / B-F3: one `TalkLive.victories` for screen and hook.
+- A-L2: a minute tick ends a reaction after its minute and silences an open screen when quiet hours start; titles are a key.
+- A-L4: the bank's §8 sample now matches the code (bedtime finish → quiet lines at the next open).
+- B-F4: quiet and boss lines shortened to the style guide; B-F7: the leak test also asserts lines are shown.
+- A-M1: owner GO and the G21 order recorded (header, EXECUTION_ORDER, D401).
+Deferred (DEFERRED.md "P6-04a save-free"): A-L3 / B-F5 bedtime silence follows the app-wide quiet hours, not the bedtime
+setting; B-F6 the line can change when the item scrolls back into view.
 
 ## D319 checklist
 R1 n/a (nothing saved or synced but one phone-only switch) · R2 n/a (no write besides the switch) · R3 safe (talk grants

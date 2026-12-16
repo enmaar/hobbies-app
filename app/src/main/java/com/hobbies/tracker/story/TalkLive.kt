@@ -125,6 +125,9 @@ object TalkLive {
     fun answer(c: Talk.Context, scene: Scene, bubble: String, locked: List<String>): Talk.Said? =
         if (bubble in bubbles(c, scene)) Talk.show(c, Talk.answer(c, Talk.Speaker.HERO, bubble), locked) else null
 
+    /** Growth's victories (D245, from unlock records): boss fights won, not rollout ones. Screen and hook share it. */
+    fun victories(st: RpgState): Int = st.stable.encounters.values.sumOf { l -> l.count { it.state == Encounters.WON && !it.legacy } }
+
     /** A title's latest boss win (encounters on: the win time; else nothing, a plain finish is a finish). */
     fun wonAt(st: RpgState, item: Long): Long = st.stable.encounters[item.toString()].orEmpty()
         .filter { it.state == Encounters.WON && !it.legacy }.maxOfOrNull { it.wonAt } ?: 0L
