@@ -72,7 +72,6 @@ import java.io.File
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
- *   P7-09 (save-free hardening): test_p709 <commands> (shortcut token, +1 path; see P709Hooks)
  *   P5-08a (D215-D217): test_p508a <commands> (real companions, rollout, forms, scene, format 23; see P508aHooks)
  *   P5-06a (D205-D208): test_p506a <commands> (encounters, catch-up win, new-season fight, format 22; see P506aHooks)
  *   P5-03b (D184, D187-D189): test_p503b <commands> (reward vault, one-time move, reveal, format 19; see P503bHooks)
@@ -83,6 +82,8 @@ import java.io.File
  *   P4-13a (D154): test_p413 <commands> (generation queue on the free mock: plan, run, script:..., offline:..., cancel:..., get; see P413Hooks)
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
+ *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
+ *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
@@ -101,6 +102,8 @@ object TestHooks {
 
     fun handle(c: Context, intent: Intent) {
         if (!BuildConfig.IS_TEST) return
+        // P7-09a: its own entry, kept apart from the shared list below so parallel batches don't collide on it.
+        intent.getStringExtra("test_p709")?.let { P709Hooks.run(c, it); return }
         val backup = intent.getStringExtra("test_backup_now")
         val restore = intent.getStringExtra("test_restore_file")
         val fp = intent.getStringExtra("test_fingerprint")
@@ -143,6 +146,10 @@ object TestHooks {
         val p5paid = intent.getStringExtra("test_p5paid")
         // P6-02/P6-03 proof: the Cinematic proof page (see P602pHooks).
         val p602p = intent.getStringExtra("test_p602p")
+        // P6-01 proof: the Story engine proof page (see P601pHooks).
+        val p601p = intent.getStringExtra("test_p601p")
+        // P6-04 proof: the Characters proof page (see P604pHooks).
+        val p604p = intent.getStringExtra("test_p604p")
         // P4-10 (D148-D151): the Art lab page and its bundled test pictures (see P410Hooks).
         val artlab = intent.getStringExtra("test_artlab")
         // P4-11 (D152): the picture library through its real store and download path (see P411Hooks).
@@ -184,15 +191,13 @@ object TestHooks {
         val p508a = intent.getStringExtra("test_p508a")
         // P5-11 (D225-D228): the card migration on the device (see P511Hooks).
         val p511 = intent.getStringExtra("test_p511")
-        // P7-09: the shortcut token and +1 path (see P709Hooks).
-        val p709 = intent.getStringExtra("test_p709")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p709 == null && p5paid == null && p602p == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p5paid == null && p604p == null && p601p == null && p602p == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -278,6 +283,8 @@ object TestHooks {
                 if (scene != null) P410mHooks.step(scene, out)
                 if (p508p != null) P508pHooks.step(p508p, out)
                 if (p602p != null) P602pHooks.step(app, p602p, out)
+                if (p601p != null) P601pHooks.step(p601p, out)
+                if (p604p != null) P604pHooks.step(p604p, out)
                 if (p5paid != null) P5PaidHooks.step(app, p5paid, out)
                 if (artlab != null) P410Hooks.step(app, artlab, out)
                 if (p411 != null) P411Hooks.step(app, p411, out)
@@ -300,7 +307,6 @@ object TestHooks {
                 if (p506a != null) P506aHooks.step(app, p506a, out)
                 if (p508a != null) P508aHooks.step(app, p508a, out)
                 if (p511 != null) P511Hooks.step(app, p511, out)
-                if (p709 != null) P709Hooks.step(app, p709, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
                     val item = app.repo.activeNow().minByOrNull { it.id }
                     if (item == null) out.append("ACTION=none\n")

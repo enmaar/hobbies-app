@@ -5,7 +5,9 @@ import android.content.Intent
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Place
+import com.hobbies.tracker.appScope
 import com.hobbies.tracker.repo
+import kotlinx.coroutines.launch
 import com.hobbies.tracker.system.QuickActionActivity
 import kotlinx.coroutines.delay
 
@@ -21,6 +23,22 @@ import kotlinx.coroutines.delay
 object P709Hooks {
     private const val PREFIX = "P709 Manga"
     private var oldPick: Long? = null
+
+    /**
+     * The hook's own entry (called from [TestHooks.handle] before the shared list): after the app's start-up work, runs
+     * [step] and writes files/test_hook_result.txt like every other hook (an error as ERROR=…).
+     */
+    fun run(c: Context, arg: String) {
+        val app = c.applicationContext
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { step(app, arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            java.io.File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
