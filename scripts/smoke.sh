@@ -4559,21 +4559,38 @@ step "P4 safety closeout (ChatGPT Phase 4 audit items 2-6), Hobbies Test only"
 #     setting and the same check must see it, then puts the setting back. Synthetic public sample place only.
 psafe_fail=0
 psafe() { if [ "$2" = "$3" ]; then echo "P4-SAFE ok: $1"; else echo "P4-SAFE FAILED: $1 (got '$2', expected '$3')"; psafe_fail=$((psafe_fail + 1)); fi; }
+# psafe_channels: the public-channel fingerprints once they stop moving. Background work left by an earlier section (a
+# restore, a +1, title updates after P5-11) can still change the widget data for a few seconds (runs 49759686121,
+# 49760657791), so read until two reads 3 s apart agree (at most 15 reads). A change made by the step itself stays, so
+# the comparisons below keep their strength; only unrelated churn is waited out.
+psafe_channels() {
+  local prev="" cur r i
+  for i in $(seq 1 15); do
+    r=$(hook --es test_p415 channels)
+    cur="$(val "$r" CHANNEL_SYNC)/$(val "$r" CHANNEL_STATUS)/$(val "$r" CHANNEL_WIDGET)/$(val "$r" CHANNEL_AI)/$(val "$r" CHANNEL_LEAKS)"
+    [ -n "$prev" ] && [ "$cur" = "$prev" ] && break
+    prev=$cur; sleep 3
+  done
+  [ "$i" -gt 2 ] && echo "P4-SAFE note: channels settled after $i reads" >&2
+  printf '%s\n' "$r"
+}
 r=$(hook --es test_p406 claimfloors); echo "$r" | grep -E "^(FLOORS_CLEARED|CF_)"
 psafe "fixture restore on a phone without floors (rewarded-then-deleted title and session)" "$(val "$r" FLOORS_CLEARED)/$(val "$r" CF_RESTORE)/$(val "$r" CF_SET_AT_RESTORE)" "true/Restored/true"
 psafe "a new title and a new session get numbers above the rewarded ones; original save back" "$(val "$r" CF_NEW_ITEM_ABOVE)/$(val "$r" CF_NEW_LOG_ABOVE)/$(val "$r" CF_BACK)" "true/true/Restored"
 r=$(hook --es test_p412b "reset,on"); psafe "the private box is on" "$(val "$r" BOX_ON)" "true"
-r=$(hook --es test_p415 "setup,channels"); a_sync=$(val "$r" CHANNEL_SYNC); a_status=$(val "$r" CHANNEL_STATUS); a_widget=$(val "$r" CHANNEL_WIDGET); a_ai=$(val "$r" CHANNEL_AI)
+hook --es test_p415 setup > /dev/null; r=$(psafe_channels); a_sync=$(val "$r" CHANNEL_SYNC); a_status=$(val "$r" CHANNEL_STATUS); a_widget=$(val "$r" CHANNEL_WIDGET); a_ai=$(val "$r" CHANNEL_AI)
 psafe "before: no private needle in any public channel" "$(val "$r" CHANNEL_LEAKS)" "0"
-r=$(hook --es test_p415 "mark:0:dhuhr,mark:0:asr,mark:1:isha,unmark:1:isha,channels"); echo "$r" | grep -E "^(MARK|UNMARK|CHANNEL_)"
+r=$(hook --es test_p415 "mark:0:dhuhr,mark:0:asr,mark:1:isha,unmark:1:isha"); echo "$r" | grep -E "^(MARK|UNMARK)"
+r=$(hook --es test_p415 get); priv_xp=$(val "$r" PRIVATE_XP)
+r=$(psafe_channels); echo "$r" | grep -E "^CHANNEL_"
 psafe "prayer marks and an unmark: sync rows unchanged" "$(val "$r" CHANNEL_SYNC)" "$a_sync"
 psafe "prayer marks and an unmark: status row unchanged" "$(val "$r" CHANNEL_STATUS)" "$a_status"
 psafe "prayer marks and an unmark: widget data unchanged" "$(val "$r" CHANNEL_WIDGET)" "$a_widget"
 psafe "prayer marks and an unmark: queued AI jobs unchanged" "$(val "$r" CHANNEL_AI)" "$a_ai"
-psafe "after: no private needle in any public channel" "$(val "$r" CHANNEL_LEAKS)/$(val "$r" PRIVATE_XP)" "0/16"
-r=$(hook --es test_p415 "plant,channels")
+psafe "after: no private needle in any public channel" "$(val "$r" CHANNEL_LEAKS)/$priv_xp" "0/16"
+hook --es test_p415 plant > /dev/null; r=$(psafe_channels)
 psafe "negative control: a planted needle IS seen (sync, status, widget changed; leaks found)" "$([ "$(val "$r" CHANNEL_SYNC)" != "$a_sync" ] && [ "$(val "$r" CHANNEL_STATUS)" != "$a_status" ] && [ "$(val "$r" CHANNEL_WIDGET)" != "$a_widget" ] && echo seen || echo missed)/$([ "$(val "$r" CHANNEL_LEAKS)" -ge 3 ] 2>/dev/null && echo leaks || echo none)" "seen/leaks"
-r=$(hook --es test_p415 "unplant,channels")
+hook --es test_p415 unplant > /dev/null; r=$(psafe_channels)
 psafe "the control is undone: channels back as before" "$(val "$r" CHANNEL_SYNC)/$(val "$r" CHANNEL_STATUS)/$(val "$r" CHANNEL_WIDGET)/$(val "$r" CHANNEL_LEAKS)" "$a_sync/$a_status/$a_widget/0"
 hook --es test_p415 delete > /dev/null
 hook --es test_p412b reset > /dev/null
