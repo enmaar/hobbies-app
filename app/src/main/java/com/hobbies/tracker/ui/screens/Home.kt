@@ -111,6 +111,7 @@ fun HomeScreen(
     val items = snap?.items ?: emptyList()
     val rpg by ctx.rpgStore.state.collectAsState()
     val showHabits = habitsOnHome()
+    val welcome = rememberWelcome(snap, rpg, settings)
     // P5-07a: the Home boss, worked out off the main thread (kept from the last visit, so Home doesn't jump on return).
     val homeBoss = rememberHomeBoss(snap, rpg, settings)
     var bossOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<HomeBoss?>(null) }
@@ -137,6 +138,8 @@ fun HomeScreen(
     ) {
         item { Header(snap, settings) }
         item { WhatNowButton { state.showWhatNow = true } }
+        // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
+        welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
         // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
         if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
         // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.

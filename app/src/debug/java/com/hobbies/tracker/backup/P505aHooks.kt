@@ -119,10 +119,18 @@ object P505aHooks {
         line("SHOWN", w.shown.toSortedMap().entries.joinToString("|") { "${it.key}:${if (Wardrobe.ID.matches(it.value)) "wlk" else it.value}" }.ifEmpty { "none" })
         line("LOOKS", w.looks.size)
         line("READY", w.looks.count { it.state == Wardrobe.READY })
+        line("LOOK_LIST", w.looks.joinToString("|") { "v${it.identityV}:${it.trigger}:${it.state}" }.ifEmpty { "none" })
         line("TRIGGERS", ver?.let { Wardrobe.triggers(w, it.v).joinToString("|") }?.ifEmpty { "none" } ?: "nohero")
         val jobs = Generation.get(app)?.jobs().orEmpty().filter { st.identity.id.isNotEmpty() && it.targetAsset.startsWith("evo.${st.identity.id}.") }
         line("EVO_JOBS", jobs.size)
         line("EVO_KEYS", jobs.map { it.requestKey }.toSet().size)
+        // Closeout diagnosis: which look and which key class each evolution job belongs to (save / kept / legacy / ?).
+        val kept = com.hobbies.tracker.rpg.WardrobeKeys.keys(app.filesDir, st.identity.id)
+        val ks = Wardrobe.keys(st, kept)
+        line("EVO_JOB_LIST", jobs.joinToString("|") { j ->
+            val hit = ks.firstNotNullOfOrNull { k -> (1..9).firstNotNullOfOrNull { v -> Wardrobe.ALL_TRIGGERS.firstOrNull { t -> Wardrobe.target(st.identity.id, v, Wardrobe.jobTrigger(k, st.identity.id, v, t)) == j.targetAsset }?.let { t -> "v$v:$t:" + when { k == Wardrobe.legacyKey(st) -> "legacy"; k == "wardrobe-k:${w.key}" -> "save"; else -> "kept${kept.indexOf(k.removePrefix("wardrobe-k:"))}" } } } }
+            (hit ?: "?") + ":" + j.state
+        }.ifEmpty { "none" })
         line("HOME", st.home)
         line("GOLD", st.gold)
         line("EARNED_GOLD", st.goldEarned)
