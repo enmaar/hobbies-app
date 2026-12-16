@@ -119,6 +119,7 @@ object P505aHooks {
         line("SHOWN", w.shown.toSortedMap().entries.joinToString("|") { "${it.key}:${if (Wardrobe.ID.matches(it.value)) "wlk" else it.value}" }.ifEmpty { "none" })
         line("LOOKS", w.looks.size)
         line("READY", w.looks.count { it.state == Wardrobe.READY })
+        line("LOOK_LIST", w.looks.joinToString("|") { "v${it.identityV}:${it.trigger}:${it.state}" }.ifEmpty { "none" })
         line("TRIGGERS", ver?.let { Wardrobe.triggers(w, it.v).joinToString("|") }?.ifEmpty { "none" } ?: "nohero")
         val jobs = Generation.get(app)?.jobs().orEmpty().filter { st.identity.id.isNotEmpty() && it.targetAsset.startsWith("evo.${st.identity.id}.") }
         line("EVO_JOBS", jobs.size)

@@ -86,7 +86,15 @@ object WardrobeJobs {
      * picture. Safe to repeat: the same trigger is the same job; a look is never added twice or replaced.
      * Returns the looks of that version that are READY afterwards (hero file and box).
      */
-    suspend fun pump(c: Context, priv: PrivateLooks? = null): Int {
+    suspend fun pump(c: Context, priv: PrivateLooks? = null): Int = pumpLock.withLock { pumpLocked(c, priv) }
+
+    /**
+     * ChatGPT closeout: one pass at a time (the Hero page and a background caller may start one together), so two passes
+     * never plan the same trigger under different keys.
+     */
+    private val pumpLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun pumpLocked(c: Context, priv: PrivateLooks?): Int {
         if (!Generation.enabled) return 0
         val q = Generation.get(c) ?: return 0
         val store = c.applicationContext.rpgStore
@@ -103,8 +111,11 @@ object WardrobeJobs {
         val kept = com.hobbies.tracker.rpg.WardrobeKeys.keys(c.applicationContext.filesDir, hid)
         store.changeWardrobe(token) { recover(it, ver, jobs0, h0, sheetSha, System.currentTimeMillis(), kept) }
         // D385: nothing new is planned without the hero's own random key (kept outside the save first).
-        ensureKey(c, token) ?: return 0
+        val ensured = ensureKey(c, token) ?: return 0
         val st = store.state.value
+        // ChatGPT closeout: the save must name that same key now (a reset or restore in between: the next pass plans), so a
+        // new look is never planned under the legacy key or another one.
+        if (st.wardrobe.key != ensured || st.identity.id != hid) return 0
         val kept1 = com.hobbies.tracker.rpg.WardrobeKeys.keys(c.applicationContext.filesDir, hid)
         // ChatGPT F02: a trigger whose picture came from a paid pack is the pack's (never a mock job beside it), and a
         // trigger whose existing look was made with a key this phone no longer has is left alone (fail closed).

@@ -3080,11 +3080,19 @@ else
   p5pi "the Hero page loads the painted pieces itself and the scene draws them" "$(val "$r" CMP_PAINTED)/$([ "$(val "$r" PAID_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PAID_DRAWN)")" "true/yes"
 fi
 adb exec-out screencap -p > smoke/p5paidimp-hero.png; show_png p5paidimp-hero
+# The Hero page runs its own look pass whenever the hero changes: leave it, so later steps and sections run alone.
+timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 2
 # ChatGPT F02/F03: the older backup (no imported look) restored, then the pass: the look comes back under the same name.
 r=$(hook --es test_p5paidi "restoreold"); echo "$r" | grep -E "^(RESTORE|LOOK|LOOK_NAMES)="
 p5pi "the older backup is restored (the imported look isn't in it)" "$(val "$r" RESTORE)/$(val "$r" LOOK)" "Restored/none"
+# Committed, but the library step fails (the restored library has no paid rows): the pass says what is left; the next pass
+# finishes it and tells the screens (the picture revision moves).
+r=$(hook --es test_p5paidi "fault:register,refresh"); echo "$r" | grep -E "^(ERROR|STASH|PENDING|REVISION|LOOK|BOSS_ROWS)="
+p5pi "a committed import whose library step failed says what is left (look not back yet)" "$(val "$r" STASH)/$([ "$(val "$r" PENDING)" -ge 1 ] 2>/dev/null && echo some || echo "$(val "$r" PENDING)")/$(val "$r" LOOK)" "10/some/none"
+rv=$(val "$r" REVISION)
 r=$(hook --es test_p5paidi "refresh")
 p5pi "after the older restore the look comes back, same name, same picture" "$(val "$r" LOOK)/$(val "$r" LOOK_ID)/$(val "$r" LOOK_PAID)/$(val "$r" PENDING)" "ready/$id1/true/0"
+p5pi "the next pass finishes it and tells the screens (revision up)" "$([ "$(val "$r" REVISION)" -gt "${rv:-0}" ] 2>/dev/null && echo up || echo "$rv->$(val "$r" REVISION)")" "up"
 # An import and a restore at the same time: nothing half-done; the next pass finishes, same name.
 r=$(hook --es test_p5paidi "racerestore"); echo "$r" | grep -E "^(RACE_IMPORT|RESTORE|JOURNAL)="
 p5pi "import and restore at the same time: both finish, no import left open" "$(val "$r" RACE_IMPORT)/$(val "$r" RESTORE)/$(val "$r" JOURNAL)" "true/Restored/false"
@@ -3096,14 +3104,8 @@ r=$(hook --es test_p5paidi "dropsample,fault:keep:3,import"); echo "$r" | grep -
 p5pi "stopped while keeping pictures: nothing kept, no import left open" "$(val "$r" ERROR | grep -c "couldn't be kept")/$(val "$r" STASH)/$(val "$r" SAMPLE_FILES)/$(val "$r" JOURNAL)" "1/0/0/false"
 r=$(hook --es test_p5paidi "fault:stash,import")
 p5pi "stopped before the list is written: nothing kept, no import left open" "$(val "$r" ERROR | grep -c "couldn't be kept")/$(val "$r" STASH)/$(val "$r" SAMPLE_FILES)/$(val "$r" JOURNAL)" "1/0/0/false"
-# Committed, but the library step fails: the import says so, and the next pass finishes (the screen's picture revision moves).
-r=$(hook --es test_p5paidi "fault:register,import"); echo "$r" | grep -E "^(ERROR|STASH|PENDING|REVISION)="
-p5pi "a committed import whose library step failed says what is left" "$(val "$r" ERROR)/$(val "$r" STASH)/$([ "$(val "$r" PENDING)" -ge 1 ] 2>/dev/null && echo some || echo "$(val "$r" PENDING)")" "none/10/some"
-rv=$(val "$r" REVISION)
-r=$(hook --es test_p5paidi "refresh")
-p5pi "the next pass finishes it and tells the screens (revision up)" "$(val "$r" PENDING)/$([ "$(val "$r" REVISION)" -gt "${rv:-0}" ] 2>/dev/null && echo up || echo "$rv->$(val "$r" REVISION)")" "0/up"
 r=$(hook --es test_p5paidi "import")
-p5pi "the same pack again: nothing new (same list, rows, look)" "$(val "$r" ERROR)/$(val "$r" STASH)/$(val "$r" BOSS_ROWS)/$(val "$r" LOOK_ID)/$(val "$r" PENDING)" "none/10/$b0/$id1/0"
+p5pi "imported again after its list was lost: same rows, same look, nothing new" "$(val "$r" ERROR)/$(val "$r" STASH)/$(val "$r" BOSS_ROWS)/$(val "$r" LOOK_ID)/$(val "$r" PENDING)" "none/10/$b0/$id1/0"
 # A key that can't be kept outside the save: no key is put in the save (nothing made under it); the next try works.
 r=$(hook --es test_p5paidi "dropkey,wipekeys,fault:key,ensure"); echo "$r" | grep -E "^(WIPED|ENSURED|KEY|KEY_FILE)="
 p5pi "a key that can't be kept outside the save never reaches the save" "$(val "$r" ENSURED)/$(val "$r" KEY)/$(val "$r" KEY_FILE)" "false/false/0"
@@ -4230,7 +4232,7 @@ r=$(hook --es test_p505a "round"); g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS); e
 r=$(hook --es test_p505a "wear:home:0,wear:weapon:0,wear:armor:0"); echo "$r" | grep -E "^(WEAR|WORN|SHOWN)="
 p505a "wearing the oldest owned looks changes only what is drawn" "$(val "$r" WEAR)/$(val "$r" WORN)/$(val "$r" GOLD)/$(val "$r" EARNED_GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "SAVED/0/0/0/power/$g1/$e1/$c1/true"
 r=$(hook --es test_p505a "wear:home:9"); p505a "a locked home can't be worn" "$(val "$r" WEAR)/$(val "$r" SHOWN)" "REFUSED/armor:0|home:0|weapon:0"
-r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS)="
+r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS|LOOK_LIST)="
 p505a "the starting look arrives once (mock, one job)" "$(val "$r" TRIGGERS)/$(val "$r" READY)/$(val "$r" EVO_JOBS)/$(val "$r" EVO_KEYS)" "base/1/1/1"
 r=$(hook --es test_p505a "shards,round,pump"); echo "$r" | grep -E "^(PEAK|TRIGGERS|READY|EVO_JOBS|EVO_KEYS)="
 nt=$(val "$r" TRIGGERS | tr '|' '\n' | grep -c .)

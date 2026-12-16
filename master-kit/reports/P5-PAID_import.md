@@ -29,9 +29,9 @@ gateway.
 2. **Pinned approved set (D385 (2)).** `PaidPack.APPROVED` = the 45 owner-approved slots, each with the SHA-256 of
    the exact paid lab file it was cut from. A real pack must hold exactly the approved slots of its set, each from its
    approved file; anything else is refused. The synthetic route (made-up fixture) is accepted only in Hobbies Test.
-3. **Hero binding (D385 (3)).** A wardrobe pack names the hero it was painted for: `hero` = SHA-256 of the hero pack's
-   description (`paid-pack.py --hero-pack`). Looks attach only while the shown hero version comes from the pack route
-   and matches; other heroes keep the free mock art and a calm note says why.
+3. **Hero binding (D385 (3)).** A wardrobe pack names the hero it was painted for: `hero` = SHA-256 of the approved hero look
+   picture (`APPROVED_HERO`, from `paid-pack.py --hero-pack`; was the hero pack description before the ChatGPT closeout).
+   Looks attach only while the shown hero version comes from the pack route and its chosen look is that picture; other heroes keep the free mock art and a calm note says why.
 4. **Import (`generation/PaidImport.kt`).** One import at a time; the file is staged in the cache within
    `PaidPack.MAX_TOTAL`, fully checked (`PaidPack.read` + phone decode of every picture), every picture copied into
    app-private `hero-packs/<sha256>` (`HeroPack.keep`, same store as the hero pack), and a small stash
@@ -114,14 +114,14 @@ and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs
   pack builder checks against the hero pack's and the wardrobe lab run's provenance; on the phone looks attach only to
   a hero version whose chosen look is that picture. Tests: every binding fact changed one at a time with genuine bytes.
 - **F02 look names fail closed.** `Wardrobe.keyFor` no longer falls back to the current key for a look it can't name:
-  it returns nothing, and that look gets no job and no picture until its name is found (logged once). The import writes
+  it returns nothing, and that look gets no job and no picture until its name is found (logged on each pass). The import writes
   each look's name (`hid:v:trigger -> token`) to `paid-pictures.json` before the look exists, and `keyFor` recovers the
   exact key from it, so an imported look (job = none) is never planned again under another name. The look key itself is
   in the save (format 25) and in Android's device transfer; `wardrobe-keys.json` and the stash stay outside the save.
   The old test that expected the fallback is replaced (legacy, pending, READY, several keys, missing key).
 - **F03 one import, all or nothing.** A journal (`paid-import.pending.json`) lists the files new to the import; then the
   files are kept, then the stash is written (the commit point), then the journal goes. A refused or interrupted import
-  is undone at the next start (new files only; nothing else changes). Library registration and look attachment run
+  is undone at the next pass (opening the Hero page) or the next import (new files only; nothing else changes). Library registration and look attachment run
   after the commit and resume on every refresh; the screen shows how many pictures are still waiting. Boss and companion
   registrations now also stop during a restore (restore generation), like the looks. Fault points `keep:<n>`, `stash`,
   `register`, `attach` (Hobbies Test only) prove each step.
@@ -130,7 +130,7 @@ and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs
 - **F05 refresh signal.** `PaidImport.revision` moves only after a library registration or look attachment succeeded
   (or a pack was committed); boss and companion screens follow it without being reopened.
 - **Backup privacy.** The look key is in Hobbies backups (owner's own backup folder) and Android's own backup of
-  `rpg_state.json`; never online (`Ledger.forCloud`). Owner card posted 2026-12-16 (keep it in backups, recommended).
+  `rpg_state.json`; never online (`Ledger.forCloud`). **Owner chose "Keep it in backups" (card, 2026-12-16 08:02 UTC).**
 - Still a MUST before P5-05b's paid gateway: cloud job names (DEFERRED).
 
 ### Closeout evidence (executed)
@@ -139,8 +139,18 @@ and READY look is unchanged (`APPROVED_PICTURES` still pins the same 45 cut-outs
   `PaidImportTest` 17, `PaidPackTest` 6, `P505aTest` 26, **0 skipped, 0 failures**.
 - `paid-pack.py --self-test`, `check-test-hooks.sh`, `check-private-boundary.sh`, `ids-check.mjs`, hook tests: ok.
 - Emulator `[smoke-only:P5-PAIDIMP,P5-PAID,P5-05a]` (core set + sections) on the final head: see the PR checks. New
-  steps: restore of a real format-24 backup made before the look key (old backup restore), import racing a restore,
-  an interrupted import at `keep:3` and at `stash` (nothing changes), a failed registration then a refresh (resumes,
-  revision moves), and a repeated import (no new rows, same look).
+  steps: restore of an older backup made before the import (same build, so format 25: it lacks the imported look and
+  the paid library rows, not the key; a save without its key is covered by `dropkey` and the unit tests), a failed
+  registration after that restore then a pass (resumes, same look name, revision moves), an import racing a restore,
+  an interrupted import at `keep:3` and at `stash` (nothing changes), and an import again after its list was lost
+  (same rows, same look). The section leaves the Hero page afterwards, and its `reset` disarms every test fault.
 - Not executed: a real two-phone device transfer (Android's own transfer can't run in CI; covered by the
   `rpg_state.json` backup rule and the restore test).
+
+### Emulator round 1 on the closeout (run 49747783098, red) and fix
+- P5-PAIDIMP: the `fault:register,import` step could not fire (the rows were already READY) and stayed armed; the step
+  now runs after the older restore (no paid rows) and `reset` disarms faults.
+- P5-05a (5 steps): one extra look and job. The Hero page, left open by P5-PAIDIMP, runs its own look pass whenever the
+  hero changes, beside the hooks' pass; a pass that read the save after a reset in between could plan a new look under
+  the legacy key. Fixed in code: one look pass at a time (`WardrobeJobs.pump` mutex), and a pass plans nothing unless the
+  save names the key it just ensured. The section also leaves the Hero page, and P5-05a prints each look (`LOOK_LIST`).

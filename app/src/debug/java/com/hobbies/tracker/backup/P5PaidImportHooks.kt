@@ -54,7 +54,7 @@ object P5PaidImportHooks {
         val store = app.rpgStore
         suspend fun testItem(): Long? = app.repo.allItemsOnce().firstOrNull { it.title.startsWith("P508 Manga") }?.id
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when {
-            cmd == "reset" -> { PaidImport.stashFile(app.filesDir).delete(); CompanionArt.clearPaid(); PaidImport.syntheticCompanionsForTest = null; lastError = "none"; last = null }
+            cmd == "reset" -> { PaidImport.failAtForTest = null; WardrobeKeys.failNextForTest = false; PaidImport.stashFile(app.filesDir).delete(); CompanionArt.clearPaid(); PaidImport.syntheticCompanionsForTest = null; lastError = "none"; last = null }
             cmd == "map" -> {
                 val id = testItem()
                 val comp = id?.let { store.state.value.stable.companions[it.toString()] }
