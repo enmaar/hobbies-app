@@ -146,6 +146,106 @@ object Story {
     suspend fun lockedPhrases(c: Context): List<String> = if (!exists(c)) emptyList()
         else fixedCodes { DraftCheck.lockedPhrases(lock.withLock { store(c).read() }) }
 
+    // ------------------------------------------------------------------ P6-04a save part: memories (D244, D247, D403)
+
+    /** This phone's deleted-memory tombstones (ids and event refs; never a text), for the restore engine. */
+    fun memoryTombstones(c: Context): Set<String> = fixedCodes { MemoryTombstones.read(c) }
+
+    /** The active memories, newest first (summaries are local templates of things already seen; never a locked text). */
+    suspend fun memories(c: Context): List<StoryMemory> = Memories.active(readForBackup(c)).sortedWith(compareByDescending<StoryMemory> { it.at }.thenBy { it.id })
+
+    /** The plain-text export of the active memories (the owner shares it; nothing is sent by the app). */
+    suspend fun exportMemories(c: Context): String = Memories.export(readForBackup(c), java.time.ZoneId.systemDefault())
+
+    /** P6-04a: numbers only about the memory book, for the Hobbies Test device check (never a text or an id). */
+    internal data class MemoryReport(val stored: Int, val clock: Boolean, val deleted: Int, val valid: String)
+
+    internal suspend fun memoryReport(c: Context): MemoryReport = fixedCodes {
+        val v = if (exists(c)) lock.withLock { store(c).storedVersion() } else 0
+        val s = readForBackup(c)
+        MemoryReport(v, s.memoriesFrom > 0, s.memories.count { it.state == StoryRules.MEM_DELETED }, StoryRules.problem(s) ?: "ok")
+    }
+
+    /** A recall line for [character] from the memories (null: none). */
+    suspend fun recall(c: Context, character: String, seed: String): String? = if (!exists(c)) null else Memories.recall(readForBackup(c), character, seed)
+
+    /**
+     * Starts the memory clock (once, at [clockAt]: a Hobbies Test device check may set it a little earlier) and remembers the significant events of this hero, titles, logs and story at or after
+     * it. Called where the talk is on (Hobbies Test, D401). The inputs are read before the lock and the write is dropped
+     * when a restore ran meanwhile (the same generation rule as [reconcile]), so a restored story never gets events of the
+     * save before it.
+     */
+    suspend fun rememberEvents(c: Context, now: Long = System.currentTimeMillis(), clockAt: Long = now): Boolean {
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        if (guard.active) return false
+        val gen = guard.generation
+        if (guard.active) return false
+        val hero = c.rpgStore.state.value
+        val items = c.repo.allItemsOnce()
+        val logs = c.repo.allLogsOnce()
+        return changeMemories(c, gen) { s, tombs ->
+            val st = Memories.start(s, clockAt.coerceAtMost(now))
+            Memories.remember(st, Memories.events(hero, items, logs, st), tombs) { Ids.minted(StoryRules.MEM) }
+        }
+    }
+
+    /** D247 C: the automatic summary of a question asked today ([values] fill the summary template). */
+    suspend fun rememberTalk(c: Context, character: String, bubble: String, values: Map<String, String>, now: Long = System.currentTimeMillis()): Boolean =
+        changeMemories(c, null) { s, tombs -> Memories.talked(s, Ids.minted(StoryRules.MEM), character, bubble, java.time.LocalDate.now().toString(), now, values, tombs) }
+
+    /** Bookmarks one shown line, word for word (the only way a line is kept). */
+    suspend fun bookmark(c: Context, character: String, speakerName: String, said: Talk.Said, now: Long = System.currentTimeMillis()): Boolean =
+        changeMemories(c, null) { s, tombs -> Memories.bookmark(s, Ids.minted(StoryRules.MEM), character, speakerName, said, now, tombs) }
+
+    suspend fun editMemory(c: Context, id: String, summary: String): Boolean = changeMemories(c, null) { s, _ -> Memories.edit(s, id, summary) }
+
+    /**
+     * Deletes a memory at once (its text is gone; D247). The tombstone is written to this phone's list first, so a restore
+     * of an older backup deletes it again.
+     */
+    suspend fun deleteMemory(c: Context, id: String): Boolean {
+        val m = readForBackup(c).memories.firstOrNull { it.id == id && it.state == StoryRules.MEM_ACTIVE } ?: return false
+        fixedCodes { MemoryTombstones.add(c, Memories.tombstonesOf(m)) }
+        return changeMemories(c, null) { s, _ -> Memories.delete(s, id) }
+    }
+
+    /**
+     * One checked memory change (the canon's normal write, [StoryRules.transitionProblem]). Nothing is written (and no
+     * story.db is created) when nothing changes. [gen] = the restore generation the inputs were read in (null: the change
+     * reads nothing outside the canon).
+     */
+    private suspend fun changeMemories(c: Context, gen: Long?, f: (StoryState, Set<String>) -> StoryState): Boolean = fixedCodes {
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        if (exists(c)) upgradeIfNeeded(c)
+        val tombs = MemoryTombstones.read(c)
+        lock.withLock {
+            if (guard.active || (gen != null && guard.generation != gen)) return@withLock false
+            val old = if (exists(c)) store(c).read() else StoryState()
+            val new = f(old, tombs).sorted()
+            if (new == old) return@withLock false
+            store(c).write(new)
+            true
+        }
+    }
+
+    /**
+     * Hobbies Test only (D403 device check): story.db as P6-01a turn 2 would have left it (story version 2, no memories):
+     * the phone's current canon (or, without one, a story switched on now) rewritten in version-2 rows. Refused in the real
+     * app and when memories exist. The database file is closed and replaced under the story lock.
+     */
+    internal suspend fun reseedV2ForTest(c: Context, seed: (StoryState) -> StoryState): Boolean {
+        if (!engineAllowed) return false
+        return fixedCodes { lock.withLock {
+            val now = if (exists(c)) store(c).read() else StoryState()
+            if (now.memories.isNotEmpty() || now.memoriesFrom != 0L) return@withLock false
+            (store as? RoomStoryStore)?.close()
+            store = null
+            c.applicationContext.deleteDatabase(StoryDatabase.NAME)
+            (store(c) as RoomStoryStore).putV2ForTest(seed(now).sorted())
+            true
+        } }
+    }
+
     /** Errors leave the story package as fixed codes only (a database or decoder message could quote story text). */
     private inline fun <T> fixedCodes(block: () -> T): T = try { block() } catch (e: StoryError) { throw e }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("io") }

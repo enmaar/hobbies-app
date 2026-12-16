@@ -166,9 +166,16 @@ import java.security.MessageDigest
  *   format-26 app would refuse the new fields only by luck of its strict decoder and could not tell the versions apart, so
  *   the version goes up and those apps refuse the file. v16–v26 story sections (version 1) still restore exactly: read
  *   with P5-01's exact spelling and upgraded in memory (defaults: `lang` en, no `src`, no panels, engine off, no tickets).
+ * - v28 (P6-04a save part, D244, D247, D403; save chain after P6-01a turn 2): the same layout; `extras.story` is story
+ *   version 3: the canon may carry `memoriesFrom` (the memory clock) and `memories` (what the characters remember: minted
+ *   `mem_` ids, character, source, event ref, time, a short summary, scope and state; a deleted memory keeps only its id,
+ *   source and ref). A format-27 app would refuse the new fields only by luck of its strict decoder, so the version goes
+ *   up and those apps refuse the file. v27 story sections (version 2) are read with P6-01a turn 2's exact spelling and
+ *   v16–v26 ones (version 1) with P5-01's, then upgraded in memory (no memories, clock off). After a restore this phone's
+ *   deleted-memory list (kept outside the save) deletes those memories again.
  */
 object BackupFormat {
-    const val CURRENT = 27
+    const val CURRENT = 28
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"

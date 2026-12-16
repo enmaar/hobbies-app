@@ -174,7 +174,7 @@ output rule). A future question is always answered with a spoiler-safe deflectio
 
 ---
 
-## 6. Memory summaries (G21, D247 recommended A: big story events automatic, conversations only when bookmarked)
+## 6. Memory summaries (G21; owner picked D247 C: big story events automatic, a short automatic summary of each conversation topic, a line kept word for word only when bookmarked)
 
 Short summary text stored in a `mem_` record (P6-04 §3.2; no transcript). ≤ 140 characters.
 
@@ -186,6 +186,15 @@ Short summary text stored in a `mem_` record (P6-04 §3.2; no transcript). ≤ 1
 | `mem.choice` | owner's confirmed choice | We chose the {option} when the road split. |
 | `mem.raid` | raid cleared | The week the camp finally slept without a watch. |
 | `mem.bookmark` | a bookmarked line | {speaker} once told us: "{line}" |
+| `mem.talk.ask.where` | conversation summary (D247 C, P6-04a save part) | We talked about where the road has brought us. |
+| `mem.talk.ask.who.companion` | conversation summary | We talked about {companion} and how it found us. |
+| `mem.talk.ask.title` | conversation summary | We talked about how {title} is going. |
+| `mem.talk.ask.recap` | conversation summary | We talked about what happened on the road lately. |
+| `mem.talk.ask.next` | conversation summary | We wondered together what lies ahead. |
+| `mem.talk.ask.boss` | conversation summary | We talked about {boss} and the fight ahead. |
+| `mem.talk.ask.legend` | conversation summary | We shared an old story by the fire. |
+
+A conversation summary is kept once per question topic per game day, from the template only (never the spoken lines).
 
 Memory recall lines (a character mentioning one remembered moment, at most one per open):
 

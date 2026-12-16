@@ -324,6 +324,7 @@ object StoryRules {
         // D447: a writer request is never forgotten, and a settled one never changes (tries and duplicate checks stay true).
         for (t in old.tickets) { val u = new.tickets.firstOrNull { it.job == t.job } ?: return "ticket-removed"
             if (u.target != t.target || u.node != t.node || (t.state != TICKET_OPEN && u != t)) return "ticket-changed" }
+        memoryTransitionProblem(old, new)?.let { return it }
         if (new.canon < old.canon) return "canon"
         if (!new.arcs.map { it.id }.containsAll(old.arcs.map { it.id })) return "arc-removed"
         for (e in old.ents) { val n = new.ent(e.id) ?: return "ent-removed"; if (e.state == UNLOCKED && n != e) return "ent-unlocked-changed" }
@@ -382,6 +383,7 @@ object StoryRules {
             d241Problem(n)?.let { return it }
         }
         ticketProblem(s)?.let { return it }
+        memoryProblem(s)?.let { return it }
         for (f in s.facts) {
             if (!isMinted(f.id, FACT) || f.kind !in FACT_KINDS || f.versions.isEmpty()) return "fact"
             if (f.versions.map { it.v } != (1..f.versions.size).toList() || f.versions.any { it.vis !in VIS || s.node(it.by) == null }) return "fact-version"
@@ -460,6 +462,56 @@ object StoryRules {
         if (tries.values.any { it > StoryDesk.MAX_TRIES }) return "ticket-tries"
         // ChatGPT closeout F03: a request stays open only for a node the desk may still write (planned, tries left).
         if (open.any { id -> s.node(id)?.state != PLANNED || (tries[id] ?: 0) >= StoryDesk.MAX_TRIES }) return "ticket-open"
+        return null
+    }
+
+    // ---------------------------------------------------------------- P6-04a memories (D244, D247, D403)
+
+    const val MEM = "mem"
+    const val MEM_ACTIVE = "ACTIVE"; const val MEM_DELETED = "DELETED"
+    val MEM_STATES = setOf(MEM_ACTIVE, MEM_DELETED)
+    val MEM_CHARACTERS = setOf("hero", "companion", "all")
+    val MEM_SCOPES = setOf("story", "personal")
+    /** A bound far above any real use (a few a day), so a damaged or hostile file can't grow without end. */
+    const val MAX_MEMORIES = 20_000
+    const val MAX_MEMORY_REF = 200
+
+    /**
+     * Why the memories are invalid, or null (D403): minted unique `mem_` ids; known character, source, scope and state;
+     * a time; a short one-line ref; one memory per character and event ref; an active memory has a one-line summary of at
+     * most [Memories.MAX_SUMMARY] characters, a deleted one has none (its text is gone, D247); the memory clock is never
+     * negative and memories other than bookmarks exist only once it started.
+     */
+    private fun memoryProblem(s: StoryState): String? {
+        if (s.memoriesFrom < 0) return "memories-from"
+        if (s.memories.size > MAX_MEMORIES) return "mem-count"
+        if (s.memories.map { it.id }.toSet().size != s.memories.size) return "duplicate"
+        if (s.memories.map { it.character to it.ref }.toSet().size != s.memories.size) return "mem-ref-twice"
+        for (m in s.memories) {
+            if (!isMinted(m.id, MEM) || m.character !in MEM_CHARACTERS || m.source !in Memories.SOURCES || m.scope !in MEM_SCOPES || m.state !in MEM_STATES) return "mem"
+            if (m.at <= 0 || m.ref.isBlank() || m.ref.length > MAX_MEMORY_REF || '\n' in m.ref) return "mem"
+            if (m.scope != Memories.scopeOf(m.source)) return "mem-scope"
+            when (m.state) {
+                MEM_ACTIVE -> if (m.summary.isBlank() || m.summary != m.summary.trim() || m.summary.length > Memories.MAX_SUMMARY || '\n' in m.summary) return "mem-summary"
+                MEM_DELETED -> if (m.summary.isNotEmpty()) return "mem-summary"
+            }
+            if (s.memoriesFrom == 0L) return "memories-from"
+        }
+        return null
+    }
+
+    /**
+     * D247/D403: a memory is never forgotten by a normal write (a delete keeps it as a tombstone), its id, character,
+     * source, ref, time and scope never change, a deleted one never comes back, and only an active one's summary may be
+     * edited. The memory clock is set once.
+     */
+    private fun memoryTransitionProblem(old: StoryState, new: StoryState): String? {
+        if (old.memoriesFrom > 0 && new.memoriesFrom != old.memoriesFrom) return "memories-from"
+        for (m in old.memories) {
+            val n = new.memories.firstOrNull { it.id == m.id } ?: return "mem-removed"
+            if (n.copy(summary = m.summary, state = m.state) != m) return "mem-changed"
+            if (m.state == MEM_DELETED && n != m) return "mem-undeleted"
+        }
         return null
     }
 

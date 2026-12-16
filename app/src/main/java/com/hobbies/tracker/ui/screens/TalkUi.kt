@@ -1,5 +1,6 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.Hero
 import com.hobbies.tracker.story.Story
+import com.hobbies.tracker.story.StoryMemory
 import com.hobbies.tracker.story.StoryView
 import com.hobbies.tracker.story.Talk
 import com.hobbies.tracker.story.TalkLive
@@ -38,7 +40,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** P6-04a: offered in Hobbies Test only until G21 (sample dialogue) is approved and the memory part of P6-04a is built. */
+/** P6-04a: offered in Hobbies Test only until G21 closes for its memory half (D401; the memory part is built, D403). */
 object TalkSwitch { val offered: Boolean get() = BuildConfig.IS_TEST }
 
 /** One shown line with who says it (a line that starts with "*...*" is an action, shown in italics without a name). */
@@ -75,22 +77,123 @@ fun TalkLine(hero: Hero, items: List<Item>, logs: List<LogEntry>, prefs: Setting
         }.onFailure { CrashLog.error(ctx, "talk", it) }.getOrNull()
     } ?: return
     val (c, scene, lines) = shown
+    // P6-04a save part (D247, D403): the significant events since the memory clock are remembered (local, story.db only).
+    var memTick by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(hero.asOf, logs.size) {
+        try { if (Story.rememberEvents(ctx)) memTick++ } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk memories", e) }
+    }
+    // One recall line at a plain greeting in a normal moment, checked like every other line.
+    val recall by produceState<String?>(null, memTick, scene.context, scene.moment) {
+        value = if (scene.moment != Talk.Moment.NORMAL || !scene.context.startsWith("open.")) null else try {
+            Story.recall(ctx, "hero", LocalDate.now().toString())
+                ?.takeIf { Talk.check(Talk.Said(Talk.Speaker.HERO, "recall", it), view, locked) != null }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk recall", e); null }
+    }
     if (lines.isEmpty()) return
+    val scope = rememberCoroutineScope()
     var answer by remember(hero.asOf) { mutableStateOf<Talk.Said?>(null) }
+    var kept by remember(hero.asOf) { mutableStateOf(false) }
     val bubbles = TalkLive.bubbles(c, scene).take(3)
+    /** Bookmarks one shown line word for word (the only way a line is kept; D247). */
+    fun keep(s: Talk.Said) {
+        val name = talkText(s, c).first.substringBefore(": ", "").ifBlank { c.hero }
+        val who = if (s.speaker.kind == "companion") "companion" else "hero"
+        scope.launch {
+            try { if (Story.bookmark(ctx, who, name, s)) { kept = true; memTick++ } } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk bookmark", e) }
+        }
+    }
     Column(Modifier.padding(top = 8.dp)) {
         Column(Modifier.semantics(mergeDescendants = true) { contentDescription = lines.joinToString(". ") { talkText(it, c).first } }) {
             lines.forEach { s ->
                 val (t, action) = talkText(s, c)
-                Text(if (action) t else "💬 $t", color = if (action) C.Faint else C.Muted, fontSize = 13.sp, fontStyle = if (action) FontStyle.Italic else FontStyle.Normal)
+                Text(if (action) t else "💬 $t", color = if (action) C.Faint else C.Muted, fontSize = 13.sp, fontStyle = if (action) FontStyle.Italic else FontStyle.Normal,
+                    modifier = if (action || s.speaker.kind == "boss") Modifier else Modifier.clickable(onClickLabel = "Keep this line in memories") { keep(s) })
             }
+            recall?.let { Text("💬 ${c.hero}: $it", color = C.Muted, fontSize = 13.sp) }
         }
+        if (kept) Text("Kept in memories.", color = C.Faint, fontSize = 12.sp)
         answer?.let { a -> Text("💬 " + talkText(a, c).first, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
         bubbles.forEach { b ->
             val q = Talk.question(c, b)
-            TextAction(q, { answer = TalkLive.answer(c, scene, b, locked) }, description = "Ask: $q")
+            TextAction(q, {
+                answer = TalkLive.answer(c, scene, b, locked)
+                // D247 C: a short automatic summary of the conversation topic (never the lines), once per topic per day.
+                if (answer != null) scope.launch {
+                    try { if (Story.rememberTalk(ctx, "hero", b, TalkLive.summaryValues(c))) memTick++ } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "talk summary", e) }
+                }
+            }, description = "Ask: $q")
         }
     }
+}
+
+/**
+ * P6-04a save part (D247, D403): what the characters remember, on this phone only (Hobbies Test only for now, D401):
+ * read, edit, forget (removed at once) and share as text. Nothing is sent by the app.
+ */
+@Composable
+fun MemoriesCard() {
+    if (!TalkSwitch.offered) return
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    val list by produceState<List<StoryMemory>?>(null, tick) {
+        value = try { Story.memories(ctx) } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e); emptyList() }
+    }
+    var editing by remember { mutableStateOf<StoryMemory?>(null) }
+    var forgetting by remember { mutableStateOf<StoryMemory?>(null) }
+    fun run(block: suspend () -> Unit) = scope.launch {
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e) }
+        tick++
+    }
+    HCard {
+        com.hobbies.tracker.ui.components.CardTitle("What they remember", "Big moments on the road, a short note of what you talked about, and lines you kept.")
+        val shown = list.orEmpty()
+        if (list != null && shown.isEmpty()) Note("Nothing yet. Talk on the Hero screen, or tap a line there to keep it.")
+        shown.take(MAX_SHOWN).forEach { m ->
+            Text(m.summary, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            androidx.compose.foundation.layout.Row {
+                TextAction("Edit", { editing = m }, description = "Edit this memory")
+                TextAction("Forget", { forgetting = m }, danger = true, description = "Forget this memory")
+            }
+        }
+        if (shown.size > MAX_SHOWN) Note("And ${shown.size - MAX_SHOWN} older ones (in the shared text).")
+        if (shown.isNotEmpty()) TextAction("Share as text", { run { shareMemories(ctx) } }, description = "Share all memories as text")
+        Note("Kept on this phone and in your Hobbies backups. Never synced or sent. Forget removes it at once, also when an older backup is restored here.")
+    }
+    editing?.let { m ->
+        var text by remember(m.id) { mutableStateOf(m.summary) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit memory") },
+            text = { androidx.compose.material3.OutlinedTextField(text, { text = it.take(com.hobbies.tracker.story.Memories.MAX_SUMMARY) }, singleLine = true) },
+            confirmButton = { TextAction("Save", { editing = null; run { Story.editMemory(ctx, m.id, text) } }, enabled = text.isNotBlank()) },
+            dismissButton = { TextAction("Cancel", { editing = null }) },
+        )
+    }
+    forgetting?.let { m ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text("Forget this memory?") },
+            text = { Text("It is removed at once and doesn't come back, also when an older backup is restored on this phone.") },
+            confirmButton = { TextAction("Forget", { forgetting = null; run { Story.deleteMemory(ctx, m.id) } }, danger = true) },
+            dismissButton = { TextAction("Keep", { forgetting = null }) },
+        )
+    }
+}
+
+private const val MAX_SHOWN = 30
+
+/** The plain-text export, as a file through Android's share sheet (cache only, overwritten next time; like the story export). */
+private suspend fun shareMemories(c: android.content.Context) {
+    val text = Story.exportMemories(c)
+    val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val dir = java.io.File(c.cacheDir, "shared").apply { mkdirs() }
+        val f = java.io.File(dir, "hobbies-memories.txt").apply { writeText(text) }
+        androidx.core.content.FileProvider.getUriForFile(c, "${c.packageName}.files", f)
+    }
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    c.startActivity(android.content.Intent.createChooser(send, "Share memories").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** P6-04a: the Settings switch (this phone only; Hobbies Test only for now). */
@@ -103,6 +206,6 @@ fun CharacterTalkCard() {
     HCard {
         com.hobbies.tracker.ui.components.CardTitle("Characters talk", "Your hero, companion and bosses say a short line on the Hero screen, and answer a few questions from your story.")
         com.hobbies.tracker.ui.components.SwitchRow("Let characters talk", "Silent while driving, at bedtime and in quiet hours.", settings.characterTalk) { on -> scope.launch { ctx.repo.prefs.setCharacterTalk(on) } }
-        Note("Kept on this phone. Written lines only: no internet, nothing paid, nothing remembered yet, and it never changes a reward or your save.")
+        Note("Kept on this phone. Written lines only: no internet and nothing paid. They remember big moments and what you talked about (see below), and they never change a reward.")
     }
 }

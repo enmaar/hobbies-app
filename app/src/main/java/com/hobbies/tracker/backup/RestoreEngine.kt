@@ -79,6 +79,8 @@ interface SaveStores {
     suspend fun readStory(): com.hobbies.tracker.story.StoryState = com.hobbies.tracker.story.StoryState()
     /** P5-01: replaces the story canon exactly (one story.db transaction). */
     suspend fun replaceStory(s: com.hobbies.tracker.story.StoryState) {}
+    /** P6-04a (D247/D403): this phone's deleted-memory tombstones (kept outside the save); empty on a new phone. */
+    fun memoryTombstones(): Set<String> = emptySet()
     /** P5-14b (D475): the card pack registry (empty when this phone never had a pack). */
     suspend fun readPacks(): com.hobbies.tracker.rpg.CardPacks.Registry = com.hobbies.tracker.rpg.CardPacks.Registry()
     /** P5-14b: replaces the card pack registry exactly (one atomic file write) and refreshes the catalog. */
@@ -355,7 +357,12 @@ class RestoreEngine(
         // empty, keeping only the moment it was switched on, so owed chapters are rebuilt from the restored hero's
         // triggers after it (Story.reconcile, after the restore). A rollback or recovery passes the safety copy (format 16).
         // P6-01a turn 2 (D448): the engine's scene clock is kept the same way (it is a switch-on moment, like storyFrom).
-        val story = BackupFormat.storyOf(data) ?: stores.readStory().let { com.hobbies.tracker.story.StoryState(storyFrom = it.storyFrom, scenesFrom = it.scenesFrom) }
+        // P6-04a (D247/D403): memories this phone deleted are deleted again (ids and event refs from the device list kept
+        // outside the save); everything else is the backup's canon exactly. A pre-format-28 story holds no memories.
+        val story = com.hobbies.tracker.story.Memories.applyTombstones(
+            BackupFormat.storyOf(data) ?: stores.readStory().let { com.hobbies.tracker.story.StoryState(storyFrom = it.storyFrom, scenesFrom = it.scenesFrom) },
+            stores.memoryTombstones(),
+        )
         stores.replaceStory(story)
         // P5-14b (D475): the card packs, exactly. A backup from before format 26 says nothing about packs: the phone's stay
         // as they are (not even rewritten). A rollback or recovery passes the safety copy (format 26), so the phone's own
