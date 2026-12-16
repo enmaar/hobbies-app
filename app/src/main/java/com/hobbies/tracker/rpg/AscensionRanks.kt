@@ -45,10 +45,10 @@ object AscensionRanks {
     fun badge(v: View): String? = v.current?.let { "${it.stars} ${it.name} · rank ${it.n} of ${ALL.size}" }
 
     /** A calm line about the next rank (a fact, never "almost" or a countdown), or null after the last. */
-    fun nextLine(v: View): String? = v.next?.let { "Next rank, ${it.name}, starts at level ${it.level}." }
+    fun nextLine(v: View): String? = v.next?.let { "Next rank, ${it.name}, starts at hobby level ${it.level}." }
 
     /** What TalkBack reads for the badge. */
     fun spoken(v: View): String =
         (v.current?.let { "Ascension rank ${it.n} of ${ALL.size}, ${it.name}" } ?: "No ascension rank yet") +
-            (v.next?.let { ". Next rank at level ${it.level}" } ?: ". Highest rank reached")
+            (v.next?.let { ". Next rank at hobby level ${it.level}" } ?: ". Highest rank reached")
 }

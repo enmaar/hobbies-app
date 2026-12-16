@@ -29,11 +29,22 @@ and `asc:<rank>` ids, the village monument, the backup format bump, the online r
 | 6 | Badge visible on the real Hero screen when on | smoke `rank 3 of 5` in the Hero dump (preview level 52) |
 | 7 | Calm wording, TalkBack text | `badgeAndWordsAreCalm`; badge and rows carry spoken text |
 
-Unit tests: `./gradlew testDebugUnitTest` local, 2 024 tests, 0 failures. CI build and the targeted run
+Unit tests: `./gradlew testDebugUnitTest` local on `5ef943c`, 2 024 tests, 0 failures; `AscensionRanksTest` + compile again after the fixes. CI build and the targeted run
 (`[smoke][smoke-only:P6-11]`) are the evidence of record (see PR).
 
-## Reviews (D110/D199, one round)
-See the PR body (two fresh-context reviewers).
+## Reviews (D110/D199, LOW-RISK = one round)
+Two fresh-context reviewers on `5ef943c`: **A 9.2**, **B 9.3** (both ACCEPT WITH MINOR FOLLOW-UP, no blocker). Fixes
+applied in the follow-up commit (verified by the implementer, no second round per D199):
+- Hero-position lookup (`heroFeet`) ran on every hero-card frame even with the switch off: now only when on, remembered
+  per look/sky (A1, B nit).
+- Aura glow drawn over the figure was too strong (up to 0.48 alpha): now 0.10–0.21, lower on the body; comment fixed (A2, B M3).
+- Decorative aura had a TalkBack stop repeating the badge: removed (A3, B M2).
+- Off-state smoke grep `of 5` too broad / could dump the wrong region: now requires the level line on screen and no
+  `rank N of 5` or `Ascension` text (A4, B M4).
+- Settings read by four extra collectors: the Hero screen passes its own settings down; components no longer collect (A5).
+- Header may show the combined (habit) level while ranks follow the hobby level: wording now says "hobby level" (B M1, A6).
+Info only: the switch, like every DataStore preference (e.g. the game master switch), is inside Android's own device
+backup on release builds; it is not in the Hobbies backup (`PortableSettings` allowlist) or sync.
 
 ## R1–R6 (D319)
 R1 older data wins: nothing saved. R2 crash mid-save: nothing saved (one DataStore boolean). R3 paid twice: no pay.

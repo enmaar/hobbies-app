@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.AscensionRanks
 import com.hobbies.tracker.rpg.Hero
+import com.hobbies.tracker.rpg.HeroArt
 import com.hobbies.tracker.ui.components.CardTitle
 import com.hobbies.tracker.ui.components.HCard
 import com.hobbies.tracker.ui.components.Note
@@ -57,17 +59,9 @@ object RanksPreview {
         level?.takeIf { BuildConfig.IS_TEST }?.let { AscensionRanks.view(it, 0) } ?: AscensionRanks.view(h)
 }
 
-/** The ranks switch, or false until the real settings are read (no flash while switched off). */
-@Composable
-private fun ranksOn(): Boolean {
-    val prefs by LocalContext.current.repo.prefs.flow.collectAsState(initial = null)
-    return prefs?.ranks == true
-}
-
-/** The badge line under the hero's name (nothing below level 30 or with the switch off). */
+/** The badge line under the hero's name (nothing below level 30). The Hero screen calls it only with the switch on. */
 @Composable
 fun RankBadge(h: Hero) {
-    if (!ranksOn()) return
     val v = RanksPreview.view(h)
     val badge = AscensionRanks.badge(v) ?: return
     Text(badge, color = C.Amber, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
@@ -75,26 +69,28 @@ fun RankBadge(h: Hero) {
 }
 
 /**
- * The rank aura: a soft ring of light on the ground at the hero's feet, brighter and with more motes at higher ranks.
- * [feet] is x, ground and height in the 720 x 400 picture ([com.hobbies.tracker.rpg.HeroArt.heroFeet]). It moves gently
- * only with Motion Full, outside quiet hours and while not driving; otherwise it is still.
+ * The rank aura: a soft ring of light on the ground at the hero's feet, a faint glow and rising motes, more at higher
+ * ranks. Drawn over the picture, so the glow stays faint (the figure stays clear). Decorative: no TalkBack stop (the
+ * badge says the rank). It moves gently only with Motion Full, outside quiet hours and while not driving; otherwise it is
+ * still. The Hero screen calls it only with the switch on ([prefs] = the settings it already read).
  */
 @Composable
-fun RankAura(h: Hero, feet: FloatArray, modifier: Modifier = Modifier) {
-    if (!ranksOn()) return
+fun RankAura(h: Hero, dressed: Hero, sky: String, figure: Boolean, prefs: Settings, modifier: Modifier = Modifier) {
     val n = RanksPreview.view(h).reached
     if (n == 0) return
-    val prefs by LocalContext.current.repo.prefs.flow.collectAsState(initial = Settings())
+    val ctx = LocalContext.current
+    // Where the hero stands in the 720 x 400 picture: worked out once per look and sky, not on every frame.
+    val feet = remember(dressed.cls, sky, figure) { HeroArt.heroFeet(ctx, dressed, 720, 400, sky, figure) }
     val moving = LocalMotion.current == MotionLevel.FULL && !Motion.nightOrDriving(prefs)
     val t = if (moving) rememberInfiniteTransition(label = "rank aura").animateFloat(0f, 1f, infiniteRepeatable(tween(7_000, easing = LinearEasing), RepeatMode.Reverse), label = "t").value else 0.5f
     val gold = Color(0xFFFFD27A)
-    Canvas(modifier.semantics { contentDescription = "Ascension aura, rank $n" }) {
+    Canvas(modifier) {
         val k = size.width / 720f
         val x = feet[0] * k; val ground = feet[1] * k; val tall = feet[2] * k
-        val strength = 0.18f + 0.06f * n
-        // A low glow rising behind the hero.
-        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = strength * (0.8f + 0.2f * t)), Color.Transparent),
-            center = Offset(x, ground - tall * 0.35f), radius = tall * (0.45f + 0.04f * n)), radius = tall * (0.45f + 0.04f * n), center = Offset(x, ground - tall * 0.35f))
+        // A faint glow around the lower body (kept low: it sits over the painted figure).
+        val glowAt = Offset(x, ground - tall * 0.2f)
+        val glowR = tall * (0.40f + 0.03f * n)
+        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = (0.08f + 0.025f * n) * (0.85f + 0.15f * t)), Color.Transparent), center = glowAt, radius = glowR), radius = glowR, center = glowAt)
         // The ground ring: one ring per rank up to three, flattened like a circle seen from the side.
         val rw = tall * (0.42f + 0.03f * n); val rh = rw * 0.22f
         repeat(minOf(n, 3)) { i ->
@@ -112,10 +108,9 @@ fun RankAura(h: Hero, feet: FloatArray, modifier: Modifier = Modifier) {
     }
 }
 
-/** The Overview card: every rank and the level it starts at, which ones are reached, and what ranks never change. */
+/** The Overview card (shown only with the switch on): every rank and the level it starts at, which ones are reached, and what ranks never change. */
 @Composable
 fun RanksOverviewCard(h: Hero) {
-    if (!ranksOn()) return
     val v = RanksPreview.view(h)
     HCard {
         CardTitle("Ascension ranks", "Looks only: a title and an aura at lifetime milestones.")
@@ -127,7 +122,7 @@ fun RanksOverviewCard(h: Hero) {
                 Text(if (got) "✓ " else "○ ", color = if (got) C.Amber else C.Faint, fontSize = 14.sp)
                 Column {
                     Text("${r.stars} ${r.name}", color = if (got) C.Text else C.Muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("Level ${r.level}", color = C.Faint, fontSize = 12.sp)
+                    Text("Hobby level ${r.level}", color = C.Faint, fontSize = 12.sp)
                 }
             }
         }

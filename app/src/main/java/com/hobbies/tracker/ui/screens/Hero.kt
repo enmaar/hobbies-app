@@ -204,7 +204,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks) }
+        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) }
         // P5-05a (design §3.3): a calm "new look ready" note (no sound, no pop-up) until the Wardrobe is opened. Inside the
         // next-reward item, so the list positions (contentIndex) stay as they were.
         val readyLooks = st.wardrobe.looks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE } + fitnessLooks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }
@@ -434,7 +434,7 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList()) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null) {
     // P5-05a (B27-T02): the picture shows the worn looks; every number and text below keeps the power (h).
     val d = com.hobbies.tracker.rpg.Wardrobe.dressed(h, fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.wlk }.toSet())
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
@@ -528,7 +528,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 // P4-15: a phone-only scene effect unlocked by a private milestone (code-drawn; still with Motion Off).
                 cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
                 // P6-11 (D269): the rank aura at the hero's feet (switch off by default; looks only).
-                RankAura(h, HeroArt.heroFeet(ctx, d, 720, 400, sky, figure != null), Modifier.matchParentSize())
+                if (ranks != null) RankAura(h, d, sky, figure != null, ranks, Modifier.matchParentSize())
                 if (glow.value > 0f) Box(
                     Modifier.matchParentSize().background(
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
@@ -545,7 +545,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
                         Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
-                        RankBadge(h)
+                        if (ranks != null) RankBadge(h)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)

@@ -4633,7 +4633,9 @@ r=$(hook --es test_p611 "off,preview:")
 p611 "switch off again, preview cleared" "$(val "$r" RANKS_ON)/$(val "$r" PREVIEW)/$(val "$r" BADGE_SHOWN)" "false/none/none"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 5
 dump_ui p611-hero-off > /dev/null
-p611 "with the switch off Hero shows no badge" "$(grep -c 'of 5' smoke/p611-hero-off-ui.xml)" "0"
+# The dump must show the hero card's level line (the right part of the screen), then no rank text at all.
+for i in 1 2 3; do grep -q 'text="[^"]*Level [0-9]' smoke/p611-hero-off-ui.xml && break; adb shell input swipe 300 400 300 1200 600; sleep 2; dump_ui p611-hero-off > /dev/null; done
+p611 "with the switch off Hero shows the level line but no badge" "$(grep -c 'text="[^"]*Level [0-9]' smoke/p611-hero-off-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -cE 'rank [0-9] of 5|Ascension' smoke/p611-hero-off-ui.xml)" "yes/0"
 check p611
 echo "P6-11 device checks failed: $p611_fail"
 crashes=$((crashes + p611_fail))

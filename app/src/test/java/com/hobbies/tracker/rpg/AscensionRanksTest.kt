@@ -52,7 +52,7 @@ class AscensionRanksTest {
     @Test fun badgeAndWordsAreCalm() {
         val none = AscensionRanks.view(12, 12)
         assertNull(AscensionRanks.badge(none))
-        assertEquals("Next rank, Awakened, starts at level 30.", AscensionRanks.nextLine(none))
+        assertEquals("Next rank, Awakened, starts at hobby level 30.", AscensionRanks.nextLine(none))
         assertEquals("★★ Tempered · rank 2 of 5", AscensionRanks.badge(AscensionRanks.view(45, 45)))
         val words = AscensionRanks.ALL.flatMap { r -> val v = AscensionRanks.view(r.level, 0); listOfNotNull(AscensionRanks.badge(v), AscensionRanks.nextLine(v), AscensionRanks.spoken(v)) } +
             listOfNotNull(AscensionRanks.nextLine(none), AscensionRanks.spoken(none))
