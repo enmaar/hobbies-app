@@ -18,9 +18,10 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * P7-07 (D282, D283, D462): each widget's look. The look lives in Glance's own per-widget state (device-local, D282): it is
- * never in a Hobbies backup, the save or the cloud, and a widget removed from the home screen takes its look with it.
- * Nothing new is saved by the app. The app-wide default for new widgets stays Cozy dark (D283) until P7-08's backup bump.
+ * P7-07 (D282, D283, D462): each widget's look. The look lives in Glance's own per-widget state (D282): it is never in a
+ * Hobbies backup, the save or the online profile, and a widget removed from the home screen takes its look with it.
+ * Android's own device backup copies Glance's files with the rest of `datastore/` (review F4/F5); that is harmless: a
+ * restored phone gives widgets new ids, and an unknown or stale look falls back to Cozy dark. Nothing new is saved by the app. The app-wide default for new widgets stays Cozy dark (D283) until P7-08's backup bump.
  *
  * Reader only: no network, no picture generation (AM-02), no reward, sync or ID change.
  */
@@ -73,6 +74,13 @@ object WidgetLooks {
             widgetOf(kind).update(app, gid)
             true
         }.getOrDefault(false)
+    }
+
+    /** Redraws one widget (the look picker closing without a pick: Android 8–11 wait for the first update, review F6). */
+    suspend fun refresh(c: Context, appWidgetId: Int) {
+        val app = c.applicationContext
+        val kind = kindOf(app, appWidgetId) ?: return
+        runCatching { widgetOf(kind).update(app, GlanceAppWidgetManager(app).getGlanceIdBy(appWidgetId)) }
     }
 
     /** The widgets on the home screen that have looks (Settings › Widgets), without the Widget lab's own previews. */
@@ -148,27 +156,32 @@ object WidgetLooks {
     val renders = ConcurrentHashMap<String, Int>()
     /** Largest picture payload per "kind:look" (0 when it fell back to the flat card). */
     val payload = ConcurrentHashMap<String, Long>()
-    @Volatile var fallbacks = 0
-    @Volatile var plusShown = 0
-    @Volatile var plusHidden = 0
+    private val counters = ConcurrentHashMap<String, Int>()
+    var fallbacks: Int get() = counters["fallbacks"] ?: 0; set(v) { counters["fallbacks"] = v }
+    val plusShown: Int get() = counters["plus"] ?: 0
+    val plusHidden: Int get() = counters["noplus"] ?: 0
+    fun countPlus(shown: Boolean) { counters.merge(if (shown) "plus" else "noplus", 1, Int::plus) }
     /** Hobbies Test hook only: a lower cap, to prove the flat fallback really runs. */
     @Volatile var capOverride: Int? = null
     fun cap(): Long = (capOverride ?: WidgetPayload.CAP_BYTES).toLong()
 
-    /** Records one draw and returns the look really drawn ([WidgetStyle.effective]). */
-    fun draw(kind: WidgetKind, wanted: WidgetStyle, pics: List<Bitmap?>): WidgetStyle {
+    /**
+     * Records one draw and returns the look really drawn ([WidgetStyle.effective]). [cozyPics]: what Cozy dark would send
+     * for the same widget (an opt-in look sending no more than that never falls back).
+     */
+    fun draw(kind: WidgetKind, wanted: WidgetStyle, pics: List<Bitmap?>, cozyPics: List<Bitmap?> = emptyList()): WidgetStyle {
         val bytes = distinctBytes(pics)
-        val look = WidgetStyle.effective(wanted, kind, bytes, cap())
+        val look = WidgetStyle.effective(wanted, kind, bytes, cap(), distinctBytes(cozyPics))
         val tag = "${kind.key}:${if (wanted in kind.looks) wanted.key else WidgetStyle.DEFAULT.key}"
         renders.merge(tag, 1, Int::plus)
         val fell = look == WidgetStyle.MINIMAL && wanted != WidgetStyle.MINIMAL && wanted in kind.looks
-        if (fell) fallbacks++
+        if (fell) counters.merge("fallbacks", 1, Int::plus)
         payload.merge(tag, if (fell || look == WidgetStyle.MINIMAL) 0L else bytes, ::maxOf)
         return look
     }
 
     fun reset() {
-        renders.clear(); payload.clear(); fallbacks = 0; plusShown = 0; plusHidden = 0; sampleUsed = false
+        renders.clear(); payload.clear(); counters.clear(); sampleUsed = false
         HeroSceneEvidence.reset()
     }
 }

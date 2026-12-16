@@ -112,6 +112,25 @@ class WidgetLabTest {
         assertEquals(WidgetStyle.MINIMAL, WidgetStyle.effective(WidgetStyle.MINIMAL, WidgetKind.ALL, 0))
         assertEquals(WidgetStyle.MINIMAL, WidgetStyle.effective(WidgetStyle.COVER, WidgetKind.NOW, 1000, cap = 999))
         WidgetStyle.entries.forEach { assertTrue(it.blurb.isNotBlank()) }
+        // Review F1/F2: Glass on "All moments" sends the same pictures as Cozy (gradient + 5 rows of cover and blur, about
+        // 860 KB): it must not fall back while Cozy draws them; something bigger than Cozy over the cap still does.
+        val five = 115_200L + 5 * (135_000L + 13_824L)
+        assertEquals(WidgetStyle.GLASS, WidgetStyle.effective(WidgetStyle.GLASS, WidgetKind.ALL, five, cozyBytes = five))
+        assertEquals(WidgetStyle.MINIMAL, WidgetStyle.effective(WidgetStyle.GLASS, WidgetKind.ALL, five + 1, cozyBytes = five))
+        assertEquals(WidgetStyle.MINIMAL, WidgetStyle.effective(WidgetStyle.GLASS, WidgetKind.ALL, five))
+    }
+
+    @Test fun progressLineKeepsTheTimeLeft() {
+        // Review F1/F2: the rows, tiles and the car notification keep the time left the old short text showed.
+        assertEquals("4 of 10 chapters · 2 h 5 min left", WidgetWording.line(item(MediaType.AUDIOBOOK, Moment.CAR) { it.copy(chapter = 4, totalChapters = 10, minutesLeft = 125) }))
+        assertEquals("42% read · 1 h left", WidgetWording.line(item(MediaType.EBOOK, Moment.KOBO) { it.copy(percent = 42, minutesLeft = 60) }))
+        assertEquals("4 of 10 chapters · about 3 h left (estimated)", WidgetWording.line(item(MediaType.AUDIOBOOK, Moment.CAR) { it.copy(chapter = 4, totalChapters = 10) }))
+        assertEquals("12 h played · 40%", WidgetWording.line(item(MediaType.GAME, Moment.DECK) { it.copy(hoursPlayed = 12.0, percent = 40) }))
+        // The widgets and the car / drive notifications use this one line (D463).
+        val root = listOf(File("src"), File("app/src")).first { it.isDirectory }
+        val notifier = File(root, "main/java/com/hobbies/tracker/system/Notifier.kt").readText()
+        assertFalse(notifier.contains("Progress.main("))
+        assertTrue(notifier.contains("WidgetWording.line(item)"))
     }
 
     @Test fun tierBadge() {

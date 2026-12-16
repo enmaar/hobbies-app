@@ -4582,6 +4582,19 @@ p707 "wording: measured playtime says by whom" "$(val "$r" WORD_GAME)" "12 h pla
 p707 "wording: a game keeps its percent" "$(val "$r" WORD_GAME_PCT)" "12 h played · 40%"
 p707 "wording: the tier badge" "$(val "$r" WORD_TIER_BADGE)" "🥈 Silver"
 p707 "wording: a streak tier from newer rules shows the plain day count" "$(val "$r" WORD_STREAK_NEWER)" "🔥 40 days"
+p707 "wording: progress with the time left (rows, tiles, car notification)" "$(val "$r" WORD_LINE)" "4 of 10 chapters · 2 h 5 min left"
+# D461 on the real widgets: while the car is driving there is no +1 for the car pick (Now), the car row and the car tile.
+r=$(hook --es test_p707 reset)
+if [ "$(val "$r" HAS_CAR)" = "true" ]; then
+  hook --es test_p707 drive:on > /dev/null; hook --es test_p707 setup > /dev/null; sleep 8
+  r=$(hook --es test_p707 get)
+  p707 "while driving the car +1 is hidden ($(val "$r" PLUS_HIDDEN) hidden, $(val "$r" PLUS_SHOWN) shown)" "$([ "$(val "$r" PLUS_HIDDEN)" -gt 0 ] 2>/dev/null && echo yes || echo no)" "yes"
+  hook --es test_p707 drive:off > /dev/null; hook --es test_p707 reset > /dev/null; hook --es test_p707 setup > /dev/null; sleep 8
+  r=$(hook --es test_p707 get)
+  p707 "not driving: no +1 is hidden" "$(val "$r" PLUS_HIDDEN)" "0"
+else
+  echo "P7-07 info: no car pick on this emulator, the driving check is covered by the unit test only"
+fi
 adb shell wm size reset; adb shell wm density reset; sleep 3
 # Core: +1 still works after the lab.
 r=$(hook --es test_plus_one 1)

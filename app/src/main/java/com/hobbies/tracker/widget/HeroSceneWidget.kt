@@ -88,17 +88,32 @@ class HeroSceneWidget : GlanceAppWidget() {
         }
             .distinctUntilChangedBy { (h, sky, t) -> Triple(sky, t, h?.let { listOf(it.level, it.state.home, it.state.wardrobe.shown, it.weaponTier, it.armorTier, it.homeDamaged, it.state.name, it.cls) }) }
             .map { (h, sky, t) -> build(c, h, sky, t) }
-            .catch { e -> HeroSceneEvidence.lastError = e.javaClass.simpleName; CrashLog.error(c, "hero scene widget", e); emit(HeroSceneState(null, null, skyOf(fixed), DayWins.tier(0))) }
+            // Review F3: an error upstream keeps the last good picture (no hero data then: the plain name tag is left out).
+            .catch { e ->
+                HeroSceneEvidence.lastError = e.javaClass.simpleName; CrashLog.error(c, "hero scene widget", e)
+                val sky = skyOf(fixed)
+                emit(HeroSceneState(null, lastGood[sky]?.also { HeroSceneEvidence.lastSafeUsed++ }, sky, DayWins.tier(0)))
+            }
             .flowOn(Dispatchers.Default)
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Review F3: the first frame is already the hero's picture (like the Hero widget), never a "Create your hero" flash.
+        val fixed0 = runCatching {
+            val p = androidx.glance.appwidget.state.getAppWidgetState(context, androidx.glance.state.PreferencesGlanceStateDefinition, id)
+            if (WidgetLooks.isLab(p)) p[WidgetLooks.SKY].orEmpty() else ""
+        }.getOrDefault("")
+        val initial = runCatching {
+            val st = context.rpgStore.state.value
+            val hero = if (st.cls == null) null else context.rpgStore.hero()
+            build(context, hero, skyOf(fixed0), DayWins.tier(context.repo.snapshotNow().currentStreak))
+        }.getOrElse { CrashLog.error(context, "hero scene widget", it); HeroSceneState(null, null, skyOf(fixed0), DayWins.tier(0)) }
         provideContent {
             // Hobbies Test Widget lab previews only: a fixed time of day, so all four can be seen side by side.
             val p = currentState<Preferences>()
             val fixed = if (WidgetLooks.isLab(p)) p[WidgetLooks.SKY].orEmpty() else ""
             val f = remember(fixed) { flow(context, fixed) }
-            val st by f.collectAsState(HeroSceneState(null, null, skyOf(fixed), DayWins.tier(0)))
+            val st by f.collectAsState(if (fixed == fixed0) initial else HeroSceneState(initial.hero, null, skyOf(fixed), initial.streak))
             GlanceTheme { Content(st) }
         }
     }
@@ -116,7 +131,7 @@ class HeroSceneWidget : GlanceAppWidget() {
         }
         Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg).clickable(actionStartActivity(open))) {
             val h = st.hero
-            if (h == null || st.art == null) {
+            if (st.art == null) {
                 Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (h == null) "⚔️ Create your hero" else "Your hero", style = style(WText, 16, true))
                     Text("Tap to open the Hero", style = style(WMuted, 12))
@@ -124,7 +139,7 @@ class HeroSceneWidget : GlanceAppWidget() {
                 return@Box
             }
             Image(ImageProvider(st.art), "Your hero at ${st.sky}", contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
-            Column(modifier = GlanceModifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.Bottom) {
+            if (h != null) Column(modifier = GlanceModifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.Bottom) {
                 Box(modifier = GlanceModifier.cornerRadius(12.dp).background(Color(0x99130F1A)).padding(horizontal = 9.dp, vertical = 4.dp)) {
                     Text("${h.state.name} · ${WidgetWording.streak(st.streak)}", style = style(WText, 11, true), maxLines = 1)
                 }

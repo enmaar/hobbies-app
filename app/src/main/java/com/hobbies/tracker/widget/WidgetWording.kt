@@ -45,6 +45,12 @@ object WidgetWording {
         return "about ${rounded(minutes)} left (estimated)"
     }
 
+    /**
+     * The one progress line widgets and notifications show (D463): how far along, then the time left when known
+     * ("4 of 10 chapters · 2 h 5 min left", "34% read · about 1.5 h left (estimated)", "12 h played · 40%").
+     */
+    fun line(i: Item): String = listOfNotNull(progress(i), left(i)).joinToString(" · ")
+
     /** Where a number comes from, when an app measured it: "measured by Steam". Null for what the owner logged. */
     fun source(i: Item): String? = when (i.linkSource) {
         "steam" -> if (i.type == MediaType.GAME) "measured by Steam" else null

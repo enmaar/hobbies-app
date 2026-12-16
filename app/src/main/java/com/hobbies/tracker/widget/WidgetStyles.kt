@@ -41,11 +41,13 @@ enum class WidgetStyle(
         /**
          * The look a widget really draws (design §3 flat fallback): a look the widget doesn't offer (a newer app's look, a
          * restored state) draws the default, and an opt-in look whose pictures ([pictureBytes]) are over the payload cap
-         * draws the flat Minimal card. Cozy dark is never changed: it draws exactly what the widgets drew before P7-07.
+         * draws the flat Minimal card. Cozy dark is never changed: it draws exactly what the widgets drew before P7-07, so
+         * an opt-in look that sends no more than Cozy would for the same widget ([cozyBytes]) never falls back either
+         * (review F1/F2: Glass on "All moments" sends the same covers as Cozy).
          */
-        fun effective(wanted: WidgetStyle, kind: WidgetKind, pictureBytes: Long, cap: Long = WidgetPayload.CAP_BYTES.toLong()): WidgetStyle {
+        fun effective(wanted: WidgetStyle, kind: WidgetKind, pictureBytes: Long, cap: Long = WidgetPayload.CAP_BYTES.toLong(), cozyBytes: Long = 0): WidgetStyle {
             val look = if (wanted in kind.looks) wanted else DEFAULT
-            return if (look != DEFAULT && look != MINIMAL && pictureBytes !in 0..cap) MINIMAL else look
+            return if (look != DEFAULT && look != MINIMAL && pictureBytes !in 0..maxOf(cap, cozyBytes)) MINIMAL else look
         }
     }
 }

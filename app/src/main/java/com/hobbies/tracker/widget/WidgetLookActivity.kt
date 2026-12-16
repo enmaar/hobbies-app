@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.appScope
+import com.hobbies.tracker.repo
 import com.hobbies.tracker.ui.components.ChoiceRow
 import com.hobbies.tracker.ui.components.HCard
 import com.hobbies.tracker.ui.components.Note
@@ -44,6 +46,8 @@ class WidgetLookActivity : ComponentActivity() {
         val kind = if (id == AppWidgetManager.INVALID_APPWIDGET_ID) null else WidgetLooks.kindOf(this, id)
         if (kind == null) { setResult(RESULT_CANCELED); finish(); return }
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        // Review F6: Android 8–11 wait for the configure screen to draw a new widget: draw it now, in its current look.
+        applicationContext.appScope.launch { WidgetLooks.refresh(applicationContext, id) }
         setContent {
             HobbiesTheme {
                 val scope = rememberCoroutineScope()
@@ -84,7 +88,13 @@ fun PlacedWidgetLooks() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var placed by remember { mutableStateOf<List<Triple<Int, WidgetKind, WidgetStyle>>?>(null) }
-    LaunchedEffect(Unit) { placed = WidgetLooks.placed(ctx) }
+    var moments by remember { mutableStateOf<Map<Int, com.hobbies.tracker.data.Moment>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        val p = WidgetLooks.placed(ctx)
+        // A tile is named by its moment ("One moment · Quick").
+        moments = p.filter { it.second == WidgetKind.MOMENT }.mapNotNull { (id, _, _) -> ctx.repo.prefs.widgetMoment(id)?.let { id to it } }.toMap()
+        placed = p
+    }
     val list = placed ?: return
     HCard {
         com.hobbies.tracker.ui.components.CardTitle("Widget looks", "Cozy dark is the default. Each widget can have its own look.")
@@ -93,7 +103,7 @@ fun PlacedWidgetLooks() {
         val seen = HashMap<WidgetKind, Int>()
         list.forEach { (id, kind, look) ->
             val n = seen.merge(kind, 1, Int::plus) ?: 1
-            val name = kind.label + if ((counts[kind] ?: 0) > 1) " ($n)" else ""
+            val name = kind.label + (moments[id]?.let { " · ${it.label}" } ?: if ((counts[kind] ?: 0) > 1) " ($n)" else "")
             Column {
                 LookChoices(name, kind, look) { pick ->
                     scope.launch {

@@ -4,6 +4,7 @@ import android.content.Context
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.DayWins
 import com.hobbies.tracker.ui.screens.WidgetLabHost
 import com.hobbies.tracker.widget.HeroSceneEvidence
@@ -24,8 +25,12 @@ import com.hobbies.tracker.widget.WidgetWording
  *   test_p707 reset            : clears the in-memory counters.
  *   test_p707 cap:<bytes>|cap:off : a lower picture cap (proves the flat fallback), or the normal one.
  *   test_p707 wording          : the shared wording table on fixed sample titles (no real data).
+ *   test_p707 drive:on|off     : car driving on (drive start = now) / back to the value before (D461 check); HAS_CAR says
+ *                                whether there is a car pick at all.
  */
 object P707Hooks {
+    @Volatile private var savedDrive: Long? = null
+
     suspend fun step(app: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
         when {
@@ -54,7 +59,11 @@ object P707Hooks {
             arg == "cap:off" -> WidgetLooks.capOverride = null
             arg.startsWith("cap:") -> WidgetLooks.capOverride = arg.removePrefix("cap:").toIntOrNull()
             arg == "wording" -> wording(::line)
+            // D461 runtime check: pretend the car is driving (car Bluetooth just now), then put the old value back.
+            arg == "drive:on" -> { if (savedDrive == null) savedDrive = app.repo.prefs.get().driveStart; app.repo.prefs.setDriveStart(System.currentTimeMillis()) }
+            arg == "drive:off" -> { savedDrive?.let { app.repo.prefs.setDriveStart(it) }; savedDrive = null }
         }
+        line("HAS_CAR", app.repo.snapshotNow().items.any { it.status == com.hobbies.tracker.data.Status.ACTIVE && it.moment == Moment.CAR && !it.setAside })
         line("ALLOWED", com.hobbies.tracker.BuildConfig.IS_TEST)
         line("SHOWN", WidgetLabHost.shown)
         line("READY", WidgetLabHost.ready)
@@ -91,6 +100,7 @@ object P707Hooks {
         line("WORD_GAME", WidgetWording.progress(game) + " · " + WidgetWording.source(game))
         line("WORD_GAME_PCT", WidgetWording.progress(game.copy(percent = 40)))
         line("WORD_TIER_BADGE", WidgetWording.tierBadge(DayWins.tier(9)))
+        line("WORD_LINE", WidgetWording.line(book.copy(minutesLeft = 125)))
         line("WORD_STREAK", WidgetWording.streak(DayWins.tier(9)))
         line("WORD_STREAK_NEWER", WidgetWording.streak(DayWins.StreakTier(DayWins.Tier.GOLD, 40, version = DayWins.RULE_VERSION + 1)))
     }
