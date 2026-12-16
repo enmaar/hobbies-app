@@ -57,9 +57,9 @@ class P508aCloseoutTest {
         val c = st.stable.companions.getValue("1")
         assertFalse(refused(st))
         for (alias in listOf("01", "+1", "1 ", "001")) assertTrue(alias, refused(st.copy(stable = st.stable.copy(companions = mapOf(alias to c)))))
-        // "01" and "1" together can't make one title's companion twice (online merge ignores such a copy).
+        // "01" and "1" together can't make one title's companion twice (P7-04a: the contract's replace ignores such a copy).
         val remote = st.copy(stable = st.stable.copy(companions = mapOf("01" to c.copy(name = "Alias"), "1" to c)))
-        val merged = RewardRound.mergeRemote(st, remote).stable
+        val merged = TestReplace.pure(st, remote).stable
         assertEquals(setOf("1"), merged.companions.keys)
         assertEquals(c.name, merged.companions.getValue("1").name)
         assertNull(Companions.problem(merged))
@@ -72,12 +72,12 @@ class P508aCloseoutTest {
         // A damaged online copy: none of its companions arrive (the next round rolls out again, baseline).
         val c = good.stable.companions.getValue("1")
         val bad = good.copy(stable = good.stable.copy(companions = mapOf("01" to c)))
-        val m = RewardRound.mergeRemote(bare, bad).stable
+        val m = TestReplace.pure(bare, bad).stable
         assertTrue(m.companions.isEmpty())
         assertEquals(0L, m.companionsFrom)
         assertNull(Companions.problem(m))
         // A good online copy is taken as it is.
-        assertEquals(good.stable, RewardRound.mergeRemote(bare, good).stable)
+        assertEquals(good.stable, TestReplace.pure(bare, good).stable)
         // The recovery replace uses the same check; the phone's own companions are kept over the online ones.
         val r = Companions.forReplace(good.stable, bad.stable)
         assertEquals(good.stable.companions, r.companions)
@@ -128,14 +128,18 @@ class P508aCloseoutTest {
         val st = rolled(manga(1, 50), now = t0 + day)
         val earlier = st.copy(stable = st.stable.copy(companionsFrom = t0 - day,
             companions = st.stable.companions + ("3" to Companions.born(manga(3, 0), st.seed, 0, t0 - day))))
-        val m = RewardRound.mergeRemote(st, earlier).stable
+        // P7-04a (D532): through the contract's replace (Companions.forReplace), the only way an online hero arrives.
+        val m = TestReplace.pure(st, earlier).stable
         assertEquals(st.stable.companionsFrom, m.companionsFrom)
         assertNotNull(m.companions["3"])
         // After a restore of a pre-rollout save: nothing comes back from the online copy before this phone's own rollout.
         val restored = st.copy(stable = st.stable.copy(companions = emptyMap(), companionsFrom = 0))
-        val n = RewardRound.mergeRemote(restored, earlier).stable
-        assertEquals(0L, n.companionsFrom)
-        assertTrue(n.companions.isEmpty())
+        // (P7-04a: the retired merge took none here; the replace takes the CHECKED online rollout whole, its own stamp with
+        // it, never mixed with the phone's: Companions.forReplace on a phone that hasn't rolled out.)
+        val n = TestReplace.pure(restored, earlier).stable
+        assertEquals(earlier.stable.companionsFrom, n.companionsFrom)
+        assertEquals(earlier.stable.companions, n.companions)
+        assertNull(Companions.problem(n))
     }
 
     @Test fun verifyH1_aClockSetBack_neverStampsAFormBeforeTheBirth_andBackupsStillPass() {

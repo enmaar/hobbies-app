@@ -124,7 +124,7 @@ else
   b04b "P4-06: the alias row never renames the real title" "$(val "$r" TITLE)" "$title6"
   b04b "P4-06: the alias row is set aside (counted, not read)" "$(val "$r" UNREADABLE)" "$((un6 + 1))"
   b04b "P4-06: no title was made from the alias row" "$(val "$r" TITLES)" "$titles_now"
-  w=$(srv "wire?min=2" POST); echo "$w"
+  w=$(srv "wire?min=3" POST); echo "$w"  # P7-04a: clients speak WIRE 2; 3 is newer
   r=$(hook --es test_notif_plus "notif:p406:1"); echo "$r"
   p7=$(val "$r" PROGRESS)
   ops6=$(sstate '.ops')

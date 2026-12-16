@@ -235,7 +235,8 @@ class PaidImportTest {
         assertEquals(k1, Wardrobe.forReplace(st.wardrobe, cloud.wardrobe).key)
         assertEquals(k1, Wardrobe.forReplace(WardrobeState(key = k1), cloud.wardrobe).key)
         assertEquals(k1, Wardrobe.forReplace(st.wardrobe, cloud.wardrobe, sameHero = false).key)
-        assertEquals(k1, Wardrobe.forMerge(st.wardrobe, cloud.wardrobe).key)
+        // P7-04a (D532): through the whole contract too (the merge path is retired).
+        assertEquals(k1, com.hobbies.tracker.rpg.TestReplace.pure(st, cloud).wardrobe.key)
     }
 
     @Test fun lookKey_recoveryFindsLooksMadeWithAnyEarlierKey_withTheirOwnIds() {

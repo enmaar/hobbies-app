@@ -243,7 +243,8 @@ class StableRewardsBackupTest {
         assertEquals(600, phone.hero.gold)
         // Restarts, repeated rounds, a remote copy of an older hero state: never again.
         repeat(3) { assertFalse(Stable.COMP_FREEZE_ID in round(now + it * hour)) }
-        phone.hero = RewardRound.mergeRemote(phone.hero, legacy)
+        // P7-04a (D532): a remote copy of an older hero state reaching this (writer) phone is only noted (SyncEngine), never
+        // applied (the merge path is retired); a deliberate takeover of that older hero is the restore case below.
         assertFalse(Stable.COMP_FREEZE_ID in round(now + 5 * hour))
         assertEquals(comp, phone.hero.stable.tokens.filter { it.id.startsWith(Stable.COMP_FREEZE_ID) })
         // A backup made after the payout restores with it, and pays nothing more.

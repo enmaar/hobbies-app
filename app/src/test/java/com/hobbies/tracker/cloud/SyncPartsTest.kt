@@ -140,4 +140,18 @@ class SyncPartsTest {
         val again = FileStateStore(f).load()
         assertEquals(99L, again.rev); assertEquals(listOf("log:3"), again.localOnly)
     }
+
+    @Test fun p704a_crashBetweenDeleteAndRename_theNewStateIsReadFromTheTemporaryFile() {
+        val dir = kotlin.io.path.createTempDirectory("sync").toFile(); dir.deleteOnExit()
+        val f = File(dir, "cloud_sync_state.json")
+        FileStateStore(f).save(SyncState(userId = "u", version = 2, rev = 5))
+        // The fallback deleted the old file, then the app died before the temporary file was renamed.
+        File(f.path + ".tmp").writeText(CloudRows.json.encodeToString(SyncState.serializer(), SyncState(userId = "u", version = 2, rev = 7, heroNewer = true, heroChecked = true)))
+        f.delete()
+        val s = FileStateStore(f).load()
+        assertEquals(7L, s.rev); assertTrue(s.heroNewer); assertTrue(s.heroChecked)
+        // A damaged main file with a good temporary one: the temporary one; neither: a fresh state (as before).
+        f.writeText("{broken"); assertEquals(7L, FileStateStore(f).load().rev)
+        File(f.path + ".tmp").delete(); assertEquals(SyncState(), FileStateStore(f).load())
+    }
 }

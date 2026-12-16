@@ -289,7 +289,9 @@ class P503bTest {
         assertEquals(RewardVault(), cloud.vault)
         val text = json.encodeToString(RpgState.serializer(), cloud)
         assertFalse("no vault key online", "\"vault\"" in text)
-        assertEquals(v, RewardRound.mergeRemote(h, cloud).vault)
+        // P7-04a (D532): the contract's replace (PHONE policy) keeps the vault.
+        assertEquals(v, TestReplace.pure(h, cloud).vault)
+        assertEquals(v, TestReplace.book(h, cloud).state.vault)
     }
 
     @Test fun anOlderHeroWithoutAVault_readsAsEmpty_andAnEmptyVaultIsNotWritten() {

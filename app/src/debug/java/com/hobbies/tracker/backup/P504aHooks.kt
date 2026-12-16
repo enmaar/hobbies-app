@@ -35,7 +35,8 @@ import java.io.File
  *   backup       a real backup now: FILE_VERSION, FILE_SAME (identity), OLDER_APP_REFUSES (format 19)
  *   touch        empties the identity locally (the restore must bring it back)
  *   restore      restores the newest backup: RESTORE, RESTORED_SAME
- *   merge        an online copy WITHOUT the identity arrives through the app's own merge (applyRemote): MERGE_KEEPS
+ *   merge        P7-04a: an online copy WITHOUT the identity replaces the hero (replaceFromCloud; the old merge path is
+ *                retired): MERGE_KEEPS (the identity stays)
  *   pack / pack:bad   P5-04b: imports a synthetic hero pack (bad = one picture changed, must be refused): PACK=ok|<reason>
  *   pack:damaged      closeout F04: one picture whose data can't be decoded, its checksum MATCHING (must be refused)
  *   pack:stop-reserve / pack:stop-register   closeout F02: the import stops right after its reservation / first picture
@@ -97,8 +98,9 @@ object P504aHooks {
             cmd == "merge" -> {
                 val before = store.state.value.identity
                 val o = store.cloudJson() as JsonObject
-                store.applyRemote(JsonObject(o - "identity"))
-                line("MERGE_KEEPS", store.state.value.identity == before)
+                // P7-04a (D532): the only way an online hero arrives is the contract's replace.
+                val ok = store.replaceFromCloud(JsonObject(o - "identity"))
+                line("MERGE_KEEPS", ok && store.state.value.identity == before)
             }
             cmd == "recover" || cmd == "recover:other" -> {
                 val before = store.state.value.identity
