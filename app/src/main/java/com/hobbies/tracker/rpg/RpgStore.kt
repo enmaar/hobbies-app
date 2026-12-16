@@ -286,9 +286,10 @@ class RpgStore(private val context: Context) {
             com.hobbies.tracker.backup.Backups.safetyCopy(context, WARDROBE_TAG)
         }.onFailure { CrashLog.error(context, "P5-05a safety copy", it) }.isSuccess).also { if (it) wardrobeCopyFor = wardSave })
         // P5-08a: before the companions' rollout, one checked safety copy (fail closed: without it no companion is made and
-        // everything works as before). Bound to the save it was made of.
+        // everything works as before). Bound to the save it was made of. P5-10: the same copy (taken again if needed) before
+        // expedition gifts are switched on (`giftsFrom` stamped once).
         val compSave = markGuard.current()
-        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || (!Companions.active(_state.value.stable) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+        val compOk = compSave != null && compSave.restore == restoreGen && (companionCopyFor == compSave || ((!Companions.active(_state.value.stable) || _state.value.stable.giftsFrom == 0L) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
             if (failNextCompanionCopyForTest) { failNextCompanionCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
             com.hobbies.tracker.backup.Backups.safetyCopy(context, COMPANION_TAG)
         }.onFailure { CrashLog.error(context, "P5-08a safety copy", it) }.isSuccess).also { if (it) companionCopyFor = compSave })
@@ -334,7 +335,8 @@ class RpgStore(private val context: Context) {
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
-            fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!))
+            // ChatGPT F03 (P5-09+10): falls are judged only by a round that read the titles after the last fall (tick order).
+            fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
             // P5-11: milestone cards (switched off until msFrom), in this same save. HeroBook books every later sticker
             // change as a card record.
             fun ward(x0: RpgState): RpgState = Cards.milestones(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString())
@@ -425,6 +427,8 @@ class RpgStore(private val context: Context) {
             DayWins.COMBO -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, e.label, what) to "${e.label} · $what"
             "crit" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("boss_kill", 0xFFFF5A7A, "Critical hit!", "${e.label.removePrefix("Critical hit on ")} · $what") to "Critical hit · $what"
             "lucky" -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("level_up", s?.rarity?.color ?: 0xFF50A0FF, "Lucky find!", what) to "Lucky find · $what"
+            // P5-10: a calm line (a companion came back); at night or in the car it waits like every surprise.
+            Expeditions.KIND -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFF7BE495, "Back from an expedition", e.label) to e.label
             else -> com.hobbies.tracker.ui.fx.FxEvent.Surprise("chest", 0xFFFFB454, "Mystery chest!", what) to "Mystery chest · $what"
         }
     }
@@ -650,6 +654,8 @@ class RpgStore(private val context: Context) {
             val n = f(st.stable) ?: run { refused = true; return@update st }
             if (n.copy(companions = st.stable.companions) != st.stable) { refused = true; return@update st }
             if (n.companions.keys != st.stable.companions.keys) { refused = true; return@update st }
+            // ChatGPT F03: a life story written here (a confirmed fall) is ordered against the reward rounds' reads.
+            if (Companions.lifeChanged(st.stable, n)) book.noteLife()
             st.copy(stable = n)
         }
         return when {
@@ -817,6 +823,15 @@ class RpgStore(private val context: Context) {
 
     /** What an identity change is bound to: read when the creator opens; a restore or an online replacement voids it. */
     fun identityToken(): MarkGuard.Token? = markGuard.current()
+
+    /** P5-09+10 ChatGPT F02: the real steps of a companion's confirmed fall ([LifeConfirm]), for the app and the test hooks. */
+    fun lifePorts(repo: com.hobbies.tracker.data.Repository, abandon: suspend (Long) -> Unit = { repo.moveTo(it, com.hobbies.tracker.data.Place.ABANDONED) }) = object : LifeConfirm.Ports {
+        override fun still(token: MarkGuard.Token) = markGuard.still(token)
+        override suspend fun <T> gate(skip: T, block: suspend () -> T): T = repo.edits.run(skip) { block() }
+        override suspend fun abandon(itemId: Long) = abandon(itemId)
+        override suspend fun <T> whileAbandoned(itemId: Long, block: suspend () -> T): T? = repo.whileAbandoned(itemId, block)
+        override suspend fun fall(itemId: Long, token: MarkGuard.Token) = changeCompanions(token) { Companions.fall(it, itemId, System.currentTimeMillis()) }
+    }
 
     /** True while the creator may change the identity (a hero exists, no restore, not read-only). */
     fun canChangeIdentity(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && _state.value.startedAt > 0

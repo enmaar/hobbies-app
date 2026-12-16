@@ -643,6 +643,16 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review r2: restoring an older v23 backup can replay an already-seen clip (display only, nothing paid). No upper bound on times in `problem` (nit).
 - ChatGPT closeout: after restoring a save from before the rollout, the online companions are not taken (F05); the next rollout rebuilds them with the same seeds, so renames and form dates are lost (display only).
 - ChatGPT closeout: `forReplace`'s last fallback (phone's own record invalid) drops the rollout time; evolution times may be out of order (display only); a skip tapped before the clip-start callback leaves the clip waiting.
+## P5-09+10 (companion lifecycle, expeditions), 2026-12-15
+- (Verification 2's five-minute stale-round line is closed by ChatGPT F03: tick order replaced the clock window.)
+- Closeout verification r1 (lows): `Repository.putOnHold` and `backToQueue` write titles without the progress lock, so they can slip between `whileAbandoned`'s check and the fall (a later round undoes or revives; nothing pays); the nested edit gate in `LifeConfirm.abandon` can make a sync pause wait its 3 s timeout; the widget update in `changeCompanions` runs inside the progress lock / Room transaction (Glance only queues it); the F03 tick link is covered by `lifeChanged` + the emulator `confirm` step, not a unit test through `RpgStore`.
+- Closeout r2 (low): a replacing hero with an empty identity counts as the same hero (P5-04a/P5-05a convention, shared with the wardrobe), so it keeps the phone's gift stamp; the `sameHero` wiring is tested at the `Companions` level only; on REFUSED the confirm message still says "waiting".
+- ChatGPT F05 (deferred under D73, inside the approved D219/D224 contract): the replay record keeps the dice, not the gift's actual disposition. A winning root blocked by the 2-a-day cap can get its gift on a later redo after an earlier gift of that day was undone; the day still pays at most 2 and nothing pays twice. Record the cap-blocked disposition if the contract is ever tightened.
+- When the clock was set back, gifts open at the rollout time instead of 04:00 of the next game day (only logs after the rollout; rule 5 holds).
+- Keepsake names and gift kinds are re-derived with the current `Expeditions.RULE`; a future rule change must keep rule 1's roll for old claims.
+- The Undo window is judged at the next round's time, not the resume time (a resume by sync more than 10 minutes later is a revival); the sync-arrived Abandon is asked through the Waiting list's button, not a prompt.
+- No upper bound on the number of life events in `problem()` (nit). The vault line class of an `exp` gift is "surprise" while its ledger class is "companion" (cosmetic).
+- Pair interactions near the hero (design §3 relationships) are a text line only; the scene animation of friends goes to P6-07 presentation.
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
@@ -653,6 +663,18 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Frame-time numbers skew during the crossfade after a rebuild (two pictures drawn); the numbers are draw-call record time, not GPU time (gfxinfo printed as info).
 - A gate plate can show the old locked/open state for one crossfade.
 - The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.
+## Sign-in link check (D340), 2026-12-15 (for P7-09)
+- Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
+- Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
+## P6-10p (year in review proof), review lows, 2026-12-16 (for the real P6-10 build)
+- Smoke section name: the design says `review`; the proof uses `P6-10`. The build picks one.
+- Yearly goals are read only in the proof; the design wants them editable from the year view (P5-02 goals with a 31 Dec date).
+- Tales are built from counts only; the design wants unlocked story events (G14, P5-01 canon) with the template text as fallback.
+- Locale: the tales use English month names while the page uses the phone's locale. Pick one.
+- The year path allocates Paths and Brushes every frame, and the Android 12+ blur layer redraws each frame: cache them with `drawWithCache` in the product renderer.
+- Replaying a typed-in title moves `finishedAt`, so without run records the typed-in mark is lost (the records path keeps it).
+- Months use game days (design §3) and the existing Monthly recap uses calendar days, so 00:00–04:00 logs on the 1st can land in a different month. Align them in the build.
+- There is no fixture with private-box data in the export test yet (AC5). Add it in the build together with the real share image.
 
 ## P5-11 (card migration), 2026-12-15 (for the milestone numbers card, P5-12/13, P5-14)
 - **Before `msFrom` is ever stamped (numbers card):** milestones judge the current boss %; freeze the denominator per run (or record the crossing log) so a metadata change (e.g. fewer total chapters) grants nothing new (design §3.3/AC3); give milestone cards their vault line / calm handling (D187/D188, §3.8) and a celebration; stamp `msFrom` from a fixed owner value so an exact restore of an older file can't switch them off silently. (Reviews A-F2, B-F5.)
@@ -660,6 +682,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - ~~**R4 small gaps:** use reasons, folded sources, `msBase`, sizes~~ closed by the ChatGPT closeout (D337): now validated in `Cards.problem`. Still open: card-id shape of `acq`/`used` lines is not checked beyond non-blank.
 - **Closeout review lows:** Hobbies Test backups made by the earlier P5-11 test builds in the not-yet-noted window are refused at restore (test app only); `Cards.note` in `replaceFromCloud` sits outside the `try` (pure, no data risk) and its log line comes before the write; an online replace with a sticker the album migration trades away leaves a paired album use + import gain (provenance noise); reconcile refs `reconcile:<seq>#n` repeat (P5-13: never key on them); a hero with odd counts never rolls out (Ultimate Bug Check: confirm none in the isolated real-save copy).
 - Back-filled `kill` records carry no tier (`pull` null): the ledger doesn't keep it; shown as "odds unknown". (Review B-F2.)
+
 ## P6-02p (cinematic proof), review lows, 2026-12-15 (for the real P6-02b/P6-03 build)
 - The confetti decision reads the burst animation during composition (whole reveal recomposes for 1.4 s); read it in a layer.
 - The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
