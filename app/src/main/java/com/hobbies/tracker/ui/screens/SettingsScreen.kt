@@ -276,6 +276,9 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
         if (ok) loadDevices() else state.toast("Bluetooth permission is needed to spot your car")
     }
 
+    // P7-09 PRIV-4: the private habits page (prayer place and times, reminders, gym spots) and the test-only private box page
+    // stay out of screenshots and Recents. Page level, so scrolling never drops the flag.
+    if (page == SettingsPage.HABITS || page == SettingsPage.PRIVATE_BOX) com.hobbies.tracker.ui.components.SecureWindow()
     // A page that is one card: its top bar is the title, so the card doesn't repeat it.
     CompositionLocalProvider(LocalCardTitles provides false) {
         PageScaffold(page.title, onBack) {

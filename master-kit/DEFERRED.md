@@ -763,10 +763,17 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `scripts/syncwrite-check.mjs` runs inside the unit tests (`SyncwriteCheckTest`, fails on CI without Node.js). It needs Node.js 22.18+ (imports the connector's `.ts`). A direct step in `build.yml` would be cleaner (owner-merged file). Like `test-fixtures/`, the files it reads (`scripts/`, `web/`, the connector) are not Gradle inputs of `testDebugUnitTest`, so locally a change only there can leave it "up to date"; CI has no build cache and always runs it.
 
 ## P6-01p + P6-04p (story engine and characters proofs), review lows, 2026-12-16 (for P6-01a / P6-04a)
-- Strict draft decode refuses unknown keys but accepts a repeated key (`{"text":"a","text":"b"}`: the last one wins). P6-01a's validator should pre-parse and refuse any repeated key.
+- Strict draft decode refuses unknown keys but accepts a repeated key (`{"text":"a","text":"b"}`: the last one wins). P6-01a's validator should pre-parse and refuse any repeated key. **Done in P6-01a turn 1 (D446).**
 - P6-04a design constraint (reviewer B2, fixed in the proof): tombstones must cover the event ref, not only the memory id, or a story.db restored from before an unlock re-remembers a deleted event memory on the next reconcile.
 - The AC9 test checks the request's field names (no private field exists); the real P6-04b request also needs the design's planted-string test on the serialized body.
 - Proof scene nodes now bind only through the scene writer (`StoryRules.nextNode` skips class `scene`): keep that rule in P6-01a.
+
+## P6-01a turn 1 (story engine core, save-free), review lows, 2026-12-16 (for P6-01a turn 2 / P6-01b)
+- A backdated log or a new break day can merge two streak runs, which changes the `streak:<tier>:<first day>` key: one continuous streak could earn a second silver scene (the first stays read). Accepted with the design's key choice; revisit if it shows up.
+- The mock writer's filler beats ("Synthetic beat N of …") can contain a locked name of an older synthetic canon (P5-01's test world), so on such a base some mock drafts are refused (smoke checks zero refusals only on a fresh base).
+- Desk tickets carry in-memory job ids; the branch-cancel path reaches the P4-13 queue (`StoryEngine.QueueJobs`, tested) once P6-01b puts story jobs in the queue with their real job ids.
+- Smoke P6-01a on a phone whose story P5-01 switched on: `sleep 3` after the +1 lets the app's own reconcile finish before the hook's pass; a very slow reconcile overlapping it could make SAME_DB flake (never a false pass).
+- Validator word lists are fixed English lists (D446); a real model in P6-01b may need a measured false-positive check on its first drafts (2 tries a beat: a false positive leaves the beat planned).
 
 ## P5-12+13 (card book), 2026-12-16
 | Item | Where | Status |
