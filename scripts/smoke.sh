@@ -4566,8 +4566,10 @@ p707 "the other widgets kept theirs" "$(echo "$st" | tr ',' '\n' | grep -cE '^mo
 sleep 5; u1=$(val "$(hook --es test_p707 get)" HOST_UPDATES | tr ',' '\n' | grep '^now-cozy:' | cut -d: -f2)
 p707 "the hosted widget received the new look ($u0 -> $u1 updates)" "$([ "${u1:-0}" -gt "${u0:-0}" ] && echo yes || echo no)" "yes"
 # Flat fallback (design §3): with a tiny cap the opt-in picture looks fall back to the flat card; then the normal cap again.
+# A set-up that changes nothing redraws nothing, so a widget is given a new opt-in look under the tiny cap (a real redraw).
 f0=$(val "$(hook --es test_p707 cap:1000)" FALLBACKS)
-hook --es test_p707 setup > /dev/null; sleep 8
+r=$(hook --es test_p707 set:now-cozy:cover); p707 "a new look under the test cap was stored" "$(val "$r" SET)" "true"
+sleep 8
 r=$(hook --es test_p707 cap:off)
 p707 "over the cap the opt-in looks fall back to the flat card ($f0 -> $(val "$r" FALLBACKS))" "$([ "$(val "$r" FALLBACKS)" -gt "${f0:-0}" ] && echo yes || echo no)" "yes"
 hook --es test_p707 setup > /dev/null; sleep 5
