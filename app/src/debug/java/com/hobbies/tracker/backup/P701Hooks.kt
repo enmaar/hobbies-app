@@ -163,5 +163,7 @@ object P701Hooks {
         line("LIB", "${snap.items.size}:${snap.logs.size}:$digest")
         line("NOTES", com.hobbies.tracker.discovery.DiscoverySources.notes.take(6).joinToString(" | ").ifEmpty { "none" })
         line("HERO", app.rpgStore.state.value.hashCode())
+        // D437 (P5-15 full run): per-field hashes, so a changed hero names the field that moved.
+        line("HERO_FIELDS", TestHooks.heroFields(c))
     }
 }

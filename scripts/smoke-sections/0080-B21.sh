@@ -75,7 +75,11 @@ echo "B21 HERO FIELDS CHANGED backup->after the screen's clean-up: [$settle_diff
 # unseen big lines that came with the file are kept as revealed lines, never played again). That vault change is checked
 # exactly by the P4-02 settled check above (SETTLED_OK, SETTLED_VAULT_*), so "vault" is accepted here only when that
 # check passed; anything else still fails.
-b21_vault_ok=$([ "$(val "$last_settled" SETTLED_OK)" = true ] && [ "$(val "$last_settled" SETTLED_VAULT_SCREEN)" != refused ] && echo yes)
+# Review note: the vault must also be exactly the one that check proved (same field hash), so a later vault write fails.
+b21_vfield() { echo "$1" | tr ',' '\n' | grep '^vault:'; }
+b21_vault_ok=$([ "$(val "$last_settled" SETTLED_OK)" = true ] && [ "$(val "$last_settled" SETTLED_VAULT_SCREEN)" != refused ] && \
+  [ -n "$(b21_vfield "$(val "$last_settled" SETTLED_HERO_FIELDS)")" ] && \
+  [ "$(b21_vfield "$(val "$last_settled" SETTLED_HERO_FIELDS)")" = "$(b21_vfield "$(val "$settled" HERO_FIELDS)")" ] && echo yes)
 b21 "after restore: the screen's clean-up changes only the not-yet-shown moments" "$(case "$settle_diff" in ""|pending) echo only-pending;; vault|pendingvault) [ "$b21_vault_ok" = yes ] && echo only-pending || echo "$settle_diff (vault not proven by the settled check)";; *) echo "$settle_diff";; esac)" "only-pending"
 for k in CAUGHT_PLACE RUN RECORDS FIRST_NOTE DELETED_HISTORY REPLAY_KILL; do
   b21 "after restore: $k unchanged" "$(val "$after" $k)" "$(val "$before" $k)"

@@ -12,8 +12,11 @@ step "P7-02: rituals (Settings › Notifications › Rituals), one gentle nudge 
 p702_fail=0
 p702() { if [ "$2" = "$3" ]; then echo "P7-02 ok: $1"; else echo "P7-02 FAILED: $1 (got '$2', expected '$3')"; p702_fail=$((p702_fail + 1)); fi; }
 rituals_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/rituals > /dev/null; sleep "${1:-6}"; }
+# D437 (P5-15 full run): earlier sections in the same shard can leave big moments / vault lines that the open screen
+# takes a moment later (a hero write that is not this section's). Open the app and wait until the hero is quiet first.
+hero_quiet test_p702
 r=$(hook --es test_p702 "reset,load,get"); echo "$r" | grep -E "^(RITUALS|DECISION|HOLD|NEXT_ALARM_MIN|FILE|POSTED)="
-lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); posted0=$(val "$r" POSTED)
+lib0=$(val "$r" LIB); hero0=$(val "$r" HERO); herof0=$(val "$r" HERO_FIELDS); posted0=$(val "$r" POSTED)
 p702 "no ritual made: quiet, no alarm, no file (D274 A)" "$(val "$r" DECISION)/$(val "$r" HOLD)/$(val "$r" NEXT_ALARM_MIN)/$(val "$r" FILE)" "QUIET/NONE_MADE/none/false"
 r=$(hook --es test_p702 "add:CAR:all:1140:1230"); p702 "the car can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
 r=$(hook --es test_p702 "add:BEDTIME:all:1140:1230"); p702 "bedtime can't have a ritual" "$([ "$(val "$r" REFUSED)" != none ] && echo refused || echo made)/$(val "$r" RITUALS)" "refused/none"
@@ -46,6 +49,7 @@ r=$(hook --es test_p702 "sample,remove,get"); p702 "removing the last ritual: no
 r=$(hook --es test_p702 "reset,load,get")
 p702 "nothing was posted (Hobbies Test has no background reminders)" "$(val "$r" POSTED)" "$posted0"
 p702 "the owner's titles and logs are untouched" "$(val "$r" LIB)" "$lib0"
+[ "$(val "$r" HERO)" = "$hero0" ] || echo "P7-02 info: hero fields before [$herof0], after [$(val "$r" HERO_FIELDS)]"
 p702 "the hero is untouched" "$(val "$r" HERO)" "$hero0"
 p702 "cleaned up for later sections" "$(val "$r" RITUALS)/$(val "$r" FILE)" "none/false"
 check p702
