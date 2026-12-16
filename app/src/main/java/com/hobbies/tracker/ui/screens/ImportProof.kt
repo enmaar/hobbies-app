@@ -118,7 +118,7 @@ object ImportProof {
         if (sec.steamKey.isBlank() || p.steamId.isBlank()) { refused = "Steam is not connected (Settings › Connected apps)."; return }
         busy = true
         try {
-            val games = withContext(Dispatchers.IO) { runCatching { com.hobbies.tracker.sync.Steam.owned(sec.steamKey, p.steamId) } }
+            val games = withContext(Dispatchers.IO) { runCatching { com.hobbies.tracker.importx.SteamLive.owned(sec.steamKey, p.steamId) } }
             games.onFailure { refused = Redact.text(it.message ?: "Steam didn't answer.") }
             games.onSuccess { g ->
                 val parsed = try { SteamOwned.fromGames(g) } catch (e: StrictRead.Refused) { refused = e.reason; return }

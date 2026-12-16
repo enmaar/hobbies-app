@@ -238,17 +238,6 @@ internal object Steam {
         return o?.str("steamid") ?: throw IllegalStateException("Couldn't find that Steam profile. Paste your profile link or 17-digit SteamID.")
     }
 
-    /**
-     * P7-08p (D486): the owned games only (app id, name, total minutes), for the history import PREVIEW. Same documented
-     * Web API call as [sync]; nothing is paired, logged or written.
-     */
-    fun owned(key: String, idInput: String): List<com.hobbies.tracker.importx.SteamOwned.Game> {
-        val id = resolveId(key, idInput)
-        val res = Http.getJson("$API/IPlayerService/GetOwnedGames/v1/?key=${Http.enc(key)}&steamid=$id&include_appinfo=1&include_played_free_games=1&format=json").obj?.o("response")
-        val games = res?.a("games")?.mapNotNull { it.obj } ?: throw IllegalStateException("No games visible. In Steam, set Profile › Privacy › Game details to Public.")
-        return games.mapNotNull { g -> com.hobbies.tracker.importx.SteamOwned.Game(g.int("appid")?.toString() ?: return@mapNotNull null, g.str("name") ?: return@mapNotNull null, g.int("playtime_forever") ?: 0) }
-    }
-
     suspend fun sync(c: Context, key: String, idInput: String): String {
         val id = resolveId(key, idInput)
         val res = Http.getJson("$API/IPlayerService/GetOwnedGames/v1/?key=${Http.enc(key)}&steamid=$id&include_appinfo=1&include_played_free_games=1&format=json").obj?.o("response")

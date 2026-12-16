@@ -255,7 +255,7 @@ object SteamOwned {
         return fromGames(list.map { it.second }, skipped, list.map { it.first })
     }
 
-    /** Also the live route's list ([com.hobbies.tracker.sync.Steam.owned]): the same caps and range checks as [read]. */
+    /** Also the live route's list ([SteamLive.owned]): the same caps and range checks as [read]. */
     fun fromGames(games: List<Game>, skipped0: List<Skip> = emptyList(), rowNos: List<Int>? = null): Parsed {
         if (games.size > StrictRead.MAX_ROWS) StrictRead.refuse("Steam sent more than 10 000 games.")
         val skipped = skipped0.toMutableList()
