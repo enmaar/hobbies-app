@@ -341,4 +341,24 @@ class HeroBookTest {
         assertTrue("restore mark void" in reports)
     }
 
+    @Test fun `D380 an unreadable hero file is copied aside before anything can write over it`() = runBlocking {
+        val bad = "{\"heroClass\": \"MONK\", \"gold\": \"not a number\""
+        File(dir, "rpg_state.json").writeText(bad)
+        val b = book()
+        assertEquals(RpgState(), b.state.value)
+        val aside = dir.listFiles()!!.filter { it.name.startsWith("rpg_state.unreadable-") }
+        assertEquals(1, aside.size)
+        assertEquals(bad, aside.single().readText())
+        assertTrue("hero load" in reports)
+        // A later write of a new hero leaves the kept copy exactly as it was.
+        b.replaceExact(hero(), "restore", imported = false)
+        assertEquals(bad, aside.single().readText())
+    }
+
+    @Test fun `D380 a missing hero file is a fresh start, not an unreadable one`() {
+        val b = book()
+        assertEquals(RpgState(), b.state.value)
+        assertTrue(dir.listFiles()!!.none { it.name.startsWith("rpg_state.unreadable-") })
+        assertFalse("hero load" in reports)
+    }
 }
