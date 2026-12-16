@@ -62,13 +62,18 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     var onHeroCloud: (() -> Unit)? = null
     override suspend fun heroCloud(): JsonElement? {
         onHeroCloud?.let { onHeroCloud = null; it() }
-        return hero?.let { JsonObject(it + ("summary" to buildJsonObject { put("level", 3) })) }
+        return hero?.let { JsonObject(it + ("summary" to summaryOf(it))) }
     }
     override fun heroFingerprint(): Int = hero.toString().hashCode()
     override suspend fun heroCloudExact(): Pair<JsonElement, Int>? {
         onHeroCloud?.let { onHeroCloud = null; it() }
         val h = hero ?: return null
-        return JsonObject(h + ("summary" to buildJsonObject { put("level", 3) })) to h.toString().hashCode()
+        return JsonObject(h + ("summary" to summaryOf(h))) to h.toString().hashCode()
+    }
+    /** A summary shaped like the phone's (P7-04a closeout: the view needs its required keys); level 3 as before. */
+    private fun summaryOf(h: JsonObject) = buildJsonObject {
+        put("class", "Monk"); put("level", 3); put("xp", 120)
+        put("gold", (h["gold"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0)
     }
     override fun heroReadable(e: JsonElement): Boolean = e is JsonObject
     /** P4-07 final verification 2: the phone's hero can't be replaced (its reward records copy fails, as in HeroBook). */

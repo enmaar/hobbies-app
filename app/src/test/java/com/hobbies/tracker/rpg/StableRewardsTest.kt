@@ -900,16 +900,19 @@ class StableRewardsTest {
         val s = fresh(listOf(manga()))
         repeat(5) { s.plus(1) }; s.buyFreeze()
         val local = s.st
-        // An older copy from the online profile (before B03a: no stable data, fewer claims).
+        // P7-04a (D532): the merge path is retired (on the writer phone an online row is only noted). Taken over through the
+        // contract, the stable records, claims and gold come from ONE source (never a mix that could pay twice), and the
+        // phone's whole hero is in the checked kept copy first (nothing dropped).
         val remote = local.copy(stable = StableRewards(), claimed = setOf("level:2"), gold = 10)
-        val merged = RewardRound.mergeRemote(local, remote)
-        assertEquals(local.stable, merged.stable)
-        assertTrue(local.claimed.all { it in merged.claimed })
-        // Another migrated copy can't replace the phone's records either.
+        val d = TestReplace.book(local, remote)
+        assertTrue(d.ok)
+        assertEquals(TestReplace.online(remote).stable, d.state.stable)
+        assertEquals(remote.claimed, d.state.claimed); assertEquals(remote.gold, d.state.gold)
+        assertEquals(local, d.kept)
         val other = remote.copy(stable = local.stable.copy(tokens = emptyList(), pityOwed = 5))
-        assertEquals(local.stable, RewardRound.mergeRemote(local, other).stable)
+        assertEquals(TestReplace.online(other).stable, TestReplace.pure(local, other).stable)
         // A phone that wasn't migrated yet takes the remote records (it has none of its own).
-        assertEquals(local.stable, RewardRound.mergeRemote(local.copy(stable = StableRewards()), local).stable)
+        assertEquals(local.stable, TestReplace.pure(local.copy(stable = StableRewards()), local).stable)
     }
 
     // ------------------------------------------------------------------ B20 (D64): stable boss HP per run
@@ -1007,8 +1010,11 @@ class StableRewardsTest {
         assertTrue(r.process().none { it.id.startsWith("drop:") || it.id.startsWith("kill:") })
         assertEquals(shown.hp, r.hero().bosses.single().hp)
         assertEquals(s.st.stable.bosses, r.st.stable.bosses)
-        // The online hero row (B04b merge): the phone's own runs are kept.
-        assertEquals(s.st.stable.bosses, RewardRound.mergeRemote(s.st, s.st.copy(stable = s.st.stable.copy(bosses = emptyMap()))).stable.bosses)
+        // The online hero row (P7-04a, D532: replace only): taken over, runs and claims come from one source; the phone's own
+        // runs are in the checked kept copy first.
+        val d = TestReplace.book(s.st, s.st.copy(stable = s.st.stable.copy(bosses = emptyMap())))
+        assertTrue(d.ok && d.state.stable.bosses.isEmpty() && d.state.claimed == s.st.claimed)
+        assertEquals(s.st.stable.bosses, d.kept!!.stable.bosses)
         // Reload from JSON: identical.
         s.saveAndReload(); assertEquals(shown.hp, boss(s, 2).hp)
     }

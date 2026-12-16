@@ -25,7 +25,7 @@ object Ids {
     const val PHONE_BLOCK = 1_000_000_000L
 
     /** D129: the version of the online row/operation contract this app speaks (master-kit/WIRE_CONTRACT.md). */
-    const val WIRE = 1
+    const val WIRE = 2
 
     enum class Band { PHONE, WEB_LEGACY, WEB }
 

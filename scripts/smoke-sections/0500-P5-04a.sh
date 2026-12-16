@@ -5,7 +5,7 @@ step "P5-04a hero creator (D191-D195), Hobbies Test only"
 # The universal hero: one hero id per save (a refused safety copy makes none; a double tap makes no second draft); mock
 # pictures through the real queue and library (asking again never makes a second job); approve shows the hero's own
 # figure; nothing else changes (class, looks, favourite, gold, claims, ledger). The identity text goes online, picture bytes
-# never; the app's merge and the online replacement keep the phone's identity (another hero id is kept aside, never taken).
+# never; the online replacement (P7-04a: the only path; the old merge is retired) keeps the phone's identity (another hero id is kept aside, never taken).
 # Backup format 20 (a format-19 app refuses it) brings it back exactly; a restore of a save from before the hero offers
 # "Bring back your hero": the same id comes back from the anchor and nothing is asked again. Made-up words only.
 p504a_fail=0
@@ -37,7 +37,7 @@ p504a "back to the class look is display only" "$(val "$r" SHOW)/$(val "$r" SHOW
 r=$(hook --es test_p504a "show:1,backup"); echo "$r" | grep -E "^(SHOWN|BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
 p504a "backup format 20 holds the identity; a format-19 app refuses it" "$(val "$r" SHOWN)/$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "1/ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p504a "merge"); echo "$r" | grep -E "^(MERGE_KEEPS|HID)="
-p504a "an online copy without the identity never wipes it (merge)" "$(val "$r" MERGE_KEEPS)/$(val "$r" HID)" "true/$hid"
+p504a "an online copy without the identity never wipes it (online replacement, P7-04a)" "$(val "$r" MERGE_KEEPS)/$(val "$r" HID)" "true/$hid"
 r=$(hook --es test_p504a "recover"); echo "$r" | grep -E "^(RECOVER|RECOVER_KEEPS|OTHER|HID)="
 p504a "the online replacement keeps the phone's identity" "$(val "$r" RECOVER)/$(val "$r" RECOVER_KEEPS)/$(val "$r" OTHER)/$(val "$r" HID)" "true/true/false/$hid"
 r=$(hook --es test_p504a "recover:other"); echo "$r" | grep -E "^(RECOVER|RECOVER_KEEPS|OTHER|HID)="
