@@ -242,13 +242,13 @@ class RpgStore(private val context: Context) {
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
-        // P4-07 closeout (finding 1, final verification 1): where this round starts reading the history, in the order of
-        // payments (not the wall clock): a surprise another round pays after it is never taken back by this older copy.
-        val readTick = book.readTick()
         // P4-03 closeout F05: the history as the Kobo switch says it is (a pick still settling never counts as going).
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
-        val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return false
+        // P4-07 closeout (finding 1, final verification 1) + P5-15 ChatGPT F01-R: the round's read tick (the order of reads,
+        // never the wall clock) is taken INSIDE the snapshot's transaction, so tick order = snapshot order (also on a re-read).
+        val (off, read) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { book.readOrdered { inTx -> repo.snapshotNow(inTx) } }) ?: return false
+        val (readTick, raw) = read
         val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off)
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()

@@ -4,7 +4,9 @@ import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Status
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -216,6 +218,124 @@ class P515StaleCardsTest {
         assertEquals("the stale read leaves the whole book, claims, stickers, vault and ledger as they were", before, st)
         assertTrue(Cards.invariant(st))
         assertNull(Cards.problem(st, approved = true))
+    }
+
+
+    // ------------------------------------------------------------------ F01-R: tick order = snapshot order
+
+    /**
+     * The database as [com.hobbies.tracker.data.Repository] uses it: every write and the snapshot read are serialised
+     * transactions (one write connection, BEGIN IMMEDIATE); [snapshot] runs [inTx] first inside its transaction, as
+     * `Repository.snapshotNow(inTransaction)` does.
+     */
+    private class Db(var pct: Int) {
+        val tx = kotlinx.coroutines.sync.Mutex()
+        suspend fun write(p: Int) = tx.withLock { pct = p }
+        suspend fun snapshot(inTx: () -> Unit, pause: suspend () -> Unit = {}) = tx.withLock { inTx(); pause(); pct }
+    }
+
+    /** ChatGPT F01-R's interleaving with the OLD order (tick before the read): the inversion is real. */
+    @Test fun f01r_oldOrder_tickBeforeTheRead_couldInvert() = runBlocking {
+        val b = HeroBook(dir)
+        start(b)
+        val db = Db(20)
+        val tA = b.readTick()            // A gets tick 1 and pauses before reading
+        val tB = b.readTick(); val pB = db.snapshot({})   // B gets tick 2 and reads 20 %
+        db.write(30)                      // progress reaches 30 %
+        val pA = db.snapshot({})          // A reads 30 %
+        var st = save(b, tA, pA, tm + min)
+        assertHeld(st, "A grants")
+        st = save(b, tB, pB, tm + 2 * min)
+        assertTakenBack(st, "the old order let B's stale 20 % (higher tick) take it back: the F01-R inversion")
+    }
+
+    /** The same interleaving with the tick bound to the snapshot ([HeroBook.readOrdered]): impossible by construction. */
+    @Test fun f01r_tickInsideTheTransaction_grantDirection_noInversion() = runBlocking {
+        val b = HeroBook(dir)
+        start(b)
+        val db = Db(20)
+        val aIn = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val aGo = kotlinx.coroutines.CompletableDeferred<Unit>()
+        // A starts its read, takes its tick inside the transaction and pauses there.
+        val a = async(kotlinx.coroutines.Dispatchers.Default) { b.readOrdered { inTx -> db.snapshot(inTx) { aIn.complete(Unit); aGo.await() } } }
+        aIn.await()
+        // B and the progress write must wait for A's transaction: neither can slip between A's tick and A's read.
+        val bRead = async(kotlinx.coroutines.Dispatchers.Default) { b.readOrdered { inTx -> db.snapshot(inTx) } }
+        val w = async(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(50); db.write(30) }
+        kotlinx.coroutines.delay(100)
+        assertFalse("B is held behind A's transaction", bRead.isCompleted)
+        aGo.complete(Unit)
+        val (tA, pA) = a.await(); w.await(); val (tB, pB) = bRead.await()
+        assertEquals("A read before the write", 20, pA)
+        // Whatever order B and the write took the lock in, B's tick is higher and its snapshot is not older than A's.
+        assertTrue(tB > tA && pB >= pA)
+        // Saved in the adversarial order (newest tick first, then the older): the older is skipped; the state is the newest read's.
+        var st = save(b, tB, pB, tm + min)
+        val after = st
+        st = save(b, tA, pA, tm + 2 * min)
+        assertEquals("the older read changes nothing", after, st)
+        if (pB >= 25) assertHeld(st, "the newest snapshot (30 %) wins") else assertTrue(st.cards.ents.isEmpty())
+        // And the next round (any later read) settles on today's 30 %.
+        val (tC, pC) = b.readOrdered { inTx -> db.snapshot(inTx) }
+        st = save(b, tC, pC, tm + 3 * min)
+        assertHeld(st, "settled at 30 %")
+    }
+
+    @Test fun f01r_tickInsideTheTransaction_revokeDirection_noInversion() = runBlocking {
+        val b = HeroBook(dir)
+        start(b)
+        var st = save(b, b.readTick(), 30, tm + min)
+        assertHeld(st, "granted at 30 %")
+        val db = Db(30)
+        // A reads 30 % (pausing inside its transaction); the user taps Undo (20 %) and B reads after it.
+        val aIn = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val aGo = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val a = async(kotlinx.coroutines.Dispatchers.Default) { b.readOrdered { inTx -> db.snapshot(inTx) { aIn.complete(Unit); aGo.await() } } }
+        aIn.await()
+        val w = async(kotlinx.coroutines.Dispatchers.Default) { db.write(20) }
+        kotlinx.coroutines.delay(50)
+        assertFalse("the Undo's write waits for A's read", w.isCompleted)
+        aGo.complete(Unit)
+        val (tA, pA) = a.await(); w.await()
+        val (tB, pB) = b.readOrdered { inTx -> db.snapshot(inTx) }
+        assertEquals(30, pA); assertEquals(20, pB); assertTrue(tB > tA)
+        st = save(b, tB, pB, tm + 2 * min)
+        assertTakenBack(st, "B (after the Undo) takes it back")
+        st = save(b, tA, pA, tm + 3 * min)
+        assertTakenBack(st, "A's older snapshot gives nothing back")
+    }
+
+    @Test fun f01r_readRetries_theLastReadsTickCounts() = runBlocking {
+        // MomentSwitch.readSettled re-reads when the Kobo switch moved during the read: the kept snapshot is the last
+        // read, and its tick is the one taken inside THAT read's transaction (the first read's tick is dropped).
+        val b = HeroBook(dir)
+        start(b)
+        val db = Db(20)
+        var off = setOf<Moment>()
+        var reads = 0
+        val ticks = mutableListOf<Long>()
+        val got = com.hobbies.tracker.data.MomentSwitch.readSettled({ off }, {
+            b.readOrdered { inTx -> db.snapshot({ inTx(); ticks += -1 }) }.also { (t, _) ->
+                ticks[ticks.size - 1] = t
+                if (reads++ == 0) { off = setOf(Moment.KOBO); db.write(30) } // a toggle and progress land after the first read
+            }
+        })!!
+        val (tick, pct) = got.second
+        assertEquals("read twice", 2, reads)
+        assertEquals("the kept snapshot is the second read", 30, pct)
+        assertEquals("its tick is the second read's", ticks.last(), tick)
+        assertTrue(ticks.first() < tick)
+        // A round that read between the two reads (tick in between) is older than the kept read and is skipped.
+        var st = save(b, tick, pct, tm + min)
+        assertHeld(st, "the kept read grants")
+        st = save(b, ticks.first(), 20, tm + 2 * min)
+        assertHeld(st, "the dropped first read's tick is older: nothing taken back")
+    }
+
+    @Test fun f01r_aReadThatNeverRanItsTransactionStep_isRefused() = runBlocking {
+        val b = HeroBook(dir)
+        val e = runCatching { b.readOrdered { _ -> 20 } }.exceptionOrNull()
+        assertTrue("a read must take its tick inside its transaction", e is IllegalStateException)
     }
 
 }

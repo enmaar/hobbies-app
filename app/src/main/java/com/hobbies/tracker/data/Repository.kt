@@ -98,13 +98,19 @@ class Repository(
     fun item(id: Long): Flow<Item?> = items.byId(id)
     suspend fun get(id: Long) = items.get(id)
     suspend fun activeNow() = items.activeOnce()
-    suspend fun snapshotNow(): Snapshot {
+    /**
+     * [inTransaction] runs first INSIDE the read's database transaction (P5-15 ChatGPT F01-R): the reward round takes its
+     * read-order tick there, so the tick order is the order of the snapshots. Room runs every write and this read as
+     * serialised transactions on the one write connection (BEGIN IMMEDIATE in WAL mode), so no write lands between the
+     * tick and the read.
+     */
+    suspend fun snapshotNow(inTransaction: () -> Unit = {}): Snapshot {
         val p = prefs.get()
         val hero = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.state.value }.getOrNull()
         // Final closeout C01: titles, logs and the replay operation records are read in ONE database transaction, so the
         // reward round never sees a replay's operation record without its title reset (or the other way round).
         val readAt = System.currentTimeMillis()
-        val (all, history, replays) = db.withTransaction { Triple(items.allOnce(), logs.allOnce(), opDao.replayOps().toSet()) }
+        val (all, history, replays) = db.withTransaction { inTransaction(); Triple(items.allOnce(), logs.allOnce(), opDao.replayOps().toSet()) }
         val s = Snapshot(all, history, p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = replays, readAt = readAt)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withSavedDays(s, hero, p.dayRuleAt) }
     }

@@ -65,6 +65,18 @@ class HeroBook(
     /** Taken by a reward round BEFORE it reads the history: every round gets its own, increasing number. */
     fun readTick(): Long = ticks.incrementAndGet()
 
+    /**
+     * P5-15 ChatGPT F01-R: a history read with its read tick bound to the snapshot. [read] gets a callback to run as the
+     * first step INSIDE its snapshot transaction (where no write can land); the tick is taken there, so a round with a
+     * higher tick never holds an older snapshot. On a repeated read (the Kobo switch moved), the last read's tick counts.
+     */
+    suspend fun <T> readOrdered(read: suspend (inTransaction: () -> Unit) -> T): Pair<Long, T> {
+        var tick = 0L
+        val v = read { tick = readTick() }
+        check(tick > 0L) { "the history read did not take its tick inside its transaction" }
+        return tick to v
+    }
+
     // P5-09+10 ChatGPT F03: when the last companion fall was written, on the same counter (under the lock, inside [update]).
     // A round whose [readTick] is older read the titles before that fall and leaves it to a later round.
     private val lifeTick = java.util.concurrent.atomic.AtomicLong()
