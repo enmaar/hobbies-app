@@ -606,6 +606,22 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
   that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb | Open
 
+## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
+Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.
+- [Medium] A token refresh answered 408 or 429 signs the phone out of the online profile (`CloudAuth` treats every 4xx as "session gone"); sync stops until an email sign-in. Treat 408/429 as "can't reach right now". After PR #111 (same file); cloud code = ChatGPT review. | P7-09 | Open
+- [Low] Server rows are read loosely (`HttpRemote.rows`: missing `rev` = 0, missing `deleted` = false, missing `kind`/`id` = NPE) and the pull cursor takes the page maximum, so a malformed answer could move it back. Refuse such a page whole; cursor `max(state.rev, page max)`. Sync = ChatGPT review. | P7-09 / P7-04 | Open
+- [Low] `RewardRound.mergeRemote` takes gold, shards, stickers and freezes from the online copy while claims are united: an older online hero would lower gold without repaying. Only test hooks call it today. Never wire it into sync as it is. | P7-04 | Open
+- [Low] A stale widget or notification +1 can still log progress on a switched-off moment (only the shortcut checks `offMoments`, P4-03 F04). Owner taste: same rule everywhere? | P7-07 / P7-10 | Open
+- [Low] The Claude connector runs JSON-RPC batch calls in parallel on one shared store; two edits to the same title in one batch can fail with a spurious "refused" (server compare-and-set keeps data safe). Run them one by one. supabase/* = owner merge + deploy. | P7-06 | Open
+- [Low] The hero file and stickers are read on the main thread at app start (`RpgStore(this)` in `HobbiesApp`), and `MainActivity` reads settings with `runBlocking`. Slow start on slow storage. | P7-09 PERF | Open
+- [Low] `Repository.seedOnce` checks the restore guard once and is not inside `edits.run`, so a restore started in that window (first start after a seed bump only) could race it. Wrap in `edits.run`. (`Repository.kt` is changed by open PRs.) | P7-09 | Open
+- [Low] Backup reading: `opsOf` and `privateBoxOf` ignore a damaged section instead of refusing the file (only reachable with a hand-made seal). R4: refuse whole. Backup = ChatGPT review. | P7-08 (StrictRead, D352) | Open
+- [Low] An unreadable hero file is now kept aside and reported (D380); a next step could block hero writes and show the owner a notice until it is looked at (needs a UI line and an owner choice). `completions.json` unreadable still starts empty (recaps only). | P7-09 | Open
+- [Low] Web: a cover link inside CSS `url('...')` can break out of the CSS (CSS only, no script; no more reach than a cover link already has). Encode for CSS or set it via `style.backgroundImage`. | P7-05 | Open
+- [Info] The sign-in link scheme is hard-coded `hobbies` (`MainActivity`, `CloudAuth`); Hobbies Test registers `hobbies-test`, so link sign-in can't work there (it has no online profile, so nothing breaks today). | P7-04 | Open
+- [Low] Fix-review lows (PR B): the new no-delete fallback in `LocalFiles.replace` has no test that makes the first rename fail (needs a test switch); the bedtime clamp on read (`Prefs`) and the damaged-box-pointer branch in `Backups.localBoxNames` are verified by reading only (need an Android context). | P7-09 | Open
+- [Process] Database tests (`supabase/tests/*-db*`, `hero-readback`) need a disposable Postgres and were not run in this dry run; P7-12 step 1 must run them. | P7-12 | Open
+
 ## P5-06a (encounters), 2026-12-15 (for P5-06b)
 - **Activation must** (done in P5-06b) stamp `stable.encountersFrom` only after a checked safety copy (fail closed), like P5-05a's start; a hero that is still on stable version 0 is migrated first (the migration builds a fresh stable record).
 - **Cap-exhausted day (AC 6)** and the encounter bundle / final bundle sizes: D209 numbers card; pay the `enc:<id>:win` claim only for wins at or after the numbers' own from-stamp (rule 5).
