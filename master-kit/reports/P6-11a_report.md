@@ -53,3 +53,7 @@ R4 loose import: no import. R5 ID stability: no ids. R6 privacy: no private data
 ## Owner
 Nothing needed. Phone look (aura) can be part of a later relaxed phone session: Settings › Home & moments › Ascension
 ranks › Show ascension ranks; the badge appears from level 30.
+
+## Integration
+2026-12-16: `integration` merged in (P7-01 proof landed; only DEVELOPMENT_LOG conflicted, both lines kept). Compile and
+`AscensionRanksTest` green after the merge; the targeted run is repeated on the new head.
