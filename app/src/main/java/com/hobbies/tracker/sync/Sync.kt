@@ -104,8 +104,16 @@ object Sync {
         }
     }
 
-    private fun friendly(source: String, e: Throwable): String = when {
-        e is PsnSignInError -> "PlayStation sign-in failed: ${e.reason}. Paste a fresh code in Settings › Connected apps."
+    /**
+     * P7-09 PRIV-3: the text is saved (settings store, which Android's own device backup includes), shown in a notification
+     * and sent with the phone status. Every branch is our own fixed wording (P7-09c F01); [Redact] and the crash-log cut
+     * stay on top as a second line of defence.
+     */
+    internal fun friendly(source: String, e: Throwable): String =
+        com.hobbies.tracker.system.CrashLog.trim(com.hobbies.tracker.system.Redact.text(friendlyRaw(source, e)))
+
+    private fun friendlyRaw(source: String, e: Throwable): String = when {
+        e is PsnSignInError -> "PlayStation sign-in failed: ${e.safeReason}. Paste a fresh code in Settings › Connected apps."
         e is HttpError && (e.code == 401 || e.code == 403) -> when (source) {
             "psn" -> "PlayStation signed in, but wouldn't share your games (HTTP ${e.code}). Try Sync now again later."
             "trakt" -> "Trakt sign-in ran out. Connect Trakt again in Settings › Connected apps."
@@ -114,7 +122,10 @@ object Sync {
         }
         e is HttpError && e.code == 404 -> "Not found. Check the user name or ID."
         e is java.net.UnknownHostException -> "No internet right now."
-        else -> e.message ?: "Something went wrong"
+        e is HttpError -> "The service answered with an error (HTTP ${e.code}). Try Sync now again later."
+        e is SyncHint && e.safeText != null -> e.safeText!!
+        // P7-09c F01: an unknown error's own text (a provider answer, an address) is never shown or saved; its type is.
+        else -> "Something went wrong (${e.javaClass.simpleName.ifBlank { "error" }}). Try Sync now again later."
     }
 
     /** On app open: sync if the last one was more than 30 minutes ago. */
@@ -235,13 +246,13 @@ internal object Steam {
         Regex("(\\d{17})").find(t)?.let { return it.value }
         val vanity = Regex("steamcommunity\\.com/id/([^/?#]+)").find(t)?.groupValues?.get(1) ?: t
         val o = Http.getJson("$API/ISteamUser/ResolveVanityURL/v1/?key=${Http.enc(key)}&vanityurl=${Http.enc(vanity)}").obj?.o("response")
-        return o?.str("steamid") ?: throw IllegalStateException("Couldn't find that Steam profile. Paste your profile link or 17-digit SteamID.")
+        return o?.str("steamid") ?: throw SyncHint("Couldn't find that Steam profile. Paste your profile link or 17-digit SteamID.")
     }
 
     suspend fun sync(c: Context, key: String, idInput: String): String {
         val id = resolveId(key, idInput)
         val res = Http.getJson("$API/IPlayerService/GetOwnedGames/v1/?key=${Http.enc(key)}&steamid=$id&include_appinfo=1&include_played_free_games=1&format=json").obj?.o("response")
-        val games = res?.a("games")?.mapNotNull { it.obj } ?: throw IllegalStateException("No games visible. In Steam, set Profile › Privacy › Game details to Public.")
+        val games = res?.a("games")?.mapNotNull { it.obj } ?: throw SyncHint("No games visible. In Steam, set Profile › Privacy › Game details to Public.")
         data class G(val appid: String, val name: String, val minutes: Int)
         val list = games.mapNotNull { g -> G(g.int("appid")?.toString() ?: return@mapNotNull null, g.str("name") ?: return@mapNotNull null, g.int("playtime_forever") ?: 0) }
         SyncCache.put(c, "steam", list.sortedByDescending { it.minutes }.map { Remote("steam", it.appid, it.name, "${it.minutes / 60}h") })
@@ -281,8 +292,39 @@ internal object Steam {
 // date, show it in Settings and remind a week before.
 // ------------------------------------------------------------------------------------------------
 
+/**
+ * P7-09c: a problem in our own fixed wording (a setup hint); the only exception whose text the sync screens show, and
+ * only when it is one of [HINTS] (fail closed: anything else shows the generic sentence).
+ */
+class SyncHint(hint: String) : Exception(hint) {
+    val safeText: String? get() = message?.takeIf { it in HINTS }
+
+    companion object {
+        val HINTS = setOf(
+            "Couldn't find that Steam profile. Paste your profile link or 17-digit SteamID.",
+            "No games visible. In Steam, set Profile › Privacy › Game details to Public.",
+            "Odd answer from PlayStation",
+            "No PlayStation token",
+            "Your Trakt profile is private. On trakt.tv: Settings › Privacy › turn off Private.",
+            "That Trakt user wasn't found. Check the user name.",
+        )
+    }
+}
+
 /** PlayStation said no while signing in (not while reading games). */
-class PsnSignInError(val reason: String) : Exception(reason)
+class PsnSignInError(val reason: String) : Exception(reason) {
+    /**
+     * P7-09c F01: only our own fixed wording ever reaches the screen, a notification, the settings store or the phone
+     * status. Anything else (a future change passing a server value) falls back to a fixed sentence: fail closed.
+     */
+    val safeReason: String get() = safe(reason)
+
+    companion object {
+        private val FIXED = setOf("no code saved", "code no longer valid", "Sony didn't accept the code")
+        private val WITH_CODE = Regex("""(Sony blocked the sign-in \(HTTP \d{3}\), try again later|code not accepted \(HTTP \d{3}\)|Sony refused the sign-in \(HTTP \d{3}\))""")
+        fun safe(reason: String): String = if (reason in FIXED || WITH_CODE.matches(reason)) reason else "sign-in not accepted"
+    }
+}
 
 internal object Psn {
     private const val AUTH = "https://ca.account.sony.com/api/authz/v3/oauth"
@@ -334,7 +376,7 @@ internal object Psn {
             throw PsnSignInError(
                 when {
                     err == "login_required" -> "code no longer valid"
-                    err != null -> "Sony said \"$err\""
+                    err != null -> "Sony didn't accept the code"  // P7-09c F01: Sony's own error value is never shown or saved
                     auth.code == 403 || auth.code == 429 -> "Sony blocked the sign-in (HTTP ${auth.code}), try again later"
                     else -> "code not accepted (HTTP ${auth.code})"
                 },
@@ -346,8 +388,8 @@ internal object Psn {
     }
 
     private suspend fun save(c: Context, body: String): String {
-        val o = Http.json.parseToJsonElement(body).obj ?: throw IllegalStateException("Odd answer from PlayStation")
-        val access = o.str("access_token") ?: throw IllegalStateException("No PlayStation token")
+        val o = Http.json.parseToJsonElement(body).obj ?: throw SyncHint("Odd answer from PlayStation")
+        val access = o.str("access_token") ?: throw SyncHint("No PlayStation token")
         val refresh = o.str("refresh_token") ?: c.repo.prefs.secrets.get().psnRefresh
         val now = System.currentTimeMillis()
         val exp = now + (o.long("expires_in") ?: 3600) * 1000
@@ -358,7 +400,15 @@ internal object Psn {
 
     /** Tries the saved code right away so a bad paste shows up at once, not hours later. */
     suspend fun check(c: Context): String = withContext(Dispatchers.IO) { runCatching { token(c); "Connected ✓" } }
-        .getOrElse { e -> if (e is PsnSignInError) "Didn't work: ${e.reason}" else if (e is java.net.UnknownHostException) "No internet right now" else "Didn't work: ${e.message}" }
+        .getOrElse { e -> checkText(e) }
+
+    /** P7-09c F01: the check result is fixed wording in every branch; no error text from Sony or the network shows. */
+    internal fun checkText(e: Throwable): String = when (e) {
+        is PsnSignInError -> "Didn't work: ${e.safeReason}"
+        is java.net.UnknownHostException -> "No internet right now"
+        is HttpError -> "Didn't work (HTTP ${e.code}). Try again later."
+        else -> "Didn't work. Try again later."
+    }
 
     /** Days left before a new code is needed, or null when unknown. */
     fun daysLeft(refreshExp: Long): Int? =
@@ -480,8 +530,8 @@ object Trakt {
             Http.getJson("$API/sync/watched/shows", base + ("Authorization" to "Bearer ${access(c)}")).arr
         } else {
             val r = Http.request("$API/users/${Http.enc(s.traktUser)}/watched/shows", headers = base)
-            if (r.code == 401 || r.code == 403) throw IllegalStateException("Your Trakt profile is private. On trakt.tv: Settings › Privacy › turn off Private.")
-            if (r.code == 404) throw IllegalStateException("Trakt user \"${s.traktUser}\" not found. Check the user name.")
+            if (r.code == 401 || r.code == 403) throw SyncHint("Your Trakt profile is private. On trakt.tv: Settings › Privacy › turn off Private.")
+            if (r.code == 404) throw SyncHint("That Trakt user wasn't found. Check the user name.")
             if (r.code !in 200..299) throw HttpError(r.code, r.body)
             Http.json.parseToJsonElement(r.body.ifBlank { "[]" }).arr
         } ?: return "Nothing watched yet"
