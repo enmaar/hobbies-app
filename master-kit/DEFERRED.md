@@ -866,6 +866,19 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
 - Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
 
+## P5-14b (card packs, 2026-12-16; reviews 9.2 / 9.2)
+- **Damaged `card-packs/registry.json` stops backups and restores until repaired** (like the story store). Needs storage corruption of an atomic, read-back file. Fix later: keep a last-good copy, or let a restore proceed with the unreadable file set aside. Track in P7-11.
+- Drop pool: a millisecond window between the registry write and the catalog publish (a pull in it uses the older pool; nothing paid twice). (Clock set back and one folded entry: fixed by ChatGPT F07.) Residual: when both the first payment and its Undo were folded out of the ledger (3000+ later entries), a redo draws fresh from today's pool (net zero, never paid twice). A redone pity card shows odds instead of its pity mark (cosmetic; `RewardRound` could set `protectedIds` when `Crafting.markOf` finds a mark).
+- Closeout review B-1 (partly fixed): a phone whose registry names a card without its library row (only by storage damage) can't make a checked backup or safety copy until repaired (orphan rows are removed automatically; the Hobbies Test "new phone" helper keeps pack rows). Fix later: re-register missing pack rows from the registry as files-needed rows. Track in P7-11.
+- ChatGPT F10: the ZIP reader checks each entry's local header name and offset, not that its method, flags, CRC and sizes match the central directory (the bytes are still size-capped and every picture is hashed and decoded). Fix with the next pack format change.
+- Spoilers: an EPIC+ pack spoiler card that drops is celebrated with name and art; "Hide again" only for milestone spoilers; spares list and Hobbies Test picture library show pack spoiler names.
+- Re-import of an installed pack at the same version (to repair a missing picture) is refused; remove + reinstall repairs it. Design §3.4 text to align.
+- Owned pack cards are not listed in the card book when no registry describes them (counts stay; show as "unknown pack card").
+- Removing a pack or adding a card to a completed set takes its cosmetic title away; removed packs count toward the 50-pack cap; no free-space check before staging (copy failure cleans up); 1000 drop steps block remove; "Nothing changed" shown after a test-only commit-point stop.
+- Restoring a v14–25 backup also checks the phone's kept pack picture files: a damaged one rolls that restore back (fails safe).
+- The hero JSON online still carries a worn pack title's id `set:<ns>:<setId>` (namespace and set id; not titles or names).
+- Tests: hostile fixtures assert refusal, not each reason; the case-insensitive duplicate check is unreachable with allowed names (defensive); `cloudTitle` test uses hand-written ids.
+
 ## P7-08p (history import preview + export files, 2026-12-16; for the P7-08 save-chain build)
 - A title with a stored value outside the portable limits (e.g. a rating outside 1–5 from an outside edit) makes the portable export refuse whole instead of exporting; decide clamp vs refuse in the import build (review A-F7).
 - The preview's plan build itself is not cancellable (reading is); fine for 10 000 rows; the real page should have a Cancel control (A-F6).

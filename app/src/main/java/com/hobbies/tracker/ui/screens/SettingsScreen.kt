@@ -123,6 +123,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
     WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet),
     BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
+    /** P5-14b (D236–D238): the owner's own card sets from a pack file. */
+    CARD_PACKS("cardpacks", "Card packs", Icons.Outlined.AutoAwesome, Color(0xFFE3C58B)),
     ABOUT("about", "About & diagnostics", Icons.Outlined.Info, C.Muted),
     DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet),
     ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, C.Rose),
@@ -234,6 +236,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
             "Data" to listOfNotNull(
                 // P4-13b (D160): only where the generation queue exists (Hobbies Test today).
                 (SettingsPage.WORKSHOP to "Personal pictures for what you earned").takeIf { com.hobbies.tracker.generation.Generation.enabled },
+                SettingsPage.CARD_PACKS to "Your own card sets from a pack file",
                 SettingsPage.BACKUP to if (s.lastBackupAt > 0) "Last checked copy " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.lastBackupAt)) else "Backups, history and restore",
                 SettingsPage.ABOUT to if (BuildConfig.IS_TEST) "Version, crash reports, design system" else "Version, updates and crash reports",
             ),
@@ -405,6 +408,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.DISCOVER -> if (BuildConfig.IS_TEST) discoverProofItems() else Unit  // P7-01 proof: never drawn in the real app
                 SettingsPage.IMPORT_PROOF -> if (BuildConfig.IS_TEST) importProofItems() else Unit  // P7-08p: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
+                SettingsPage.CARD_PACKS -> cardPackItems()  // P5-14b
                 SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
             }
         }

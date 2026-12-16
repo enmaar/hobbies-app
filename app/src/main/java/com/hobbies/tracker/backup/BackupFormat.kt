@@ -150,8 +150,18 @@ import java.security.MessageDigest
  *   phone kept outside the save for that hero (`wardrobe-keys.json`), or a new one. Imported paid pictures themselves add
  *   nothing new: wardrobe looks use the v21 fields, bosses and companions only the picture library (P4-12 picture part).
  */
+/*
+ * - v26 (P5-14b, D236–D238, D475–D479, owner G20 card 2026-12-16; numbered after the paid picture import's v25): the same
+ *   layout; `extras.packs` holds the card packs on the phone (see [com.hobbies.tracker.rpg.CardPacks.Registry]): every
+ *   installed or removed pack with its version, title, rights line, sets, every card it ever had (retired ones kept) with
+ *   its picture's SHA-256 and library version, and its append-only drop steps (which cards were in earned drop pools from
+ *   when). The pictures themselves travel in the picture part (P4-12) as `pack.<ns>.<id>` rows. A phone that never had a
+ *   pack writes no section. A format-25 app would ignore the section (an exact restore would keep packs the save doesn't
+ *   have, and a redo could draw from another pool), so the version goes up and those apps refuse the file. v1–v25 files
+ *   still restore exactly; they say nothing about packs, so the phone's packs stay as they are (like pictures before v14).
+ */
 object BackupFormat {
-    const val CURRENT = 25
+    const val CURRENT = 26
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -244,6 +254,59 @@ object BackupFormat {
         if (d.version < LIBRARY_SINCE) return null
         val e = d.extras[EXTRA_LIBRARY] ?: return emptyList()
         return com.hobbies.tracker.pictures.PictureManifest.decode(e)
+    }
+
+    /** P5-14b (D475): the card pack registry in `extras.packs` (format 26 and newer). */
+    const val EXTRA_PACKS = "packs"
+    const val PACKS_SINCE = 26
+
+    fun packsExtras(r: com.hobbies.tracker.rpg.CardPacks.Registry): Map<String, JsonElement> =
+        if (r.empty) emptyMap() else mapOf(EXTRA_PACKS to json.parseToJsonElement(com.hobbies.tracker.rpg.CardPacks.encode(r)))
+
+    /**
+     * The card packs a backup holds: null for a backup made before format 26 (it says nothing about packs, so a restore
+     * leaves the phone's packs as they are); an empty registry for a format-26 save without packs. Throws when the section
+     * is damaged or not exactly this app's schema ([BackupCheck.inspect] refuses such a file before anything changes).
+     */
+    /**
+     * ChatGPT F06: the card packs and the picture list of one backup must agree, or the file is refused whole.
+     * - Format 26 and newer: every card any pack ever had (retired cards and removed packs too) has its picture row
+     *   `pack.<ns>.<id>` at its picture version, with the same SHA-256, size, type, sides, kind `card` and owner
+     *   `cpk:<ns>:<id>`; every `pack.*` or `cpk:` row belongs to a known card at that version or an older one (an
+     *   update's earlier picture).
+     * - Older formats: no `pack.*` row or `cpk:` owner at all (no app before format 26 wrote one), so a restore that keeps
+     *   the phone's pack rows can never be overruled by a row of the same name in the file.
+     */
+    fun packPicturesProblem(packs: com.hobbies.tracker.rpg.CardPacks.Registry?, library: List<com.hobbies.tracker.pictures.PictureEntry>?): String? {
+        val CP = com.hobbies.tracker.rpg.CardPacks
+        fun packRow(e: com.hobbies.tracker.pictures.PictureEntry) = e.assetId.startsWith("pack.") || e.refs.any { it.startsWith("cpk:") }
+        val rows = library.orEmpty()
+        if (packs == null) return if (rows.any(::packRow)) "card pack pictures in a file from before card packs" else null
+        val byKey = rows.associateBy { it.assetId to it.version }
+        val known = HashMap<String, Pair<String, Int>>() // asset id -> (owner ref, newest picture version)
+        for (p in packs.packs) for (c in p.cards) {
+            val id = CP.assetId(p.ns, c.id)
+            val ref = CP.ref(p.ns, c.id)
+            known[id] = ref to c.av
+            val e = byKey[id to c.av] ?: return "a card pack picture is missing"
+            if (e.sha256 != c.sha256 || e.bytes != c.bytes || e.mime != c.mime || e.width != c.width || e.height != c.height || e.kind != com.hobbies.tracker.rpg.CardPackStore.KIND || ref !in e.refs)
+                return "a card pack picture doesn't match its card"
+        }
+        for (e in rows.filter(::packRow)) {
+            val k = known[e.assetId] ?: return "a card pack picture without its card"
+            if (e.version > k.second || e.refs != listOf(k.first) || e.kind != com.hobbies.tracker.rpg.CardPackStore.KIND) return "a card pack picture without its card"
+        }
+        return null
+    }
+
+    fun packsOf(d: BackupData): com.hobbies.tracker.rpg.CardPacks.Registry? {
+        if (d.version < PACKS_SINCE) return if (d.extras[EXTRA_PACKS] != null) throw IllegalArgumentException("card packs in an older file") else null
+        val e = d.extras[EXTRA_PACKS] ?: return com.hobbies.tracker.rpg.CardPacks.Registry()
+        val r = com.hobbies.tracker.rpg.CardPacks.decode(e.toString())
+        if (r.empty) throw IllegalArgumentException("an empty card pack section")
+        // Exactly this app's spelling (no quoted numbers, no written-out defaults): what restores is what was saved.
+        if (json.parseToJsonElement(com.hobbies.tracker.rpg.CardPacks.encode(r)) != e) throw IllegalArgumentException("a card pack section in another spelling")
+        return r
     }
 
     /** P5-01 (D170): the story canon in `extras.story` (format 16 and newer). */
@@ -421,6 +484,8 @@ data class BackupPreview(
     /** P5-01: story chapters unlocked / owed in the save, counts only (null = a backup from before format 16, no story). */
     val storyUnlocked: Int? = null,
     val storyOwed: Int? = null,
+    /** P5-14b: installed card packs in the save (null = a backup from before format 26: the phone's packs stay). */
+    val cardPacks: Int? = null,
 )
 
 sealed interface Inspection {
@@ -521,6 +586,12 @@ object BackupCheck {
         val story = try { BackupFormat.storyOf(data) } catch (e: Exception) {
             return Inspection.Problem("The story in this backup is damaged.")
         }
+        // P5-14b (D475): the card packs must be exact and valid, or nothing is restored.
+        val packs = try { BackupFormat.packsOf(data) } catch (e: Exception) {
+            return Inspection.Problem("The card packs in this backup are damaged.")
+        }
+        // ChatGPT F06: and they must match the picture list (a pack without its pictures would restore without art).
+        BackupFormat.packPicturesProblem(packs, pictures)?.let { return Inspection.Problem("The card packs in this backup don't match its pictures ($it).") }
         if (data.items.isEmpty() && data.logs.isEmpty()) warnings += "This backup has no titles and no history."
         if (data.version < 2 || data.rpg == null) warnings += "This backup has no hero. Your current hero stays as it is."
         if (data.settings == null) warnings += "This backup has no settings or achievements. Your current ones stay as they are."
@@ -542,6 +613,7 @@ object BackupCheck {
             pictureFiles = pictures?.let { com.hobbies.tracker.pictures.PictureManifest.neededFiles(it).size },
             storyUnlocked = story?.let { com.hobbies.tracker.story.StoryBackup.counts(it).unlocked },
             storyOwed = story?.let { com.hobbies.tracker.story.StoryBackup.counts(it).owed },
+            cardPacks = packs?.packs?.count { it.installed },
         )
         return Inspection.Ok(data, preview, warnings)
     }
