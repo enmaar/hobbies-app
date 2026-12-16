@@ -637,3 +637,5 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Painted pieces keep their painted light; emblems, shrines, steles and camp are code-drawn placeholders (paid art only under a G07 envelope).
 - Synthetic expeditions: random companion/region; the product reads the frozen `exp:` ledger outcome (D219).
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
+- Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
+- A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.

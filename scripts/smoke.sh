@@ -4142,12 +4142,12 @@ r=$(hook --es test_p607p walk:1500); p607p "a tap sets where the hero walks" "$(
 r=$(hook --es test_p607p probe); p607p "the hero is walking 1.5 s later (moved $(val "$r" MOVED_BY))" "$(awk -v m="$(val "$r" MOVED_BY)" 'BEGIN{print (m + 0 > 50) ? "yes" : "no"}')" "yes"
 # The memorial: remembered falls (fallen + revived) are listed, a stone tap opens its panel.
 hook --es test_p607p set:view=MEMORIAL > /dev/null; r=$(p607p_built MEMORIAL night 600)
-p607p "the memorial is built and shown" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/MEMORIAL/night"
+p607p "the memorial is built" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/MEMORIAL/night"
 p607p "every remembered fall is a row" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "$(val "$r" REMEMBERED)/true"
 r=$(hook --es test_p607p tap:262); p607p "a stone tap opens its memorial panel" "$([ "$(val "$r" SELECTED)" != none ] && echo "$(val "$r" PANEL)")" "3"
 # The expedition grounds: read-only history, walkers drawn.
 hook --es test_p607p set:view=GROUNDS > /dev/null; r=$(p607p_built GROUNDS day 600)
-p607p "the expedition grounds are built and shown" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/GROUNDS/day"
+p607p "the expedition grounds are built" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/GROUNDS/day"
 p607p "every expedition is a history row" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "40/true"
 # Every sky builds in every place.
 for v in SANCTUARY MEMORIAL GROUNDS; do for sk in dawn day dusk night; do
