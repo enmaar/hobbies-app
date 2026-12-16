@@ -2719,10 +2719,17 @@ p608p_lost() {
   echo "P6-08p: runner memory (every 3 s):"; tail -n 15 smoke/p608p-host.txt
   echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault|trap" | tail -n 20
 }
-for off in "hall+frame+aura+cover" "baked+frame+aura+cover" "frame+aura+cover" "aura+cover" "cover" ""; do
-  hook --es test_p608p "set:off=$off" > /dev/null; museum_route 3
-  adb shell input swipe 360 1200 360 300 600; sleep 2; adb shell input swipe 360 300 360 1200 600; sleep 2
-  if timeout 15 adb get-state > /dev/null 2>&1 && [ -n "$(val "$(hook --es test_p608p get)" SHOWN)" ]; then echo "P6-08p probe: scrolled fine with off='$off'"; else p608p_lost "$off"; break; fi
+# Steps: screen size x drawing parts (all parts off / all on). gfxinfo shows how slow this screen's frames are.
+for st in "320x640:default:hall+frame+aura+cover" "320x640:default:" "540x1080:240:" "720x1440:300:hall+frame+aura+cover" "720x1440:300:"; do
+  sz=${st%%:*}; rest=${st#*:}; dn=${rest%%:*}; off=${rest#*:}
+  if [ "$sz" = 320x640 ]; then adb shell wm size reset; adb shell wm density reset; else adb shell wm size "$sz"; adb shell wm density "$dn"; fi; sleep 3
+  hook --es test_p608p "set:off=$off,top=1" > /dev/null; museum_route 3
+  adb shell dumpsys gfxinfo "$PKG" reset > /dev/null 2>&1
+  W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
+  adb shell input swipe $((W / 2)) $((H * 5 / 6)) $((W / 2)) $((H / 5)) 600; sleep 2; adb shell input swipe $((W / 2)) $((H / 5)) $((W / 2)) $((H * 5 / 6)) 600; sleep 2
+  if timeout 15 adb get-state > /dev/null 2>&1 && [ -n "$(val "$(hook --es test_p608p get)" SHOWN)" ]; then
+    echo "P6-08p probe: scrolled fine at $sz with off='$off': $(adb shell dumpsys gfxinfo "$PKG" | grep -E 'Total frames|Janky|50th|90th|99th' | tr -d '\r' | tr '\n' ' ')"
+  else p608p_lost "$sz off=$off"; break; fi
 done
 if [ "$p608p_alive" = 1 ]; then
 adb shell input swipe 360 1200 360 300 600; sleep 3
