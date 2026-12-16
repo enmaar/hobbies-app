@@ -241,7 +241,12 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       const key = logicalKey(job, variant);
       const intent = (await gwDb.query("select fin.intent_by_key($1) as i", [key])).rows[0].i;
       if (intent && intent.status === "DONE") { results.push({ key: job.key, status: "already_done" }); log(`${job.key}: already done, skipped`); continue; }
-      if (intent && intent.status !== "ACTIVE") { results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status }); break; }
+      if (intent && intent.status !== "ACTIVE") {
+        results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status });
+        // Review B1 (D511): an independent card that has used its tries stays as it is; the other cards still run.
+        if (runOf(variant).v.card) { log(`${job.key}: not retried (intent ${intent.status}); tell Claude`); continue; }
+        break;
+      }
       // Review A1/B1: a job whose earlier picture isn't on this runner (not settled, or not in the cache) is skipped
       // unsent, and so is the rest of that creature; the other creatures still run (they never depend on it).
       const missing = (job.refs ?? []).some((r) => r.startsWith("@output:") && r !== `@output:hero-${HERO_PICK}`
@@ -268,7 +273,10 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
       // Anything but settled (held, refused by the gateway, timeout) stops the run; a re-run retries it (at most 2 tries)
       // and resumes from the encrypted cache.
-      if (status !== "settled") break;
+      // Review B1 (D511): sticker cards don't depend on each other, so a refused or unclear card is left held (the journal
+      // keeps its worst case until the total is reconciled) and the next card still runs; every send stays inside the
+      // one envelope, which refuses further reservations once it is used up.
+      if (status !== "settled" && !runOf(variant).v.card) break;
     }
   } finally {
     if (outDir) {

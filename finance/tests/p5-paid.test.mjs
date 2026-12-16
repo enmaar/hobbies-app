@@ -405,4 +405,21 @@ test("D511 all sticker cards: every app sticker exactly once over nine runs, one
   } finally { await j.close(); }
 });
 
+test("D511: a refused card is held and the rest of its part still runs (cards don't depend on each other)", async () => {
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-9" });
+    const p9 = loadJobs(".", undefined, { variant: "p5-12c-9" });
+    const f = fakeOpenAI([{ status: 400, code: "moderation_blocked" }]);
+    const r = await generate(gw, { jobs: p9, variant: "p5-12c-9", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r[0].status !== "settled", "the first card was refused");
+    eq(r.filter((x) => x.status === "settled").length, p9.length - 1, "every other card of the part settled");
+    const again = fakeOpenAI();
+    const r2 = await generate(gw, { jobs: p9, variant: "p5-12c-9", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r2.filter((x) => x.status === "already_done").length, p9.length - 1, "settled cards never paid again");
+    eq(again.calls.length, 0, "the held card waits for the reconcile; nothing else is sent");
+    ok(r[0].status === "held" && r2[0].status === "refused", "the held card waits for the reconcile and never stops the others");
+  } finally { await j.close(); }
+});
+
 await run("p5-paid");
