@@ -396,7 +396,7 @@ private fun LibraryRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (compact) Cover(item, Modifier.width(30.dp).height(42.dp).clip(RoundedCornerShape(6.dp)), emojiSize = 14)
-        else Cover(item, Modifier.width(48.dp).height(68.dp).clip(RoundedCornerShape(10.dp)), emojiSize = 20)
+        else Cover(item, Modifier.width(48.dp).height(68.dp).clip(RoundedCornerShape(10.dp)), emojiSize = 20, shared = true)
         Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
         Column(Modifier.weight(1f)) {
             if (!compact) Text(
