@@ -49,7 +49,7 @@ class StoryCloseoutTest {
 
     @Test fun `F01 a version-1 node row with a version-2 field is refused, even at its default`() {
         val (r, m) = v1Rows()
-        assertEquals(2, StoryRows.read(r, m).version)
+        assertEquals(StoryState.VERSION, StoryRows.read(r, m).version)  // P6-04a: read as today's version (3)
         val node = r.first { it.kind == "node" }
         for (extra in listOf("\"lang\":\"en\"", "\"src\":null", "\"panels\":[]")) {
             val bad = r.map { if (it == node) it.copy(json = it.json.dropLast(1) + ",$extra}") else it }
@@ -112,7 +112,9 @@ class StoryCloseoutTest {
             // Hostile stored rows and a hostile format-27 section are refused before anything uses them.
             val (r, m) = StoryRows.of(s)
             refused(r, m, "db:invalid:ticket-open")
-            try { StoryBackup.decode(StoryBackup.encode(s), 27); fail(name) } catch (e: StoryError) { assertEquals("backup:ticket-open", e.code) }
+            try { StoryBackup.decode(StoryBackup.encode(s), 28); fail(name) } catch (e: StoryError) { assertEquals("backup:ticket-open", e.code) }
+            // P6-04a: the same canon in the format-27 spelling (story version 2) is refused the same way.
+            try { StoryBackup.decode(StoryBackup.encodeV2(s.copy(version = 2)), 27); fail(name) } catch (e: StoryError) { assertEquals("backup:ticket-open", e.code) }
         }
         // A cancelled or refused ticket on such a node is history and stays valid.
         assertNull(StoryRules.problem(withTickets(StoryRules.TICKET_REFUSED, StoryRules.TICKET_REFUSED, StoryRules.TICKET_CANCELLED).first))
@@ -198,8 +200,9 @@ class StoryCloseoutTest {
     @Test fun `F02 the version-2 rewrite happens once, after one copy`() = runBlocking {
         val g = Rig().apply { seedV1() }
         g.sw.upgradeIfNeeded()
-        assertEquals(1, g.copies); assertEquals(1, g.st.writes); assertEquals(2, StoryRows.storedVersion(g.st.meta))
-        assertEquals(v1().copy(version = 2), g.st.read())
+        // P6-04a (D403): a version-1 database is rewritten straight as today's version (3), still once and after one copy.
+        assertEquals(1, g.copies); assertEquals(1, g.st.writes); assertEquals(StoryState.VERSION, StoryRows.storedVersion(g.st.meta))
+        assertEquals(v1().copy(version = StoryState.VERSION), g.st.read())
         g.sw.upgradeIfNeeded()
         assertEquals(1, g.copies); assertEquals(1, g.st.writes)
     }
