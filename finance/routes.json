@@ -25,6 +25,17 @@
       "quote_version": "openai-2026-12-10", "quote_date": "2026-12-10", "fee": "0",
       "dims": [{ "name": "text_in", "price": "0.000005", "max": "3000" }, { "name": "image_in", "price": "0.000008", "max": "25000" }, { "name": "image_out", "price": "0.00003", "max": "8000" }],
       "price_basis": "OpenAI Standard per-million prices read 2026-12-10 ($5 / $8 / $30), an upper bound for the 2.5 line (D148, D151); re-read and approved by the owner before any paid product run",
-      "paid": true, "approved": false }
+      "paid": true, "approved": false },
+    { "id": "openai-app-flare", "version": 1, "category": "hero", "profile": "std", "provider_account": "openai:hobbies-app", "model": "gpt-image-2.5-flare",
+      "quote_version": "openai-2026-12-16", "quote_date": "2026-12-16", "fee": "0",
+      "dims": [{ "name": "text_in", "price": "0.000005", "max": "1500" }, { "name": "image_in", "price": "0.000008", "max": "8000" }, { "name": "image_out", "price": "0.00003", "max": "4000" }],
+      "price_basis": "P5-PICb1, approved by the owner (D526 card 2026-12-16 13:18 UTC, 'Approve prices, max EUR 0.25'): OpenAI's gpt-image-2.5-flare model page re-read 2026-12-16, Standard $5 text in / $8 image in / $30 image out per million tokens (unchanged since 2026-12-10); maxima sized for one medium picture (worst case about EUR 0.21, at most EUR 0.25); a real picture costs about $0.02 (P4-10 section 3)",
+      "paid": true, "approved": true },
+    { "id": "openai-lab-flare-rehearsal", "version": 1, "category": "hero", "profile": "rehearsal", "provider_account": "openai:hobbies-lab", "model": "gpt-image-2.5-flare",
+      "quote_version": "openai-2026-12-16", "quote_date": "2026-12-16", "fee": "0",
+      "dims": [{ "name": "text_in", "price": "0.000005", "max": "1500" }, { "name": "image_in", "price": "0.000008", "max": "8000" }, { "name": "image_out", "price": "0.00003", "max": "4000" }],
+      "request": { "prompt": "A single small round wooden treasure chest with brass corners and a soft warm glow from the keyhole, cozy painted fantasy game item, three-quarter view, whole object visible with a clear empty border on every side, nothing else in the picture, transparent background.", "size": "1024x1024", "quality": "medium", "background": "transparent" },
+      "price_basis": "P5-PICb1 rehearsal twin of openai-app-flare (D527): same model, prices and maxima, the lab's provider account; a fixed generic item, no app data",
+      "paid": true, "approved": true }
   ]
 }

@@ -1,0 +1,6 @@
+{
+  "name": "hobbies-deno-tool",
+  "private": true,
+  "description": "P5-PICb1: the Deno version CI uses for the picture gateway's tests, pinned with the integrity hashes in package-lock.json (installed only with `npm ci`).",
+  "dependencies": { "deno": "2.9.9" }
+}
