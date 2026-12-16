@@ -912,4 +912,29 @@ class BackupRestoreTest {
             assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
         } finally { dir.deleteRecursively() }
     }
+
+    // ------------------------------------------------------------------ PR #133 ChatGPT closeout F04 (bedtime)
+
+    @Test fun `F04 a valid edge bedtime restores exactly after a checked safety copy`() = runBlocking {
+        val s = phone()
+        val backup = v3Of(phone().apply { settings = settings.copy(bedtimeHour = 23, bedtimeMinute = 59) })
+        val r = engine(s).restore(ok(BackupFormat.encode(backup)).data)
+        assertTrue(r is RestoreResult.Restored)
+        assertEquals(23, s.settings.bedtimeHour); assertEquals(59, s.settings.bedtimeMinute)
+        val safety = File(dir, (r as RestoreResult.Restored).safetyCopy)
+        assertTrue(BackupCheck.inspect(safety.readText(), true) is Inspection.Ok)
+        assertEquals(22, BackupFormat.decode(safety.readText()).settings!!.bedtimeHour) // the phone's own settings before
+    }
+
+    @Test fun `F04 an invalid bedtime backup is refused before anything changes`() = runBlocking {
+        val s = phone()
+        val before = s.fp()
+        val bad = v3Of(phone().apply { settings = settings.copy(bedtimeHour = 99) })
+        assertTrue("bedtime" in problem(BackupFormat.encode(bad)))
+        val r = engine(s).restore(bad) // a caller that skipped the screen's check
+        assertTrue(r is RestoreResult.NotStarted)
+        assertEquals(0, s.writes)
+        assertEquals(before, s.fp())
+        assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("before-restore-") })
+    }
 }

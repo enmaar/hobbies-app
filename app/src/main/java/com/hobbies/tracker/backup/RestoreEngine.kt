@@ -224,6 +224,8 @@ class RestoreEngine(
         try { BackupFormat.storyOf(data) } catch (e: Exception) {
             return RestoreResult.NotStarted("The story in this backup is damaged, so nothing was changed.")
         }
+        // D380 closeout F04: also here, before anything is written (the screens check first; this holds for every caller).
+        BackupCheck.settingsProblem(data)?.let { return RestoreResult.NotStarted("$it Nothing was changed.") }
         if (pictures != null) {
             val problem = try { stores.preparePictures(pictures) } catch (e: Exception) { e.message ?: "error" }
             if (problem != null) return RestoreResult.NotStarted("Its pictures aren't all available, so nothing was changed: $problem")
@@ -366,6 +368,12 @@ class RestoreEngine(
  */
 object LocalFiles {
     @Volatile var open: (File) -> java.io.OutputStream = { java.io.FileOutputStream(it) }
+    /** D380 closeout F01: the plain rename and the atomic replace, only swapped in tests (forced failures). */
+    @Volatile internal var rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) }
+    /** java.nio.file needs API 26 = this app's minSdk. ATOMIC_MOVE: the target is either the old or the new file. */
+    @Volatile internal var atomicMove: (File, File) -> Unit = { from, to ->
+        java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
 
     private fun writeDurably(f: File, text: String) {
         open(f).use { out ->
@@ -376,12 +384,10 @@ object LocalFiles {
     }
 
     private fun replace(tmp: File, target: File) {
-        if (!tmp.renameTo(target)) {
+        if (!rename(tmp, target)) {
             // D380: never delete the target first (a crash in between would leave no file); one atomic replace instead.
-            // If that fails too, the old target stays as it was and the checked temp file stays.
-            try {
-                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } catch (e: Exception) { throw IllegalStateException("Couldn't save ${target.name}.", e) }
+            // If that fails too, the old target stays exactly as it was and the checked temp file stays.
+            try { atomicMove(tmp, target) } catch (e: Exception) { throw IllegalStateException("Couldn't save ${target.name}.", e) }
         }
     }
 

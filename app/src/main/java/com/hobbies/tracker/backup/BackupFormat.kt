@@ -437,6 +437,17 @@ object BackupCheck {
         return marked || madeUp
     }
 
+    /**
+     * Bug Check dry run (D380): a bedtime outside the clock would stop the reminder (and the app start) from working. Such a
+     * backup is refused whole, on purpose also an older one (format 1-24) that carries one: the phone reads its own stored
+     * bedtime clamped (`Settings.clockHour`), so its own backups and safety copies never carry one.
+     */
+    fun settingsProblem(data: BackupData): String? {
+        val p = data.settings ?: return null
+        return if (p.bedtimeHour?.let { it !in 0..23 } == true || p.bedtimeMinute?.let { it !in 0..59 } == true)
+            "This backup has a bedtime that isn't a real time of day." else null
+    }
+
     /** [current]: the newest format this app reads (a parameter only so tests can play an older app; always [BackupFormat.CURRENT]). */
     fun inspect(text: String, isTestApp: Boolean, current: Int = BackupFormat.CURRENT): Inspection {
         if (text.length.toLong() > BackupFormat.MAX_BYTES) return Inspection.Problem("This file is too big to be a Hobbies backup.")
@@ -468,11 +479,7 @@ object BackupCheck {
         if (data.items.map { it.id }.toSet().size != data.items.size) return Inspection.Problem("This backup has the same title number twice.")
         if (data.logs.any { it.id <= 0 }) return Inspection.Problem("This backup has history entries without a valid number.")
         if (data.logs.map { it.id }.toSet().size != data.logs.size) return Inspection.Problem("This backup has the same history entry twice.")
-        // Bug Check dry run (D380): a bedtime outside the clock would stop the reminder (and the app start) from working.
-        data.settings?.let { p ->
-            if (p.bedtimeHour?.let { it !in 0..23 } == true || p.bedtimeMinute?.let { it !in 0..59 } == true)
-                return Inspection.Problem("This backup has a bedtime that isn't a real time of day.")
-        }
+        settingsProblem(data)?.let { return Inspection.Problem(it) }
         val ids = data.items.map { it.id }.toSet()
         val orphans = data.logs.count { it.itemId !in ids }
         if (orphans > 0) warnings += "$orphans history entr${if (orphans == 1) "y belongs" else "ies belong"} to titles that are no longer in the backup. They are kept as they are."

@@ -210,16 +210,37 @@ object Backups {
         // Only with a box: an app without one never decodes its backups for this.
         // Closeout F02: the copies the folder's own game backups point to are roots too (null: not all readable = prune nothing).
         if (com.hobbies.tracker.privatebox.PrivateBox.isOn(c)) {
-            // D380: a phone backup that can't be read means "uncertain" (like [localNeeded]): no box copy is pruned.
-            val local = localBoxNames(c)
-            com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, local.orEmpty(), if (local == null) null else if (boxFolder == null) emptySet() else BoxRoots.inFolder(boxFolder))
+            val skipped = maintainBox(r, localBoxNames(dir(c).listFiles()),
+                folderRoots = { if (boxFolder == null) emptySet() else BoxRoots.inFolder(boxFolder) },
+                prune = { local, roots -> com.hobbies.tracker.privatebox.PrivateBox.prune(c, boxFolder, local, roots) })
+            if (skipped == BoxUpkeep.FAILED) com.hobbies.tracker.system.CrashLog.error(c, "private box prune", IllegalStateException("prune failed"))
         }
         return r
     }
 
-    /** P4-12b: the box copies the backups kept on this phone point to (they must stay); null when one can't be read (D380). */
-    private fun localBoxNames(c: Context): Set<String>? {
-        val files = dir(c).listFiles() ?: return null
+    enum class BoxUpkeep { PRUNED, SKIPPED_BACKUP_FAILED, SKIPPED_UNCERTAIN, FAILED }
+
+    /**
+     * D380 closeout F02/F03: the private box clean-up after a game backup. It is optional upkeep: it never changes the
+     * backup's [result] (the caller returns that as it is) and never throws. Nothing is pruned when the backup failed, or
+     * when the box copies the phone's own backups need ([local]) or the folder's ([folderRoots]) can't all be read.
+     */
+    internal suspend fun maintainBox(
+        result: Result<Unit>, local: Set<String>?, folderRoots: () -> Set<String>?,
+        prune: suspend (Set<String>, Set<String>) -> Unit,
+    ): BoxUpkeep {
+        if (result.isFailure) return BoxUpkeep.SKIPPED_BACKUP_FAILED
+        if (local == null) return BoxUpkeep.SKIPPED_UNCERTAIN
+        val roots = runCatching { folderRoots() }.getOrNull() ?: return BoxUpkeep.SKIPPED_UNCERTAIN
+        return try { prune(local, roots); BoxUpkeep.PRUNED } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { BoxUpkeep.FAILED }
+    }
+
+    /**
+     * P4-12b: the box copies the backups kept on this phone point to (they must stay); null when the listing failed or one
+     * of our backups (or its box pointer) can't be read (D380): then nothing is pruned.
+     */
+    internal fun localBoxNames(files: Array<File>?): Set<String>? {
+        files ?: return null
         val out = HashSet<String>()
         for (f in files.filter { it.name.endsWith(".json") && (it.name.startsWith("hobbies-") || it.name.startsWith("before-")) }) {
             val data = runCatching { BackupFormat.decode(readLimited(f.inputStream())) }.getOrNull() ?: return null
@@ -232,32 +253,60 @@ object Backups {
 
     private suspend fun backupGameLocked(c: Context): Result<Unit> {
         val prefs = c.repo.prefs
-        // Bug Check dry run (D380): a snapshot that can't be made (the save kept changing, a picture or database read failed)
-        // is a failed backup like any other: recorded and returned, never thrown into the button or the daily job.
-        val data = runCatching { build(c) }.getOrElse { e ->
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            prefs.setBackupError("The backup on this phone failed: ${friendly(e)}")
+        return runGameBackup(object : GameBackupIo {
+            override suspend fun snapshot() = build(c)
+            override fun writeLocal(text: String) { writeDailyLocal(c, text) }
+            override suspend fun folder() = prefs.get().backupFolderUri
+            override fun writeFolder(folder: String, text: String, data: BackupData) { writeToFolder(c, Uri.parse(folder), text, data) }
+            override suspend fun backupError(why: String) { prefs.setBackupError(why) }
+            override suspend fun backedUp(at: Long) { prefs.setLastBackup(at) }
+            override suspend fun folderError(why: String) { prefs.setFolderError(why) }
+            override suspend fun folderBackedUp(at: Long) { prefs.setLastFolderBackup(at) }
+        })
+    }
+
+    /** D380 closeout F03: what one game backup reads and writes, so its failure rules are unit tested. */
+    internal interface GameBackupIo {
+        suspend fun snapshot(): BackupData
+        fun writeLocal(text: String)
+        suspend fun folder(): String?
+        fun writeFolder(folder: String, text: String, data: BackupData)
+        suspend fun backupError(why: String)
+        suspend fun backedUp(at: Long)
+        suspend fun folderError(why: String)
+        suspend fun folderBackedUp(at: Long)
+    }
+
+    /**
+     * One game backup. Bug Check dry run (D380): a snapshot that can't be made (the save kept changing, a picture or
+     * database read failed) is a failed backup like any other: recorded (through [friendly], redacted) and returned, never
+     * thrown into the button or the daily job; nothing is written, so the backups already kept stay as they are.
+     * Cancellation is passed on, not recorded.
+     */
+    internal suspend fun runGameBackup(io: GameBackupIo, now: () -> Long = System::currentTimeMillis): Result<Unit> {
+        val data = try { io.snapshot() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            io.backupError("The backup on this phone failed: ${friendly(e)}")
             return Result.failure(e)
         }
         val text = BackupFormat.encode(data)
-        val local = runCatching { writeDailyLocal(c, text) }
+        val local = runCatching { io.writeLocal(text) }
         if (local.isFailure) {
-            prefs.setBackupError("The backup on this phone failed: ${friendly(local.exceptionOrNull())}")
+            io.backupError("The backup on this phone failed: ${friendly(local.exceptionOrNull())}")
             return Result.failure(local.exceptionOrNull()!!)
         }
-        val folder = prefs.get().backupFolderUri
+        val folder = io.folder()
         if (folder != null) {
             // The copy on the phone worked, so it counts even if the folder fails; the folder problem is shown apart.
-            prefs.setLastBackup(System.currentTimeMillis())
-            val r = runCatching { writeToFolder(c, Uri.parse(folder), text, data) }
+            io.backedUp(now())
+            val r = runCatching { io.writeFolder(folder, text, data) }
             if (r.isFailure) {
-                prefs.setFolderError("The copy in your backup folder failed: ${friendly(r.exceptionOrNull())}")
+                io.folderError("The copy in your backup folder failed: ${friendly(r.exceptionOrNull())}")
                 return Result.failure(r.exceptionOrNull()!!)
             }
-            prefs.setLastFolderBackup(System.currentTimeMillis())
+            io.folderBackedUp(now())
             return Result.success(Unit)
         }
-        prefs.setLastBackup(System.currentTimeMillis())
+        io.backedUp(now())
         return Result.success(Unit)
     }
 
@@ -538,7 +587,8 @@ object Backups {
             e is SecurityException -> "Hobbies no longer has permission to use that place. Choose it again."
             m.contains("ENOSPC", true) || m.contains("No space", true) -> "There isn't enough free space."
             e is java.io.FileNotFoundException -> "The file or folder can't be found any more."
-            m.isNotBlank() -> m
+            // P7-09 PRIV-3: a raw error can quote a web address or a key; this text is saved and shown.
+            m.isNotBlank() -> com.hobbies.tracker.system.Redact.text(m)
             else -> "Something went wrong."
         }
     }
