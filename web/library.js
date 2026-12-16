@@ -1,13 +1,14 @@
 // P7-05a (T2, T3, T4, T13): the phone's Library rules (LibraryQuery.kt, B18/B22) and duplicate check (QuickAdd.kt,
 // B19), pure, for the web Library. Checked against the phone in CI (test-fixtures/p7-05a/web-cases.json).
-// Not here yet: the length filter and the Length sort (they need the phone's length rules, a later step).
+// P7-05a2: the length filter and the Length sort use the phone's length rules (lengths.js).
 import { placeOf } from "./places.js";
+import { lengthGroup, totalMinutes } from "./lengths.js";
 import { parse as parseTags } from "./tags.js";
 
 /** The phone's Place order (Model.kt Place): the web calls the current pick ACTIVE. */
 export const PLACE_ORDER = ["ACTIVE", "UP_NEXT", "SOMEDAY", "PAUSED", "CAUGHT_UP", "ABANDONED", "FINISHED", "ARCHIVED"];
 export const MOMENT_ORDER = ["CAR", "QUICK", "KOBO", "DECK", "BIG_SCREEN", "BEDTIME"];
-export const SORTS = { SMART: "Smart order", RECENT: "Recently active", ADDED: "Date added", TITLE: "Title A–Z", RATING: "Rating" };
+export const SORTS = { SMART: "Smart order", RECENT: "Recently active", ADDED: "Date added", TITLE: "Title A–Z", RATING: "Rating", LENGTH: "Length" };
 
 const JAVA_SPACES = /[ \t\n\x0B\f\r]+/;
 const MARKS = /\p{M}+/gu;
@@ -38,7 +39,7 @@ export function platforms(items) {
 }
 
 /**
- * LibraryQuery.apply. f = { text, moment (null = all; ignored while searching), places [], types [], platforms [],
+ * LibraryQuery.apply. f = { text, moment (null = all; ignored while searching), places [], types [], lengths [], platforms [],
  * tags [], favoritesOnly, sort }. AND between groups, OR inside one.
  */
 export function apply(all, f) {
@@ -50,6 +51,7 @@ export function apply(all, f) {
     matches(i, words) &&
     (!has(f.places) || f.places.includes(placeOf(i))) &&
     (!has(f.types) || f.types.includes(i.type)) &&
+    (!has(f.lengths) || f.lengths.includes(lengthGroup(i))) &&
     (!has(f.platforms) || f.platforms.includes(platform(i))) &&
     (!has(f.tags) || parseTags(i.tags).some((t) => f.tags.includes(t))) &&
     (!f.favoritesOnly || i.favorite === true));
@@ -88,6 +90,8 @@ export function sort(items, s) {
     case "TITLE": return list.sort(byTitle);
     // Rated titles first (5 -> 1), unrated after them.
     case "RATING": return list.sort((a, b) => cmp(num(b.rating), num(a.rating)) || byTitle(a, b));
+    // Shortest first, unknown lengths last.
+    case "LENGTH": return list.sort((a, b) => cmp(totalMinutes(a) ?? 2147483647, totalMinutes(b) ?? 2147483647) || byTitle(a, b));
     default: {
       const nowOrNext = (i) => ["ACTIVE", "UP_NEXT"].includes(placeOf(i));
       const upNext = (i) => placeOf(i) === "UP_NEXT";
@@ -104,7 +108,7 @@ export function sort(items, s) {
 /** What an empty result says (LibraryQuery.emptyText). */
 export function emptyText(f, libraryEmpty) {
   const only = (p) => Array.isArray(f.places) && f.places.length === 1 && f.places[0] === p;
-  const count = ["places", "types", "platforms", "tags"].reduce((n, k) => n + (f[k]?.length ?? 0), 0) + (f.favoritesOnly ? 1 : 0);
+  const count = ["places", "types", "lengths", "platforms", "tags"].reduce((n, k) => n + (f[k]?.length ?? 0), 0) + (f.favoritesOnly ? 1 : 0);
   if (libraryEmpty) return "Nothing here yet. Add a title or paste a whole list.";
   if (String(f.text ?? "").trim()) return `Nothing matches “${String(f.text).trim()}” in any moment.`;
   if (only("SOMEDAY")) return "Your Someday list is empty. Save titles here that you don't want in Up next yet.";

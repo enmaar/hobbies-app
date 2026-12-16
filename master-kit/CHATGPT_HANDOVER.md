@@ -1,5 +1,7 @@
 # Hobbies — ChatGPT handover (source of truth for a new chat)
 
+**Read first (2026-12-16):** the current state is in sections 10 (Phase 4) and **11 (Phase 5)** at the end; the "Last updated" line below and sections 2 and 9 are Phase 3 history.
+
 **Last updated:** 2026-12-06 (**PHASE 3 COMPLETE**: B25 ACCEPTED 9.2/10 with fixes F01–F04 (LOW-RISK, owner phone test passed); final build 228 (`1a310c4`, branch `claude/project-thread-723rjv`) = accepted development baseline in the public repository `enmaar/hobbies-app`. B17–B25 all accepted. **Next: the owner's Phase 4–7 roadmap rethink** (see section 9 and `reports/PHASE3_CLOSEOUT.md`); B26 is not started. Unchanged: nothing merged or deployed; the B04b hero read-back blocker stays open until the owner's approval and the Ultimate Bug Check replay on the isolated real save; D71 (new public-repo key); D85 (connector + B04b server changes deploy with the first real release); review policy D73; deferred register `DEFERRED.md`; design decisions are approved before implementation.)
 **Your role in this chat:** independent reviewer and batch-prompt writer for the "Hobbies Ultimate Master Development Kit". Claude is the lead developer. The owner (Enmaar) decides and approves. When this file and an older chat disagree, this file wins. When this file and the repository docs disagree, the repository docs win (they are updated with each batch); please point out the difference.
 
@@ -236,3 +238,12 @@ Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → 
 - **P4-17b (lean phase-end check) 2026-12-14:** FULL sharded run 49282758627 green on `cca9b37` (Hobbies Test 432); no code changes. Next: ChatGPT phase-end audit, then owner Phase 4 sign-off.
 - **PHASE 4 SIGNED OFF 2026-12-14 18:24 UTC** (owner card): ChatGPT Phase 4 audit 8.4 accepted with conditions; items 1-6 closed by P4-SAFE (#49, full run 49350149259 green, Hobbies Test 436); item 7 (folded-ledger hash set) is built inside P5-02b. Next: Phase 5 (new reviewer chat with this handover; each build needs its own owner GO).
 - Section 6 release blockers remain; v1.1 release additions are at the end of RELEASE_GATE.md.
+
+## 11. Phase 5 — hero, rewards and collectibles (DRAFT 2026-12-16, refresh at phase end)
+- **Summary for the phase-end audit:** [reports/P5_audit_summary.md](reports/P5_audit_summary.md) (batch table, save formats 16 → 24, decisions, money, deferred counts, evidence, refresh list); prompt: [reports/P5_audit_prompt.md](reports/P5_audit_prompt.md).
+- **Integrated (PR, UTC):** P5-02a #45 (12-14), P5-01 #51 (format 16), P5-02c #53, P5-02b #54 (format 17, folded-ledger id set = Phase 4 audit item 7), P5-03a #62 (18), P5-02b numbers #64 (D291), P5-08p #66/#76 (Hobbies Test only), P5-03b #73 (19), P5-04a #77 (20), P5-04b #82 (lab #81/#83), P5-05a #87 (21), P5-PICa #88 (code + mock, nothing deployed), P5-06a #90 (22), P5-06b #91 (fights on, D209), P5-07a #92 (display only), P5-08a #93 (23).
+- **Every RISKY batch** got two internal reviewers, one ChatGPT review (first scores 7.2–8.8) and a verified closeout (≥ 9.0); a targeted emulator run green on the head; owner phone tests became optional with D310 (2026-12-15).
+- **Process changes in Phase 5:** D198/D199 hands-off builds and more speed; D310 every PR into `integration` auto-merges at green checks + reviewers ≥ 9.0 (+ a `ChatGPT:` line for RISKY/save work); D311/D312 conflict handling; D318 figure pictures are cut-outs (root CLAUDE.md rule 30); D319 recurring-findings checklist R1–R6 in every review (`INDEPENDENT_REVIEW.md`).
+- **[REFRESH] still open at this draft:** P5-11 card migration (#99, format 24), P5-09+10 companion lifecycle and expeditions (#110), P5-14 numbers simulation (#116), P5-12+13, P5-14/P5-14b, the paid picture imports (P5-05b/07b/08b), P5-PICb and P5-15 (full 3-shard run, owner evening session, Phase 5 sign-off G18).
+- Gates G05, G06, G07, G10, G11, G14–G20 stay OPEN. Release blockers in section 6 and RELEASE_GATE.md unchanged.
+
