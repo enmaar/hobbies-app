@@ -92,7 +92,8 @@ class HeroBook(
             if (file.exists()) runCatching {
                 File(dir, "rpg_state.unreadable-${clock()}.json").let { aside -> if (!aside.exists()) file.copyTo(aside) }
             }.onFailure { report("hero load copy", it) }
-            if (file.exists()) report("hero load", e)
+            // Review fix: only the error's kind is reported (a decode message can quote part of the file).
+            if (file.exists()) report("hero load", IllegalStateException("hero file unreadable (${e::class.simpleName})"))
             RpgState()
         }
         return cleanStickers(st)

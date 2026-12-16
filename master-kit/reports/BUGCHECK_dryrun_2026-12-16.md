@@ -45,18 +45,24 @@ explicit and needed), exact-alarm fallback, notification permission checked, no 
 ## 3. Fixes (two PRs, because backup code needs the ChatGPT review under the merge rules; D381)
 **PR A (this PR's code, auto-merge at both reviewers >= 9 and green checks):**
 - **F1** "Back up now" on the private box lab page said "Backup made." even when the backup failed: it now shows the failure (`PrivateBoxPage.kt`).
-- **F2** An unreadable `rpg_state.json` is copied aside byte for byte (`rpg_state.unreadable-<time>.json`) and reported before anything can write a new hero over it (`HeroBook.load`). A missing file stays a fresh start. Tests: `HeroBookTest` D380 x2.
+- **F2** An unreadable `rpg_state.json` is copied aside byte for byte (`rpg_state.unreadable-<time>.json`) and reported (the error's kind only, never file contents) before anything can write a new hero over it (`HeroBook.load`). A missing file stays a fresh start. Tests: `HeroBookTest` D380 x2.
 - **F5** The completions inbox uses the hero file's durable write (`HeroFile.write`); a failed write keeps the old file and is logged instead of thrown (`CompletionInbox.kt`).
-- **F6** Level-up, boss and milestone notifications no longer sound in the car (the reward round's own `calm` check; the vault already keeps those moments) (`RpgStore.kt`, rule 10).
+- **F6** Level-up, boss and milestone notifications are not posted in the car (the reward round's own `calm` check, as at night); the vault keeps those moments in the app, they are not sent later (`RpgStore.kt`, rule 10).
 - **F7** A bedtime alarm that can't be scheduled no longer stops the rest of the app start (`HobbiesApp.kt`).
 
 **PR B (backup code; waits for the owner's ChatGPT review):**
 - **F1b** A backup whose snapshot can't be made (save kept changing, picture or database read error) is returned and recorded as a failed backup, instead of crashing "Back up now" and leaving the daily job's health green (`Backups.backupGameLocked`).
-- **F3** A backup with a bedtime outside 0-23 h / 0-59 min is refused whole (`BackupCheck.inspect`). Test: `BackupRestoreTest` D380.
+- **F3** A backup with a bedtime outside 0-23 h / 0-59 min is refused whole (`BackupCheck.inspect`). Test: `BackupRestoreTest` D380. Review fix: the phone's own stored bedtime is clamped when read (`Prefs`), so the phone's own backups and safety copies always pass this check (also hardens the reminder, the boot receiver and the screens).
 - **F4** `LocalFiles.replace` never deletes the target before replacing it (one atomic move instead; the old file stays on failure).
 - **F8** Private box pruning fails closed when a phone backup can't be read (like `localNeeded`).
 
 No backup format, sync protocol, ID, migration or reward-amount change in either PR.
+
+## 3b. Fix reviews (two fresh reviewers, both commits)
+Round 1: PR A 9.2 / 9.3 (accept with minor follow-up); PR B 8.6 (block: the new bedtime check also applies to the phone's
+own backups, so a phone with an out-of-range stored bedtime would stop backing up) / 9.2. Fixes applied: decode error
+reported by kind only (R6), CompletionInbox comment corrected, report wording; PR B: bedtime clamped on read in `Prefs`, a
+damaged box pointer in a phone backup also stops pruning, a `LocalFiles.writeAtomic` replace test. Verified on the final code.
 
 ## 4. Deferred
 See DEFERRED.md "Bug Check dry run (2026-12-16)" (severity per row) and the private notes for security items.

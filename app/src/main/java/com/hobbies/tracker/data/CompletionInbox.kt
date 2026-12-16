@@ -28,7 +28,8 @@ class CompletionInbox(context: Context) {
 
     private fun save(s: InboxState) {
         // D380: the same durable write as the hero file (synced temp, read back, atomic rename; the old file never deleted
-        // first). A failed write keeps the old file and is logged; the in-memory state still moves on, as before.
+        // first). A failed write keeps the old file and is logged; the in-memory state moves on for this run (before, a
+        // failed write threw, and a failed rename deleted the file). At worst a recap shows once more after a restart.
         runCatching { com.hobbies.tracker.rpg.HeroFile.write(file, json.encodeToString(InboxState.serializer(), s)) }
             .onFailure { com.hobbies.tracker.system.CrashLog.error(app, "completions save", it) }
         _state.value = s
