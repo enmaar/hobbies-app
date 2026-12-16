@@ -4521,6 +4521,85 @@ r=$(hook --es test_p506a "reset,round"); p507a "cleaned up for later sections (f
 echo "P5-07a device checks failed: $p507a_fail"
 crashes=$((crashes + p507a_fail))
 fi
+if smoke_want "P7-07"; then
+step "P7-07 widget looks proof (D282/D283): four looks, two sizes, the hero-only scene by time of day, Hobbies Test only"
+# The app hosts its own lab widgets (Settings > Widgets > Widget lab) the way a launcher does, so the real Glance output is
+# checked and screenshotted. The live widgets are unchanged; nothing is saved by the app, synced, paid or sent.
+# Checks: twelve previews bound, every look and every time of day drawn, picture payload under the cap without fallback,
+# the look chip changes only its own widget (per-instance state, D282), the set-up survives a restart, no busy redraws.
+p707_fail=0
+p707() { if [ "$2" = "$3" ]; then echo "P7-07 ok: $1"; else echo "P7-07 FAILED: $1 (got '$2', expected '$3')"; p707_fail=$((p707_fail + 1)); fi; }
+# Hosting widgets needs Android's bind permission (on the phone: a one-time "Always allow"; here adb gives it).
+adb shell appwidget grantbind --package $PKG --user 0 > /dev/null 2>&1 || adb shell appwidget grantbind --package $PKG > /dev/null 2>&1
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+hook --es test_p707 reset > /dev/null
+# Bigger, sharper screen for the owner's screenshots (reset afterwards).
+adb shell wm size 1080x2280; adb shell wm density 360; sleep 3
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 10
+r=$(hook --es test_p707 get); echo "$r" | grep -E "^(READY|BOUND|CONSENT|RENDERS|PAYLOAD|HERO_SKIES|ERROR|HOST_ERROR)="
+p707 "the lab exists in Hobbies Test" "$(val "$r" ALLOWED)" "true"
+p707 "the page was shown" "$(val "$r" SHOWN)" "true"
+p707 "twelve previews are bound (no permission dialog needed)" "$(val "$r" BOUND)/$(val "$r" CONSENT)/$(val "$r" READY)" "12/false/true"
+st=$(val "$r" STYLES)
+p707 "each preview keeps its own look or time of day" "$(echo "$st" | tr ',' '\n' | grep -cE '^(wide|small)-(cozy|glass|minimal|cover):(cozy|glass|minimal|cover)$|^hero-(dawn|day|dusk|night):(dawn|day|dusk|night)$')" "12"
+p707 "a wide preview's look matches its slot" "$(echo "$st" | tr ',' '\n' | grep -c '^wide-glass:glass$')" "1"
+# Every look is drawn (Glance session per preview), and every time of day of the hero scene.
+for i in 1 2 3 4 5 6; do r=$(hook --es test_p707 get); [ "$(val "$r" HERO_SKIES)" = "dawn,day,dusk,night" ] && [ "$(val "$r" RENDERS | tr ',' '\n' | grep -c ':')" = 4 ] && break; sleep 3; done
+p707 "all four looks were drawn ($(val "$r" RENDERS))" "$(val "$r" RENDERS | tr ',' '\n' | cut -d: -f1 | tr '\n' ' ')" "cover cozy glass minimal "
+p707 "the hero scene was drawn at dawn, day, dusk and night" "$(val "$r" HERO_SKIES)" "dawn,day,dusk,night"
+p707 "picture payload of every look stays under the cap ($(val "$r" PAYLOAD_MAX) <= $(val "$r" CAP))" "$([ "$(val "$r" PAYLOAD_MAX)" -le "$(val "$r" CAP)" ] && echo yes || echo no)" "yes"
+p707 "the hero scene picture stays under the cap ($(val "$r" HERO_PAYLOAD))" "$([ "$(val "$r" HERO_PAYLOAD)" -gt 0 ] && [ "$(val "$r" HERO_PAYLOAD)" -le "$(val "$r" CAP)" ] && echo yes || echo no)" "yes"
+p707 "no flat fallback was needed" "$(val "$r" FALLBACKS)" "0"
+p707 "no error while drawing or hosting" "$(val "$r" ERROR)/$(val "$r" HOST_ERROR)" "none/none"
+echo "P7-07 info: a Hobbies Test stand-in cover was used for a title without a cover: $(val "$r" SAMPLE_COVER)"
+p707 "the Cover look really sends a cover picture (real or stand-in, $(val "$r" PAYLOAD))" "$([ "$(val "$r" PAYLOAD | tr ',' '\n' | grep '^cover:' | cut -d: -f2)" -ge 135000 ] 2>/dev/null && echo yes || echo no)" "yes"
+p707 "+1 is offered on the lab widgets (not driving)" "$([ "$(val "$r" PLUS_SHOWN)" -gt 0 ] 2>/dev/null && echo yes || echo no)" "yes"
+# Screenshots for the owner's look card (D283): wide, small, hero scene.
+for g in 0 1 2; do
+  hook --es test_p707 group:$g > /dev/null
+  timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 6
+  adb exec-out screencap -p > smoke/p707-group-$g.png; show_png p707-group-$g
+done
+check p707-looks
+# Per instance (D282): the look chip's own action changes only that preview, and the hosted preview really repaints.
+hook --es test_p707 group:0 > /dev/null
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 6
+u0=$(val "$(hook --es test_p707 get)" HOST_UPDATES | tr ',' '\n' | grep '^wide-cozy:' | cut -d: -f2)
+r=$(hook --es test_p707 cycle:wide-cozy); p707 "the look chip's action ran" "$(val "$r" CYCLE)" "ok"
+st=$(val "$r" STYLES)
+p707 "the tapped preview moved to the next look" "$(echo "$st" | tr ',' '\n' | grep -c '^wide-cozy:glass$')" "1"
+p707 "the other previews kept theirs" "$(echo "$st" | tr ',' '\n' | grep -cE '^small-cozy:cozy$|^wide-glass:glass$|^hero-night:night$')" "3"
+sleep 5; u1=$(val "$(hook --es test_p707 get)" HOST_UPDATES | tr ',' '\n' | grep '^wide-cozy:' | cut -d: -f2)
+p707 "the hosted preview received the new look ($u0 -> $u1 updates)" "$([ "${u1:-0}" -gt "${u0:-0}" ] && echo yes || echo no)" "yes"
+# Flat fallback (design §3): with a tiny cap the picture looks fall back to the flat card; then the normal cap again.
+f0=$(val "$(hook --es test_p707 cap:1000)" FALLBACKS)
+hook --es test_p707 setup > /dev/null; sleep 8
+r=$(hook --es test_p707 cap:off)
+p707 "over the cap the looks fall back to the flat card ($f0 -> $(val "$r" FALLBACKS))" "$([ "$(val "$r" FALLBACKS)" -gt "${f0:-0}" ] && echo yes || echo no)" "yes"
+hook --es test_p707 setup > /dev/null; sleep 5
+# Restart: the previews are reused (not bound again), and the set-up puts every look back.
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 10
+r=$(hook --es test_p707 get)
+p707 "after a restart the twelve previews are still bound" "$(val "$r" BOUND)/$(val "$r" READY)" "12/true"
+p707 "the set-up put the tapped preview back to its own look" "$(val "$r" STYLES | tr ',' '\n' | grep -c '^wide-cozy:cozy$')" "1"
+# Update budget (C09 slice): nothing redraws on its own while nothing changes (20 s idle on the page).
+sleep 6; a=$(val "$(hook --es test_p707 get)" RENDER_TOTAL); sleep 20; b=$(val "$(hook --es test_p707 get)" RENDER_TOTAL)
+p707 "no redraws while idle ($a -> $b)" "$b" "$a"
+# Shared wording table (fixed sample titles).
+r=$(hook --es test_p707 wording)
+p707 "wording: chapters of a total" "$(val "$r" WORD_MANGA)" "12 of 40 chapters"
+p707 "wording: an estimate says so" "$(val "$r" WORD_ESTIMATE)" "about 3 h left (estimated)"
+p707 "wording: measured playtime says by whom" "$(val "$r" WORD_GAME)" "12 h played · measured by Steam"
+p707 "wording: a streak tier from newer rules shows the plain day count" "$(val "$r" WORD_STREAK_NEWER)" "🔥 40 days"
+adb shell wm size reset; adb shell wm density reset; sleep 3
+# Core: +1 still works after the lab.
+r=$(hook --es test_plus_one 1)
+p707 "core: +1 still works" "$(val "$r" PLUS)" "ok"
+check p707
+echo "P7-07 device checks failed: $p707_fail"
+crashes=$((crashes + p707_fail))
+fi
 if smoke_want "P7-01"; then
 step "P7-01 proof: Discover, new titles from free sources ranked on the phone (Hobbies Test only, debug page)"
 # The page reads the owner's list READ ONLY, fetches the free sources (AniList, TVmaze, Open Library, Steam) through the
@@ -4693,6 +4772,43 @@ hook --es test_p709 reset > /dev/null
 check p709
 echo "P7-09 device checks failed: $p709_fail"
 crashes=$((crashes + p709_fail))
+fi
+if smoke_want "P6-11"; then
+step "P6-11 endgame ranks display (D269 A, looks only, save-free), Hobbies Test only"
+# Ranks follow the saved hero's level (30/40/50/65/80, never below the highest level reached); the Settings switch is
+# off by default and stays on this phone; showing ranks never changes the saved hero, claims or gold. The badge is
+# checked on the real Hero screen through a memory-only preview level (the test hero is far below level 30).
+p611_fail=0
+p611() { if [ "$2" = "$3" ]; then echo "P6-11 ok: $1"; else echo "P6-11 FAILED: $1 (got '$2', expected '$3')"; p611_fail=$((p611_fail + 1)); fi; }
+r=$(hook --es test_p611 get)
+if [ "$(val "$r" RANK)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; r=$(hook --es test_p611 get); fi
+echo "$r" | grep -E "^(RANKS_ON|PREVIEW|LEVEL|PEAK|RANK|NEXT_LEVEL|BADGE_SHOWN)="
+p611 "switch off by default, no badge" "$(val "$r" RANKS_ON)/$(val "$r" BADGE_SHOWN)" "false/none"
+lvl=$(val "$r" LEVEL); want=0; for t in 30 40 50 65 80; do [ "${lvl:-0}" -ge $t ] && want=$((want + 1)); done
+p611 "the real hero's rank matches its level" "$(val "$r" RANK)" "$want"
+r=$(hook --es test_p611 "calc:29/0,calc:30/0,calc:49/50,calc:200/200")
+p611 "level starts and the highest level reached" "$(echo "$r" | grep '^RANK_CALC=' | cut -d= -f2 | tr '\n' ' ')" "0 1 3 5 "
+r=$(hook --es test_p611 "on,preview:52")
+p611 "switch on with a preview level shows rank 3" "$(val "$r" RANKS_ON)/$(val "$r" BADGE_SHOWN)" "true/3"
+p611 "ranks never change the saved hero, claims or gold" "$(val "$r" HERO_HASH)/$(val "$r" CLAIMS)/$(val "$r" GOLD)" "$(val "$r" HERO_HASH_BEFORE)/$(val "$r" CLAIMS_BEFORE)/$(val "$r" GOLD_BEFORE)"
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
+dump_ui p611-hero > /dev/null
+for i in 1 2 3; do
+  grep -q 'rank 3 of 5' smoke/p611-hero-ui.xml && break
+  swipe_down_once 600 edge; sleep 2; dump_ui p611-hero > /dev/null
+done
+p611 "Hero shows the rank badge" "$(grep -c 'rank 3 of 5' smoke/p611-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
+adb exec-out screencap -p > smoke/p611-hero.png
+r=$(hook --es test_p611 "off,preview:")
+p611 "switch off again, preview cleared" "$(val "$r" RANKS_ON)/$(val "$r" PREVIEW)/$(val "$r" BADGE_SHOWN)" "false/none/none"
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 5
+dump_ui p611-hero-off > /dev/null
+# The dump must show the hero card's level line (the right part of the screen), then no rank text at all.
+for i in 1 2 3; do grep -q 'text="[^"]*Level [0-9]' smoke/p611-hero-off-ui.xml && break; adb shell input swipe 300 400 300 1200 600; sleep 2; dump_ui p611-hero-off > /dev/null; done
+p611 "with the switch off Hero shows the level line but no badge" "$(grep -c 'text="[^"]*Level [0-9]' smoke/p611-hero-off-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -cE 'rank [0-9] of 5|Ascension' smoke/p611-hero-off-ui.xml)" "yes/0"
+check p611
+echo "P6-11 device checks failed: $p611_fail"
+crashes=$((crashes + p611_fail))
 fi
 if smoke_want "P6-05p"; then
 step "P6-05p village proof: the illustrated village map and the walking village (D258 = A) (D255/D256), Hobbies Test only"
