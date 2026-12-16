@@ -69,7 +69,9 @@ object P603Hooks {
                 bigId = id
             }
             cmd == "open" -> {
-                val msg = lineId?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { VaultReveal.request(app, it) } } ?: "no line"
+                // Fix (first emulator run): a null answer means "opened", so the missing-line case is told apart first.
+                val id = lineId
+                val msg = if (id == null) "no line" else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { VaultReveal.request(app, id) }
                 line("OPENED", msg == null)
                 line("MSG", msg?.let { m -> when { m.contains("not driving") -> "driving"; m.contains("quiet hours") -> "quiet"; m.contains("Undo") -> "revoked"; m.contains("lively") -> "waiting"; else -> "other" } } ?: "")
             }
