@@ -9,6 +9,26 @@ permissions:
   contents: read
 
 jobs:
+  # D435: the shard count lives in scripts/smoke-select.sh (SMOKE_SHARDS); this job turns it into the matrix, so a
+  # rebalance or a new shard count needs no workflow change. A targeted run stays one job (shard 0).
+  plan:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[smoke]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.m.outputs.shards }}
+      count: ${{ steps.m.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          TARGETED: ${{ github.event_name != 'workflow_dispatch' && contains(github.event.head_commit.message, '[smoke-only:') }}
+        run: |
+          all=$(bash scripts/smoke-select.sh --matrix)
+          echo "count=$(echo "$all" | tr -cd ',' | wc -c | awk '{print $1 + 1}')" >> "$GITHUB_OUTPUT"
+          if [ "$TARGETED" = true ]; then echo "shards=[0]" >> "$GITHUB_OUTPUT"; else echo "shards=$all" >> "$GITHUB_OUTPUT"; fi
+          echo "matrix: $([ "$TARGETED" = true ] && echo '[0]' || echo "$all")"
+
   smoke:
     # Runs when asked: a commit message containing [smoke], or "Run workflow" by hand. Unit tests and the
     # build checks run on every push in build.yml (not repeated here; read both runs). Run it at the end of a batch and after risky data changes.
@@ -16,16 +36,16 @@ jobs:
     # (install, update over the previous build, startup, +1, backup/restore round trip) + only the named sections.
     # Without [smoke-only:...] (and for a manual run) every section runs: required at each phase end and in the
     # Ultimate Bug Check (master-kit/RELEASE_GATE.md, master-kit/TESTING.md).
-    # D164 (owner 2026-12-13): a FULL run is three shards side by side on the same commit (one emulator job each, the core
-    # set + a third of the sections; scripts/smoke-select.sh lists them and its self-test proves every section runs exactly
+    # D164 (owner 2026-12-13; six shards since D435): a FULL run is several shards side by side on the same commit (one emulator job each, the core
+    # set + a share of the sections; scripts/smoke-select.sh lists them and its self-test proves every section runs exactly
     # once). Shard 1 starts its update test from Hobbies Test 228 (Phase 3). A targeted run stays one job (shard 0).
-    # The FULL run counts only when all three shards are green on one commit ("Full run result" below).
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[smoke]')
-    name: smoke (${{ matrix.shard == 0 && 'targeted' || format('shard {0} of 3', matrix.shard) }})
+    # The FULL run counts only when every shard is green on one commit ("Full run result" below).
+    needs: plan
+    name: smoke (${{ matrix.shard == 0 && 'targeted' || format('shard {0} of {1}', matrix.shard, needs.plan.outputs.count) }})
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(contains(github.event.head_commit.message, '[smoke-only:') && '[0]' || '[1, 2, 3]') }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # B04b: a THROWAWAY database for Hobbies Test's isolated test server (made-up user, synthetic data). Never the live project.
@@ -117,14 +137,15 @@ jobs:
   # D164: one line of evidence for a sharded FULL run: green only when every shard on this commit is green.
   full-run:
     name: Full run result (all shards)
-    needs: smoke
-    if: always() && needs.smoke.result != 'skipped' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[smoke-only:'))
+    needs: [plan, smoke]
+    if: always() && needs.plan.result != 'skipped' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[smoke-only:'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: All shards green on one commit
         env:
           RESULT: ${{ needs.smoke.result }}
+          COUNT: ${{ needs.plan.outputs.count }}
         run: |
-          echo "FULL run (3 shards) on $GITHUB_SHA: $RESULT"
+          echo "FULL run ($COUNT shards) on $GITHUB_SHA: $RESULT"
           [ "$RESULT" = success ]

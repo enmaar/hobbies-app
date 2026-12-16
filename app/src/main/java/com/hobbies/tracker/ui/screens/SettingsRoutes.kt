@@ -14,7 +14,10 @@ object SettingsRoutes {
      * `Generation.enabled`, Hobbies Test today); the gateway card switches it on for the real app, never a side effect.
      */
     fun pageKey(key: String?, isTest: Boolean, workshopOn: Boolean): String? =
-        key?.takeIf { it in keys && (isTest || it !in testOnly) && (workshopOn || it != "workshop") }
+        key?.takeIf { (it in keys || it in labOnly) && (isTest || (it !in testOnly && it !in labOnly)) && (workshopOn || it != "workshop") }
+
+    /** P7-07 proof: the widget lab, Hobbies Test only (kept apart from the long lists above, which every proof extends). */
+    private val labOnly = setOf("widgetlab")
 
     /** True for "settings" and every allowed "settings/<key>" route; used for open_route deep links. */
     fun allowedRoute(route: String, isTest: Boolean, workshopOn: Boolean): Boolean =
