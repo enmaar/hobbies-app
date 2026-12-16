@@ -416,6 +416,8 @@ object TestHooks {
         "test_p601a" to { app, arg, out -> P601aHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
+        // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
+        "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

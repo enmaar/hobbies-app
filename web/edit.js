@@ -13,6 +13,8 @@ import { parse as parseTags, withTags } from "./tags.js";
 /** The text fields the editor shows (besides title, moment, type and place). */
 const TEXTS = ["note", "creator", "coverUrl", "seasonEpisodes"];
 const ZERO_WHEN_EMPTY = ["chapter", "percent", "hoursPlayed", "episode"];
+/** D521: what the editor says when a season below 1 is typed (nothing is saved). */
+export const SEASON_REFUSED = "Season must be 1 or more.";
 
 /**
  * What the editor's controls hold for title [i] when it opens (the same text each control shows): `f` the fields by
@@ -51,7 +53,10 @@ export function planEdit({ base, before, after, moments, prefs, queueEnd, now = 
     if (k === "quote") { Object.assign(u, memQuote(v, base)); continue; }
     if (TEXTS.includes(k)) { u[k] = v || null; continue; }
     if (v === "") { u[k] = ZERO_WHEN_EMPTY.includes(k) ? 0 : k === "season" ? 1 : null; continue; }
-    const n = Number(v); u[k] = k === "hoursPlayed" ? n : Math.round(n);
+    const n = Number(v);
+    // D521: a season is 1 or more (a season of 0 or less used to stop the phone's reward round, D520).
+    if (k === "season" && !(Math.round(n) >= 1)) return { refused: SEASON_REFUSED };
+    u[k] = k === "hoursPlayed" ? n : Math.round(n);
   }
   if ((touched("moment") || touched("type")) && !moments[u.moment].types.includes(u.type)) u.type = moments[u.moment].types[0];
   // P4-03 (D104): never a pick or Up next in a switched-off moment, never moved to Archived by hand; a title that leaves

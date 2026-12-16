@@ -711,6 +711,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+  **DONE 2026-12-16 (D520-D522, `reports/SEASON0_fix.md`):** the phone counts season <= 0 as season 1 everywhere (engine,
+  next reward, Progress, What now, Detail editor), the web editor refuses it, the connector refusal is its own owner-merged PR.
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.

@@ -458,15 +458,19 @@ private fun ProgressEditor(i: Item, onChange: (Item) -> Unit) {
             MediaType.ANIME, MediaType.SERIES -> {
                 Stepper("Season", i.season, accent, min = 1) { onChange(i.copy(season = it)) }
                 Stepper("Episode", i.episode, accent) { onChange(i.copy(episode = it)) }
-                NumberField("Episodes this season", i.episodesThisSeason) { n ->
-                    val counts = i.seasonCounts.toMutableList()
-                    while (counts.size < i.season) counts.add(0)
-                    counts[i.season - 1] = n ?: 0
-                    onChange(i.copy(seasonEpisodes = counts.joinToString(",")))
-                }
+                NumberField("Episodes this season", i.episodesThisSeason) { n -> onChange(withEpisodesThisSeason(i, n)) }
             }
         }
     }
+}
+
+/** [i] with [n] episodes in its current season (null = unknown, 0). D520: a season of 0 or less (web/Claude rows) is written as season 1, never a crash. */
+internal fun withEpisodesThisSeason(i: Item, n: Int?): Item {
+    val s = i.season.coerceAtLeast(1)
+    val counts = i.seasonCounts.toMutableList()
+    while (counts.size < s) counts.add(0)
+    counts[s - 1] = n ?: 0
+    return i.copy(season = s, seasonEpisodes = counts.joinToString(","))
 }
 
 @Composable

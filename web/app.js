@@ -685,7 +685,7 @@ function editDialog(id) {
       <div><label>Type</label><select data-f="type">${Object.keys(TYPE_LABEL).map((t) => `<option value="${t}" ${t === i.type ? "selected" : ""}>${TYPE_LABEL[t]}</option>`).join("")}</select></div>
       <div><label>Status</label><select data-f="place">${Object.entries(PLACE_LABEL).filter(([k]) => k === placeOf(i) || !refusesPlace(state.prefs, i.moment, k)).map(([k, l]) => `<option value="${k}" ${k === placeOf(i) ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div><label>Favourite</label><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-fav ${i.favorite === true ? "checked" : ""}> ★ Favourite</label></div>
-      ${EDIT_FIELDS[i.type].map(([k, l]) => `<div><label>${l}</label><input type="${num(k) ? "number" : "text"}" step="any" data-f="${k}" value="${esc(i[k] ?? "")}"></div>`).join("")}
+      ${EDIT_FIELDS[i.type].map(([k, l]) => `<div><label>${l}</label><input type="${num(k) ? "number" : "text"}" step="any"${k === "season" ? ' min="1"' : ""} data-f="${k}" value="${esc(i[k] ?? "")}"></div>`).join("")}
       <div><label>Rating (1-5)</label><input type="number" min="1" max="5" data-f="rating" value="${esc(i.rating ?? "")}"></div>
       <div><label>By</label><input type="text" data-f="creator" value="${esc(i.creator ?? "")}"></div>
     </div>
