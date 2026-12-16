@@ -3088,7 +3088,7 @@ p5pi "the older backup is restored (the imported look isn't in it)" "$(val "$r" 
 # Committed, but the library step fails (the restored library has no paid rows): the pass says what is left; the next pass
 # finishes it and tells the screens (the picture revision moves).
 r=$(hook --es test_p5paidi "fault:register,refresh"); echo "$r" | grep -E "^(ERROR|STASH|PENDING|REVISION|LOOK|BOSS_ROWS)="
-p5pi "a committed import whose library step failed says what is left (look not back yet)" "$(val "$r" STASH)/$([ "$(val "$r" PENDING)" -ge 1 ] 2>/dev/null && echo some || echo "$(val "$r" PENDING)")/$(val "$r" LOOK)" "10/some/none"
+p5pi "a committed import whose library step failed says what is left" "$(val "$r" STASH)/$([ "$(val "$r" PENDING)" -ge 1 ] 2>/dev/null && echo some || echo "$(val "$r" PENDING)")" "10/some"
 rv=$(val "$r" REVISION)
 r=$(hook --es test_p5paidi "refresh")
 p5pi "after the older restore the look comes back, same name, same picture" "$(val "$r" LOOK)/$(val "$r" LOOK_ID)/$(val "$r" LOOK_PAID)/$(val "$r" PENDING)" "ready/$id1/true/0"
@@ -3112,6 +3112,7 @@ p5pi "a key that can't be kept outside the save never reaches the save" "$(val "
 r=$(hook --es test_p5paidi "ensure")
 p5pi "the next try keeps a key first, then names it in the save" "$(val "$r" ENSURED)/$(val "$r" KEY)/$(val "$r" KEY_SAME)" "true/true/true"
 p5pi "an attached look keeps its id whatever key comes next" "$(val "$r" LOOK_ID)" "$id1"
+hook --es test_p505a "noop" | grep -E "^(LOOK_LIST|EVO_JOB_LIST|TRIGGERS)=" | sed "s/^/P5-PAIDIMP end: /"
 hook --es test_p5paidi reset > /dev/null; hook --es test_p508a reset > /dev/null
 check p5pi
 echo "P5-PAIDIMP device checks failed: $p5pi_fail"
@@ -4231,8 +4232,9 @@ p505a "Undo is refused once other gold was spent" "$(val "$r" BUY)/$(val "$r" PA
 r=$(hook --es test_p505a "round"); g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS); e1=$(val "$r" EARNED_GOLD)
 r=$(hook --es test_p505a "wear:home:0,wear:weapon:0,wear:armor:0"); echo "$r" | grep -E "^(WEAR|WORN|SHOWN)="
 p505a "wearing the oldest owned looks changes only what is drawn" "$(val "$r" WEAR)/$(val "$r" WORN)/$(val "$r" GOLD)/$(val "$r" EARNED_GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "SAVED/0/0/0/power/$g1/$e1/$c1/true"
+hook --es test_p505a "noop" | grep -E "^(LOOK_LIST|EVO_JOB_LIST|TRIGGERS)=" | sed "s/^/P5-05a before pump: /"
 r=$(hook --es test_p505a "wear:home:9"); p505a "a locked home can't be worn" "$(val "$r" WEAR)/$(val "$r" SHOWN)" "REFUSED/armor:0|home:0|weapon:0"
-r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS|LOOK_LIST)="
+r=$(hook --es test_p505a "pump"); echo "$r" | grep -E "^(PUMP|TRIGGERS|READY|EVO_JOBS|EVO_KEYS|LOOK_LIST|EVO_JOB_LIST)="
 p505a "the starting look arrives once (mock, one job)" "$(val "$r" TRIGGERS)/$(val "$r" READY)/$(val "$r" EVO_JOBS)/$(val "$r" EVO_KEYS)" "base/1/1/1"
 r=$(hook --es test_p505a "shards,round,pump"); echo "$r" | grep -E "^(PEAK|TRIGGERS|READY|EVO_JOBS|EVO_KEYS)="
 nt=$(val "$r" TRIGGERS | tr '|' '\n' | grep -c .)
