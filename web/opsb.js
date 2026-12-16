@@ -95,17 +95,41 @@ export function applySet(cur, set) {
  */
 export function planEditOp(cur, { changes = {}, set = null, length = null, now }) {
   if (!cur) return { refused: "That title was deleted on another device, so nothing was saved." };
+  // ChatGPT closeout F05: a correction the phone couldn't read back (a number too big for it, not whole, or empty) is
+  // never written: the whole title would become unreadable there.
+  if (set && !progressOk(set)) return { refused: NOT_STORABLE };
   let out = { ...cur };
   for (const [k, v] of Object.entries(changes)) { if (v === undefined) delete out[k]; else out[k] = v; }
   if (set) out = applySet(out, set);
   if (length) {
     const prev = cur.length;
     if (prev != null && !lengthOk(prev)) return { refused: "This title's length can only be changed on your phone." };
-    const next = length.clear ? clearManual(prev) : manualLength(length.minutes, now, prev);
-    if (next == null || !lengthOk(next)) return { refused: "That length isn't a sensible length (1 minute to 2000 hours)." };
-    out.length = next;
+    if (length.clear && prev?.source !== "manual") {
+      // ChatGPT closeout F01: "Clear mine" is worked out on the length as it is online NOW. When your own length is
+      // already gone there (another page or the phone cleared it, maybe a new look-up arrived since), there is nothing
+      // of yours to clear: the length online is kept as it is, never turned into "unknown".
+      if (!Object.keys(changes).length && !set) return { refused: CLEARED_ELSEWHERE };
+    } else {
+      const next = length.clear ? clearManual(prev) : manualLength(length.minutes, now, prev);
+      if (next == null || !lengthOk(next)) return { refused: "That length isn't a sensible length (1 minute to 2000 hours)." };
+      out.length = next;
+    }
   }
   return { after: out };
+}
+export const CLEARED_ELSEWHERE = "Your own length was already cleared on another device, so nothing changed.";
+export const NOT_STORABLE = "That number is too big or not a whole number, so nothing was saved.";
+
+/**
+ * Whether a correction's progress fields are what the phone's title holds (Item: chapter, percent, season, episode are
+ * Int; minutesLeft, achievementPct Int or none; hoursPlayed a Double; lastActivityAt a Long or none). Checked against the
+ * phone's real decoding with the "progress" cases in test-fixtures/p7-05b (P705bFixtureTest.progressShapeIsSafe).
+ */
+export function progressOk(set) {
+  const s = progressOf(set);
+  return isInt(s.chapter) && isInt(s.percent) && isInt(s.season) && isInt(s.episode) && intOrNull(s.minutesLeft)
+    && intOrNull(s.achievementPct) && typeof s.hoursPlayed === "number" && Number.isFinite(s.hoursPlayed)
+    && (s.lastActivityAt == null || isLong(s.lastActivityAt));
 }
 
 // ------------------------------------------------------------------ lengths (LengthEstimate)
@@ -227,12 +251,29 @@ export const editIntent = (itemId, spec) => ({
  * again on a newer one if it changed meanwhile. The session must still be online as last read.
  */
 export function undoOperation({ call, note, seen, opId, source = "web" }) {
+  const logId = String(note.logId);
   return runOperation({
-    call, opId, intent: { kind: "UNDO", itemId: String(note.id), logId: String(note.logId) }, current: seen.get(`item:${note.key}`),
+    // ChatGPT closeout F03: the session is checked by the database itself, in the same atomic request: it is first
+    // written back exactly as last read, with its change number (a compare-and-set, like the top-of-queue witness), and
+    // only then deleted. If it was deleted or changed anywhere after this page read it, that check fails and NOTHING is
+    // written (title included). The answer is then "logchanged" (never planned again on an older view).
+    call: async (args) => {
+      const res = await call(args);
+      if (res?.status === "applied" || res?.status === "duplicate") return res;
+      const mine = (res?.results ?? []).find((r) => r?.kind === "log" && String(r.id) === logId && ["conflict", "deleted", "aside"].includes(r.status));
+      return mine ? { ...res, status: "logchanged" } : res;
+    },
+    opId, intent: { kind: "UNDO", itemId: String(note.id), logId }, current: seen.get(`item:${note.key}`),
     plan: (cur) => {
-      const log = seen.get(`log:${note.logId}`);
+      const log = seen.get(`log:${logId}`);
       const p = planUndo(cur, note, !!log && !log.deleted);
-      return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: note.key, data: p.after }, { kind: "log", id: String(note.logId), mode: "delete" }] };
+      if (p.refused) return { refused: p.refused };
+      // A session this page could not hold exactly (fixed-up id, a number too big for JavaScript) can't be written back
+      // unchanged, so it can't be checked: fail closed.
+      if (!log.exact || log.rev == null) return { refused: "UNSURE" };
+      return { writes: [{ kind: "item", id: note.key, data: p.after },
+        { kind: "log", id: logId, mode: "replace", base_rev: log.rev, data: log.data },
+        { kind: "log", id: logId, mode: "delete" }] };
     },
     source,
   });

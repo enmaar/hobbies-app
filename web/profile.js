@@ -22,6 +22,16 @@ const textsOf = (r) => (r && "id_text" in r ? { id: r.id_text ?? null, itemId: r
  * - state: { items: Map, logs: Map, prefs, status, zones } shown by the page (filled here).
  * - toast(text), render(): the page's message line and redraw.
  */
+/** Whether every whole number in [v] is one JavaScript holds exactly, so writing [v] back stores the same JSON. */
+export function roundTrips(v) {
+  if (typeof v === "number") return Number.isFinite(v) && (!Number.isInteger(v) || Number.isSafeInteger(v));
+  if (Array.isArray(v)) return v.every(roundTrips);
+  if (v && typeof v === "object") return Object.values(v).every(roundTrips);
+  return true;
+}
+const sameJson = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
+
 const NOT_CHECKED = "Couldn't check your online profile just now, so nothing was saved. Check your connection and try again.";
 
 export function makeProfile({ rpc, page, one, state, toast = () => {}, render = () => {}, source = "web" }) {
@@ -29,7 +39,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   const seen = new Map();
   // P4-06 closeout (correction 5): wireBlock starts closed. Nothing is written until the head answered and this
   // version may write; every write asks again first (so a minimum that rises while the page is open is seen).
-  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false, loading: false };
+  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false, loading: false, complete: false, queueStale: false };
 
   /** D129: true when the profile's head answers now and allows this version to write; otherwise p.wireBlock says why. */
   async function wireOk() {
@@ -59,7 +69,8 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   // P7-05a3 (T23): what this page last read of a row, with a title's or session's `id` taken from its row number (so an
   // edit of an old row without `id` is planned and compared on that number; a merge then has no `id` change to send).
   // P7-05b (review L1/L2): `exact` = the row needed no id fix-up here, so its copy can be written back as it is stored (a witness).
-  const seenOf = (r) => { const d = withRowId(r.kind, String(r.id), r.data, r.deleted, textsOf(r)); return { data: structuredClone(d), rev: r.rev, deleted: r.deleted, exact: d === r.data }; };
+  // ChatGPT closeout F03: a row holding a whole number JavaScript can't hold exactly (beyond 2^53) is never `exact`.
+  const seenOf = (r) => { const d = withRowId(r.kind, String(r.id), r.data, r.deleted, textsOf(r)); return { data: structuredClone(d), rev: r.rev, deleted: r.deleted, exact: d === r.data && roundTrips(r.data) }; };
   async function remember(results) {
     for (const r of results) {
       if (!r || r.rev == null) continue;
@@ -71,14 +82,27 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });
     }
   }
-  /** Reads one row again (with its exact id texts) and takes it over. */
+  /**
+   * Reads one row again (with its exact id texts) and takes it over. ChatGPT closeout F03: true only when the row was
+   * really read (a row that is gone online counts as read); false when the read failed, so a caller never goes on from
+   * the older copy as if it were checked.
+   */
   async function reread(kind, id) {
-    const { data, error } = one ? await one(kind, id) : { data: null, error: { message: "no reader" } };
-    if (error || !data) return;
-    if (!data.length) { seen.delete(`${kind}:${id}`); applyRow({ kind, id, data: null, deleted: true }); return; }
+    // (A Supabase query is a "thenable" without .catch: awaited inside try.)
+    let data = null, error = { message: "no reader" };
+    if (one) { try { ({ data, error } = await one(kind, id)); } catch (e) { data = null; error = e; } }
+    if (error || !Array.isArray(data)) return false;
+    if (!data.length) { seen.delete(`${kind}:${id}`); applyRow({ kind, id, data: null, deleted: true }); return true; }
     const r = data[0];
-    seen.set(`${r.kind}:${r.id}`, seenOf(r));
+    const prev = seen.get(`${r.kind}:${r.id}`);
+    const next = seenOf(r);
+    // ChatGPT closeout F05: a title written back unchanged with a newer change number is someone's top-of-queue witness:
+    // a new title was put in front of it in the same request. Until the profile is read again in full, this page may not
+    // know that title yet, so its next top insert reads everything first (createTitle).
+    if (r.kind === "item" && prev && !prev.deleted && !r.deleted && r.rev > prev.rev && sameJson(prev.data, next.data)) p.queueStale = true;
+    seen.set(`${r.kind}:${r.id}`, next);
     applyRow(r);
+    return true;
   }
   // Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
   // creates: ids that are NEW records made here (P4-06 closeout, correction 1): always sent as a create, even when a row
@@ -130,24 +154,39 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
 
   // P4-06 (D127): saves a new title (with the changes it brings) in one step; if its number is taken online, nothing is
   // written and it is made again with a fresh number (at most 3 tries). make() builds the list, the new title first.
-  async function createTitle(make) {
-    let reread = false;
+  // ChatGPT closeout F02/F05: the title belongs to the profile (save history [epoch]) it was asked in, and to the account
+  // [still] confirms; every try is sent in that history only (the database refuses it after a replacement, and nothing is
+  // sent when this page took a newer history over), and a try after a full read again only goes on when that read was
+  // complete and is still the same profile. make() is called on each try, so places and pick are planned on that read.
+  async function createTitle(make, { epoch = p.epoch, still = () => true } = {}) {
+    let reread = p.queueStale;
     const res = await withFreshIds(async () => {
       // P7-05b (T12): after a witness clash the queue is read again first, so the new front is planned on what is online.
-      if (reread) { await loadAll(); reread = false; }
+      if (reread) {
+        const complete = await loadAll().catch(() => false);
+        reread = false;
+        if (!complete) return { status: "failed", say: "Couldn't read your online profile again, so nothing was saved. Try again." };
+      }
+      if (epoch !== p.epoch || !still()) return { status: "failed", say: "Your online profile changed meanwhile, so nothing was saved." };
       const list = make();
+      if (!list) return { status: "failed" };
       // Closeout (correction 1): the new title is a create whatever was read before, and it is shown only once saved
       // (the page never puts it over a title it read with the same number). The other titles are edits as usual.
       const fresh = String(list[0].id);
       list.slice(1).forEach((i) => { if (!i.witness) state.items.set(String(i.id), i); });
       // P7-05b (T12): a witness ({ id, witness: true }) is passed on as one, never as a title's data.
-      const ok = await save("item", list.map((i) => (i.witness ? { id: i.id, witness: true } : { id: i.id, data: i })), { atomic: true, clashRetry: true, creates: new Set([fresh]) });
+      const ok = await save("item", list.map((i) => (i.witness ? { id: i.id, witness: true } : { id: i.id, data: i })), { atomic: true, clashRetry: true, creates: new Set([fresh]), epoch });
       if (p.saveClash === "witness") reread = true;
       return p.saveClash ? { status: "clash" } : { status: ok ? "applied" : "failed", item: list[0] };
     });
     // Not saved (a clash three times, or any other refusal): the page shows only what is online again, so no unsaved new
     // title stays on screen (review round 1).
-    if (res.status !== "applied") { if (res.why) toast("Couldn't save; nothing was changed."); await loadAll().catch(() => {}); render(); return null; }
+    if (res.status !== "applied") {
+      await loadAll().catch(() => {}); render();
+      // Said after that read, so its own message never hides why nothing was saved.
+      if (res.say || res.why) toast(res.say ?? "Couldn't save; nothing was changed.");
+      return null;
+    }
     return res.item;
   }
 
@@ -175,28 +214,39 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     }
   }
 
+  /** Reads the whole profile again. ChatGPT closeout F05: true only when every page was read (the copies are complete). */
   async function loadAll() {
     p.loading = true; // closeout review: while reading again, the confirmed copies are incomplete (the editor waits)
-    try { await readAll(); } finally { p.loading = false; }
+    try { const complete = await readAll(); p.complete = complete; if (complete) p.queueStale = false; return complete; } finally { p.loading = false; }
   }
   async function readAll() {
-    state.items.clear(); state.logs.clear(); seen.clear();
+    state.items.clear(); state.logs.clear(); seen.clear(); p.complete = false;
     const head = await rpc("hobbies_head", {}).catch((e) => ({ error: e }));
     // Closeout (correction 5): no answer = no writes (until a later head answers); the rows are still read.
     if (!head.error && head.data) { p.epoch = head.data.epoch ?? null; p.wireBlock = wireRefusal(head.data); } else p.wireBlock = NOT_CHECKED;
     let since = 0;
     while (true) {
       const { data, error } = await page(since);
-      if (error) { toast(error.message); break; }
+      if (error || !Array.isArray(data)) { toast(error?.message ?? "Couldn't read your online profile."); render(); return false; }
       data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, seenOf(r)); if (!r.deleted) applyRow(r); });
       if (data.length < 1000) break;
       since = data[data.length - 1].rev;
     }
     render();
+    return true;
   }
 
-  /** A row from the live channel (postgres_changes). */
-  async function live(row) {
+  /**
+   * A row from the live channel (postgres_changes). ChatGPT closeout F05: handled one at a time, in the order they came
+   * (a row read again for its exact texts never overtakes the row before it).
+   */
+  let liveChain = Promise.resolve();
+  function live(row) {
+    const next = liveChain.then(() => liveOne(row));
+    liveChain = next.catch(() => {});
+    return next;
+  }
+  async function liveOne(row) {
     if (!row || !row.kind) return;
     // Closeout (correction 4): the live channel's JSON was read by JavaScript (numbers maybe rounded): a title or
     // session is read again with its exact id texts before it is shown.

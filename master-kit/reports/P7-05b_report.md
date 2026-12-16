@@ -1,8 +1,10 @@
 # P7-05b report: web Wave B (Undo, corrections, your own length, safe top-of-Up-next add)
 
-**Status:** READY FOR REVIEW (LOW-RISK, D144; touches sync, so rule 19's ChatGPT review applies). Branch
+**Status:** ChatGPT review 7.8 (closeout required) -> **closeout F01-F05 done, READY FOR VERIFICATION** (LOW-RISK, D144;
+touches sync, so rule 19's ChatGPT review applies; closeout below, D469). Branch
 `claude/project-thread-qumxx3`. Web code, phone *test* code, fixtures and database tests only: no phone app code, no
-server, migration or connector change, no save format change. The PR is **owner-merged**: it adds a database test under
+server, migration or connector change, no save format change (also after the closeout: the Undo protection uses the
+existing `hobbies_write` contract). The PR is **owner-merged**: it adds a database test under
 `supabase/tests/` (path rule in `scripts/auto-merge-check.py`).
 **Source:** Wave B of the parity audit (`reports/P7-05-06_parity_audit.md`): rows T6 (edit), T10, T11, T12 and the rest
 of T22 (B45-T01). Decisions D465-D468.
@@ -29,13 +31,16 @@ the web never touches the hero. Rule 4: no row is re-keyed; new operation ids `w
 An old row without its own `id` field is never written back as a witness (it would not go back unchanged).
 
 ## Evidence (final code)
-- Shared cases `test-fixtures/p7-05b/cases.json` (40 cases, made by `generate.mjs` from `web/opsb.js`, synthetic
-  titles): Undo (9), correction (4), own length (7), Clear mine (3), length shapes (13), top place (4). The phone's REAL
-  code runs them in `P705bFixtureTest` (`ProgressRules.undo`, `ProgressFields.applyTo` as `OpReplay` SET,
-  `LengthEstimate.manual`/`clearManual`, `CloudRows.itemOf`): 4/4 tests green locally (`./gradlew testDebugUnitTest
-  --tests P705bFixtureTest`, 11:04 UTC). The web runs them in `scripts/web-parity-check.mjs`: 1,562 checks green.
+- Shared cases `test-fixtures/p7-05b/cases.json` (made by `generate.mjs` from `web/opsb.js`, synthetic titles).
+  **Checked by the phone's REAL code (`P705bFixtureTest`): 36 cases** = Undo (9), correction (4), own length (7), Clear
+  mine (3), length shapes (13), plus **13 correction-number cases** added in the closeout (F05; `progressShapeIsSafe`).
+  **Web-only: 4 top-place cases** (the phone has no top insert of this kind; checked by `web-parity-check.mjs` and on
+  the database). Phone code used: `ProgressRules.undo`, `ProgressFields.applyTo` as `OpReplay` SET,
+  `LengthEstimate.manual`/`clearManual`, `CloudRows.itemOf`: **5/5 tests green** locally (`./gradlew testDebugUnitTest
+  --tests P705bFixtureTest`, after the closeout). The web runs all cases in `scripts/web-parity-check.mjs`: 1,593 checks
+  green (1,562 before the closeout).
 - Real database (`supabase/tests/p705b-db.test.mjs`, chained from `p705a3-closeout-db.test.mjs` so the existing CI
-  step runs it): **21/21** on a local throwaway PostgreSQL 16 with the repo's migrations: Undo (applied once after a lost
+  step runs it): **21/21** before the closeout, **37/37** after it (closeout section) on a local throwaway PostgreSQL 16 with the repo's migrations: Undo (applied once after a lost
   answer, newer +1 wins, unrelated note kept, session deleted elsewhere, finished elsewhere, 5-minute window, tombstone
   the phone sees), correction (latest wins, merge of other fields, retried once, deleted title not revived, retry with a
   moved old pick keeps the phone's newer +1), own length (look-up arriving meanwhile kept, Clear mine, unreadable length
@@ -57,6 +62,55 @@ connector Undo/SET/length (DEFERRED "P7-05b").
 Round 2 (verification on the final code, same reviewers): **A 9.3, B 9.3**, accept. Every round-1 finding fixed or
 honestly deferred; both re-ran the parity check (1,562), the DB test (21/21) and their own reproductions. B's one new
 point (a private project name in the D465 row) was reworded; the phone fixture test was re-run on the final cases.
+
+## ChatGPT closeout (owner relay 2026-12-16 11:19 UTC: 7.8, closeout required; D469)
+Only F01-F05 fixed; existing behaviour and sync protections kept; no server change; hosted staging still deferred (D465).
+- **F01 Clear mine on the length as it is online now.** `planEditOp`: when the online length is not your own any more
+  (another page or the phone cleared it, a look-up may have arrived since), "Clear mine" changes nothing: alone it is
+  refused ("already cleared on another device"), with other edits those are saved and the online length is kept.
+- **F02 A new title stays in its profile and account.** `createTitle(make, { epoch, still })`: the save history and
+  account of the ask are bound to every try (sent with that epoch, so the database refuses after a replacement; refused
+  before sending when the page's reload took a newer one, or the account changed). `addTitle` now works out the
+  switched-off moment, the pick, the status and the queue place inside `make()`, on the titles as last confirmed online.
+- **F03 Undo fails closed and is checked atomically.** `reread` now says whether the row was read; a failed read means no
+  Undo (the message offers Undo again). In the Undo request itself the session is first written back exactly as last read
+  with its change number (`replace` + `base_rev`, the existing compare-and-set) and then deleted, in the same atomic
+  `hobbies_write` call: a session deleted or changed anywhere after the read makes the check fail and **nothing** is
+  written (`logchanged`). So the current server contract gives the atomic protection; no server change was needed. A
+  session the page can't hold exactly (fixed-up id, a whole number beyond 2^53: new `roundTrips` check in `exact`) is
+  refused ("only on your phone").
+- **F04 Editor failure shows only confirmed live titles.** `restoreConfirmed`: after a failed operation save, each title
+  goes back to its confirmed copy only when that copy is live in the same profile; a deleted or never-confirmed title
+  leaves the screen; after a profile replacement (or during a reload) the screen is left to that read.
+- **F05 Retries and reads.** `loadAll` reports whether every page was read; a retry after an incomplete read is refused.
+  Live rows are handled one at a time in arrival order. A title row that comes back with a newer change number but the
+  same content (someone's top-of-queue witness) marks the queue stale, and the next add reads the whole profile first, so
+  a witness arriving before its new title can't lead to a shared place. A correction the phone couldn't read back (Int
+  beyond 32 bits, not whole, not a number, a time beyond 2^53) is refused (`progressOk`, checked against the phone's
+  decoding with 13 shared cases).
+- **F06 (non-blocking):** Undo button 8 s, kept in DEFERRED (minimal UI change not taken, to keep this closeout to
+  F01-F05).
+- **Remaining serialization limits (documented, DEFERRED "P7-05b closeout"):** only a *top* add has a witness; two adds
+  at the *end* of Up next at the same time can still share a place (D60: shown in a stable order by `addedAt`, nothing
+  lost). The phone and the Claude connector write no witness, so their top adds can still meet a web top add in the same
+  place. An old front row the page can't write back unchanged is never a witness (no protection for that add). The full
+  fix is server-side queue serialization (the database picking the front place for a top add under its existing
+  per-profile lock, the same `min - 1` rule as its demotion step, so D60 stays): carried forward, needs owner approval
+  (server change, rule 8).
+- **Evidence (failing first, then green):**
+  - Database `p705b-db.test.mjs`: 16 new checks; on the OLD web code **12 failed** (F03 x4, F01 x3, F02 x2, F05 x3) and
+    the 25 others passed; on the new code **37/37**. The 4 that passed first are coverage of behaviour that was already
+    right (session deleted in the same request; live order; pick changed or removed during a retry).
+  - Real browser `p705b-browser.test.mjs` (new; the real page in Chromium, only the Supabase library replaced by a
+    stand-in that passes calls to the isolated database, every other request refused): **8/8 failed on the old code,
+    8/8 pass** on the new code: Undo with an unreadable session, session deleted just before the Undo request, editor
+    save after a deletion and after a profile replacement (screen and message), Clear mine after another device cleared,
+    top add after an incomplete read, profile replaced between a clash and the retry, witness arriving live first. It
+    found one real bug in the first closeout draft (a Supabase query has no `.catch`), fixed before review. Added to
+    `build.yml` (Playwright 1.63.0, Chromium).
+  - Unchanged and green: `p705a3-closeout-db` 24/24, `sync-db` 56/56, `p406-ids-db` 17/17, `p406-closeout-db` 16/16,
+    `connector-db` (199 calls), parity 1,593 + connector 16, syncwrite 96, ids 300, eligibility 172, day rules, phone
+    fixtures 5/5.
 
 ## Owner
 - ChatGPT review (sync): pack in the project files `p7-05b/`.

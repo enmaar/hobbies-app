@@ -76,7 +76,7 @@ const cols = select.split(",").map((x) => { const m = /^([a-z_]+):data->>([A-Za-
 const asRow = (x) => ({ ...x, rev: +x.rev });
 
 /** The web page's profile for `user`: the real web/profile.js with this database behind it. */
-function webPage(user, { headFails = () => false, writeHook = null } = {}) {
+function webPage(user, { headFails = () => false, writeHook = null, oneFails = () => false, pageFails = () => false } = {}) {
   const hooks = { onHead: null }; // closeout review: runs once, inside the next head question (e.g. a reconnect reload)
   const state = { items: new Map(), logs: new Map(), prefs: null, status: null };
   const toasts = [];
@@ -86,9 +86,9 @@ function webPage(user, { headFails = () => false, writeHook = null } = {}) {
     if (name === "hobbies_write") { counts.write++; writeHook?.(args); }
     try { return { data: await as(user, (c) => callFn(c, name, args)), error: null }; } catch (e) { return { data: null, error: { message: e.message } }; }
   };
-  const page = (since) => as(user, (c) => c.query(`select ${cols} from public.records where user_id = $1 and rev > $2 order by rev limit 1000`, [user, since]))
+  const page = (since) => pageFails(since) ? Promise.resolve({ data: null, error: { message: "injected: page not read" } }) : as(user, (c) => c.query(`select ${cols} from public.records where user_id = $1 and rev > $2 order by rev limit 1000`, [user, since]))
     .then((r) => ({ data: r.rows.map(asRow), error: null }), (e) => ({ data: null, error: { message: e.message } }));
-  const one = (kind, id) => as(user, (c) => c.query(`select ${cols} from public.records where user_id = $1 and kind = $2 and id = $3`, [user, kind, id]))
+  const one = (kind, id) => oneFails(kind, id) ? Promise.resolve({ data: null, error: { message: "injected: row not read" } }) : as(user, (c) => c.query(`select ${cols} from public.records where user_id = $1 and kind = $2 and id = $3`, [user, kind, id]))
     .then((r) => ({ data: r.rows.map(asRow), error: null }), (e) => ({ data: null, error: { message: e.message } }));
   const p = profileModule.makeProfile({ rpc, page, one, state, toast: (t) => toasts.push(t), source: "web" });
   return { p, state, toasts, counts, hooks };
@@ -140,7 +140,11 @@ async function otherWrite(u, id, patch, { source = "phone", extra = [] } = {}) {
   return r;
 }
 /** app.js undoPlus(): the session is read again first, then the Undo operation. */
-const undo = async (w, note, opId = newOpId("web:undo")) => { await w.p.reread("log", String(note.logId)); return undoOperation({ call: opCallOf(w, note.epoch), note, seen: w.p.seen, opId }); };
+const undo = async (w, note, opId = newOpId("web:undo"), call = opCallOf(w, note.epoch)) => {
+  // ChatGPT closeout F03: as app.js, a session that couldn't be read again is never undone (nothing is sent).
+  if ((await w.p.reread("log", String(note.logId))) === false) return { status: "unread" };
+  return undoOperation({ call, note, seen: w.p.seen, opId });
+};
 const undoRaw = (w, note, opId = newOpId("web:undo")) => undoOperation({ call: opCallOf(w, note.epoch), note, seen: w.p.seen, opId });
 const edit = (w, base, edited, length, opId = newOpId("web:set"), clock = Date.now, others = []) => editOperation({ call: opCallOf(w), id: edited.id, spec: editSpec(base, edited, length), others, seen: w.p.seen, opId, clock });
 
@@ -281,14 +285,18 @@ await check("length: a length the phone can't read is never edited from the web;
 
 // ------------------------------------------------------------------ T12 concurrent top insert
 /** app.js addTitle(where = "top") through profile.js createTitle, with planTop and the witness. */
-function addTop(w, moment, name) {
+function addTop(w, moment, name, { still = () => true } = {}) {
   const inMoment = (status) => [...w.state.items.values()].filter((x) => x.moment === moment && x.status === status);
+  const confirmed = (x) => w.p.seen.get(`item:${x.id}`)?.data ?? x;
+  // ChatGPT closeout F02: as app.js addTitle: the profile (epoch) and account at the ask; pick, status and place are
+  // worked out inside make(), on the titles as last confirmed online (each try).
   return w.p.createTitle(() => {
-    const q = inMoment("UP_NEXT").map((x) => w.p.seen.get(`item:${x.id}`)?.data ?? x);
-    const top = planTop(q, inMoment("ACTIVE")[0] ?? null);
-    const n = { id: newWebId(), title: name, type: "MANGA", moment, status: "UP_NEXT", queueOrder: top.queueOrder, chapter: 0, hoursPlayed: 0, percent: 0, season: 1, episode: 0, addedAt: Date.now() };
-    return [n, ...(top.witness ? [{ id: top.witness, witness: true }] : [])];
-  });
+    const status = inMoment("ACTIVE").length === 0 ? "ACTIVE" : "UP_NEXT";
+    const q = inMoment("UP_NEXT").map(confirmed);
+    const top = status === "UP_NEXT" ? planTop(q, inMoment("ACTIVE").map(confirmed)[0] ?? null) : null;
+    const n = { id: newWebId(), title: name, type: "MANGA", moment, status, queueOrder: top ? top.queueOrder : Math.max(0, ...q.map((x) => x.queueOrder)) + 1, chapter: 0, hoursPlayed: 0, percent: 0, season: 1, episode: 0, addedAt: Date.now() };
+    return [n, ...(top?.witness ? [{ id: top.witness, witness: true }] : [])];
+  }, { epoch: w.p.epoch, still });
 }
 await check("top insert: two pages putting a title at the top in the same seconds never share a place; the later one is planned again", async () => {
   const P = newWebId(), F = newWebId();
@@ -387,6 +395,195 @@ await check("offline reconnect: an Undo planned before the profile was replaced 
   const r = await undo(w, note);
   ok(r.status !== "applied" && r.status !== "duplicate", JSON.stringify(r));
   eq([(await rowOf(u, X)).data.chapter, (await logsOf(u, X)).length], [11, 1]);
+});
+
+// ================================================================== ChatGPT closeout (7.8): F01-F05 regressions
+const headEpoch = async (u) => (await su("select epoch from public.sync_heads where user_id = $1", [u])).rows[0]?.epoch ?? null;
+const replaceProfile = (u) => su("update public.sync_heads set epoch = $2 where user_id = $1", [u, `epoch-${randomUUID()}`]);
+const upNext = async (u, moment = "QUICK") => (await su("select id, data from public.records where user_id = $1 and kind = 'item' and not deleted and data->>'moment' = $2 and data->>'status' = 'UP_NEXT' order by (data->>'queueOrder')::int, (data->>'addedAt')::bigint", [u, moment])).rows;
+
+// ---- F03: Undo and its session
+await check("F03: a session that can't be read again is never undone (fail closed, nothing sent)", async () => {
+  const X = newWebId();
+  let unread = false;
+  const { u, w } = await setup([title(X)], { oneFails: (kind) => unread && kind === "log" });
+  const { note } = await webPlus(w, X);
+  unread = true;
+  const writes = w.counts.write;
+  const r = await undo(w, note);
+  eq([r.status, w.counts.write, (await rowOf(u, X)).data.chapter, (await logsOf(u, X)).length], ["unread", writes, 11, 1]);
+  unread = false;
+  eq((await undo(w, note)).status, "applied", "the next try (read works again) undoes it");
+});
+await check("F03: a session deleted elsewhere AFTER the page read it (just before the Undo request) makes the whole Undo write nothing", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X)]);
+  const { note } = await webPlus(w, X);
+  // The race: the page has read the session (alive); Claude deletes it before the Undo request reaches the database.
+  const race = async (args) => { await writeAs(u, { p_writes: [{ kind: "log", id: String(note.logId), mode: "delete" }], p_atomic: true, p_device: "claude", p_source: "claude" }); return opCallOf(w, note.epoch)(args); };
+  const revX = (await rowOf(u, X)).rev;
+  const r = await undo(w, note, newOpId("web:undo"), race);
+  eq(r.status, "logchanged", JSON.stringify(r));
+  const d = await rowOf(u, X);
+  eq([d.data.chapter, d.rev, (await logRow(u, note.logId)).deleted, await opsOf(u, "web:undo")], [11, revX, true, 0], "title untouched, no operation stored");
+});
+await check("F03: a session changed elsewhere after the page read it (newer change number) is not undone either", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X)]);
+  const { note } = await webPlus(w, X);
+  const L = await logRow(u, note.logId);
+  const race = async (args) => { await writeAs(u, { p_writes: [{ kind: "log", id: String(note.logId), mode: "replace", base_rev: +L.rev, data: { ...L.data, note: "edited on the phone" } }], p_atomic: true, p_device: "phone", p_source: "phone" }); return opCallOf(w, note.epoch)(args); };
+  const r = await undo(w, note, newOpId("web:undo"), race);
+  eq([r.status, (await rowOf(u, X)).data.chapter, (await logRow(u, note.logId)).deleted], ["logchanged", 11, false], JSON.stringify(r));
+});
+await check("F03: the session is deleted in the same request as the title goes back (one tombstone, the right change numbers)", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X)]);
+  const { note } = await webPlus(w, X);
+  const r = await undo(w, note);
+  eq(r.status, "applied", JSON.stringify(r));
+  const L = await logRow(u, note.logId);
+  eq([L.deleted, (await rowOf(u, X)).data.chapter, w.p.seen.get(`log:${note.logId}`)?.deleted], [true, 10, true]);
+});
+await check("F03: a session the page can't hold exactly (a number too big for JavaScript) is not undone from the web", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X)]);
+  const { note } = await webPlus(w, X);
+  await su(`update public.records set data = data || '{"big": 9007199254740993}'::jsonb where user_id = $1 and kind = 'log' and id = $2`, [u, String(note.logId)]);
+  const writes = w.counts.write;
+  const r = await undo(w, note);
+  eq([r.status, r.reason, w.counts.write, (await rowOf(u, X)).data.chapter, (await logRow(u, note.logId)).deleted], ["refused", "UNSURE", writes, 11, false]);
+});
+
+// ---- F01: Clear mine on the length as it is online now
+const igdbLen = { minutes: 1800, low: 1500, high: 2400, source: "igdb", confidence: "MEDIUM", at: 77, note: "main story" };
+await check("F01: two pages clearing the same own length: the second (stale) clear keeps the look-up, writes nothing", async () => {
+  const X = newWebId();
+  const own = { minutes: 900, source: "manual", confidence: "HIGH", at: 99, found: igdbLen };
+  const { u, w } = await setup([title(X, { type: "GAME", moment: "DECK", chapter: 0, length: own })]);
+  const w2 = webPage(u); await w2.p.loadAll();
+  const base1 = w.p.seen.get(`item:${X}`).data, base2 = w2.p.seen.get(`item:${X}`).data;
+  eq((await edit(w, base1, base1, { clear: true }, newOpId("web:length"))).status, "applied");
+  const rev1 = (await rowOf(u, X)).rev;
+  const r = await edit(w2, base2, base2, { clear: true }, newOpId("web:length"));
+  eq([r.status, canon((await rowOf(u, X)).data.length), (await rowOf(u, X)).rev], ["refused", canon(igdbLen), rev1], JSON.stringify(r));
+});
+await check("F01: a look-up that arrives between two clears is kept (never turned into 'unknown')", async () => {
+  const X = newWebId();
+  const own = { minutes: 900, source: "manual", confidence: "HIGH", at: 99 };
+  const { u, w } = await setup([title(X, { type: "GAME", moment: "DECK", chapter: 0, length: own })]);
+  const w2 = webPage(u); await w2.p.loadAll();
+  const base1 = w.p.seen.get(`item:${X}`).data, base2 = w2.p.seen.get(`item:${X}`).data;
+  eq((await edit(w, base1, base1, { clear: true }, newOpId("web:length"))).status, "applied");
+  eq(canon((await rowOf(u, X)).data.length), canon({}), "first clear: unknown");
+  await otherWrite(u, X, { length: igdbLen }); // the phone's look-up arrives
+  const r = await edit(w2, base2, base2, { clear: true }, newOpId("web:length"));
+  eq([r.status, canon((await rowOf(u, X)).data.length)], ["refused", canon(igdbLen)]);
+});
+await check("F01: a stale clear together with another edit saves that edit and leaves the online length alone", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X, { type: "GAME", moment: "DECK", chapter: 0, length: { minutes: 900, source: "manual", confidence: "HIGH", at: 99 } })]);
+  const base = w.p.seen.get(`item:${X}`).data;
+  await otherWrite(u, X, { length: igdbLen });
+  const r = await edit(w, base, { ...base, hoursPlayed: 5 }, { clear: true }, newOpId("web:set"));
+  const d = (await rowOf(u, X)).data;
+  eq([r.status, d.hoursPlayed, canon(d.length)], ["applied", 5, canon(igdbLen)], JSON.stringify(r));
+});
+
+// ---- F02: a new title stays in the profile and account it was asked in
+await check("F02: the profile replaced between a witness clash and the retry: the retry refuses, nothing lands in the new profile", async () => {
+  const P = newWebId(), F = newWebId();
+  let armed = true;
+  const holder = {};
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })], { writeHook: () => { if (armed) { armed = false; holder.w.hooks.onHead = () => replaceProfile(u); } } });
+  holder.w = w;
+  const w2 = webPage(u); await w2.p.loadAll();
+  ok(await addTop(w2, "QUICK", "Other page first"), "the other page's title");
+  const e0 = w.p.epoch;
+  const n = await addTop(w, "QUICK", "Must not land");
+  const titles = (await live(u)).map((r) => r.data.title);
+  eq([n, titles.includes("Must not land"), (await headEpoch(u)) !== e0, w.toasts.some((t) => /changed meanwhile|replaced/.test(t))], [null, false, true, true], JSON.stringify(w.toasts));
+});
+await check("F02: the account changed before a retry: nothing is saved", async () => {
+  const P = newWebId(), F = newWebId();
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })]);
+  const w2 = webPage(u); await w2.p.loadAll();
+  ok(await addTop(w2, "QUICK", "Other page first"), "the other page's title");
+  let tries = 0;
+  const n = await addTop(w, "QUICK", "Must not land", { still: () => ++tries === 1 });
+  eq([n, (await live(u)).some((r) => r.data.title === "Must not land")], [null, false]);
+});
+
+// ---- F05: incomplete reloads, live order, the pick changing during a retry
+await check("F05: a retry after an incomplete read of the profile is refused (nothing planned on half a queue)", async () => {
+  const P = newWebId(), F = newWebId();
+  let broken = false;
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })], { pageFails: () => broken });
+  const w2 = webPage(u); await w2.p.loadAll();
+  ok(await addTop(w2, "QUICK", "Other page first"), "the other page's title");
+  broken = true;
+  const n = await addTop(w, "QUICK", "Must not land");
+  broken = false;
+  eq([n, (await live(u)).some((r) => r.data.title === "Must not land"), w.p.complete], [null, false, false]);
+});
+await check("F05: the witness arriving live BEFORE the new title it guards: the next top insert reads everything first, no shared place", async () => {
+  const P = newWebId(), F = newWebId();
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })]);
+  const w2 = webPage(u); await w2.p.loadAll();
+  const a = await addTop(w2, "QUICK", "From page B");
+  ok(a, "B saved");
+  // Page A's live channel delivers the witness row (F, same data, newer number) first; the new title's event is late.
+  const fRow = (await su("select kind, id, data, deleted, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(F)])).rows[0];
+  await w.p.live({ ...fRow, rev: +fRow.rev });
+  eq([w.p.queueStale, w.state.items.has(String(a.id))], [true, false], "A knows the witness moved but not yet the new title");
+  const b = await addTop(w, "QUICK", "From page A");
+  ok(b, "A saved");
+  const q = await upNext(u);
+  eq(q.map((r) => r.data.title), ["From page A", "From page B", `Synthetic ${F}`]);
+  eq(new Set(q.map((r) => r.data.queueOrder)).size, 3, "no two titles share a place");
+});
+await check("F05: live rows are handled one at a time, in the order they came", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X)]);
+  await otherWrite(u, X, { chapter: 20 });
+  const r1 = (await su("select kind, id, data, deleted, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(X)])).rows[0];
+  await otherWrite(u, X, { chapter: 30 });
+  const r2 = (await su("select kind, id, data, deleted, rev from public.records where user_id = $1 and kind = 'item' and id = $2", [u, String(X)])).rows[0];
+  await Promise.all([w.p.live({ ...r1, rev: +r1.rev }), w.p.live({ ...r2, rev: +r2.rev })]);
+  eq([w.state.items.get(String(X)).chapter, w.p.seen.get(`item:${X}`).rev], [30, +r2.rev]);
+});
+await check("F05: the current pick changing during a retry: the add is planned again on the new pick and queue", async () => {
+  const P = newWebId(), Q = newWebId();
+  const { u, w } = await setup([title(P), title(Q, { status: "ON_HOLD", queueOrder: 0 })]);
+  // Up next is empty: the pick P is the witness. Meanwhile the phone makes Q the pick (P goes to the front of Up next).
+  const q0 = (await rowOf(u, Q));
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(Q), mode: "replace", base_rev: +q0.rev, data: { ...q0.data, status: "ACTIVE" } }], p_atomic: true, p_epoch: await headEpoch(u), p_device: "phone", p_source: "phone" });
+  const n = await addTop(w, "QUICK", "New on top");
+  ok(n, "saved after planning again");
+  const q = await upNext(u);
+  eq(q.map((r) => r.data.title), ["New on top", `Synthetic ${P}`]);
+  const picks = (await live(u)).filter((r) => r.data.moment === "QUICK" && r.data.status === "ACTIVE").map((r) => r.id);
+  eq(picks, [String(Q)], "one pick: the phone's");
+});
+await check("F05: the pick removed during a retry: the new title becomes the pick (eligibility worked out on the new read)", async () => {
+  const P = newWebId();
+  const { u, w } = await setup([title(P)]);
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(P), mode: "delete" }], p_atomic: true, p_epoch: await headEpoch(u), p_device: "phone", p_source: "phone" });
+  const n = await addTop(w, "QUICK", "Becomes the pick");
+  ok(n, "saved");
+  eq((await rowOf(u, n.id)).data.status, "ACTIVE");
+});
+await check("F05: a correction the phone couldn't read (too big, not whole, not a number) is refused; nothing is written", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([title(X)]);
+  const rev0 = (await rowOf(u, X)).rev;
+  const base = w.p.seen.get(`item:${X}`).data;
+  for (const bad of [{ chapter: 2147483648 }, { chapter: NaN }, { percent: 1.5 }, { hoursPlayed: Infinity }, { lastActivityAt: 2 ** 63 }, { minutesLeft: -2147483649 }]) {
+    const r = await edit(w, base, { ...base, ...bad }, null);
+    eq([r.status, (await rowOf(u, X)).rev], ["refused", rev0], JSON.stringify(bad));
+  }
+  const okR = await edit(w, base, { ...base, chapter: 2147483647, hoursPlayed: 12.25 }, null);
+  eq([okR.status, (await rowOf(u, X)).data.chapter], ["applied", 2147483647]);
 });
 
 await pool.end();

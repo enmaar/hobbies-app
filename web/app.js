@@ -196,13 +196,17 @@ async function undoPlus() {
   try {
     // Review L3: the session is read again right before Undo (the server deletes without a change-number check), so a
     // session already deleted elsewhere is not "undone" a second time from an older view.
-    await profile.reread("log", String(n.logId));
-    res = await undoOperation({ call: (args) => opCall(args, n.epoch), note: n, seen, opId: newOpId("web:undo"), source: SOURCE });
+    // ChatGPT closeout F03: a session that couldn't be read again is never undone from the older copy (fail closed); the
+    // database checks it once more in the Undo request itself (opsb.js undoOperation).
+    if (!(await profile.reread("log", String(n.logId)))) res = { status: "unread" };
+    else res = await undoOperation({ call: (args) => opCall(args, n.epoch), note: n, seen, opId: newOpId("web:undo"), source: SOURCE });
   } finally { plusBusy.delete(n.key); }
+  if (res.status === "unread") { toast("Couldn't check that +1 online, so nothing was undone. Try again.", { label: "Undo", run: () => undoPlus() }); return; }
   if (lastPlus === n) lastPlus = null;
   if (res.status === "applied" || res.status === "duplicate") { lastPlusAt.delete(n.key); render(); toast(`↩ Undone: ${n.title}`); return; }
   render();
-  toast(res.status === "refused" ? (res.reason === "STALE" ? `${n.title} changed since that +1, so it stays.` : "That +1 was already undone.")
+  toast(res.status === "refused" ? (res.reason === "STALE" ? `${n.title} changed since that +1, so it stays.` : res.reason === "UNSURE" ? "That +1 can only be undone on your phone." : "That +1 was already undone.")
+    : res.status === "logchanged" ? "That +1 was already undone or changed on another device, so nothing was changed."
     : res.status === "deleted" ? `${n.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't undo; nothing was changed."));
 }
 
@@ -277,25 +281,23 @@ async function moveInQueue(id, dir) {
 }
 
 async function addTitle(title, moment, type, where) {
-  // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
-  if (momentOff(state.prefs, moment)) {
-    const s = await createTitle(() => [blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null })]);
-    if (!s) return;
-    toast(`Added ${s.title} to Someday: ${offText(MOMENTS[moment].label)}`);
-    return;
-  }
-  const status = where === "now" || inMoment(moment, "ACTIVE").length === 0 ? "ACTIVE" : "UP_NEXT";
+  // ChatGPT closeout F02: the new title belongs to the profile and account it was asked in; every try (a fresh number,
+  // or a new plan after the queue changed) is planned again on the titles as last confirmed online: whether the moment
+  // is switched off, whether it has a pick, and the queue place are all worked out inside make().
+  const epoch = profile.epoch, user = state.session?.user?.id;
   const i = await createTitle(() => {
-    // Planned on the titles as last confirmed online (read again after a clash, profile.js createTitle).
+    // P4-03 (D102): a title for a switched-off moment waits in Someday (never the current pick or Up next).
+    if (momentOff(state.prefs, moment)) return [blankItem({ title: title.trim(), moment, type, status: "ON_HOLD", shelf: "SOMEDAY", queueOrder: 0, startedAt: null })];
+    const status = where === "now" || inMoment(moment, "ACTIVE").length === 0 ? "ACTIVE" : "UP_NEXT";
     const q = inMoment(moment, "UP_NEXT").map(confirmedOf);
     // P7-05b (T12, D467): at the top, the current front title (or the pick) is the witness: a title someone else put
     // at the top in the same seconds makes this request write nothing, and it is planned again on the new queue.
-    const top = where === "top" && status === "UP_NEXT" ? planTop(q, inMoment(moment, "ACTIVE")[0] ?? null) : null;
+    const top = where === "top" && status === "UP_NEXT" ? planTop(q, inMoment(moment, "ACTIVE").map(confirmedOf)[0] ?? null) : null;
     const n = blankItem({ title: title.trim(), moment, type, status, queueOrder: top ? top.queueOrder : Math.max(0, ...q.map((x) => x.queueOrder)) + 1, startedAt: status === "ACTIVE" ? Date.now() : null });
     return [n, ...(status === "ACTIVE" ? demoteOthers(n) : []), ...(top?.witness ? [{ id: top.witness, witness: true }] : [])];
-  });
+  }, { epoch, still: () => state.session?.user?.id === user });
   if (!i) return;
-  toast(`Added ${i.title}. Your phone will fill in the cover.`);
+  toast(i.shelf === "SOMEDAY" ? `Added ${i.title} to Someday: ${offText(MOMENTS[moment].label)}` : `Added ${i.title}. Your phone will fill in the cover.`);
 }
 
 async function removeItem(id, epoch = profile.epoch) {
@@ -717,12 +719,23 @@ const EDIT_FIELDS = {
   SERIES: [["season", "Season"], ["episode", "Episode"], ["seasonEpisodes", "Episodes per season (e.g. 8,8,8)"], ["episodeMinutes", "Minutes per episode"]],
 };
 
+// ChatGPT closeout F04: after a save that failed, the screen shows each title only as last confirmed online in the SAME
+// profile: a title deleted (or never confirmed) there leaves the screen, and after a profile replacement (or while it is
+// being read again) the screen is left to that read; an old copy is never put back.
+function restoreConfirmed(list, epoch) {
+  if (epoch !== profile.epoch || profile.loading) return;
+  for (const x of list) {
+    const k = String(x.id), c = seen.get(`item:${k}`);
+    if (c && !c.deleted) state.items.set(k, c.data); else state.items.delete(k);
+  }
+}
+
 // P7-05b (T11, T6): an editor save with a correction or a length, as one operation (web/opsb.js planEditOp).
 async function editOp(u, spec, others, epoch) {
   const key = String(u.id);
   const res = await editOperation({ call: (args) => opCall(args, epoch), id: u.id, spec, others, seen, opId: newOpId(spec.set ? "web:set" : "web:length"), source: SOURCE });
   if (res.status === "applied" || res.status === "duplicate") { render(); return true; }
-  [u, ...others].forEach((x) => state.items.set(String(x.id), seen.get(`item:${x.id}`)?.data ?? x)); render();
+  restoreConfirmed([u, ...others], epoch); render();
   toast(res.status === "refused" ? res.reason : res.status === "deleted" ? `${u.title} was deleted on another device.` : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
   return false;
 }

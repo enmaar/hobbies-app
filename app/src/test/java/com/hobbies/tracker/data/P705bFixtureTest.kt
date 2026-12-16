@@ -74,4 +74,24 @@ class P705bFixtureTest {
         assertTrue(accepted >= 3)
         assertTrue(refusedUnreadable >= 3)
     }
+
+    /**
+     * ChatGPT closeout F05: correction numbers at the edges. Every correction the web accepts is read by the phone as exactly
+     * that title; every one the phone can't read is refused by the web (the web may refuse a little more, never less).
+     */
+    @Test fun progressShapeIsSafe() {
+        var accepted = 0
+        var refusedUnreadable = 0
+        for (c in cases("progress")) {
+            val name = c["name"]!!.jsonPrimitive.content
+            val read = CloudRows.itemOf(c["row"]!!, 7001)
+            if (c["ok"]!!.jsonPrimitive.boolean) {
+                accepted++
+                assertNotNull(name, read)
+                assertEquals(name, item(c["row"]), read)
+            } else if (read == null) refusedUnreadable++
+        }
+        assertTrue(accepted >= 5)
+        assertTrue(refusedUnreadable >= 5)
+    }
 }

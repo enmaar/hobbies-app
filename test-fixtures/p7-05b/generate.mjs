@@ -3,7 +3,7 @@
 // and scripts/web-parity-check.mjs checks the web against the same file. Synthetic titles only.
 // Run: node test-fixtures/p7-05b/generate.mjs
 import { writeFileSync } from "node:fs";
-import { planUndo, applySet, manualLength, clearManual, lengthOk, planTop } from "../../web/opsb.js";
+import { planUndo, applySet, manualLength, clearManual, lengthOk, planTop, progressOk } from "../../web/opsb.js";
 
 const item = (p = {}) => ({
   id: 7001, title: "Synthetic manga", type: "MANGA", moment: "QUICK", status: "ACTIVE", queueOrder: 0, coverUrl: null, bannerUrl: null,
@@ -70,5 +70,17 @@ const top = [
   { name: "equal places: the oldest is the front", queue: [{ id: 4, queueOrder: 1, addedAt: 9 }, { id: 5, queueOrder: 1, addedAt: 2 }], pick: null },
 ].map((c) => ({ ...c, expect: planTop(c.queue, c.pick) }));
 
-writeFileSync(new URL("./cases.json", import.meta.url), JSON.stringify({ undo, set, lengths, clears, shapes, top }, null, 1) + "\n");
-console.log(`wrote ${undo.length + set.length + lengths.length + clears.length + shapes.length + top.length} cases`);
+// ChatGPT closeout F05: correction numbers at the edges of what the phone's title holds (Int, Long, Double). `row` is the
+// title the web would write with this correction; the phone must read every accepted one as exactly that, and the web
+// must refuse every one the phone can't read.
+const progress = [
+ ["the largest chapter", { chapter: 2147483647 }], ["the smallest chapter", { chapter: -2147483648 }], ["one past the largest chapter", { chapter: 2147483648 }],
+ ["a chapter that isn't whole", { chapter: 1.5 }], ["a percent typed as text", { percent: "40" }], ["game hours with a fraction", { hoursPlayed: 12.25 }],
+ ["game hours as text", { hoursPlayed: "5" }], ["the latest exact time", { lastActivityAt: 9007199254740991 }],
+ ["a time too big for the phone", { lastActivityAt: 2 ** 63 }], ["no minutes left", { minutesLeft: null }],
+ ["achievements one past the largest", { achievementPct: 2147483648 }], ["episode below the smallest", { episode: -2147483649 }],
+ ["season empty (the phone's default 1)", { season: null }],
+].map(([name, p]) => { const s = item(p); return { name, set: s, row: applySet(item({ chapter: 15 }), s), ok: progressOk(s) }; });
+
+writeFileSync(new URL("./cases.json", import.meta.url), JSON.stringify({ undo, set, lengths, clears, shapes, top, progress }, null, 1) + "\n");
+console.log(`wrote ${undo.length + set.length + lengths.length + clears.length + shapes.length + top.length} shared cases + ${progress.length} correction-number cases`);
