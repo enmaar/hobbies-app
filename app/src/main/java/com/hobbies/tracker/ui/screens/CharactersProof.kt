@@ -15,7 +15,7 @@ import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.rpg.Identity
 import com.hobbies.tracker.story.DraftCheck
 import com.hobbies.tracker.story.Growth
-import com.hobbies.tracker.story.Memories
+import com.hobbies.tracker.story.MemoriesProof
 import com.hobbies.tracker.story.StoryRules
 import com.hobbies.tracker.story.Talk
 import com.hobbies.tracker.ui.components.CardTitle
@@ -43,8 +43,8 @@ object CharactersProof {
     /** 0 = normal, 1 = the event happened in the car/at bedtime (shown now: quiet lines), 2 = driving/bedtime now (silent). */
     var moment by mutableIntStateOf(0)
     var lines by mutableStateOf(listOf<Talk.Said>())
-    var book by mutableStateOf(Memories.Book())
-    var backup by mutableStateOf<List<Memories.Memory>?>(null)
+    var book by mutableStateOf(MemoriesProof.Book())
+    var backup by mutableStateOf<List<MemoriesProof.Memory>?>(null)
     var victories by mutableIntStateOf(0)
     private var seq = 0
     private var t = 1_800_000_000_000L
@@ -56,7 +56,7 @@ object CharactersProof {
         legends = listOf("It is told that ${StoryEngineProof.HERO} once walked through the tale of Nine Bells and came out the other side changed."),
         growth = Growth.traits(Identity.TEMPERAMENTS[temperament], victories, (form - 1).coerceAtLeast(0), 0))
 
-    fun reset() { lines = emptyList(); book = Memories.Book(); backup = null; victories = 0; moment = 0 }
+    fun reset() { lines = emptyList(); book = MemoriesProof.Book(); backup = null; victories = 0; moment = 0 }
 
     fun locked() = DraftCheck.lockedPhrases(StoryEngineProof.state)
     private fun m() = Talk.Moment.entries[moment]
@@ -65,8 +65,8 @@ object CharactersProof {
     fun react(context: String) {
         val c = ctx(); t += 60_000
         when (context) {
-            "boss" -> { victories++; book = Memories.remember(book, "mem-${++seq}", "hero", "boss", "kill:$victories", t, mapOf("boss" to "the Lantern Warden")) }
-            "finish" -> book = Memories.remember(book, "mem-${++seq}", "hero", "finish", "finish:nine-bells", t, mapOf("title" to "Nine Bells"))
+            "boss" -> { victories++; book = MemoriesProof.remember(book, "mem-${++seq}", "hero", "boss", "kill:$victories", t, mapOf("boss" to "the Lantern Warden")) }
+            "finish" -> book = MemoriesProof.remember(book, "mem-${++seq}", "hero", "finish", "finish:nine-bells", t, mapOf("title" to "Nine Bells"))
         }
         put(Talk.react(c, Talk.Speaker.HERO, context, m(), day), Talk.react(c, Talk.Speaker.COMPANION, context, m(), day),
             if (context == "boss") Talk.react(c, Talk.Speaker.BOSS, "boss", m(), day) else null)
@@ -76,11 +76,11 @@ object CharactersProof {
     fun typed(q: String) { val c = ctx(); put(Talk.ask(c, Talk.Speaker.HERO, q, locked())) }
     fun character() { val c = ctx(); val f = c.view.facts.firstOrNull { it.kind == "character" }; lines = listOfNotNull(f?.let { Talk.show(c, Talk.character(c, it.id), locked()) }) }
 
-    fun bookmark() { val s = lines.firstOrNull() ?: return; t += 1000; book = Memories.bookmark(book, "mem-${++seq}", "hero", StoryEngineProof.HERO, s, t) }
-    fun delete(id: String) { book = Memories.delete(book, id) }
+    fun bookmark() { val s = lines.firstOrNull() ?: return; t += 1000; book = MemoriesProof.bookmark(book, "mem-${++seq}", "hero", StoryEngineProof.HERO, s, t) }
+    fun delete(id: String) { book = MemoriesProof.delete(book, id) }
     fun copy() { backup = book.list }
-    fun restore(newPhone: Boolean) { backup?.let { book = Memories.restore(it, if (newPhone) emptySet() else book.tombstones) } }
-    fun recall(): String? = Memories.recall(book, "hero", day.toString())
+    fun restore(newPhone: Boolean) { backup?.let { book = MemoriesProof.restore(it, if (newPhone) emptySet() else book.tombstones) } }
+    fun recall(): String? = MemoriesProof.recall(book, "hero", day.toString())
 
     /** Anything locked in what is on screen (should always be false). */
     fun leak(): Boolean { val l = locked(); return lines.any { s -> l.any { s.text.contains(it, ignoreCase = true) } } }

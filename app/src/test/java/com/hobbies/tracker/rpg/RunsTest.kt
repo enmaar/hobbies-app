@@ -343,7 +343,7 @@ class RunsTest {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val text = json.encodeToString(RpgState.serializer(), p.st)
         assertEquals(p.st, json.decodeFromString(RpgState.serializer(), text))
-        assertEquals(27, BackupFormat.CURRENT) // P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals); P5-01: 16 (story, D170); P4-14b: 15 (favourite/Cozy marks); B21 raised it to 10 (runs), B22 to 11 (tags), P4-03 to 12 (kobo, archived shelves), P4-07 to 13 (ledger), P4-12a to 14 (pictures)
+        assertEquals(28, BackupFormat.CURRENT) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals); P5-01: 16 (story, D170); P4-14b: 15 (favourite/Cozy marks); B21 raised it to 10 (runs), B22 to 11 (tags), P4-03 to 12 (kobo, archived shelves), P4-07 to 13 (ledger), P4-12a to 14 (pictures)
         // A hero from before B21 (no runs) still reads.
         val old = json.decodeFromString(RpgState.serializer(), text.replace("\"runs\":", "\"runsOld\":"))
         assertTrue(old.stable.runs.isEmpty())

@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * P6-01a turn 2 (D448): the story's one-time rewrite as version 2 and the stored engine's switch-on, each behind a checked
+ * P6-01a turn 2 (D448; D403 since P6-04a): the story's one-time rewrite as today's version and the stored engine's switch-on, each behind a checked
  * safety copy. Without Android, so the restore races are unit-tested; [Story] wires it to the phone ([lock] is the story
  * lock a restore replaces the canon under, [epoch] the restore guard's).
  */
@@ -18,7 +18,7 @@ internal class StorySwitch(
     private val copy: suspend () -> Unit,
 ) {
     /**
-     * A version-1 story.db is rewritten as version 2 once, after the copy (fail closed: "upgrade:no-copy"). Tied to one
+     * An older story.db (version 1 or 2) is rewritten as today's version once (D448, D403), after the copy (fail closed: "upgrade:no-copy"). Tied to one
      * restore generation from the first look to the write (ChatGPT closeout F02): a restore that runs or starts at any
      * point abandons it ([StoryError] "restore-active"); nothing is written over a restored story.
      */
@@ -26,14 +26,14 @@ internal class StorySwitch(
 
     private suspend fun upgrade(gen: Long) {
         if (!exists()) return
-        if (lock.withLock { still(gen); store().storedVersion() } != 1) return
+        if (lock.withLock { still(gen); store().storedVersion() } !in OLDER) return
         still(gen)
         copyFirst()
         still(gen)
         lock.withLock {
             still(gen)
             val st = store()
-            if (st.storedVersion() == 1) st.write(st.read())
+            if (st.storedVersion() in OLDER) st.write(st.read())
         }
     }
 
@@ -75,5 +75,9 @@ internal class StorySwitch(
         try { copy() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("upgrade:no-copy") }
     }
 
-    private companion object { const val RESTORE = "restore-active" }
+    private companion object {
+        const val RESTORE = "restore-active"
+        /** The stored versions rewritten once as today's version: 1 (P5-01, D448) and 2 (P6-01a turn 2, D403). */
+        val OLDER = 1 until StoryState.VERSION
+    }
 }

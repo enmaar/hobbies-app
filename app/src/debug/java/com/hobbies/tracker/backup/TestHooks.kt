@@ -96,6 +96,7 @@ import java.io.File
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
+ *   P6-04a save part: test_p604m get | v2 | failcopy | events | talk | keep | edit | del (memories; see P604a2Hooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-01a: test_p601a get | on | on:all | run | off (story engine on the real hero, in memory; see P601aHooks)
@@ -440,6 +441,8 @@ object TestHooks {
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
+        // P6-04a save part (D403): the characters' memories in story.db, backup format 28 (see P604a2Hooks).
+        "test_p604m" to { app, arg, out -> P604a2Hooks.step(app, arg, out) },
         // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).
         "test_p5paidi" to { app, arg, out -> P5PaidImportHooks.step(app, arg, out) },
         // P7-04a (D530-D533): the hero section contract, format gate and display row on the real hero (see P704aHooks).
