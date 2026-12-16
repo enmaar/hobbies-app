@@ -512,7 +512,9 @@ test("D545 more: the rest of the media set from a fresh EUR 3 envelope; refused 
     eq(none.calls.length, 0, "D538 never pays for it");
     await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCardsMore, source: "test", variant: "p5-12n-1" });
     await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaCardsMore, source: "test", variant: "p5-12n-2" }), /never written again/, "once ever");
-    const r = await generate(gw, { jobs: more, variant: "p5-12n-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    const f1 = fakeOpenAI();
+    const r = await generate(gw, { jobs: more, variant: "p5-12n-1", apiKey: KEY, fetchImpl: f1, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(f1.calls.length === 11 && f1.calls.every((c) => /generations$/.test(c.url)), "no picture sent: the generations route");
     eq(r.filter((x) => x.status === "settled").length, 11, "part 1 rest settles from D545");
     const p2 = loadJobs(".", undefined, { variant: "p5-12n-2" });
     const r2 = await generate(gw, { jobs: p2, variant: "p5-12n-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
