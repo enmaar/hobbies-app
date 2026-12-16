@@ -38,8 +38,10 @@ object Shortcuts {
         runCatching { ShortcutManagerCompat.isRequestPinShortcutSupported(c) && ShortcutManagerCompat.requestPinShortcut(c, quickAdd(c), null) }.getOrDefault(false)
 
     fun publish(c: Context) {
+        val token = QuickActionActivity.token(c)
         fun quick(action: String, moment: Moment?) = Intent(c, QuickActionActivity::class.java)
-            .setAction(action).apply { moment?.let { putExtra(QuickActionActivity.EXTRA_MOMENT, it.name) } }
+            .setAction(action).putExtra(QuickActionActivity.EXTRA_TOKEN, token)
+            .apply { moment?.let { putExtra(QuickActionActivity.EXTRA_MOMENT, it.name) } }
         val list = listOf(
             quickAdd(c),
             ShortcutInfoCompat.Builder(c, "whatnow").setShortLabel("What now?").setLongLabel("What should I do now?")
@@ -58,19 +60,59 @@ object Shortcuts {
         // B19: never more than the launcher allows (too many would make Android refuse the whole list); Quick add is first.
         val max = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(c) }.getOrDefault(4).coerceAtLeast(1)
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(c, list.take(max)) }
+        // P7-09a review: pinned copies (also ones past the launcher's limit) get the current token too.
+        runCatching { ShortcutManagerCompat.updateShortcuts(c, list) }
     }
 }
 
-/** Invisible screen that runs a shortcut and closes right away. */
+/**
+ * Invisible screen that runs a shortcut and closes right away.
+ * P7-09 S-2: it has to stay reachable for the launcher, so it only acts on an intent that carries this install's own
+ * random shortcut token (baked into the shortcuts by [Shortcuts.publish]); any other caller gets nothing, not even a Toast.
+ */
 class QuickActionActivity : Activity() {
     companion object {
         const val ACTION_PLUS = "com.hobbies.tracker.QUICK_PLUS"
         const val ACTION_TIMER = "com.hobbies.tracker.QUICK_TIMER"
         const val EXTRA_MOMENT = "moment"
+        const val EXTRA_TOKEN = "t"
+        private const val TOKEN_FILE = "quick_action_token"
+        @Volatile private var cached: String? = null
+
+        /**
+         * This install's shortcut token: 32 random hex characters in a no-backup file (never in a backup, the cloud or a
+         * log). A new install or a restore draws a new one; [Shortcuts.publish] at app start bakes it into the shortcuts again.
+         */
+        @Synchronized fun token(c: Context): String {
+            cached?.let { return it }
+            val f = java.io.File(c.noBackupFilesDir, TOKEN_FILE)
+            val old = runCatching { f.readText().trim() }.getOrNull()?.takeIf { valid(it) }
+            val t = old ?: newToken().also { runCatching { f.writeText(it) } }
+            cached = t
+            return t
+        }
+
+        internal fun newToken(): String {
+            val b = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+            return b.joinToString("") { "%02x".format(it) }
+        }
+
+        internal fun valid(t: String) = t.length == 32 && t.all { it in '0'..'9' || it in 'a'..'f' }
+
+        /** Constant-time compare, so the check gives nothing away by its timing. */
+        internal fun matches(expected: String, given: String?): Boolean =
+            given != null && java.security.MessageDigest.isEqual(expected.toByteArray(), given.toByteArray())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val given = runCatching { intent.getStringExtra(EXTRA_TOKEN) }.getOrNull()
+        if (!matches(token(applicationContext), given)) {
+            // No +1, no timer, no Toast. An old shortcut of the owner's (made before a reinstall) just opens the app,
+            // which any app can do anyway, so this gives nothing away.
+            runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            finish(); return
+        }
         val moment = intent.getStringExtra(EXTRA_MOMENT)?.let { runCatching { Moment.valueOf(it) }.getOrNull() }
         val action = intent.action
         val ctx = applicationContext

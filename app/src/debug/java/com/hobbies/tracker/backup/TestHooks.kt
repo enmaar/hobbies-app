@@ -70,6 +70,7 @@ import java.io.File
  *   P5-02b (D182): test_p502b <commands> (saved quests and raids, switch-over copy, swap/skip, goals, format 17; see P502bHooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
+ *   P7-07 proof (D282/D283): test_p707 get | setup | cycle:<slot> | reset | wording (lab widgets; see P707Hooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
@@ -96,6 +97,7 @@ import java.io.File
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
+ *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
@@ -200,6 +202,9 @@ object TestHooks {
 
     fun handle(c: Context, intent: Intent) {
         if (!BuildConfig.IS_TEST) return
+        // P7-09a: its own entry, kept apart from the shared list below so parallel batches don't collide on it.
+        intent.getStringExtra("test_p709")?.let { P709Hooks.run(c, it); return }
+        intent.getStringExtra("test_p611")?.let { P611Hooks.run(c, it); return }
         // A hook of the [solo] list runs on its own path and nothing else in the broadcast runs (first one named wins).
         for ((extra, step) in solo) intent.getStringExtra(extra)?.let { soloHook(c.applicationContext, it, step); return }
         val backup = intent.getStringExtra("test_backup_now")
@@ -393,14 +398,18 @@ object TestHooks {
     }
 
     /**
-     * Hooks that run on their own path, one per line (P6-05p village, P6-06p regions, P6-07p sanctuary): [handle]'s
+     * Hooks that run on their own path, one per line (P6-05p village, P7-07 widget lab, P6-06p regions, P6-07p sanctuary, P7-01 discover): [handle]'s
      * coroutine body is at the JVM method size limit, so a NEW hook goes here (or in [steps]), never as more code in
      * [handle]. Each one waits for start-up, runs alone and writes files/test_hook_result.txt, like [handle].
      */
     private val solo: List<Pair<String, suspend (Context, String, StringBuilder) -> Unit>> = listOf(
         "test_p605p" to { _, arg, out -> P605pHooks.step(arg, out) },
+        // P7-07 proof (D282/D283): the widget lab (see P707Hooks).
+        "test_p707" to { app, arg, out -> P707Hooks.step(app, arg, out) },
         "test_p606p" to { _, arg, out -> P606pHooks.step(arg, out) },
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
+        // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
+        "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

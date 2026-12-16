@@ -395,7 +395,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 |---|---|---|---|
 | ChatGPT F05 (non-blocking) | Mixed-habit XP visibility: the Hero bar shows one private XP number for prayer and gym together | P4-17 / P5-04 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | ChatGPT F06 (non-blocking) | Enforce the generic id grammar at write time (not only by test) and protect spot ids against collisions (random 12-hex ids today) | P4-17 | Done in the P4 safety closeout (2026-12-14): the habit and gym stores pass `HabitIds.isValid` to every box change (a claim outside the grammar = BOX-E43, nothing written); a new spot id is drawn against the saved spots (HabitIdGrammarTest). Record keys (settings, rest, presence, mark keys) are hashed by `recordId` without a write-time check: they come only from the typed builders in `HabitIds`/`FitnessIds` → P4 safety closeout follow-ups |
-| Closeout B L1 | A Close write that keeps failing (box paused, BOX-E40, or a lasting write error) retries every 10 minutes with a location reading until the box unblocks (battery only, no data risk); cap the retries | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
+| Closeout B L1 | A Close write that keeps failing (box paused, BOX-E40, or a lasting write error) retries every 10 minutes with a location reading until the box unblocks (battery only, no data risk); cap the retries | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Done in P7-09a (D357: no reading for a stale stay; growing waits, stop after 24 h; `P709GymBatteryTest`) |
+| P7-09a (D357 pick 4) | PERF-2: a +1 still waits for the widget refresh, achievements and the reward round before it returns; making that one debounced background job needs the test hooks and the restore wait (`awaitEditsDone`) changed with it, and measured +1 timings | P7-09 | Open |
+| P7-09a (D357 pick 4) | BAT-6 rest: the accessibility service still receives content/scroll events from every app (narrowing them with `setServiceInfo` while no target app is in front needs a real-phone check of the blocker and the Mihon helper) | P7-09 | Open |
+| P7-09a (rule 19 split) | PRIV-3 rest: redact the sync problem notification text (`sync/Sync.kt` friendly), redact old `lastLinkSync` lines on upload (`cloud/CloudSync.kt`), redact `Backups.friendly`; built and reviewed in P7-09a, taken out because sync/backup paths need the ChatGPT review | P7-09 (sync group with BAT-7/BAT-8, one ChatGPT review) | Open |
 | Closeout B L2 | A failed write on an "enter" plans a retry that finds no stay: that stay is missed (safe direction) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | Closeout A N3 / B L3 | Cleanup with the box off or unreadable removes no alerts; the next event removes them itself ("off") | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | Closeout B L4 | A Hobbies Test wipe doesn't compare spot lists: a spot added in the same session in the commit window loses its record; its alert removes itself on its next event | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
@@ -708,6 +711,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
+## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
+- L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
+- L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
+- F5/L6: the device TRACE check is partly circular; the build should record one trimmed live answer per source as a fixture (public catalogue data).
+- L6: the hook prints a HERO hash but the smoke section doesn't compare it (start-up work may touch the hero).
+- F7: taste look-ups send the owner's linked public ids (AniList up to 50 in one request, 12 TVmaze, 12 Steam) on every Refresh; say so on the D272 card.
+- M2 has no unit test (needs a Context); the fix is the standard NonCancellable finally.
+- Steam review numbers: on the CI emulator `appreviews?json=1` came back over the 1 MB cap ("answer too big", run 49678389492 NOTES), so every game shows "No rating on Steam" (honest) and games rank on taste only. The build should use the app's RAWG/IGDB key route (P4-04) or find why Steam answers so big (likely an HTML page).
+- Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
 - **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
@@ -774,3 +786,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P7-07p (widget looks proof, Hobbies Test only), 2026-12-15
+- Design §3 says +1 is "disabled in the car moment and hidden while driving"; the proof hides it only on the car pick while driving (like the live Now widget). The build settles which reading is meant.
+- The hero lab renders the painted scene live (`HeroArt.render`), not the cached P6-05 scene with "last safe picture" fallback; on failure it shows text.
+- Update budget measured 20 s idle on the style lab only; C09's 24 h count and the hero lab's day/night ticker belong to the build. Lab widgets have no periodic update (`updatePeriodMillis=0`), so home-screen lab widgets can go stale between Glance sessions.
+- `build.yml` does not grep the built real-app manifest for `LabWidgetReceiver` (owner-only file); `WidgetLabTest` checks the source manifests. Add one line when build.yml is next changed by the owner.
+- Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
+- Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.

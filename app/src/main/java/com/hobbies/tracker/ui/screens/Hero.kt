@@ -110,11 +110,11 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val prefs by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     val s = snap
+    // P7-09 PERF-5: the full hero derivation runs off the main thread; the screen keeps the last hero while a new one is worked out.
+    val computed = rememberHero(s, st, prefs.unlocked, prefs.streakFreeze, "hero screen")
     if (st.cls == null) { ClassPicker(padding); return }
     if (s == null) return
-    val result = remember(st, s, prefs.unlocked, prefs.streakFreeze) {
-        runCatching { Rpg.hero(s, st, prefs.unlocked, prefs.streakFreeze) }.onFailure { CrashLog.error(ctx, "hero screen", it) }
-    }
+    val result = computed ?: return
     val hero = result.getOrNull() ?: run { HeroError(padding, result.exceptionOrNull()); return }
     // B15: the open part survives leaving the tab, rotation and the app being closed in the background.
     var sectionKey by rememberSaveable { mutableStateOf(HeroSection.OVERVIEW.key) }
@@ -204,7 +204,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks) }
+        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) }
         // P5-05a (design §3.3): a calm "new look ready" note (no sound, no pop-up) until the Wardrobe is opened. Inside the
         // next-reward item, so the list positions (contentIndex) stay as they were.
         val readyLooks = st.wardrobe.looks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE } + fitnessLooks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }
@@ -237,7 +237,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
@@ -434,7 +434,7 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList()) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null) {
     // P5-05a (B27-T02): the picture shows the worn looks; every number and text below keeps the power (h).
     val d = com.hobbies.tracker.rpg.Wardrobe.dressed(h, fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.wlk }.toSet())
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
@@ -527,6 +527,8 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize(), if (living) HeroSceneChoice.heroMatrix720 else null)
                 // P4-15: a phone-only scene effect unlocked by a private milestone (code-drawn; still with Motion Off).
                 cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
+                // P6-11 (D269): the rank aura at the hero's feet (switch off by default; looks only).
+                if (ranks != null) RankAura(h, d, sky, figure != null, ranks, Modifier.matchParentSize())
                 if (glow.value > 0f) Box(
                     Modifier.matchParentSize().background(
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
@@ -543,6 +545,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
                         Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
+                        if (ranks != null) RankBadge(h)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("🪙 ${h.state.gold}", color = C.Amber, fontWeight = FontWeight.Bold, fontSize = 18.sp)

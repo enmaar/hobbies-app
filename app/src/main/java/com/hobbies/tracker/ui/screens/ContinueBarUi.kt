@@ -209,7 +209,7 @@ private fun PickBar(state: AppState, item: Item, settings: Settings, small: Bool
             }
         }
         Spacer(Modifier.width(8.dp))
-        PlusButton(item.type.plusLabel.substringBefore(' '), accent, onLongClick = { state.amountFor = item }) { state.plusOne(item) }
+        PlusButton(item.type.plusLabel.substringBefore(' '), accent, onLongClick = { state.amountFor = item }, title = item.title, step = item.type.plusLabel) { state.plusOne(item) }
     }
 }
 

@@ -48,14 +48,13 @@ must stay a visible conflict); the layout check now also stops on a `.sh` file n
 
 ## Emulator runs
 
-- `30b9e03e` and `f521d3f6` (sections B17, P4-SAFE, P6-06p, P6-07p, P5-11; runs 49759686121, 49760657791): B17,
-  P6-06p, P5-11, P6-07p and the core set green; **P4-SAFE failed 2 checks both times**, the same way: its
-  "widget data unchanged" fingerprint (`P415Hooks` `channels`: the widget's full item/log snapshot) changed between two
-  reads taken seconds apart, also when nothing private was written (the "control undone" check), so something else is
-  still changing titles or sessions in the background. In this selection P4-SAFE runs right after P5-11, whose last steps
-  restore a backup and do a +1. The hook dispatch can't cause it: `test_p415` reaches the same `P415Hooks.step` call
-  with the same argument. Section order and content are unchanged too (rebuilt script identical). The same pairing
-  exists on `integration` (both sections in shard 3 since P5-11 was added), so it is reported for the phase-end full
-  run, not fixed here.
-- Final run: the same paths without the P5-11 → P4-SAFE pairing: B17 (private step), P4-15 (registry hook
-  `test_p415`), P4-SAFE (`test_p406` and `test_p415` after a quiet start), P6-06p and P6-07p (`solo` hooks).
+- `30b9e03e`, `f521d3f6`, `900eb1e9` (targeted): every selected section and the core set green except **P4-SAFE** (2
+  checks, each time): its "widget data unchanged" fingerprint moved between two reads seconds apart, even with nothing
+  private written. Root cause found and fixed on `integration` by PR #159 (the fingerprint included the snapshot's read
+  time), independent of this PR. My earlier guess (an interaction with P5-11) was wrong.
+- After merging `integration` (with #159 and the newer hooks: `test_p701`, `test_p707` now in `solo`; `test_p709`,
+  `test_p611` keep their own one-line `run` entries): the final targeted run on the PR head is the evidence of record
+  (see the PR checks).
+- Re-done on the merged code: TestHooks transform (same `test_*` extras as integration), SettingsRoutes one per line,
+  `smoke.sh` re-split from integration's script (71 sections; rebuilt script identical, 5,007 = 5,007 non-blank lines;
+  all six D435 shard lists identical).
