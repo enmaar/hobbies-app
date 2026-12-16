@@ -231,7 +231,13 @@ class P515StaleCardsTest {
     private class Db(var pct: Int) {
         val tx = kotlinx.coroutines.sync.Mutex()
         suspend fun write(p: Int) = tx.withLock { pct = p }
-        suspend fun snapshot(inTx: () -> Unit, pause: suspend () -> Unit = {}) = tx.withLock { inTx(); pause(); pct }
+        /** [beforeLock] runs before the transaction starts, [afterUnlock] after it ended (the round then pauses there). */
+        suspend fun snapshot(inTx: () -> Unit, pause: suspend () -> Unit = {}, beforeLock: suspend () -> Unit = {}, afterUnlock: suspend () -> Unit = {}): Int {
+            beforeLock()
+            val v = tx.withLock { inTx(); pause(); pct }
+            afterUnlock()
+            return v
+        }
     }
 
     /** ChatGPT F01-R's interleaving with the OLD order (tick before the read): the inversion is real. */
@@ -249,61 +255,83 @@ class P515StaleCardsTest {
         assertTakenBack(st, "the old order let B's stale 20 % (higher tick) take it back: the F01-R inversion")
     }
 
-    /** The same interleaving with the tick bound to the snapshot ([HeroBook.readOrdered]): impossible by construction. */
-    @Test fun f01r_tickInsideTheTransaction_grantDirection_noInversion() = runBlocking {
+    /**
+     * A round [r] that stops at [gate] (before its read transaction starts, or after it ended) until [go]; runs through the
+     * real [HeroBook.readOrdered]. With the tick taken anywhere but inside the transaction, the tests below fail.
+     */
+    private fun kotlinx.coroutines.CoroutineScope.paused(b: HeroBook, db: Db, beforeLock: Boolean, at: kotlinx.coroutines.CompletableDeferred<Unit>, go: kotlinx.coroutines.CompletableDeferred<Unit>) =
+        async(kotlinx.coroutines.Dispatchers.Default) {
+            val hold: suspend () -> Unit = { at.complete(Unit); go.await() }
+            b.readOrdered { inTx -> if (beforeLock) db.snapshot(inTx, beforeLock = hold) else db.snapshot(inTx, afterUnlock = hold) }
+        }
+
+    /** Grant then stale take-back: one round reads 20 %, progress reaches 30 %, the other reads 30 % and grants. */
+    private fun staleTakeBack(beforeLock: Boolean) = runBlocking {
         val b = HeroBook(dir)
         start(b)
         val db = Db(20)
-        val aIn = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val aGo = kotlinx.coroutines.CompletableDeferred<Unit>()
-        // A starts its read, takes its tick inside the transaction and pauses there.
-        val a = async(kotlinx.coroutines.Dispatchers.Default) { b.readOrdered { inTx -> db.snapshot(inTx) { aIn.complete(Unit); aGo.await() } } }
-        aIn.await()
-        // B and the progress write must wait for A's transaction: neither can slip between A's tick and A's read.
-        val bRead = async(kotlinx.coroutines.Dispatchers.Default) { b.readOrdered { inTx -> db.snapshot(inTx) } }
-        val w = async(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(50); db.write(30) }
-        kotlinx.coroutines.delay(100)
-        assertFalse("B is held behind A's transaction", bRead.isCompleted)
-        aGo.complete(Unit)
-        val (tA, pA) = a.await(); w.await(); val (tB, pB) = bRead.await()
-        assertEquals("A read before the write", 20, pA)
-        // Whatever order B and the write took the lock in, B's tick is higher and its snapshot is not older than A's.
-        assertTrue(tB > tA && pB >= pA)
-        // Saved in the adversarial order (newest tick first, then the older): the older is skipped; the state is the newest read's.
-        var st = save(b, tB, pB, tm + min)
-        val after = st
-        st = save(b, tA, pA, tm + 2 * min)
-        assertEquals("the older read changes nothing", after, st)
-        if (pB >= 25) assertHeld(st, "the newest snapshot (30 %) wins") else assertTrue(st.cards.ents.isEmpty())
-        // And the next round (any later read) settles on today's 30 %.
-        val (tC, pC) = b.readOrdered { inTx -> db.snapshot(inTx) }
-        st = save(b, tC, pC, tm + 3 * min)
-        assertHeld(st, "settled at 30 %")
+        val at = kotlinx.coroutines.CompletableDeferred<Unit>(); val go = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = paused(b, db, beforeLock, at, go)
+        at.await()
+        val stale: Pair<Long, Int>; val fresh: Pair<Long, Int>
+        if (beforeLock) {
+            // The slow round stops before its transaction; the fast round reads 20 %; progress lands; the slow one reads 30 %.
+            stale = b.readOrdered { inTx -> db.snapshot(inTx) }
+            db.write(30)
+            go.complete(Unit)
+            fresh = slow.await()
+        } else {
+            // The slow round read 20 % and stops after its transaction; progress lands; the fast round reads 30 %.
+            db.write(30)
+            fresh = b.readOrdered { inTx -> db.snapshot(inTx) }
+            go.complete(Unit)
+            stale = slow.await()
+        }
+        assertEquals(20, stale.second); assertEquals(30, fresh.second)
+        assertTrue("the newer snapshot has the higher tick", fresh.first > stale.first)
+        var st = save(b, fresh.first, fresh.second, tm + min)
+        assertHeld(st, "the 30 % read grants")
+        st = save(b, stale.first, stale.second, tm + 2 * min)
+        assertHeld(st, "the stale 20 % read takes nothing back")
     }
 
-    @Test fun f01r_tickInsideTheTransaction_revokeDirection_noInversion() = runBlocking {
+    /** Take-back after an Undo, then stale give-back: the slow round's read is the OLDER one (30 %). */
+    private fun staleRegrant(beforeLock: Boolean) = runBlocking {
         val b = HeroBook(dir)
         start(b)
         var st = save(b, b.readTick(), 30, tm + min)
         assertHeld(st, "granted at 30 %")
         val db = Db(30)
-        // A reads 30 % (pausing inside its transaction); the user taps Undo (20 %) and B reads after it.
-        val aIn = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val aGo = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val a = async(kotlinx.coroutines.Dispatchers.Default) { b.readOrdered { inTx -> db.snapshot(inTx) { aIn.complete(Unit); aGo.await() } } }
-        aIn.await()
-        val w = async(kotlinx.coroutines.Dispatchers.Default) { db.write(20) }
-        kotlinx.coroutines.delay(50)
-        assertFalse("the Undo's write waits for A's read", w.isCompleted)
-        aGo.complete(Unit)
-        val (tA, pA) = a.await(); w.await()
-        val (tB, pB) = b.readOrdered { inTx -> db.snapshot(inTx) }
-        assertEquals(30, pA); assertEquals(20, pB); assertTrue(tB > tA)
-        st = save(b, tB, pB, tm + 2 * min)
-        assertTakenBack(st, "B (after the Undo) takes it back")
-        st = save(b, tA, pA, tm + 3 * min)
-        assertTakenBack(st, "A's older snapshot gives nothing back")
+        val at = kotlinx.coroutines.CompletableDeferred<Unit>(); val go = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = paused(b, db, beforeLock, at, go)
+        at.await()
+        val stale: Pair<Long, Int>; val fresh: Pair<Long, Int>
+        if (beforeLock) {
+            // The fast round reads 30 % first; the Undo (20 %) lands; the slow round then reads 20 %: the fast one is stale.
+            stale = b.readOrdered { inTx -> db.snapshot(inTx) }
+            db.write(20)
+            go.complete(Unit)
+            fresh = slow.await()
+        } else {
+            // The slow round read 30 % and stops after its transaction; the Undo lands; the fast round reads 20 %.
+            db.write(20)
+            fresh = b.readOrdered { inTx -> db.snapshot(inTx) }
+            go.complete(Unit)
+            stale = slow.await()
+        }
+        assertEquals(30, stale.second); assertEquals(20, fresh.second)
+        assertTrue("the newer snapshot has the higher tick", fresh.first > stale.first)
+        st = save(b, fresh.first, fresh.second, tm + 2 * min)
+        assertTakenBack(st, "the read after the Undo takes it back")
+        st = save(b, stale.first, stale.second, tm + 3 * min)
+        assertTakenBack(st, "the stale 30 % read gives nothing back")
     }
+
+    // Review B F1: each fails if the tick is taken before the transaction (pause before it) or after it (pause after it).
+    @Test fun f01r_grantThenStaleTakeBack_slowRoundStopsBeforeItsTransaction() = staleTakeBack(beforeLock = true)
+    @Test fun f01r_grantThenStaleTakeBack_slowRoundStopsAfterItsTransaction() = staleTakeBack(beforeLock = false)
+    @Test fun f01r_undoThenStaleRegrant_slowRoundStopsBeforeItsTransaction() = staleRegrant(beforeLock = true)
+    @Test fun f01r_undoThenStaleRegrant_slowRoundStopsAfterItsTransaction() = staleRegrant(beforeLock = false)
 
     @Test fun f01r_readRetries_theLastReadsTickCounts() = runBlocking {
         // MomentSwitch.readSettled re-reads when the Kobo switch moved during the read: the kept snapshot is the last

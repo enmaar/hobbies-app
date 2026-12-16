@@ -62,7 +62,7 @@ class HeroBook(
     private val ticks = java.util.concurrent.atomic.AtomicLong()
     private val paidTick = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** Taken by a reward round BEFORE it reads the history: every round gets its own, increasing number. */
+    /** A new, increasing read-order number. A reward round takes it only through [readOrdered] (inside its read transaction). */
     fun readTick(): Long = ticks.incrementAndGet()
 
     /**

@@ -101,8 +101,8 @@ class Repository(
     /**
      * [inTransaction] runs first INSIDE the read's database transaction (P5-15 ChatGPT F01-R): the reward round takes its
      * read-order tick there, so the tick order is the order of the snapshots. Room runs every write and this read as
-     * serialised transactions on the one write connection (BEGIN IMMEDIATE in WAL mode), so no write lands between the
-     * tick and the read.
+     * serialised transactions holding the database's write lock (BEGIN IMMEDIATE in WAL mode, BEGIN EXCLUSIVE otherwise; the
+     * few raw writes need the same connection), so no write lands between the tick and the read.
      */
     suspend fun snapshotNow(inTransaction: () -> Unit = {}): Snapshot {
         val p = prefs.get()
