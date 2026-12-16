@@ -223,7 +223,7 @@ object EconomySim {
         val crafted = IntArray(Rarity.entries.size)
         var craftGold = 0L
         var sparesUsed = 0
-        /** Must stay 0: a craft that took the last copy of a card, or gave gold back. */
+        /** Must stay 0: crafts that took the last copy of a card, or changed gold by anything but the price (count of events). */
         var lastCopyTaken = 0
         var craftRefund = 0L
         /** Earned duplicates turned into a missing card by the protection rule. */
@@ -314,7 +314,7 @@ object EconomySim {
                     val n = st.copy(gold = st.gold - gold, stickers = next)
                     val before = st
                     st = Ledger.guard(st, Ledger.record(st, n, "craft:${out.crafted.sum() + 1}", Ledger.SPEND, now), now)
-                    if (st.goldEarned != before.goldEarned || st.gold != before.gold - gold) out.craftRefund += (st.gold - (before.gold - gold)).toLong()
+                    if (st.goldEarned != before.goldEarned || st.gold != before.gold - gold) out.craftRefund++
                     out.crafted[r.ordinal]++; out.craftGold += gold; out.sparesUsed += need
                     out.spent.merge("craft", gold.toLong(), { a, b -> a + b })
                     return true

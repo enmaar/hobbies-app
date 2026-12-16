@@ -18,27 +18,33 @@ HOBBIES_SIM_RUNS=4 ./gradlew testDebugUnitTest --tests '*P514CraftSimTest'` (abo
    cards than today and sit on unused gold. Retirement (D230) should ship together with crafting, not before it.
 3. **Crafting "mid" gets everyone back to today or better** for active players (ordinary 150 vs 142, five-moments 157 vs 147,
    high 159 vs 151) and close to today for light players (busy 94 vs 103, fast-audio 103 vs 121). "Cheap" matches today for
-   light players too.
-4. **Gold is not the limit, spare copies are.** Every crafting player ends the year with thousands to hundreds of thousands of
-   gold left; Epic/Legendary/Deity crafts stop because spares of those rarities are scarce. Deity is crafted at most once a
+   light players too, except fast-audio (113 vs 121).
+4. **For active players gold is not the limit, spare copies are.** Most crafting players end the year with thousands to hundreds of
+   thousands of gold left (light players less: busy p10 1 053 gold; the sim also crafts only after the last home, which inflates gold on hand); Epic/Legendary/Deity crafts stop because spares of those rarities are scarce. Deity is crafted at most once a
    year (high volume only). So gold prices barely matter; the spares rule sets the pace.
 5. **Pity 5 and near-complete ½ change little** (5–9 protected drops a year; the discount only saves gold, which is plentiful).
-   "Protect every duplicate" (reference) gives the same end result as crafting mid but with no choice for the player.
-6. **Sets:** a full set in year one only for high-volume and some five-moment runs; the ordinary player completes a first set
-   around day 586 with crafting mid (never today). Deity cards (7) keep sets out of reach, as intended ("high rarities stay
-   reserved for real achievements").
+   "Protect every duplicate" (reference) ends about where crafting **cheap** ends (above mid for light players), with no choice for the player.
+   A protected drop pays no duplicate refund (fine while gold is plentiful).
+6. **Sets:** a full set in year one only in some runs (high volume 2 of 4, five-moments 1 of 4, ordinary 1 of 4 at day 288 with
+   crafting); never today. The three-year ordinary run (n = 1) completes a first set on day 586 with crafting mid. Deity cards (7)
+   keep most sets out of reach (high volume crafts at most 1 Deity a year and completes all three sets in 1 of 4 runs).
 7. **Milestone cards (P5-11):** an ordinary player crosses about 30 quarter-steps of each kind, 13 season ends and 28 finishes
    a year (~130 card entitlements). Rule A (no Legendary) gives about 28 Epic a year; rule B also gives ~5 Legendary (34 for
    the high-volume player, more than the 11 Legendary cards that exist). These are new `crd_` cards, outside the drop pools.
 
 **Suggested picks for the numbers cards (owner decides):** crafting **mid** with **pity 5** and **near-complete ½** (small,
-fair, costs nothing), Deity **not craftable** (achievements only), Legendary craftable with 1 spare; milestone rarities
+fair, costs nothing), Deity **not craftable** (achievements only), Legendary craftable with 1 spare (this exact mix was not run: read it between the rows "craft mid + pity 5 + near-complete ½"
+and "craft mid, Legendary/Deity not craftable, pity 5"); milestone rarities
 **rule A** (Legendary and Deity stay for real achievements). Shop pack retired in the same build as crafting.
 
 **Limits:** n = 4 seeds (three-year n = 1), so cells are a rough spread. The sim player crafts greedily (cheapest missing card
 first) and only after the last home; a real player may spend differently. Volume and arc ends are not in the synthetic
 histories, so milestone counts for manga/anime are a floor. Milestone counts are crossings, not paid cards (P5-11 pays only
-after `msFrom` and the title's baseline).
+after `msFrom` and the title's baseline). The sim books crafts as ledger class `spend`; the P5-14 build uses its own class `craft`
+(design §3.7) and tests Undo (`undo:craft:<n>`), insufficient balance and a lost race itself (AC 8, B32-T01..T03).
+
+**Review (D110, LOW-RISK, 1 round):** two fresh-context reviewers, 9.2 / 9.3, accepted; their wording fixes and the stricter
+refund count were applied (numbers unchanged: the refund count was 0).
 
 ## 1. Integrity (must be zero)
 
