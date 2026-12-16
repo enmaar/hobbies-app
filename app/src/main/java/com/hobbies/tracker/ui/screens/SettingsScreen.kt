@@ -150,6 +150,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
 
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
+    /** P6-02b: the story readers (shown in About once the story is on). */
+    STORY("story", "Story", Icons.Outlined.AutoAwesome, Color(0xFFFFE2A8)),
     /** P7-08p (D485): history import preview and the portable/asset export files (Hobbies Test only). */
     IMPORT_PROOF("importproof", "History import (proof)", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B));
 
@@ -372,6 +374,12 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
 
                 SettingsPage.ABOUT -> {
                     item { VersionCard() }
+                    // P6-02b: the readers, once the story is on (it can only be switched on in Hobbies Test today).
+                    if (BuildConfig.IS_TEST || com.hobbies.tracker.story.Story.exists(ctx)) item {
+                        HCard(padding = PaddingValues(Space.xxs)) {
+                            NavRow(SettingsPage.STORY.icon, SettingsPage.STORY.tint, "Story", "Read your chapters as text or panels") { onOpen(SettingsPage.STORY) }
+                        }
+                    }
                     if (BuildConfig.IS_TEST) item {
                         HCard(padding = PaddingValues(Space.xxs)) {
                             NavRow(SettingsPage.DESIGN.icon, SettingsPage.DESIGN.tint, "Design system", "Every shared color, text style and control (Hobbies Test only)") { onOpen(SettingsPage.DESIGN) }
@@ -408,6 +416,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.CARD_PACKS -> cardPackItems()  // P5-14b
                 SettingsPage.RITUALS -> ritualsItems()  // P7-02: Settings › Notifications › Rituals
+                SettingsPage.STORY -> storyReaderItems()  // P6-02b: the readers (empty "not started" card while the story is off)
             }
         }
     }

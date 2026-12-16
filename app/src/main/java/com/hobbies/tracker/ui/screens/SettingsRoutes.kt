@@ -35,6 +35,7 @@ object SettingsRoutes {
         "village",
         "regions",
         "sanctuary",
+        "story",
         "cardpacks",
         "importproof",
     )
