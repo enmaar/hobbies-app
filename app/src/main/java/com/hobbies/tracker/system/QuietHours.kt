@@ -1,7 +1,5 @@
 package com.hobbies.tracker.system
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import java.time.LocalTime
 
 /**
@@ -20,7 +18,14 @@ object QuietHours {
      * P6-03: Hobbies Test checks only (set by the debug test hooks, never by app code): the clock the quiet-hours rule
      * reads, so an emulator run at any time of day can check both the lively and the quiet case. Null = the real clock.
      */
-    var clockForTest by androidx.compose.runtime.mutableStateOf<LocalTime?>(null)
+    // D437 (P5-15 full run): a plain StateFlow, never a Compose state in this lazily created object. A Compose state made
+    // on first use inside one snapshot and read from another crashed the app at start-up ("Reading a state that was
+    // created after the snapshot was taken"). Screens observe [clockForTestFlow] with collectAsState.
+    private val clockFlow = kotlinx.coroutines.flow.MutableStateFlow<LocalTime?>(null)
+    val clockForTestFlow: kotlinx.coroutines.flow.StateFlow<LocalTime?> get() = clockFlow
+    var clockForTest: LocalTime?
+        get() = clockFlow.value
+        set(value) { clockFlow.value = value }
 
     fun isQuiet(now: LocalTime = clockForTest ?: LocalTime.now()): Boolean = now.hour >= START_HOUR || now.hour < END_HOUR
 }
