@@ -559,12 +559,20 @@ test("D548/D549 fix: repaint exactly the 4 web-checked cards with their new tier
     await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaCardsFix, source: "test", variant: "p5-12p-1" }), /never written again/, "once ever");
     const f = fakeOpenAI();
     const r = await generate(gw, { jobs: fix, variant: "p5-12p-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
-    eq(r.filter((x) => x.status === "settled").length, 4, "EUR 1 fits all 4 (worst-case hold included)");
+    eq(r.filter((x) => x.status === "settled").length, 4, "EUR 1 fits all 4 when none is refused (worst-case hold included)");
     eq(f.calls.length, 4, "one call per card"); ok(f.calls.every((c) => /generations$/.test(c.url)), "generations route");
     const again = fakeOpenAI();
     const r2 = await generate(gw, { jobs: fix, variant: "p5-12p-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
     eq(r2.filter((x) => x.status === "already_done").length, 4, "never paid twice"); eq(again.calls.length, 0, "nothing re-sent");
   } finally { await j.close(); }
+  const k = await labJournal();
+  try {
+    await approveEnvelope(k.j.admin, { ownerWords: WORDS.mediaCardsFix, source: "test", variant: "p5-12p-1" });
+    const f = fakeOpenAI([{ status: 200 }, { status: 200 }, { status: 200 }, { status: 400, code: "moderation_blocked" }]);
+    const r = await generate(k.gw, { jobs: fix, variant: "p5-12p-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r.filter((x) => x.status === "settled").length, 3, "a refusal on the last card (Bizarro) still leaves the other 3 painted");
+    eq(f.calls.length, 4, "one call per card, the refused one is not retried");
+  } finally { await k.j.close(); }
 });
 
 await run("p5-paid");

@@ -144,9 +144,11 @@ export const RUNS = Object.freeze({
     }),
   }),
   mediaCardsFix: Object.freeze({
-    // Owner cards 2026-12-16 19:40 UTC (D548 "Fix + repaint 4 cards") and the limit card (D549): a web check (D547) found
+    // Owner card D548 (chosen 2026-12-16 19:40 UTC, "Fix + repaint 4 cards") and the limit card (D549, chosen 19:48 UTC): a web check (D547) found
     // 4 tiers off; repaint those 4 with the right frame and tier plate. Own category, written once ever; new -r2 keys, so
     // no earlier card is ever touched or paid again. Exact key list; p5-12o-1 is retired after run #56 (9 of 9 painted).
+    // Each reservation holds ~50c worst case and a refusal stays held, so EUR 1 paints all 4 only without a refusal;
+    // the most refusal-prone card runs last. The spare requests can't be used with money this tight.
     decision: Object.freeze({ id: "D549", words: "Yes, limit €1 for the 4 repaints" }),
     category: "lab_media_cards_fix", requests: 8, amountCents: 100, lock: 512549, tag: "p5-12p",
     variants: Object.freeze({
