@@ -75,13 +75,23 @@ object StoryDesk {
      * the same template is written again. Generic text only: no facts, so it can't spoil anything. Run between two
      * [StoryRules.reconcile] calls (the second one unlocks).
      */
-    fun writeScenes(s0: StoryState, hero: String, companion: String, mint: (String) -> String): StoryState {
+    fun writeScenes(
+        s0: StoryState, hero: String, companion: String, mint: (String) -> String,
+        /** P6-01a: the template for an event (the real hero's companion forms count from 0, see [SceneEvents.template]). */
+        pick: (kind: String, key: String) -> String = SceneTexts::pick,
+        /** P6-01a: the title name a final evolution scene names (local text only; never leaves the phone). */
+        title: (key: String) -> String = { "" },
+        /** P6-01a: the companion an event is about (an evolution names its own companion). */
+        companionOf: (key: String) -> String = { companion },
+    ): StoryState {
         var s = StoryRules.ensureArc(s0, StoryRules.MAIN)
         val bound = s.ents.filter { it.state == StoryRules.BOUND }.mapNotNull { it.node }.toSet()
-        s = s.copy(nodes = s.nodes.map { if (it.cls == StoryRules.SCENE && it.state == StoryRules.PREPARED && it.id !in bound) it.copy(state = StoryRules.CANCELLED) else it })
-        for (e in s.ents.filter { it.cls == StoryRules.SCENE && it.state == StoryRules.OWED }.sortedWith(compareBy({ it.at }, { it.id }))) {
+        s = s.copy(nodes = s.nodes.map { if (it.cls == StoryRules.SCENE && it.arc == StoryRules.MAIN && it.state == StoryRules.PREPARED && it.id !in bound) it.copy(state = StoryRules.CANCELLED) else it })
+        // P6-01a: only the main arc's big-achievement scenes (D243); a title arc's companion fall/revival scene (P5-09) waits
+        // for its own writer (P6-02 art), never these templates.
+        for (e in s.ents.filter { it.cls == StoryRules.SCENE && it.arc == StoryRules.MAIN && it.state == StoryRules.OWED }.sortedWith(compareBy({ it.at }, { it.id }))) {
             val key = e.id.removePrefix("${StoryRules.ENT}:")
-            val text = SceneTexts.render(SceneTexts.pick(e.trigger, key), hero, companion)
+            val text = SceneTexts.render(pick(e.trigger, key), hero, companionOf(key), title(key))
             val id = mint(StoryRules.NODE)
             val pos = (s.nodes.filter { it.arc == StoryRules.MAIN }.maxOfOrNull { it.position } ?: 0) + 1
             s = StoryRules.plan(s, Node(id, StoryRules.MAIN, pos, "SCENE", StoryRules.SCENE, StoryRules.PLANNED, 1))
