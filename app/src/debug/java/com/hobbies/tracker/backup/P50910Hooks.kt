@@ -75,7 +75,16 @@ object P50910Hooks {
                 line("PLUS_LOGS", repo.snapshotNow().logs.count { it.itemId == id } - before)
             }
             cmd == "abandon" -> mine()?.let { id -> repo.moveTo(id, Place.ABANDONED); runCatching { store.process() } }
-            cmd == "fall" -> mine()?.let { id -> line("FALL", store.changeCompanions(store.identityToken()) { Companions.fall(it, id, System.currentTimeMillis()) }) }
+            // ChatGPT F06: the app's own confirm path (LifeConfirm with the real ports), never Companions.fall directly.
+            cmd == "fall" -> mine()?.let { id -> line("FALL", fallWord(com.hobbies.tracker.rpg.LifeConfirm.letGo(store.lifePorts(repo), id, store.identityToken()))) }
+            cmd == "confirm" -> mine()?.let { id -> line("FALL", fallWord(com.hobbies.tracker.rpg.LifeConfirm.abandon(store.lifePorts(repo), id, store.identityToken()))); runCatching { store.process() } }
+            cmd == "stalefall" -> mine()?.let { id ->
+                // A token from before a restore generation moved: nothing at all changes (title and companion).
+                val old = store.identityToken()
+                com.hobbies.tracker.backup.RestoreGuard.active = true; com.hobbies.tracker.backup.RestoreGuard.active = false
+                line("FALL", fallWord(com.hobbies.tracker.rpg.LifeConfirm.abandon(store.lifePorts(repo), id, old)))
+                line("PLACE", repo.get(id)?.place)
+            }
             cmd == "backdate" -> mine()?.let { id ->
                 store.updateForTest { st ->
                     val cr = st.stable.companions[id.toString()] ?: return@updateForTest st
@@ -121,4 +130,9 @@ object P50910Hooks {
         line("CLAIMS", st.claimed.size)
         line("AUDIT", Ledger.audit(st).let { it.ok && it.overPaid.isEmpty() })
     }
+
+private fun fallWord(o: com.hobbies.tracker.rpg.LifeConfirm.Outcome) = when (o) {
+    com.hobbies.tracker.rpg.LifeConfirm.Outcome.FELL -> "SAVED"
+    else -> o.name
+}
 }

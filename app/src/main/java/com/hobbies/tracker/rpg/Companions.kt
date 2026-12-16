@@ -178,13 +178,14 @@ object Companions {
      * The companions' part of a reward round: the rollout (only with [copyOk], once) and new companions / forms after it.
      * A stable record not migrated yet (version 0) waits (progress reads the stable runs).
      */
-    fun round(x: RpgState, items: List<Item>, now: Long, copyOk: Boolean, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), readAt: Long = now): RpgState {
+    fun round(x: RpgState, items: List<Item>, now: Long, copyOk: Boolean, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), settle: Boolean = true): RpgState {
         val sr = x.stable
         if (sr.version <= 0) return x
         val runs = sr.runs
         val progress = { i: Item -> Rpg.fraction(Runs.view(i, runs[i.id.toString()])) }
         var n = when {
-            active(sr) -> settleLife(advance(sr, items, x.seed, now, progress), items, now, readAt)
+            // ChatGPT F03: [settle] is false when a fall was written after this round read [items] (a later round judges it).
+            active(sr) -> advance(sr, items, x.seed, now, progress).let { if (settle) settleLife(it, items, now) else it }
             copyOk -> activate(sr, items, x.seed, now, progress)
             else -> sr
         }
@@ -289,8 +290,17 @@ object Companions {
     const val REVIVED = "revived"
     /** A resume this soon after a fall is the Undo of that fall (no memorial), like the surprise Undo window. */
     const val UNDO_MS = Surprises.UNDO_WINDOW_MS
-    /** How long after a round's read a fall counts as written during that round (the stale-list race). */
-    const val STALE_MS = 5 * 60_000L
+
+    /** ChatGPT F04: alive -> fell -> fallen -> revived -> alive …; an undone fall happens while alive and leaves it alive. */
+    fun lifeStoryOk(life: List<CompanionLife>): Boolean {
+        var alive = true
+        for (e in life) when (e.kind) {
+            FELL -> { if (!alive) return false; if (!e.undone) alive = false }
+            REVIVED -> { if (alive || e.undone) return false; alive = true }
+            else -> return false
+        }
+        return true
+    }
 
     fun lifeId(item: Long, n: Int): String = Ids.derived("cml", item, n)
     fun liveLife(c: CompanionRec): List<CompanionLife> = c.life.filter { !it.undone }
@@ -319,10 +329,11 @@ object Companions {
      * resume inside [UNDO_MS] of the fall is its Undo (the fall is marked undone, no memorial). Nothing happens while the
      * title stays abandoned, on Someday or archived, or is missing. Idempotent.
      *
-     * Review r1 A-F1: [readAt] = when [items] were read. A fall written after that (the round read the titles before the
-     * owner's confirm) is judged by a later round, never by this stale list; a fall "in the future" of the clock is left too.
+     * ChatGPT F03: only a round whose titles were read AFTER the last fall was written calls this (the hero book's tick
+     * order, [com.hobbies.tracker.rpg.HeroBook.lifeTick], not the wall clock): a round that read the titles before the
+     * owner's confirm never judges that fall; the next round does.
      */
-    fun settleLife(sr: StableRewards, items: List<Item>, now: Long, readAt: Long = now): StableRewards {
+    fun settleLife(sr: StableRewards, items: List<Item>, now: Long): StableRewards {
         if (sr.companions.values.none { fallen(it) }) return sr
         val byId = items.associateBy { it.id }
         var changed = false
@@ -332,9 +343,6 @@ object Companions {
             val i = byId[c.item] ?: continue
             if (!resumed(i)) continue
             val last = c.life.last()
-            // Written after this round read the titles (the stale race lasts seconds): a later round judges it. A fall far
-            // ahead of the read is a clock set back, judged now.
-            if (readAt < now && last.at >= readAt && last.at - readAt < STALE_MS) continue
             // A clock set back after the fall: a revival (stamped no earlier than the fall), never a silent Undo.
             val n = if (now - last.at in 0 until UNDO_MS) c.copy(life = c.life.dropLast(1) + last.copy(undone = true))
                 else c.copy(life = c.life + CompanionLife(lifeId(c.item, c.life.size + 1), REVIVED, maxOf(0L, now, last.at)))
@@ -412,12 +420,14 @@ object Companions {
             if (c.evos.take(baseN).any { it.at != c.born }) return "a companion with a broken history"
             // Times are wall-clock display data: no order check (a clock set back must never make backups fail).
             if (c.legacy && (c.form != c.forms - 1 || baseN != c.evos.size)) return "a companion with a broken history"
-            // P5-09: life events numbered 1, 2, 3… in order; known kinds only; only a fall can be undone; the standing
-            // events alternate fell, revived, fell… (never two falls or a revival without a fall).
+            // P5-09: life events numbered 1, 2, 3… in order; known kinds only; only a fall can be undone.
             if (c.life.withIndex().any { (n, e) -> e.id != lifeId(item, n + 1) || e.at < 0 }) return "a companion with an invalid life event"
             if (c.life.any { it.kind != FELL && it.kind != REVIVED }) return "a companion life event from a newer version of Hobbies"
             if (c.life.any { it.undone && it.kind != FELL }) return "a companion with an invalid life event"
-            if (liveLife(c).withIndex().any { (n, e) -> e.kind != (if (n % 2 == 0) FELL else REVIVED) }) return "a companion with a broken life story"
+            // ChatGPT F04: the whole story as a state machine (alive / fallen), undone falls included: a fall (undone or not)
+            // only while alive, a standing fall makes it fallen, a revival only while fallen. Times are not ordered (a
+            // clock set back stays valid).
+            if (!lifeStoryOk(c.life)) return "a companion with a broken life story"
             // Review r1 B-F5: paid pieces come with P5-08b; until then no form may point at a picture.
             if (c.evos.any { it.asset != null }) return "a companion picture from a newer version of Hobbies"
         }
@@ -454,8 +464,22 @@ object Companions {
             ok -> remote.companionsFrom
             else -> 0L
         }
-        val n = remote.copy(companions = book, companionsFrom = from, giftsFrom = if (ok) remote.giftsFrom else 0L)
-        if (problem(n) != null) return remote.copy(companions = local.companions, companionsFrom = if (local.companions.isEmpty()) 0L else local.companionsFrom, giftsFrom = 0L)
+        // P5-09+10 ChatGPT F01: the expedition start (`giftsFrom`) belongs to the rollout it was stamped on. The phone's
+        // own stamp stays whenever its rollout stays (an older, unstamped or damaged online copy never lowers or resets
+        // it); the online stamp is taken only with the online rollout itself (fresh phone / recovery), or when it was
+        // stamped on the very same rollout time and the phone has none yet. Anything else: none (a later round stamps).
+        val gifts = when {
+            from <= 0L -> 0L
+            active(local) && from == local.companionsFrom && local.giftsFrom > 0L -> local.giftsFrom
+            ok && remote.giftsFrom > 0L && from == remote.companionsFrom -> remote.giftsFrom
+            else -> 0L
+        }
+        val n = remote.copy(companions = book, companionsFrom = from, giftsFrom = gifts)
+        if (problem(n) != null) {
+            // The phone's own record as it was (its companions, rollout and stamp); never a mix with a damaged copy.
+            val mine = remote.copy(companions = local.companions, companionsFrom = if (local.companions.isEmpty()) 0L else local.companionsFrom, giftsFrom = if (local.companions.isEmpty()) 0L else local.giftsFrom)
+            return if (problem(mine) == null) mine else mine.copy(giftsFrom = 0L)
+        }
         return if (n == remote) remote else n
     }
 }

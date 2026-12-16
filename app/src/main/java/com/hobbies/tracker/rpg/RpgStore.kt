@@ -323,7 +323,8 @@ class RpgStore(private val context: Context) {
                 return Wardrobe.advance(on, hero.level, hero.streak, now, shownV = Identity.shown(on.identity)?.v)
             }
             // P5-08a: the companions' rollout (with this save's copy) and their forms, in this same save. Display only.
-            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), readAt = if (snap.readAt > 0) snap.readAt else now)
+            // ChatGPT F03: falls are judged only by a round that read the titles after the last fall was written (tick order).
+            fun ward(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 Rpg.roll(pull, base.perk(Perk.LUCKY), java.util.Random((base.seed xor id.hashCode().toLong()) * 31 + id.length))
@@ -631,6 +632,8 @@ class RpgStore(private val context: Context) {
             val n = f(st.stable) ?: run { refused = true; return@update st }
             if (n.copy(companions = st.stable.companions) != st.stable) { refused = true; return@update st }
             if (n.companions.keys != st.stable.companions.keys) { refused = true; return@update st }
+            // ChatGPT F03: a life story written here (a confirmed fall) is ordered against the reward rounds' reads.
+            if (n.companions.any { (k, v) -> v.life != st.stable.companions[k]?.life }) book.noteLife()
             st.copy(stable = n)
         }
         return when {
@@ -773,6 +776,15 @@ class RpgStore(private val context: Context) {
 
     /** What an identity change is bound to: read when the creator opens; a restore or an online replacement voids it. */
     fun identityToken(): MarkGuard.Token? = markGuard.current()
+
+    /** P5-09+10 ChatGPT F02: the real steps of a companion's confirmed fall ([LifeConfirm]), for the app and the test hooks. */
+    fun lifePorts(repo: com.hobbies.tracker.data.Repository, abandon: suspend (Long) -> Unit = { repo.moveTo(it, com.hobbies.tracker.data.Place.ABANDONED) }) = object : LifeConfirm.Ports {
+        override fun still(token: MarkGuard.Token) = markGuard.still(token)
+        override suspend fun <T> gate(skip: T, block: suspend () -> T): T = repo.edits.run(skip) { block() }
+        override suspend fun abandon(itemId: Long) = abandon(itemId)
+        override suspend fun <T> whileAbandoned(itemId: Long, block: suspend () -> T): T? = repo.whileAbandoned(itemId, block)
+        override suspend fun fall(itemId: Long, token: MarkGuard.Token) = changeCompanions(token) { Companions.fall(it, itemId, System.currentTimeMillis()) }
+    }
 
     /** True while the creator may change the identity (a hero exists, no restore, not read-only). */
     fun canChangeIdentity(): Boolean = !com.hobbies.tracker.backup.RestoreGuard.active && !_readOnly.value && _state.value.startedAt > 0

@@ -628,7 +628,8 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - ChatGPT closeout: after restoring a save from before the rollout, the online companions are not taken (F05); the next rollout rebuilds them with the same seeds, so renames and form dates are lost (display only).
 - ChatGPT closeout: `forReplace`'s last fallback (phone's own record invalid) drops the rollout time; evolution times may be out of order (display only); a skip tapped before the clip-start callback leaves the clip waiting.
 ## P5-09+10 (companion lifecycle, expeditions), 2026-12-15
-- Verification 2: a round slower than 5 minutes from read to commit (many safety copies on a full disk) could judge a fall written during it with its stale title list (a wrong "came back" line; display only). Also skip when the fall is later than the round's `now`, or take the commit time inside the lock. Same line: `readAt == now` turns the skip off (nit).
+- (Verification 2's five-minute stale-round line is closed by ChatGPT F03: tick order replaced the clock window.)
+- ChatGPT F05 (deferred under D73, inside the approved D219/D224 contract): the replay record keeps the dice, not the gift's actual disposition. A winning root blocked by the 2-a-day cap can get its gift on a later redo after an earlier gift of that day was undone; the day still pays at most 2 and nothing pays twice. Record the cap-blocked disposition if the contract is ever tightened.
 - When the clock was set back, gifts open at the rollout time instead of 04:00 of the next game day (only logs after the rollout; rule 5 holds).
 - Keepsake names and gift kinds are re-derived with the current `Expeditions.RULE`; a future rule change must keep rule 1's roll for old claims.
 - The Undo window is judged at the next round's time, not the resume time (a resume by sync more than 10 minutes later is a revival); the sync-arrived Abandon is asked through the Waiting list's button, not a prompt.

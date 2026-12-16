@@ -97,24 +97,23 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     fun moveTo(item: Item, to: com.hobbies.tracker.data.Place) = scope.launch { moveToNow(item, to) }
 
     /**
-     * P5-09 (D218): Abandon confirmed in the dialog that names the title's companion. The title moves first; then the
-     * companion falls, once (bound to the save the dialog was opened on: a restore or replacement in between voids it, and
-     * the companion simply waits). Cancel in the dialog never calls this, so nothing changes.
+     * P5-09 (D218): Abandon confirmed in the dialog that names the title's companion. ChatGPT F02: the whole operation is
+     * bound to the save the dialog was opened on ([com.hobbies.tracker.rpg.LifeConfirm]): a restore or online replacement
+     * since then changes nothing; the move and the fall run inside the edit gate, the fall only while the title is still
+     * Abandoned. Cancel in the dialog never calls this, so nothing changes.
      */
     fun abandonWithFall(item: Item, token: com.hobbies.tracker.rpg.MarkGuard.Token?) = scope.launch {
-        moveToNow(item, com.hobbies.tracker.data.Place.ABANDONED)
-        letFallNow(item.id, token)
+        val o = com.hobbies.tracker.rpg.LifeConfirm.abandon(lifePorts(item), item.id, token)
+        com.hobbies.tracker.rpg.LifeConfirm.words(o)?.let { toast(it) }
     }
 
     /** P5-09: a waiting companion (its title was abandoned elsewhere) falls after the owner confirmed it on the phone. */
-    fun letFall(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) = scope.launch { letFallNow(itemId, token) }
-
-    private suspend fun letFallNow(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) {
-        // Review r1 B-F3: only a title that really is Abandoned now (a sync may have moved it while the dialog was open).
-        if (repo.get(itemId)?.place != com.hobbies.tracker.data.Place.ABANDONED) { toast("That title isn't abandoned any more."); return }
-        val r = context.rpgStore.changeCompanions(token) { com.hobbies.tracker.rpg.Companions.fall(it, itemId, System.currentTimeMillis()) }
-        com.hobbies.tracker.generation.HeroCreator.words(r)?.let { toast(it) }
+    fun letFall(itemId: Long, token: com.hobbies.tracker.rpg.MarkGuard.Token?) = scope.launch {
+        val o = com.hobbies.tracker.rpg.LifeConfirm.letGo(lifePorts(null), itemId, token)
+        com.hobbies.tracker.rpg.LifeConfirm.words(o)?.let { toast(it) }
     }
+
+    private fun lifePorts(item: Item?) = context.rpgStore.lifePorts(repo) { if (item != null) moveToNow(item, com.hobbies.tracker.data.Place.ABANDONED) }
 
     private suspend fun moveToNow(item: Item, to: com.hobbies.tracker.data.Place) {
         val next = repo.moveTo(item.id, to)

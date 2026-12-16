@@ -3972,6 +3972,12 @@ r=$(hook --es test_p50910 "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|
 p509 "backup holds the life events exactly (format $BACKUP_FORMAT_NOW)" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)" "ok/$BACKUP_FORMAT_NOW/true"
 r=$(hook --es test_p50910 "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|LIFE)="
 p509 "restore brings them back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" LIFE)" "Restored/true/ufr"
+# ChatGPT F02/F06: the app's own Abandon confirm (LifeConfirm with the real ports). A token from before a restore started
+# changes nothing at all; a fresh one moves the title and makes the one new fall.
+r=$(hook --es test_p50910 "stalefall")
+p509 "confirm on a save that changed since the dialog: nothing moves, no fall" "$(val "$r" FALL)/$(val "$r" PLACE)/$(val "$r" LIFE)" "STALE/NOW/ufr"
+r=$(hook --es test_p50910 "confirm")
+p509 "the app's Abandon confirm: title abandoned and one new fall" "$(val "$r" FALL)/$(val "$r" LIFE)/$(val "$r" WHERE)" "SAVED/ufrf/MEMORIAL"
 check p509
 echo "P5-09 device checks failed: $p509_fail"
 crashes=$((crashes + p509_fail))

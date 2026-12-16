@@ -291,7 +291,7 @@ class P50910Test {
         assertEquals(before, s.st)
     }
 
-    @Test fun reloadAndRestoreNeverPayTwice() {
+    @Test fun saveReloadNeverPaysTwice() {
         val s = Sim(manga(1)).ready()
         repeat(10) { s.log(1); s.later(min); s.process() }
         val n = s.exps().size
@@ -301,24 +301,48 @@ class P50910Test {
         assertEquals(gold, s.st.gold)
     }
 
-    @Test fun staleRoundNeverRevivesOrUndoesAFallWrittenAfterItsRead() {
+    @Test fun staleRoundNeverJudgesAFallWrittenAfterItsRead_tickOrderNotClock() {
+        // ChatGPT F03: the order comes from the hero book's counter (no wall clock, no five-minute guess).
+        val book = HeroBook(kotlin.io.path.createTempDirectory("p50910tick").toFile())
         val s = Sim(manga(1)).ready()
-        val readAt = s.now
-        val stale = s.items.toList() // still Now: read before the owner's confirm
+        val roundRead = book.readTick()              // a round starts reading the titles
+        val stale = s.items.toList()                 // still Now: read before the owner's confirm
         abandon(s, 1)
-        s.st = s.st.copy(stable = Companions.fall(s.st.stable, 1, readAt + 1000)!!)
-        val after = Companions.round(s.st, stale, readAt + 2000, true, readAt = readAt)
-        assertEquals(listOf(Companions.FELL), after.stable.companions["1"]!!.life.map { it.kind })
-        assertFalse(after.stable.companions["1"]!!.life[0].undone)
+        s.st = s.st.copy(stable = Companions.fall(s.st.stable, 1, s.now)!!); book.noteLife()   // confirm, same millisecond
+        val settle = book.lifeReadAfter(roundRead)
+        assertFalse("a round that read before the fall never judges it", settle)
+        // Even with identical timestamps and even a day later on the clock, that delayed round leaves the fall alone.
+        for (at in listOf(s.now, s.now + day)) {
+            val after = Companions.round(s.st, stale, at, true, settle = settle)
+            assertEquals(listOf(Companions.FELL), after.stable.companions["1"]!!.life.map { it.kind })
+            assertFalse(after.stable.companions["1"]!!.life[0].undone)
+        }
+        // The next round reads after the fall: it judges it (still abandoned: nothing changes).
+        val next = book.readTick()
+        assertTrue(book.lifeReadAfter(next))
+        assertEquals(s.st.stable.companions, Companions.round(s.st, s.items.toList(), s.now, true, settle = true).stable.companions)
         // A clock set back a day after the fall, then a resume: a revival stamped no earlier than the fall (never an Undo,
         // never stuck), and the save still passes its own check.
         val resumed = s.items.map { if (it.id == 1L) it.copy(status = Status.ACTIVE, shelf = null) else it }
-        val back = Companions.round(s.st, resumed, readAt - day, true, readAt = readAt - day - min)
+        val back = Companions.round(s.st, resumed, s.now - day, true, settle = true)
         val life = back.stable.companions["1"]!!.life
         assertEquals(listOf(Companions.FELL, Companions.REVIVED), life.map { it.kind })
         assertFalse(life[0].undone)
         assertTrue(life[1].at >= life[0].at)
         assertNull(Companions.problem(back.stable))
+    }
+
+    @Test fun concurrentResume_beforeTheNextRound_isTheUndo_identicalTimestamp() {
+        // ChatGPT F03: the confirm wrote the fall, the owner resumed at once (same millisecond); the next round reads after
+        // both and undoes the fall (no memorial), exactly once.
+        val s = Sim(manga(1)).ready()
+        abandon(s, 1)
+        s.st = s.st.copy(stable = Companions.fall(s.st.stable, 1, s.now)!!)
+        resume(s, 1)
+        val a = Companions.round(s.st, s.items.toList(), s.now, true, settle = true)
+        assertEquals(listOf(true), a.stable.companions["1"]!!.life.map { it.undone })
+        assertEquals(a, Companions.round(a, s.items.toList(), s.now, true, settle = true))
+        assertTrue(Companions.memorial(a.stable, s.items).isEmpty())
     }
 
     @Test fun giftsStampNeverBeforeTheRollout_clockSetBack_backupStillPasses() {
@@ -396,5 +420,142 @@ class P50910Test {
             assertTrue("gold stays small: under 40 a day", gold / days < 40)
         }
         println(out)
+    }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (F01, F02, F04, F07)
+
+    private fun stamped(): Sim = Sim(manga(1), manga(2, Moment.CAR, MediaType.AUDIOBOOK)).ready()
+
+    @Test fun f01_onlineReplace_neverLowersOrResetsTheStamp() {
+        val s = stamped()
+        val mine = s.st.stable
+        assertTrue(mine.giftsFrom > 0)
+        // An older online copy of the same hero (from before the stamp): the phone's stamp stays.
+        val older = mine.copy(giftsFrom = 0L)
+        assertEquals(mine.giftsFrom, Companions.forReplace(mine, older).giftsFrom)
+        // An online copy with another (later) stamp on the same rollout: the phone's stays (never moved).
+        assertEquals(mine.giftsFrom, Companions.forReplace(mine, mine.copy(giftsFrom = mine.giftsFrom + day)).giftsFrom)
+        // A damaged online copy (fails the check): the phone's own record, stamp included; never a mix.
+        val bad = mine.copy(giftsFrom = -5)
+        val kept = Companions.forReplace(mine, bad)
+        assertEquals(mine.companions, kept.companions); assertEquals(mine.companionsFrom, kept.companionsFrom); assertEquals(mine.giftsFrom, kept.giftsFrom)
+        assertNull(Companions.problem(kept))
+        // The sync merge keeps it as well.
+        assertEquals(mine.giftsFrom, RewardRound.mergeRemote(s.st, s.st.copy(stable = older)).stable.giftsFrom)
+    }
+
+    @Test fun f01_freshPhoneRecovery_takesTheOnlineRolloutAndStamp_orNothing() {
+        val s = stamped()
+        val online = s.st.stable
+        val fresh = StableRewards(version = online.version)
+        val got = Companions.forReplace(fresh, online)
+        assertEquals(online.companions, got.companions); assertEquals(online.companionsFrom, got.companionsFrom); assertEquals(online.giftsFrom, got.giftsFrom)
+        // Damaged online data on a fresh phone: nothing of it (the next round rolls out again and stamps again).
+        val none = Companions.forReplace(fresh, online.copy(giftsFrom = -1))
+        assertTrue(none.companions.isEmpty()); assertEquals(0L, none.companionsFrom); assertEquals(0L, none.giftsFrom)
+        // A phone rolled out but not stamped yet takes the online stamp only when it was made on the same rollout.
+        val unstamped = online.copy(giftsFrom = 0L)
+        assertEquals(online.giftsFrom, Companions.forReplace(unstamped, online).giftsFrom)
+        assertEquals(0L, Companions.forReplace(unstamped, online.copy(companionsFrom = online.companionsFrom - day)).giftsFrom)
+    }
+
+    /** A fake of the app's ports: a title list, the hero's stable record and a save generation. */
+    private inner class Ports(val s: Sim) : LifeConfirm.Ports {
+        var gen = 0L
+        var beforeGate: () -> Unit = {}
+        var beforeFall: () -> Unit = {}
+        var beforeCheck: () -> Unit = {}
+        fun token() = MarkGuard.Token(0, gen)
+        override fun still(token: MarkGuard.Token) = token.hero == gen
+        override suspend fun <T> gate(skip: T, block: suspend () -> T): T { beforeGate(); return block() }
+        override suspend fun abandon(itemId: Long) = this@P50910Test.abandon(s, itemId)
+        override suspend fun <T> whileAbandoned(itemId: Long, block: suspend () -> T): T? {
+            beforeCheck()
+            return if (s.item(itemId).shelf == Shelf.ABANDONED) block() else null
+        }
+        override suspend fun fall(itemId: Long, token: MarkGuard.Token): RpgStore.IdentityResult {
+            beforeFall()
+            if (!still(token)) return RpgStore.IdentityResult.BLOCKED
+            val n = Companions.fall(s.st.stable, itemId, s.now) ?: return RpgStore.IdentityResult.REFUSED
+            s.st = s.st.copy(stable = n); return RpgStore.IdentityResult.SAVED
+        }
+    }
+
+    @Test fun f02_confirmPath_boundToTheDialogsSave() = kotlinx.coroutines.runBlocking {
+        // Happy path: the title moves, one fall; a second confirm makes none.
+        run {
+            val s = stamped(); val p = Ports(s)
+            assertEquals(LifeConfirm.Outcome.FELL, LifeConfirm.abandon(p, 1, p.token()))
+            assertEquals(Shelf.ABANDONED, s.item(1).shelf); assertTrue(Companions.fallen(s.c(1)))
+            assertEquals(LifeConfirm.Outcome.REFUSED, LifeConfirm.letGo(p, 1, p.token()))
+            assertEquals(1, s.c(1).life.size)
+        }
+        // A restore / online replacement after the dialog opened: nothing at all changes (title and companion).
+        run {
+            val s = stamped(); val p = Ports(s); val t = p.token(); p.gen++
+            assertEquals(LifeConfirm.Outcome.STALE, LifeConfirm.abandon(p, 1, t))
+            assertEquals(null, s.item(1).shelf); assertTrue(s.c(1).life.isEmpty())
+            assertEquals(LifeConfirm.Outcome.STALE, LifeConfirm.abandon(p, 1, null))
+        }
+        // One landing while the confirm waits for the edit gate: still nothing moves.
+        run {
+            val s = stamped(); val p = Ports(s); val t = p.token(); p.beforeGate = { p.gen++ }
+            assertEquals(LifeConfirm.Outcome.STALE, LifeConfirm.abandon(p, 1, t))
+            assertEquals(null, s.item(1).shelf); assertTrue(s.c(1).life.isEmpty())
+        }
+        // One landing between the title write and the fall: no fall; the companion just waits (can be let go later).
+        run {
+            val s = stamped(); val p = Ports(s); val t = p.token(); p.beforeFall = { p.gen++ }
+            assertEquals(LifeConfirm.Outcome.STALE, LifeConfirm.abandon(p, 1, t))
+            assertTrue(s.c(1).life.isEmpty())
+            assertEquals(Companions.Where.WAITING, Companions.where(s.c(1), s.item(1)))
+            p.beforeFall = {}
+            assertEquals(LifeConfirm.Outcome.FELL, LifeConfirm.letGo(p, 1, p.token()))
+        }
+        // The title resumed (sync or another tap) before the Abandoned check: no fall.
+        run {
+            val s = stamped(); val p = Ports(s); p.beforeCheck = { resume(s, 1) }
+            assertEquals(LifeConfirm.Outcome.NOT_ABANDONED, LifeConfirm.abandon(p, 1, p.token()))
+            assertTrue(s.c(1).life.isEmpty())
+        }
+    }
+
+    @Test fun f04_lifeStory_stateMachine_refusesImpossible_keepsClockBack() {
+        fun e(n: Int, k: String, at: Long, u: Boolean = false) = CompanionLife("cml:1:$n", k, at, undone = u)
+        val F = Companions.FELL; val R = Companions.REVIVED
+        assertTrue(Companions.lifeStoryOk(emptyList()))
+        assertTrue(Companions.lifeStoryOk(listOf(e(1, F, 5, true), e(2, F, 6), e(3, R, 7), e(4, F, 8, true), e(5, F, 9))))
+        assertTrue("clock set back: times out of order stay valid", Companions.lifeStoryOk(listOf(e(1, F, 9), e(2, R, 1))))
+        assertFalse("an undone fall while fallen", Companions.lifeStoryOk(listOf(e(1, F, 1), e(2, F, 2, true))))
+        assertFalse("a revival after only an undone fall", Companions.lifeStoryOk(listOf(e(1, F, 1, true), e(2, R, 2))))
+        assertFalse("a revival first", Companions.lifeStoryOk(listOf(e(1, R, 1))))
+        assertFalse("two standing falls", Companions.lifeStoryOk(listOf(e(1, F, 1), e(2, F, 2))))
+        assertFalse("an undone revival", Companions.lifeStoryOk(listOf(e(1, F, 1), e(2, R, 2, true))))
+        // problem() refuses such a save as a whole and changes nothing.
+        val s = stamped()
+        val bad = s.st.stable.copy(companions = s.st.stable.companions + ("1" to s.c(1).copy(life = listOf(e(1, F, 1), e(2, F, 2, true)))))
+        val copy = bad.copy()
+        assertNotNull(Companions.problem(bad))
+        assertEquals(copy, bad)
+        val r = runCatching { BackupFormat.decodeHero(json.encodeToJsonElement(RpgState.serializer(), s.st.copy(stable = bad))) }
+        assertTrue("a backup with it is refused", r.isFailure || Companions.problem(r.getOrThrow().stable) != null)
+    }
+
+    @Test fun f07_expeditionBackupRestore_noDuplicatePayout() {
+        val s = stamped()
+        var n = 0
+        while (s.exps().isEmpty() && n < 40) { s.log(1); s.later(min); s.process(); n++ }
+        assertTrue("some expedition gift happened", s.exps().isNotEmpty())
+        val saved = json.encodeToJsonElement(RpgState.serializer(), s.st)
+        val gold = s.st.gold; val claims = s.st.claimed; val ledger = s.st.ledger; val days = s.st.stable.surpriseDays; val trips = Expeditions.trips(s.st)
+        // Rounds after the backup, then the restore: exactly the saved hero, and rounds over the same history pay nothing.
+        repeat(2) { s.later(min); s.process() }
+        s.st = BackupFormat.decodeHero(saved)
+        assertEquals(claims, s.st.claimed); assertEquals(gold, s.st.gold); assertEquals(ledger, s.st.ledger); assertEquals(days, s.st.stable.surpriseDays)
+        val before = s.exps().size
+        repeat(3) { s.process() }
+        assertEquals("no expedition paid twice", before, s.exps().size)
+        assertEquals(gold, s.st.gold); assertEquals(claims, s.st.claimed); assertEquals(trips, Expeditions.trips(s.st))
+        assertTrue(Ledger.audit(s.st).let { it.ok && it.overPaid.isEmpty() })
     }
 }

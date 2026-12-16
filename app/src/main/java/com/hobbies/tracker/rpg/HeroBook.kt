@@ -65,6 +65,16 @@ class HeroBook(
     /** Taken by a reward round BEFORE it reads the history: every round gets its own, increasing number. */
     fun readTick(): Long = ticks.incrementAndGet()
 
+    // P5-09+10 ChatGPT F03: when the last companion fall was written, on the same counter (under the lock, inside [update]).
+    // A round whose [readTick] is older read the titles before that fall and leaves it to a later round.
+    private val lifeTick = java.util.concurrent.atomic.AtomicLong()
+
+    /** Called under the lock, inside [update], when a companion's life story is written by a confirm. */
+    fun noteLife() { lifeTick.set(ticks.incrementAndGet()) }
+
+    /** True when a round that read at [tick] may judge the companions' falls (no fall written since its read). */
+    fun lifeReadAfter(tick: Long): Boolean = lifeTick.get() < tick
+
     /**
      * Called (under the lock, inside [update]) by a round for the surprises it pays, with ITS OWN [readTick]: what counts
      * is whose history read came first, not who paid first (internal review A-F1: a round that read the log before an
