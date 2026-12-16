@@ -320,17 +320,23 @@ object YearReview {
     data class Rewards(val count: Int, val gold: Int, val stickers: Int, val partial: Boolean)
 
     /**
-     * Read from the hero's reward ledger (P4-07), with the ledger's own rule for what a payment is ([Ledger.isPayment]: no
-     * correction, no `fix:` repair). A correction takes back one earlier payment of its id (the latest still standing), so a
+     * Read from the hero's reward ledger (P4-07), with the ledger's own rule for what a payment is ([isPayment], the same as
+     * the private `Ledger.isPayment`: a reward class, no correction link, no `fix:` repair; `YearReviewTest` keeps them equal). A correction takes back one earlier payment of its id (the latest still standing), so a
      * reward earned again after an undo still counts once. Payments dated in [year] by [dayOf], not later than [now].
      * The checkpoint (made at the P4-07 start) and folds (over 4000 entries) keep older entries only as totals, so a year that
      * reaches back into them is marked [Rewards.partial] (an honest "at least").
      */
+    /** Ledger classes whose entries are reward payments (the ledger's own private set, read only here; drift guarded by a test). */
+    internal val REWARD_CLASSES = com.hobbies.tracker.rpg.Ledger.run {
+        setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
+    }
+    internal fun isPayment(e: com.hobbies.tracker.rpg.LedgerEntry) = e.cls in REWARD_CLASSES && e.link == null && !e.ref.startsWith("fix:")
+
     fun rewards(year: Int, ledger: com.hobbies.tracker.rpg.RewardLedger, now: Long, dayOf: (Long) -> LocalDate): Rewards {
         val L = com.hobbies.tracker.rpg.Ledger
         val standing = LinkedHashMap<String, ArrayList<com.hobbies.tracker.rpg.LedgerEntry>>()
         for (e in ledger.entries) {
-            if (L.isPayment(e)) standing.getOrPut(e.ref) { ArrayList() } += e
+            if (isPayment(e)) standing.getOrPut(e.ref) { ArrayList() } += e
             else if (e.cls == L.CORRECTION && e.link != null) standing[e.link]?.let { if (it.isNotEmpty()) it.removeAt(it.size - 1) }
         }
         val paid = standing.values.flatten().filter { it.at <= now && dayOf(it.at).year == year }

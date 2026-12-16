@@ -259,8 +259,7 @@ object Ledger {
         return st.copy(claimed = st.claimed + found, ledger = st.ledger.copy(issues = (st.ledger.issues + notes).takeLast(ISSUES_KEEP)))
     }
 
-    /** A reward payment (not a correction, not a repair `fix:` entry). Also read by the year in review (P6-10). */
-    fun isPayment(e: LedgerEntry) = e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")
+    private fun isPayment(e: LedgerEntry) = e.cls in REWARD && e.link == null && !e.ref.startsWith("fix:")
 
     /** P5-02b: a folded reward id as kept in the checkpoint (first 16 hex of its SHA-256; never the id itself). */
     fun idHash(ref: String): String = sha256(ref).take(16)

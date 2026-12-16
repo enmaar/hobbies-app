@@ -298,4 +298,19 @@ class YearReviewTest {
         val allFolded = com.hobbies.tracker.rpg.RewardLedger(cp = com.hobbies.tracker.rpg.LedgerCheckpoint(at = at(2024, 1, 1), folded = 1000, foldedFirst = 1, foldedLast = 1000), entries = emptyList())
         assertTrue(YearReview.rewards(2026, allFolded, now, calendar).partial)
     }
+
+    @Test
+    fun thePaymentRuleIsTheLedgersOwn() {
+        // The ledger keeps its rule private (its file is a save-format file); this guards the copy against drift, also when
+        // a new ledger class is added: every class constant, with and without a correction link and a `fix:` ref.
+        val L = com.hobbies.tracker.rpg.Ledger
+        val m = L::class.java.getDeclaredMethod("isPayment", com.hobbies.tracker.rpg.LedgerEntry::class.java).apply { isAccessible = true }
+        val classes = L::class.java.declaredFields.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java }
+            .map { it.isAccessible = true; it.get(null) as String }
+        assertTrue(classes.size >= 15)
+        for (c in classes) for (link in listOf(null, "x")) for (ref in listOf("drop:a", "fix:drop:a")) {
+            val e = com.hobbies.tracker.rpg.LedgerEntry(seq = 1, ref = ref, cls = c, at = 0L, d = com.hobbies.tracker.rpg.Bal(), link = link)
+            assertEquals("$c $link $ref", m.invoke(L, e) as Boolean, YearReview.isPayment(e))
+        }
+    }
 }
