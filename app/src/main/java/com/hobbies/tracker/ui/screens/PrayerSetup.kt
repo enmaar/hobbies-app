@@ -402,9 +402,9 @@ internal suspend fun afterPrivateBoxChange(ctx: android.content.Context) {
     // A failure here is ignored (the next app start or day change repeats it), but a cancellation is passed on
     // (DEFERRED P4-16 round 2 A N2).
     try { Habits.refresh(ctx); com.hobbies.tracker.fitness.FitnessApp.onDayChange(ctx) }
-    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
     // P4-15b (D166): a restored or deleted box moves the prayer reminder alarm with it.
     try { com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(ctx) }
-    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
 }
 
