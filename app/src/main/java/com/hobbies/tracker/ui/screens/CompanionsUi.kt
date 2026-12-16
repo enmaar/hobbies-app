@@ -95,7 +95,9 @@ object CompanionScene {
             val action = Companions.action(night, base)
             val tt = if (frozen) 0f else t + slot * 1.3f
             val pose = CompanionRig.pose(plan, action, tt)
-            CompanionPainter.draw(c, CompanionRig.look(comp.seed), plan, CompanionRig.form(comp.form, comp.forms), pose, x, st.feetY, u, st.lightLeft)
+            // P5-08b (D383): the paid painted pieces of this title's form when they are imported and loaded, else the free creature.
+            val paid = com.hobbies.tracker.rpg.CompanionArt.paidFor(comp.item, comp.form, comp.forms)
+            CompanionPainter.draw(c, CompanionRig.look(comp.seed), plan, CompanionRig.form(comp.form, comp.forms), pose, x, st.feetY, u, st.lightLeft, painted = paid)
             if (drawn.isNotEmpty()) drawn.append('|')
             drawn.append(comp.id).append(":f").append(comp.form)
             if (slot == 0) {
@@ -325,8 +327,11 @@ internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signat
         val clip = if (playing && !clipAt.isNaN()) CompanionRig.clip(time - clipAt).takeIf { !it.done } else null
         val unit = size.height * 0.62f
         drawIntoCanvas { cv ->
+            val from = clipFrom.coerceIn(0, c.forms - 1)
             CompanionPainter.draw(cv.nativeCanvas, look, plan, CompanionRig.form(c.form, c.forms), pose, size.width / 2f, size.height * 0.92f, unit, true,
-                clip, if (clip != null) CompanionRig.form(clipFrom.coerceIn(0, c.forms - 1), c.forms) else null)
+                clip, if (clip != null) CompanionRig.form(from, c.forms) else null,
+                painted = com.hobbies.tracker.rpg.CompanionArt.paidFor(c.item, c.form, c.forms),
+                fromPainted = if (clip != null) com.hobbies.tracker.rpg.CompanionArt.paidFor(c.item, from, c.forms) else null)
         }
     }
 }

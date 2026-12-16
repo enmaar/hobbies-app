@@ -120,11 +120,10 @@ class PaidPackTest {
         fun real(set: String, edit: (MutableList<JsonObject>) -> Unit = {}) = withManifest({ m, pics -> m["route"] = JsonPrimitive(PaidPack.ROUTE); m["set"] = JsonPrimitive(set); edit(pics) })
         // The fixture mixes bosses and a companion: as a real pack that is refused (one set per pack).
         refused("two sets in one real pack", real("boss"), allowSynthetic = false)
-        // Only the bosses: accepted as a real boss pack.
-        val bosses = real("boss") { pics -> pics.removeAll { it["slot"]!!.jsonPrimitive.content.startsWith("companion-") } }
+        // Only the bosses, whole and well formed, but not the owner-approved set (D382 pins the exact slots and paid files).
+        val bosses = real("boss") { pics -> pics.removeAll { !it["slot"]!!.jsonPrimitive.content.startsWith("boss-") } }
         val files = entries(bosses).filterKeys { it == "manifest.json" || it.startsWith("boss-") }
-        val ok = PaidPack.read(zip(files), allowSynthetic = false)
-        assertEquals(4, ok.manifest.pictures.size)
+        assertEquals("This picture pack doesn't hold the approved pictures.", runCatching { PaidPack.read(zip(files), allowSynthetic = false) }.exceptionOrNull()?.message)
         refused("an unknown set", real("pets") { pics -> pics.removeAll { it["slot"]!!.jsonPrimitive.content.startsWith("companion-") } }.let { zip(entries(it).filterKeys { k -> k == "manifest.json" || k.startsWith("boss-") }) }, allowSynthetic = false)
         // A real companion pack needs the look and all four piece sheets of each companion.
         val comp = real("companion") { pics -> pics.removeAll { !it["slot"]!!.jsonPrimitive.content.startsWith("companion-") }; pics.removeAll { it["slot"]!!.jsonPrimitive.content == "companion-c1-form4" } }

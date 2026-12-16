@@ -1,0 +1,100 @@
+package com.hobbies.tracker.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.generation.HeroCreator
+import com.hobbies.tracker.generation.PaidImport
+import com.hobbies.tracker.rpg.CompanionArt
+import com.hobbies.tracker.rpg.CompanionRec
+import com.hobbies.tracker.rpg.Companions
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.system.CrashLog
+import com.hobbies.tracker.ui.AppState
+import com.hobbies.tracker.ui.components.SecondaryButton
+import com.hobbies.tracker.ui.theme.C
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * P5-05b / P5-07b / P5-08b (D382–D384): Hero › Overview › "Painted pictures". The owner opens a paid picture pack file
+ * (wardrobe looks, boss stages, companion pieces); nothing is downloaded or paid on the phone. Same gate as the hero
+ * creator (C06: Hobbies Test now, the real app at release) and hidden in the car, at bedtime and in quiet hours.
+ */
+@Composable
+internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, readOnly: Boolean) {
+    if (!HeroCreator.enabled) return
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val counts by produceState(emptyMap<String, Int>(), tick) { value = withContext(Dispatchers.IO) { PaidImport.counts(ctx) } }
+    val importer = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            val why = withContext(NonCancellable + Dispatchers.IO) {
+                PaidImport.import(ctx, ctx.rpgStore.identityToken()) { ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file couldn't be opened.") }
+            }
+            busy = false
+            tick++
+            state.toast(why ?: "Pictures imported. Your hero's looks, bosses and companions use them as they are reached.")
+        }
+    }
+    Section("🎨 Painted pictures") {
+        val w = counts["wardrobe"] ?: 0; val b = counts["boss"] ?: 0; val c = counts["companion"] ?: 0
+        Text(
+            if (w + b + c == 0) "Import the picture packs you approved: hero looks, boss stages and companions. Nothing is paid here."
+            else "Kept on this phone: $w hero looks, $b boss pictures, $c companion pictures. Each shows once it's reached.",
+            color = C.Muted, fontSize = 13.sp,
+        )
+        if (HeroCreator.calm(prefs) || readOnly) return@Section
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            SecondaryButton(if (busy) "Importing…" else "Import a picture pack", { if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream")) })
+        }
+    }
+}
+
+/**
+ * The Hero screen's quiet pass (P5-08b / P5-05b): brings imported pictures into the library, attaches due looks and loads
+ * the painted pieces of the companions on screen (off the main thread). Never in the car or at bedtime.
+ */
+@Composable
+internal fun PaidPicturesPass(st: RpgState, shown: List<CompanionRec>, calm: Boolean, readOnly: Boolean) {
+    val ctx = LocalContext.current
+    LaunchedEffect(st.wardrobe.peak, st.wardrobe.v, st.identity.shown, shown.map { it.id to it.form }, calm) {
+        if (!HeroCreator.enabled || calm || readOnly) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching { PaidImport.refresh(ctx, ctx.rpgStore.identityToken()) }.onFailure { CrashLog.error(ctx, "paid refresh", it) }
+            for (comp in shown) {
+                val plan = Companions.plan(comp)
+                // The shown form and the one before it (the evolution clip cross-fades from it).
+                for (form in listOf(comp.form, comp.form - 1).filter { it >= 0 }.distinct()) {
+                    val f = CompanionArt.painted(form, comp.forms)
+                    val key = CompanionArt.paidKey(comp.item, f)
+                    if (CompanionArt.paid.containsKey(key)) continue
+                    runCatching {
+                        PaidImport.companionSheet(ctx, comp.item, plan.name, f)?.let { (file, boxes) -> CompanionArt.loadPaid(key, plan, file, boxes) }
+                    }.onFailure { CrashLog.error(ctx, "paid pieces", it) }
+                }
+            }
+        }
+    }
+}

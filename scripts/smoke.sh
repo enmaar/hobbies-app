@@ -2841,6 +2841,43 @@ check p5paid
 echo "P5-PAID device checks failed: $p5paid_fail"
 crashes=$((crashes + p5paid_fail))
 fi
+if smoke_want "P5-PAIDIMP"; then
+step "P5-PAIDIMP import (D382-D384): a paid picture pack imported, wardrobe look attached with the hero's look key, boss and companion pictures in the library, Hobbies Test only"
+# The built-in made-up pack (synthetic shapes, Hobbies Test only) goes through the real import: pictures kept outside the
+# save first, then library rows (bosses, companion sheets) and the due base look (the P5-05a attach rules) with the hero's
+# random look key (F05, never online). A changed byte is refused with nothing kept. Again, and after the key left the save
+# (a format-24 restore), nothing changes: same look id, same key. The test companion gets painted pieces.
+p5pi_fail=0
+p5pi() { if [ "$2" = "$3" ]; then echo "P5-PAIDIMP ok: $1"; else echo "P5-PAIDIMP FAILED: $1 (got '$2', expected '$3')"; p5pi_fail=$((p5pi_fail + 1)); fi; }
+if [ "$(hook --es test_p502a get | grep '^SHOWN=' | cut -d= -f2)" = "nohero" ]; then hook --es test_create_hero MONK | head -2; fi
+r=$(hook --es test_p504a "reset,start,edit,make,choose,approve"); echo "$r" | grep -E "^(APPROVE|SHOWN)="
+r=$(hook --es test_p505a "reset,round"); echo "$r" | grep -E "^(ACTIVE|PEAK)="
+r=$(hook --es test_p508a "reset,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|MINE)="
+r=$(hook --es test_p5paidi "reset,map,tampered"); echo "$r" | grep -E "^(MAP|ERROR|STASH)="
+p5pi "a changed picture byte is refused, nothing kept" "$(val "$r" ERROR | grep -c "doesn't match")/$(val "$r" STASH)" "1/0"
+r=$(hook --es test_p5paidi "import"); echo "$r" | grep -E "^(ERROR|STASH|BOSS_ROWS|CMP_ROWS|BOSS_FILES|LOOK|LOOK_PAID|KEY|KEY_FILE|KEY_SAME|KEY_ONLINE|KEPT_OK)="
+p5pi "the made-up pack is imported (10 pictures kept)" "$(val "$r" ERROR)/$(val "$r" STASH)/$(val "$r" KEPT_OK)" "none/10/true"
+p5pi "both boss stages are readable from the library" "$(val "$r" BOSS_FILES)" "2"
+p5pi "four companion piece sheets are in the library" "$([ "$(val "$r" CMP_ROWS)" -ge 4 ] 2>/dev/null && echo yes || echo "$(val "$r" CMP_ROWS)")" "yes"
+p5pi "the due base look is attached with the pack's picture" "$(val "$r" LOOK)/$(val "$r" LOOK_PAID)" "ready/true"
+p5pi "the hero has a look key, kept outside the save too, never online (F05)" "$(val "$r" KEY)/$(val "$r" KEY_SAME)/$(val "$r" KEY_ONLINE)" "true/true/false"
+id1=$(val "$r" LOOK_ID); n1=$(val "$r" LOOKS)
+r=$(hook --es test_p5paidi "refresh")
+p5pi "a second pass adds nothing (same look id, same looks)" "$(val "$r" LOOK_ID)/$(val "$r" LOOKS)/$(val "$r" STASH)" "$id1/$n1/10"
+r=$(hook --es test_p5paidi "dropkey,refresh")
+p5pi "a save without its key gets the same key back from this phone (format-24 restore)" "$(val "$r" KEY)/$(val "$r" KEY_SAME)/$(val "$r" LOOK_ID)" "true/true/$id1"
+r=$(hook --es test_p5paidi "load")
+p5pi "the test companion gets its painted pieces (seven on the rig)" "$(val "$r" CMP_PAINTED)/$(val "$r" CMP_PIECES)" "true/7"
+d0=$(val "$r" PIECES_DRAWN)
+timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
+r=$(hook --es test_p5paidi get)
+p5pi "the Hero scene draws companions" "$([ "$(val "$r" PIECES_DRAWN)" -gt "${d0:-0}" ] 2>/dev/null && echo yes || echo "before=$d0 after=$(val "$r" PIECES_DRAWN)")" "yes"
+adb exec-out screencap -p > smoke/p5paidimp-hero.png; show_png p5paidimp-hero
+hook --es test_p5paidi reset > /dev/null; hook --es test_p508a reset > /dev/null
+check p5pi
+echo "P5-PAIDIMP device checks failed: $p5pi_fail"
+crashes=$((crashes + p5pi_fail))
+fi
 if smoke_want "P4-10"; then
 step "P4-10 Art lab: the AI art test pictures (D148-D151), Hobbies Test only"
 # The page opens from its Hobbies Test-only route, decodes the bundled pictures of both runs, the boss stage follows the

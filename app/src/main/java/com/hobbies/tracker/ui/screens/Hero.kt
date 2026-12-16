@@ -173,6 +173,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val companionsWithHero = remember(st.stable.companions, st.stable.companionsFrom, s.items) {
         if (com.hobbies.tracker.rpg.Companions.active(st.stable)) com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).map { it.first } else emptyList()
     }
+    // P5-05b / P5-07b / P5-08b (D382–D384): imported paid pictures into the library, due looks attached, pieces loaded.
+    PaidPicturesPass(st, companionsWithHero, calmNow, heroReadOnly)
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = companionsWithHero
         CompanionScene.driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
@@ -236,7 +238,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }

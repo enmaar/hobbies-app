@@ -84,6 +84,7 @@ import java.io.File
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
+ *   D382–D384 paid picture import: test_p5paidi reset | map | import | tampered | refresh | load | dropkey | fault:key | get (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
@@ -140,6 +141,7 @@ object TestHooks {
         val p508p = intent.getStringExtra("test_p508p")
         // D375: the paid picture preview page, read only (see P5PaidHooks).
         val p5paid = intent.getStringExtra("test_p5paid")
+        val p5paidi = intent.getStringExtra("test_p5paidi")
         // P6-02/P6-03 proof: the Cinematic proof page (see P602pHooks).
         val p602p = intent.getStringExtra("test_p602p")
         // P4-10 (D148-D151): the Art lab page and its bundled test pictures (see P410Hooks).
@@ -189,7 +191,7 @@ object TestHooks {
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p5paid == null && p602p == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p5paidi == null && p5paid == null && p602p == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -276,6 +278,7 @@ object TestHooks {
                 if (p508p != null) P508pHooks.step(p508p, out)
                 if (p602p != null) P602pHooks.step(app, p602p, out)
                 if (p5paid != null) P5PaidHooks.step(app, p5paid, out)
+                if (p5paidi != null) P5PaidImportHooks.step(app, p5paidi, out)
                 if (artlab != null) P410Hooks.step(app, artlab, out)
                 if (p411 != null) P411Hooks.step(app, p411, out)
                 if (p412 != null) P412Hooks.step(app, p412, out)

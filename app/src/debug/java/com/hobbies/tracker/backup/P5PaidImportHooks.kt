@@ -1,0 +1,108 @@
+package com.hobbies.tracker.backup
+
+import android.content.Context
+import com.hobbies.tracker.generation.HeroPack
+import com.hobbies.tracker.generation.PaidImport
+import com.hobbies.tracker.generation.PaidPack
+import com.hobbies.tracker.pictures.DownloadState
+import com.hobbies.tracker.pictures.Libraries
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpg.CompanionArt
+import com.hobbies.tracker.rpg.CompanionPainter
+import com.hobbies.tracker.rpg.Companions
+import com.hobbies.tracker.rpg.Identity
+import com.hobbies.tracker.rpg.Ledger
+import com.hobbies.tracker.rpg.Wardrobe
+import com.hobbies.tracker.rpg.WardrobeKeys
+import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.ui.screens.PaidPreview
+import java.io.File
+
+/**
+ * D382–D384 paid picture import (Hobbies Test only). Comma-separated commands, then KEY=value lines.
+ *   reset      : forgets the kept picture list and the loaded pieces (library rows stay; the same import gives the same rows).
+ *   map        : the made-up pack's companion c1 stands for the "P508 Manga" test title (with its companion's own rig).
+ *   import     : imports the built-in made-up sample pack (as the Hero page's button does with a file).
+ *   tampered   : imports the sample with one picture byte changed: refused, nothing kept.
+ *   refresh    : the Hero page's quiet pass (library rows, due looks).
+ *   load       : loads the test companion's painted pieces (as the Hero page does).
+ *   dropkey    : takes the look key out of the save (as a restore of a format-24 save would).
+ *   fault:key  : the next key-file write fails (as a full disk would).
+ * get lines: ERROR, STASH, BOSS_ROWS / CMP_ROWS (READY paid rows), BOSS_FILES (both stages of the sample's Pixel Behemoth
+ * readable), LOOK (state of this hero version's base look), LOOK_PAID (its picture is the pack's), LOOKS, WAITING, KEY (the save
+ * has a look key), KEY_FILE (keys kept outside the save for this hero), KEY_SAME (the save's key is the first kept one),
+ * KEY_ONLINE (the online copy carries a key), CMP_PAINTED (paid pieces loaded for the test companion), CMP_PIECES, PIECES_DRAWN.
+ */
+object P5PaidImportHooks {
+    private var lastError: String = "none"
+    private var last: PaidImport.Done? = null
+
+    suspend fun step(c: Context, arg: String, out: StringBuilder) {
+        fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+        val app = c.applicationContext
+        val store = app.rpgStore
+        suspend fun testItem(): Long? = app.repo.allItemsOnce().firstOrNull { it.title.startsWith("P508 Manga") }?.id
+        for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when {
+            cmd == "reset" -> { PaidImport.stashFile(app.filesDir).delete(); CompanionArt.clearPaid(); PaidImport.syntheticCompanionsForTest = null; lastError = "none"; last = null }
+            cmd == "map" -> {
+                val id = testItem()
+                val comp = id?.let { store.state.value.stable.companions[it.toString()] }
+                PaidImport.syntheticCompanionsForTest = if (id != null && comp != null) mapOf("c1" to PaidPack.PackCompanion(id, Companions.plan(comp).name)) else null
+                line("MAP", PaidImport.syntheticCompanionsForTest?.get("c1")?.plan ?: "none")
+            }
+            cmd == "import" -> lastError = PaidImport.import(app, store.identityToken()) { app.assets.open(PaidPreview.SAMPLE_ASSET) } ?: "none"
+            cmd == "tampered" -> lastError = PaidImport.import(app, store.identityToken()) {
+                val b = app.assets.open(PaidPreview.SAMPLE_ASSET).use { it.readBytes() }
+                // One byte inside the first picture (past the manifest) changes.
+                java.io.ByteArrayInputStream(changed(b))
+            } ?: "none"
+            cmd == "refresh" -> last = PaidImport.refresh(app, store.identityToken())
+            cmd == "load" -> {
+                val id = testItem(); val comp = id?.let { store.state.value.stable.companions[it.toString()] }
+                if (comp != null) {
+                    val f = CompanionArt.painted(comp.form, comp.forms)
+                    PaidImport.companionSheet(app, comp.item, Companions.plan(comp).name, f)?.let { (file, boxes) -> CompanionArt.loadPaid(CompanionArt.paidKey(comp.item, f), Companions.plan(comp), file, boxes) }
+                }
+            }
+            cmd == "dropkey" -> store.updateForTest { st -> st.copy(wardrobe = st.wardrobe.copy(key = "")) }
+            cmd == "fault:key" -> WardrobeKeys.failNextForTest = true
+        }
+        val st = store.state.value
+        val stash = PaidImport.readStash(app.filesDir)
+        val rows = runCatching { Libraries.get(app).rows() }.getOrDefault(emptyList()).filter { it.state == DownloadState.READY }
+        line("ERROR", lastError)
+        line("STASH", stash.pictures.size)
+        line("BOSS_ROWS", rows.count { it.assetId.startsWith("boss.paid.") })
+        line("CMP_ROWS", rows.count { it.assetId.startsWith("cmp.paid.") })
+        line("BOSS_FILES", (1..2).count { PaidImport.bossFile(app, "Pixel Behemoth", it) != null })
+        val ver = Identity.shown(st.identity)
+        val base = ver?.let { v -> st.wardrobe.looks.firstOrNull { it.identityV == v.v && it.trigger == Wardrobe.BASE } }
+        line("LOOK", base?.state ?: "none")
+        line("LOOK_PAID", base?.sha256 != null && base.sha256 == stash.kept("wardrobe-base")?.sha256)
+        line("LOOK_ID", base?.id ?: "none")
+        line("LOOKS", ver?.let { v -> st.wardrobe.looks.count { it.identityV == v.v && it.state == Wardrobe.READY } } ?: 0)
+        line("WAITING", last?.waiting ?: -1)
+        line("KEY", Wardrobe.KEY.matches(st.wardrobe.key))
+        val kept = if (st.identity.id.isNotBlank()) WardrobeKeys.keys(app.filesDir, st.identity.id) else emptyList()
+        line("KEY_FILE", kept.size)
+        line("KEY_SAME", kept.isNotEmpty() && kept.first() == st.wardrobe.key)
+        line("KEY_ONLINE", Ledger.forCloud(st).wardrobe.key.isNotEmpty())
+        val id = testItem(); val comp = id?.let { st.stable.companions[it.toString()] }
+        val pieces = comp?.let { CompanionArt.paidFor(it.item, it.form, it.forms) }
+        line("CMP_PAINTED", pieces != null)
+        line("CMP_PIECES", pieces?.size ?: 0)
+        line("PIECES_DRAWN", CompanionPainter.piecesDrawn)
+        line("HERO_PACK_FILES", File(app.filesDir, "hero-packs").listFiles()?.size ?: 0)
+        line("KEPT_OK", stash.pictures.all { HeroPack.file(app.filesDir, it.sha256).isFile })
+    }
+
+    private fun changed(zip: ByteArray): ByteArray {
+        val files = LinkedHashMap<String, ByteArray>()
+        java.util.zip.ZipInputStream(zip.inputStream()).use { z -> while (true) { val e = z.nextEntry ?: break; files[e.name] = z.readBytes() } }
+        val name = files.keys.first { it.endsWith(".png") }
+        files[name] = files.getValue(name).copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z -> files.forEach { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(b); z.closeEntry() } }
+        return out.toByteArray()
+    }
+}

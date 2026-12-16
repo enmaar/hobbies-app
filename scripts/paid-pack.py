@@ -33,6 +33,8 @@ SETS = ["wardrobe", "boss", "companion"]
 BOSSES = ["chorus-gryphon", "brushstroke-kitsune", "page-revenant", "save-point-warden", "pixel-behemoth", "season-basilisk"]
 COMPANIONS = ["c1", "c2", "c3", "c4", "c5", "c6"]
 WARDROBE = ["base", "w4", "a2"]
+# D383: the rig template each companion was painted for (the lab prompts: c3 owl and c6 raven are birds).
+COMPANION_PLAN = {"c1": "QUAD", "c2": "QUAD", "c3": "BIRD", "c4": "QUAD", "c5": "QUAD", "c6": "BIRD"}
 
 
 def approved():
@@ -242,8 +244,30 @@ def find_raw(dirs, key):
     return hits
 
 
-def build(raw_dirs, provs, sets, out_dir):
+def hero_of(hero_pack):
+    """D382: the wardrobe looks were painted from the owner's hero; the pack names that hero by the SHA-256 of its hero
+    pack's description (the phone compares it with the shown hero version's description). Never the text itself."""
+    with zipfile.ZipFile(hero_pack) as z:
+        m = json.loads(z.read("manifest.json"))
+    if m.get("kind") != "hobbies-hero-pack" or not str(m.get("description", "")).strip():
+        raise ValueError("--hero-pack is not a hero pack with a description")
+    return sha(m["description"].strip().encode("utf-8"))
+
+
+def companion_map(path):
+    """D383: the PRIVATE slot -> title map ({"c1": 12, ...}: the app's item ids); kept out of this repository."""
+    raw = json.load(open(path))
+    if set(raw) != set(COMPANIONS) or any(not isinstance(v, int) or v <= 0 for v in raw.values()) or len(set(raw.values())) != len(raw):
+        raise ValueError("--companion-map must name a different positive item id for each of " + ", ".join(COMPANIONS))
+    return {c: {"item": raw[c], "plan": COMPANION_PLAN[c]} for c in COMPANIONS}
+
+
+def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None):
     made = load_provenance(provs)
+    if "wardrobe" in sets and not (hero and HEX.fullmatch(hero)):
+        raise ValueError("the wardrobe pack needs --hero-pack (the hero the looks were painted from)")
+    if "companion" in sets and not companions:
+        raise ValueError("the companion pack needs --companion-map (which title each companion is for)")
     os.makedirs(out_dir, exist_ok=True)
     written = {}
     for s in sets:
@@ -284,6 +308,10 @@ def build(raw_dirs, provs, sets, out_dir):
             files[name] = cut
             print(f"  {slot}: {prof}, figure {kept:.0%}" + (f", {len(pic['pieces'])} pieces" if "pieces" in pic else ""))
         manifest = {"format": FORMAT, "kind": KIND, "route": ROUTE, "set": s, "tool": TOOL_VERSION, "pictures": pictures}
+        if s == "wardrobe":
+            manifest["hero"] = hero
+        if s == "companion":
+            manifest["companions"] = companions
         path = os.path.join(out_dir, f"paid-{s}.zip")
         write_zip(path, manifest, files)
         written[s] = (path, manifest)
@@ -343,7 +371,23 @@ def self_test():
         provs["p5-07b"]["outputs"].append({"key": f"b-{b}-st2", "journalSha256": h, "fileSha256": h})
     pl = list(provs.values())
     out = os.path.join(d, "out")
-    w = build([raw], pl, SETS, out)
+    HERO = "5" * 64
+    CMAP = {c: {"item": 10 + i, "plan": COMPANION_PLAN[c]} for i, c in enumerate(COMPANIONS)}
+    refuses_pre = []
+    try:
+        build([raw], pl, ["wardrobe"], out)
+        refuses_pre.append("wardrobe without hero")
+    except ValueError:
+        pass
+    try:
+        build([raw], pl, ["companion"], out, HERO)
+        refuses_pre.append("companion without map")
+    except ValueError:
+        pass
+    assert not refuses_pre, refuses_pre
+    w = build([raw], pl, SETS, out, HERO, CMAP)
+    assert json.loads(zipfile.ZipFile(w["wardrobe"][0]).read("manifest.json"))["hero"] == HERO
+    assert json.loads(zipfile.ZipFile(w["companion"][0]).read("manifest.json"))["companions"]["c6"] == {"item": 15, "plan": "BIRD"}
     counts = {s: len(m["pictures"]) for s, (p, m) in w.items()}
     assert counts == {"wardrobe": 3, "boss": 12, "companion": 30}, counts
     with zipfile.ZipFile(w["boss"][0]) as z:
@@ -371,7 +415,7 @@ def self_test():
         assert sheets[0]["pieces"][0][1] < sheets[0]["pieces"][3][1], "top row first"
         assert {p["source"]["profile"] for p in m["pictures"] if p["slot"].startswith("companion-c3")} == {"green"}
     # Repeatable: the same inputs give byte-identical packs.
-    w2 = build([raw], pl, ["boss"], os.path.join(d, "again"))
+    w2 = build([raw], pl, ["boss"], os.path.join(d, "again"), HERO, CMAP)
     assert open(w2["boss"][0], "rb").read() == open(w["boss"][0], "rb").read(), "not deterministic"
 
     def refuses(why, fn):
@@ -385,14 +429,14 @@ def self_test():
     key = "b-page-revenant-st1"
     good = open(os.path.join(raw, f"{key}.png"), "rb").read()
     figure((200, 200, 200), (64, 96), "edited").save(os.path.join(raw, f"{key}.png"), "PNG")
-    refuses("edited raw file", lambda: build([raw], pl, ["boss"], out))
+    refuses("edited raw file", lambda: build([raw], pl, ["boss"], out, HERO, CMAP))
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
-    refuses("no provenance for the D332 stage 2", lambda: build([raw], [p for p in pl if p["variant"] != "p5-07b-r2"], ["boss"], out))
+    refuses("no provenance for the D332 stage 2", lambda: build([raw], [p for p in pl if p["variant"] != "p5-07b-r2"], ["boss"], out, HERO, CMAP))
     # 2. A journal hash that differs from the file hash; a key recorded twice with different bytes.
     bad = json.loads(json.dumps(provs["p5-05b-r1"])); bad["outputs"][0]["journalSha256"] = "3" * 64
-    refuses("journal differs", lambda: build([raw], [bad], ["wardrobe"], out))
+    refuses("journal differs", lambda: build([raw], [bad], ["wardrobe"], out, HERO, CMAP))
     twice = json.loads(json.dumps(provs["p5-05b-r1"])); twice["outputs"][0]["fileSha256"] = twice["outputs"][0]["journalSha256"] = "4" * 64
-    refuses("key twice", lambda: build([raw], [provs["p5-05b-r1"], twice], ["wardrobe"], out))
+    refuses("key twice", lambda: build([raw], [provs["p5-05b-r1"], twice], ["wardrobe"], out, HERO, CMAP))
     # 3. The wrong key colour for the set table (a grey-keyed picture where green is expected).
     key = "c3-form2"
     good = open(os.path.join(raw, f"{key}.png"), "rb").read()
@@ -402,7 +446,7 @@ def self_test():
         for o in p["outputs"]:
             if o["key"] == key:
                 o["fileSha256"] = o["journalSha256"] = sha(open(os.path.join(raw, f"{key}.png"), "rb").read())
-    e = refuses("wrong key colour", lambda: build([raw], swapped, ["companion"], out))
+    e = refuses("wrong key colour", lambda: build([raw], swapped, ["companion"], out, HERO, CMAP))
     assert "set table" in e, e
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
     # 4. A cut-off file, a figure touching the edge, a gradient background, a figure in the key colour.
@@ -415,7 +459,7 @@ def self_test():
         for o in pp["outputs"]:
             if o["key"] == key:
                 o["fileSha256"] = o["journalSha256"] = sha(b)
-        e = refuses(why, lambda: build([raw], [pp], ["wardrobe"], out))
+        e = refuses(why, lambda: build([raw], [pp], ["wardrobe"], out, HERO, CMAP))
         if expect:
             assert expect in e, (why, e)
 
@@ -434,8 +478,8 @@ def self_test():
     open(os.path.join(raw, f"{key}.png"), "wb").write(good)
     # 5. Provenance records of the wrong kind.
     nohash = json.loads(json.dumps(provs["p5-05b-r1"])); del nohash["outputs"][0]["fileSha256"]; del nohash["outputs"][0]["journalSha256"]
-    assert "proper SHA-256" in refuses("no hashes", lambda: build([raw], [nohash], ["wardrobe"], out))
-    refuses("other provenance kind", lambda: build([raw], [dict(provs["p5-05b-r1"], kind="p5-04b-provenance")], ["wardrobe"], out))
+    assert "proper SHA-256" in refuses("no hashes", lambda: build([raw], [nohash], ["wardrobe"], out, HERO, CMAP))
+    refuses("other provenance kind", lambda: build([raw], [dict(provs["p5-05b-r1"], kind="p5-04b-provenance")], ["wardrobe"], out, HERO, CMAP))
     # 6. Only approved slots exist: 3 wardrobe, 12 bosses (6 x 2 stages), 6 companions x (look + 4 forms).
     assert len(APPROVED) == 45 and len(GREEN_KEYED) == 13
     print("paid-pack self-test: ok")
@@ -468,11 +512,13 @@ def fixture(path):
         prof = "green" if b == "save-point-warden" else "grey"
         add(f"boss-{b}-1", (96, 144), prof, False, 150 + i * 40)
         add(f"boss-{b}-2", (96, 144), prof, False, 200 + i * 20)
+    add("wardrobe-base", (96, 144), "grey", False, 90)
     add("companion-c1-look", (192, 128), "grey", False, 120)
     for f in range(1, 5):
         add(f"companion-c1-form{f}", (192, 128), "grey", True, 100 + f * 30)
     pictures.sort(key=lambda p: p["slot"])
-    manifest = {"format": FORMAT, "kind": KIND, "route": "synthetic", "set": "sample", "tool": TOOL_VERSION, "pictures": pictures}
+    manifest = {"format": FORMAT, "kind": KIND, "route": "synthetic", "set": "sample", "tool": TOOL_VERSION, "pictures": pictures,
+                "companions": {"c1": {"item": 1, "plan": "QUAD"}}}
     write_zip(path, manifest, files)
     return manifest
 
@@ -482,6 +528,8 @@ if __name__ == "__main__":
     a.add_argument("--raw", action="append", default=[])
     a.add_argument("--provenance", action="append", default=[])
     a.add_argument("--set", default="all", choices=SETS + ["all"])
+    a.add_argument("--hero-pack", help="the hero pack the wardrobe looks were painted from (only its description's hash is used)")
+    a.add_argument("--companion-map", help="PRIVATE json {c1: item id, ...}: which title each companion is for")
     a.add_argument("--out")
     a.add_argument("--cut"); a.add_argument("--profile", choices=list(PROFILES))
     a.add_argument("--self-test", action="store_true")
@@ -499,6 +547,7 @@ if __name__ == "__main__":
     if not x.raw or not x.provenance or not x.out:
         sys.exit("--raw, --provenance and --out are required (see --help)")
     sets = SETS if x.set == "all" else [x.set]
-    w = build(x.raw, [json.load(open(f)) for f in x.provenance], sets, x.out)
+    w = build(x.raw, [json.load(open(f)) for f in x.provenance], sets, x.out,
+              hero_of(x.hero_pack) if x.hero_pack else None, companion_map(x.companion_map) if x.companion_map else None)
     for s, (p, m) in w.items():
         print(f"pack written: {p} ({len(m['pictures'])} pictures)")
