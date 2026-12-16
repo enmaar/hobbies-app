@@ -102,7 +102,7 @@ Only F01-F05 fixed; existing behaviour and sync protections kept; no server chan
   (server change, rule 8).
 - **Evidence (failing first, then green):**
   - Database `p705b-db.test.mjs`: 16 new checks; on the OLD web code **12 failed** (F03 x4, F01 x3, F02 x2, F05 x3) and
-    the 25 others passed; on the new code **37/37**. The 4 that passed first are coverage of behaviour that was already
+    the 25 others passed; on the new code **37/37**, plus one check added after verification (a first add right after an incomplete earlier read): **38/38**. The 4 that passed first are coverage of behaviour that was already
     right (session deleted in the same request; live order; pick changed or removed during a retry).
   - Real browser `p705b-browser.test.mjs` (new; the real page in Chromium, only the Supabase library replaced by a
     stand-in that passes calls to the isolated database, every other request refused): **8/8 failed on the old code,

@@ -526,6 +526,19 @@ await check("F05: a retry after an incomplete read of the profile is refused (no
   broken = false;
   eq([n, (await live(u)).some((r) => r.data.title === "Must not land"), w.p.complete], [null, false, false]);
 });
+await check("F05 (verification A L1): a first add right after an incomplete earlier read reads everything first", async () => {
+  const P = newWebId(), F = newWebId();
+  let broken = false;
+  const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })], { pageFails: () => broken });
+  const w2 = webPage(u); await w2.p.loadAll();
+  ok(await addTop(w2, "QUICK", "Other page first"), "the other page's title");
+  broken = true; eq(await w.p.loadAll(), false, "the reconnect read was incomplete"); broken = false;
+  const heads = w.counts.head;
+  const n = await addTop(w, "QUICK", "Mine after a full read");
+  ok(n && w.counts.head > heads && w.p.complete, "read again in full before planning");
+  const q = await upNext(u);
+  eq(q.map((r) => r.data.title), ["Mine after a full read", "Other page first", `Synthetic ${F}`]);
+});
 await check("F05: the witness arriving live BEFORE the new title it guards: the next top insert reads everything first, no shared place", async () => {
   const P = newWebId(), F = newWebId();
   const { u, w } = await setup([title(P), title(F, { status: "UP_NEXT", queueOrder: 0 })]);
