@@ -43,7 +43,7 @@ const STATUS_LABEL = { ACTIVE: "Current pick", UP_NEXT: "Up next", ON_HOLD: "On 
 const state = {
   session: null, items: new Map(), logs: new Map(), prefs: null, status: null, keys: [], tab: "now", live: false, filter: "",
   // P7-05a: Library filters (the phone's groups; AND between groups, OR inside one) and its two views.
-  lib: { moment: null, places: [], types: [], tags: [], favoritesOnly: false, sort: "SMART", view: "titles" },
+  lib: { moment: null, places: [], types: [], platforms: [], tags: [], favoritesOnly: false, sort: "SMART", view: "titles" },
   tabChosen: false, // the phone's start tab is used until you pick a tab here
   shared: Lib.sharedTitle(new URLSearchParams(location.search)), // P7-05a (T14): a title shared to the installed web app
 };
@@ -367,7 +367,7 @@ function viewLibrary() {
   const views = `<div class="row" style="margin-bottom:10px">${chip("libview", "titles", L.view === "titles", "Titles")}${chip("libview", "sessions", L.view === "sessions", "Sessions this week")}
     <span style="flex:1"></span><button class="btn primary" data-add="DECK">Add a title</button></div>`;
   if (L.view === "sessions") return `<div class="card">${views}${viewSessions()}</div>`;
-  const f = { text: state.filter, moment: L.moment, places: L.places, types: L.types, tags: L.tags, favoritesOnly: L.favoritesOnly, sort: L.sort };
+  const f = { text: state.filter, moment: L.moment, places: L.places, types: L.types, platforms: L.platforms, tags: L.tags, favoritesOnly: L.favoritesOnly, sort: L.sort };
   const list = Lib.apply(all, f);
   const tags = tagsInUse(all);
   const searching = state.filter.trim() !== "";
@@ -380,6 +380,7 @@ function viewLibrary() {
     <div class="row chips">${LIB_PLACES.map((p) => chip("libplace", p, L.places.includes(p), PLACE_LABEL[p])).join("")}</div>
     <div class="row chips">${Object.entries(TYPE_LABEL).map(([t, l]) => chip("libtype", t, L.types.includes(t), l)).join("")}
       ${chip("libfav", "1", L.favoritesOnly, "★ Favourites")}</div>
+    ${Lib.platforms(all).length > 1 ? `<div class="row chips">${Lib.platforms(all).map((p) => chip("libplatform", p, L.platforms.includes(p), esc(p))).join("")}</div>` : ""}
     ${tags.length ? `<div class="row chips">${tags.map((t) => chip("libtag", t, L.tags.includes(t), "# " + esc(tagLabel(t)))).join("")}</div>` : ""}
     ${searching ? `<p class="faint small" style="margin:4px 0">Searching every moment.</p>` : ""}
     ${list.length ? `<div style="overflow-x:auto"><table>
@@ -747,6 +748,7 @@ document.addEventListener("click", async (e) => {
     else if (d.libview) { state.lib.view = d.libview; render(); }
     else if (d.libplace) { state.lib.places = toggle(state.lib.places, d.libplace); render(); }
     else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
+    else if (d.libplatform) { state.lib.platforms = toggle(state.lib.platforms, d.libplatform); render(); }
     else if (d.libtag) { state.lib.tags = toggle(state.lib.tags, d.libtag); render(); }
     else if (d.libfav) { state.lib.favoritesOnly = !state.lib.favoritesOnly; render(); }
     else if (d.back) await backToUpNext(d.back);

@@ -31,6 +31,12 @@ export function platform(i) {
   return { steam: "Steam", psn: "PlayStation", anilist: "AniList", trakt: "Trakt", listen: "Listen" }[s] ?? s[0].toUpperCase() + s.slice(1);
 }
 
+/** The platforms that occur in [items], "Not linked" last (LibraryQuery.platforms; the filter chips). */
+export function platforms(items) {
+  const all = [...new Set(items.map(platform))];
+  return all.sort((a, b) => ((a === "Not linked") - (b === "Not linked")) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 /**
  * LibraryQuery.apply. f = { text, moment (null = all; ignored while searching), places [], types [], platforms [],
  * tags [], favoritesOnly, sort }. AND between groups, OR inside one.

@@ -19,6 +19,7 @@ for (const c of fx.look) {
   check(`visible ${JSON.stringify(c.prefs)}`, look.visibleMoments(ui, c.recommended), c.visible);
 }
 for (const c of fx.library.cases) check(`library ${JSON.stringify(c.filter)}`, lib.apply(fx.library.items, c.filter).map((i) => i.id), c.ids);
+check("platforms", lib.platforms(fx.library.items), fx.library.platforms);
 for (const c of fx.sameTitle) check(`sameTitle ${c.a} / ${c.b}`, lib.sameTitle(c.a, c.b), c.same);
 for (const c of fx.norm) check(`norm ${c.s}`, lib.norm(c.s), c.norm);
 for (const c of fx.tags) check(`tags ${c.stored}`, tags.parse(c.stored), c.parsed);

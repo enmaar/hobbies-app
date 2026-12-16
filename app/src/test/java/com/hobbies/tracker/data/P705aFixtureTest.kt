@@ -73,6 +73,7 @@ class P705aFixtureTest {
             n++
         }
         assertTrue(n >= 20)
+        assertEquals("platforms", strings(lib["platforms"]), LibraryQuery.platforms(items))
     }
 
     @Test fun duplicatesAndTagsAgree() {
