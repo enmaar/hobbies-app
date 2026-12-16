@@ -458,7 +458,9 @@ swipe_down_once() {
   local W H
   W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
   [ -z "$W" ] && { W=320; H=640; }
-  adb shell input swipe $((W / 2)) $((H * 80 / 100)) $((W / 2)) $((H * 30 / 100)) "${1:-400}"
+  # $2 = "edge": swipe in the list's side padding, so a card that takes drags itself (the hero scene) can't eat it.
+  local X=$((W / 2)); [ "$2" = edge ] && X=$((W * 97 / 100))
+  adb shell input swipe $X $((H * 80 / 100)) $X $((H * 30 / 100)) "${1:-400}"
 }
 fp() { val "$(hook --es test_fingerprint 1)" FINGERPRINT; }
 scroll_to() {
@@ -3544,8 +3546,9 @@ if ! grep -q 'Next reward' smoke/p502a-hero-ui.xml; then
   echo "P5-02a: bar not on the first Hero screen ($(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -6 | tr '\n' ' ')); scrolling"
   # The Hobbies Test hero card carries the motion and companion test pickers, so it can take more than one screen.
   for i in 1 2 3 4; do
-    swipe_down_once 600; sleep 2; dump_ui p502a-hero > /dev/null
+    swipe_down_once 600 edge; sleep 2; dump_ui p502a-hero > /dev/null
     grep -q 'Next reward' smoke/p502a-hero-ui.xml && break
+    echo "P5-02a: scroll $i: $(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -4 | tr '\n' ' ')"
   done
 fi
 p502a "Hero shows the bar" "$(grep -c 'Next reward' smoke/p502a-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
