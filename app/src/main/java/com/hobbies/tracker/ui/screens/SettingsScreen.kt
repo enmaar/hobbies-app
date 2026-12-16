@@ -150,7 +150,9 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
     /** P7-01 proof: discovery and ranked recommendations (Hobbies Test only, never drawn in the real app). */
-    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4));
+    DISCOVER("discover", "Discover (proof)", Icons.Outlined.Explore, Color(0xFF5EEAD4)),
+    /** P7-08p (D485): history import preview and the portable/asset export files (Hobbies Test only). */
+    IMPORT_PROOF("importproof", "History import (proof)", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -381,6 +383,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.PAID_PREVIEW.icon, SettingsPage.PAID_PREVIEW.tint, "Paid pictures preview", "Bosses, companions and wardrobe from a checked pack (Hobbies Test only)") { onOpen(SettingsPage.PAID_PREVIEW) }
                             NavRow(SettingsPage.SANCTUARY.icon, SettingsPage.SANCTUARY.tint, "Sanctuary test", "P6-07p sanctuary, memorial and expedition grounds (Hobbies Test only)") { onOpen(SettingsPage.SANCTUARY) }
                             NavRow(SettingsPage.DISCOVER.icon, SettingsPage.DISCOVER.tint, "Discover (proof)", "P7-01 new titles ranked for you, free sources (Hobbies Test only)") { onOpen(SettingsPage.DISCOVER) }
+                            NavRow(SettingsPage.IMPORT_PROOF.icon, SettingsPage.IMPORT_PROOF.tint, "History import (proof)", "P7-08 preview an import, export your history and pictures (Hobbies Test only)") { onOpen(SettingsPage.IMPORT_PROOF) }
                         }
                     }
                 }
@@ -400,6 +403,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.SANCTUARY -> if (BuildConfig.IS_TEST) sanctuaryProofItems() else Unit  // P6-07p: never drawn in the real app
                 SettingsPage.DISCOVER -> if (BuildConfig.IS_TEST) discoverProofItems() else Unit  // P7-01 proof: never drawn in the real app
+                SettingsPage.IMPORT_PROOF -> if (BuildConfig.IS_TEST) importProofItems() else Unit  // P7-08p: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
             }
