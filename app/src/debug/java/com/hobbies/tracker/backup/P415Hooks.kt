@@ -39,6 +39,16 @@ object P415Hooks {
     private var captured = -1L
     private var plantedOver: String? = null
     private const val NEEDLE = "habit:prayer:control"
+    /** The widget parts of the last "channels" read, to name (never print) what moved between two reads. */
+    private var lastWidget: Map<String, String> = emptyMap()
+
+    /** The field names (text before '=') whose value differs between two data-class strings; values never printed. */
+    private fun movedFields(a: String, b: String): List<String> {
+        val ta = a.split(", ", "(", ")"); val tb = b.split(", ", "(", ")")
+        // Only "name=value" tokens are named (a token without '=' could be part of a value, so it is shown as "?").
+        return (0 until maxOf(ta.size, tb.size)).filter { ta.getOrNull(it) != tb.getOrNull(it) }
+            .map { val t = ta.getOrNull(it) ?: tb.getOrNull(it).orEmpty(); if ('=' in t) t.substringBefore('=').takeLast(30) else "?" }.distinct().take(8)
+    }
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
@@ -85,8 +95,15 @@ object P415Hooks {
                     val sync = app.cloud.outgoingForTest()
                     val status = app.cloud.statusTextForTest()
                     val w = com.hobbies.tracker.widget.WidgetData.load(app)
-                    // The widget's data without pictures and the clock (both unrelated to private data).
-                    val widget = "${w.active}|${w.snap}|${w.settings}"
+                    // The widget's data without pictures and the clock (both unrelated to private data). The snapshot's
+                    // readAt is the moment of THIS read (P5-02b closeout), so it is a clock too and left out; otherwise
+                    // two reads a second apart never match (P4-SAFE runs 49759686121, 49760657791).
+                    val widget = "${w.active}|${w.snap.copy(readAt = 0)}|${w.settings}"
+                    // Which widget part moved since the previous read (field names only, never values), for a failing P4-SAFE.
+                    val parts = mapOf("active" to "${w.active}", "items" to "${w.snap.items}", "logs" to "${w.snap.logs}",
+                        "snap" to w.snap.copy(items = emptyList(), logs = emptyList(), readAt = 0).toString(), "settings" to "${w.settings}")
+                    if (lastWidget.isNotEmpty()) parts.forEach { (k, v) -> val o = lastWidget[k]; if (o != null && o != v) line("WIDGET_MOVED_$k", movedFields(o, v).joinToString("+")) }
+                    lastWidget = parts
                     val jobs = com.hobbies.tracker.generation.Generation.get(app)?.jobs().orEmpty()
                     // Every AI request is built from these queued jobs only (GenWire.jobBatch), so their full contents stand for it.
                     val ai = jobs.joinToString("\n") { it.toString() }

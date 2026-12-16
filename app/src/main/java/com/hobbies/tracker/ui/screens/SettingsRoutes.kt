@@ -6,8 +6,53 @@ package com.hobbies.tracker.ui.screens
  * whether it comes from the menu, a deep link (open_route) or the back stack.
  */
 object SettingsRoutes {
-    val keys = listOf("profile", "appearance", "home", "goals", "car", "bedtime", "scroll", "notifications", "apps", "widgets", "backup", "about", "design", "artlab", "pictures", "genqueue", "workshop", "privatebox", "habits", "cinema", "storyengine", "characters", "paidpreview", "rituals", "village", "regions", "sanctuary", "discover")
-    private val testOnly = setOf("design", "artlab", "pictures", "genqueue", "privatebox", "cinema", "storyengine", "characters", "paidpreview", "rituals", "village", "regions", "sanctuary", "discover")
+    // One entry per line, so parallel batches that each add a page don't collide on one long line.
+    val keys = listOf(
+        "profile",
+        "appearance",
+        "home",
+        "goals",
+        "car",
+        "bedtime",
+        "scroll",
+        "notifications",
+        "apps",
+        "widgets",
+        "backup",
+        "about",
+        "design",
+        "artlab",
+        "pictures",
+        "genqueue",
+        "workshop",
+        "privatebox",
+        "habits",
+        "cinema",
+        "storyengine",
+        "characters",
+        "paidpreview",
+        "rituals",
+        "village",
+        "regions",
+        "sanctuary",
+        "discover",
+    )
+    private val testOnly = setOf(
+        "design",
+        "artlab",
+        "pictures",
+        "genqueue",
+        "privatebox",
+        "cinema",
+        "storyengine",
+        "characters",
+        "paidpreview",
+        "rituals",
+        "village",
+        "regions",
+        "sanctuary",
+        "discover",
+    )
 
     /**
      * P4-13b (D160): the AI Workshop exists only where the generation queue does ([workshopOn] =

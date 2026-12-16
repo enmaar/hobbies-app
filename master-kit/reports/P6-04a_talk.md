@@ -28,7 +28,7 @@ memory part). D246/D247 are honoured: nothing is sent anywhere (no paid route ex
 - `TalkBank`: D400 companion speech ladder (same keys, new wording) and `legend.prologue.1`.
 - `ui/screens/TalkUi.kt`: `TalkLine` under the next reward bar on Hero (inside the existing `hero-next` item, so list
   positions stay); `CharacterTalkCard` in Settings (Hobbies Test only, D401). Display only; no transcript kept.
-- Hook `test_p604a` (`P604aHooks`, own small path) and smoke section `P6-04a`.
+- Hook `test_p604a` (`P604aHooks`, one line in `TestHooks.solo`) and smoke section `scripts/smoke-sections/0710-P6-04a.sh`.
 - Docs: `content/story/DIALOGUE_BANK.md` §2 and §7, `STYLE_GUIDE.md` voice line, DECISIONS D400/D401.
 
 ## Evidence
