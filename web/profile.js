@@ -87,12 +87,16 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     p.saveClash = false;
     if (!list.length) return true;
     let ok = true;
+    // P7-05b (T12): a witness is a title written back exactly as last read, with its change number (compare-and-set):
+    // if anyone changed it meanwhile, the whole atomic request writes nothing (web/opsb.js planTop).
+    const witnesses = new Set();
     const writes = list.map((x) => {
       const id = String(x.id); const prev = seen.get(`${kind}:${id}`);
+      if (x.witness) { if (!prev || prev.deleted) return null; witnesses.add(id); return { kind, id, mode: "replace", base_rev: prev.rev, data: prev.data }; }
       if (x.deleted) return { kind, id, mode: "delete" };
       if (!prev || creates?.has(id)) return { kind, id, mode: "create", data: x.data ?? x };
       return { ...mergeWrite(kind, prev.data, x.data ?? x), id };
-    });
+    }).filter(Boolean);
     for (let n = 0; n < writes.length; n += 200) {
       let res;
       const chunk = writes.slice(n, n + 200);
@@ -103,6 +107,10 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
         // Only createTitle tries again with fresh numbers; anywhere else the change is honestly reported as not saved.
         if (!clashRetry) { toast("Couldn't save; nothing was changed. Showing what's online."); await loadAll().catch(() => {}); }
         render(); return false;
+      }
+      // P7-05b (T12): the witness changed meanwhile: nothing was written; the caller reads the profile again and plans anew.
+      if (witnesses.size && (res.results ?? []).some((r) => r.kind === kind && witnesses.has(String(r.id)) && r.status === "conflict")) {
+        p.saveClash = "witness"; render(); return false;
       }
       const refused = (res.results ?? []).filter((r) => r.status !== "applied" && r.status !== "demoted");
       if (refused.some((r) => r.status === "deleted")) toast("That title was deleted on another device.");
@@ -121,13 +129,18 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   // P4-06 (D127): saves a new title (with the changes it brings) in one step; if its number is taken online, nothing is
   // written and it is made again with a fresh number (at most 3 tries). make() builds the list, the new title first.
   async function createTitle(make) {
+    let reread = false;
     const res = await withFreshIds(async () => {
+      // P7-05b (T12): after a witness clash the queue is read again first, so the new front is planned on what is online.
+      if (reread) { await loadAll(); reread = false; }
       const list = make();
       // Closeout (correction 1): the new title is a create whatever was read before, and it is shown only once saved
       // (the page never puts it over a title it read with the same number). The other titles are edits as usual.
       const fresh = String(list[0].id);
-      list.slice(1).forEach((i) => state.items.set(String(i.id), i));
-      const ok = await save("item", list.map((i) => ({ id: i.id, data: i })), { atomic: true, clashRetry: true, creates: new Set([fresh]) });
+      list.slice(1).forEach((i) => { if (!i.witness) state.items.set(String(i.id), i); });
+      // P7-05b (T12): a witness ({ id, witness: true }) is passed on as one, never as a title's data.
+      const ok = await save("item", list.map((i) => (i.witness ? { id: i.id, witness: true } : { id: i.id, data: i })), { atomic: true, clashRetry: true, creates: new Set([fresh]) });
+      if (p.saveClash === "witness") reread = true;
       return p.saveClash ? { status: "clash" } : { status: ok ? "applied" : "failed", item: list[0] };
     });
     // Not saved (a clash three times, or any other refusal): the page shows only what is online again, so no unsaved new
