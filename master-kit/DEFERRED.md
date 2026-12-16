@@ -760,6 +760,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
 | A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
 
+## P7-01 build (discovery), 2026-12-16
+- **Paid AI text in Discover (D272 B):** needs its own G07 envelope card and a gateway text-job route (financial contract change, one at a time, rule 18); until then the real app's "Ask AI why" answers "not switched on yet, nothing sent or spent".
+- **C09 physical background test (G23):** the daily Discover refresh (and P7-02 ritual alarms) must pass the physical window (reboot, Doze, permission revoke, duplicate job, clean-up) before the real app's release (RELEASE_GATE).
+- From P7-01p, still open: TVmaze US-only schedule; AniList "(0 ratings)" wording; Open Library sorted search slow (honest timeout).
+
 ## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
 - The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
 - Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.

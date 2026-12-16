@@ -342,3 +342,9 @@ Wait at least 60 seconds between two emails to the same address (the server refu
 - Wrong account (closeout F01-F05): sign out; Send link to a second address B you own; tap "Use another email"; Send link to your address A. Tap B's email link: the app says the link is for another email address and stays signed out. Tap A's link: signed in as A.
 - Cancelled request: sign out, Send link, then "Use another email" (cancel) before tapping the link; tap the link: the app says it wasn't asked for on this phone and nothing changes. Send link again and use the newest email's link: signed in.
 - Send again: Send link, wait 60 seconds, Send again; tapping the link from the newest email signs in.
+
+## P7-01 / P7-02 background check (G23, C09; 2026-12-16)
+Before the real app relies on them: one physical test window on the owner's phone (real app, not Hobbies Test) for the
+daily Discover refresh and the ritual alarms: reboot re-arms, Doze delays but never doubles, a duplicate alarm/job the
+same day does nothing, revoking notification permission turns a nudge into an in-app card only, removing every ritual
+clears its alarm, and no production notification appears outside a ritual the owner made (D274 A).

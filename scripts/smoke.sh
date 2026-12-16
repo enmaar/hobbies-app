@@ -4502,18 +4502,20 @@ echo "P5-07a device checks failed: $p507a_fail"
 crashes=$((crashes + p507a_fail))
 fi
 if smoke_want "P7-01"; then
-step "P7-01 proof: Discover, new titles from free sources ranked on the phone (Hobbies Test only, debug page)"
+step "P7-01: Discover (Library › Discover), new titles from free sources ranked on the phone, Someday add, AI only on tap"
 # The page reads the owner's list READ ONLY, fetches the free sources (AniList, TVmaze, Open Library, Steam) through the
 # app's https transport, ranks on the phone and keeps feedback in the phone-only files/discovery.json (D271). Checks:
 # every listed title traces to a source answer, feedback changes the order and survives a restart, offline keeps the last
-# result with an honest line, the owner's titles and logs are untouched. Screenshots (=====PNG) are for the owner.
+# result with an honest line, "Add to Someday" adds exactly one Someday title through Quick Add (no pick, no Up next,
+# nothing else changed), "Ask AI why" in Hobbies Test is the free local mock (D272 B), and the owner's titles and logs
+# are otherwise untouched. Screenshots (=====PNG) are for the owner.
 # When the runner has no internet, the live checks are reported as info and only the honest-empty checks run.
 p701_fail=0
 p701() { if [ "$2" = "$3" ]; then echo "P7-01 ok: $1"; else echo "P7-01 FAILED: $1 (got '$2', expected '$3')"; p701_fail=$((p701_fail + 1)); fi; }
-discover_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/discover > /dev/null; sleep "${1:-6}"; }
-r=$(hook --es test_p701 "reset,load,get"); echo "$r" | grep -E "^(ALLOWED|CATS|TRACE|FILE|LIB)="
+discover_route() { timeout 60 adb shell am start -W -n $ACT --es open_route discover > /dev/null; sleep "${1:-6}"; }
+r=$(hook --es test_p701 "reset,load,get"); echo "$r" | grep -E "^(TOP|CATS|TRACE|FILE|LIB)="
 lib0=$(val "$r" LIB)
-p701 "the proof page is allowed in Hobbies Test" "$(val "$r" ALLOWED)" "true"
+p701 "default list size is 10 (D273)" "$(val "$r" TOP)" "10"
 p701 "Kobo off (default): no e-book category" "$(val "$r" CATS)" "GAME|MANGA|ANIME|SERIES|AUDIOBOOK"
 p701 "nothing fetched yet: an honest empty list, no file" "$(val "$r" TRACE)/$(val "$r" FILE)" "empty/false"
 r=$(hook --es test_p701 "refresh"); [ -z "$r" ] && r=$(hook_late 150)
@@ -4539,7 +4541,6 @@ if [ "$(val "$r" SHOWN)" -gt 0 ] 2>/dev/null; then
     r=$(hook --es test_p701 "load,get")
     p701 "after a restart it stays hidden (phone-only file)" "$(echo "$r" | grep -c "^FEEDBACK=.*DISLIKE:NOT_MY_GENRE:$top")/$([ "$(val "$r" TOP_ANIME)" != "$top" ] && echo gone || echo still)" "1/gone"
   else echo "P7-01 info: no anime listed, dislike check skipped"; fi
-  # Review F6: clear the anime feedback first, so taste shared across categories can't move the manga list.
   r=$(hook --es test_p701 "clear,cat:MANGA,get")
   if [ "$(val "$r" N_MANGA)" -ge 4 ] 2>/dev/null; then
     r=$(hook --es test_p701 "like:3")
@@ -4547,11 +4548,28 @@ if [ "$(val "$r" SHOWN)" -gt 0 ] 2>/dev/null; then
     k=$(val "$r" ACTED_ON); r=$(hook --es test_p701 "unlike:$(val "$r" RANK_OF_ACTED)")
     p701 "Undo removes the like" "$(val "$r" ACTED_ON)/$(echo "$r" | grep -c "^FEEDBACK=.*LIKE:-:$k")" "$k/0"
   else echo "P7-01 info: fewer than 4 manga, like check skipped"; fi
-  # The reasons sheet, for the owner.
+  # List size (D273): 5 shows at most 5, back to 10.
+  r=$(hook --es test_p701 "top:5,cat:ANIME,get")
+  p701 "list size 5 shows at most 5" "$(val "$r" TOP)/$([ "$(val "$r" N_ANIME)" -le 5 ] && echo ok || echo "$(val "$r" N_ANIME)")" "5/ok"
+  r=$(hook --es test_p701 "top:10,get"); p701 "list size back to 10" "$(val "$r" TOP)" "10"
+  # AI only on tap (D272 B): Hobbies Test answers with the free local mock; the payload holds only the allowed fields.
+  r=$(hook --es test_p701 "cat:ANIME,ai"); echo "$r" | grep -E "^(AI|AI_PAYLOAD|AI_TAPS)="
+  p701 "Ask AI why answers with the free test mock" "$(val "$r" AI)" "reason:test=true"
+  p701 "the AI payload has no ids, keys or links" "$(echo "$r" | grep "^AI_PAYLOAD=" | grep -cE 'disc:|http|"id"|"key"')" "0"
+  r=$(hook --es test_p701 "get"); p701 "the daily refresh and reloads never ask the AI (only the tap did)" "$(val "$r" AI_TAPS)" "1"
+  # The reasons sheet and the Someday preview, for the owner.
   hook --es test_p701 "cat:ANIME,ask" > /dev/null; discover_route 8
   adb exec-out screencap -p > smoke/p701-reasons.png; show_png p701-reasons
+  hook --es test_p701 "cat:ANIME,preview" > /dev/null; discover_route 8
+  adb exec-out screencap -p > smoke/p701-someday-preview.png; show_png p701-someday-preview
+  # Add to Someday (AC5): exactly one new title, Someday only, carrying the source id; every other title unchanged.
+  r=$(hook --es test_p701 "cat:ANIME,someday"); echo "$r" | grep -E "^(ACTED_ON|ADD_RESULT|ADDED|ADDED_ID|OTHERS_SAME|SOMEDAY_ONLY)="
+  added=$(val "$r" ADDED_ID)
+  p701 "Add to Someday adds one title, Someday only, nothing else changed" "$([ "$added" -gt 0 ] 2>/dev/null && echo one || echo none)/$(val "$r" SOMEDAY_ONLY)/$(val "$r" OTHERS_SAME)" "one/true/true"
+  r2=$(hook --es test_p701 "cat:ANIME,get")
+  p701 "an added title leaves Discover (already in your lists)" "$(echo "$r2" | grep -c "^SAMPLE_ANIME_[0-9]*=$(val "$r" ACTED_ON)|")" "0"
+  hook --es test_p701 "unadd:${added:-0}" > /dev/null
   # Offline: every source fails, every category keeps its last list and says so (never an empty fake list).
-  # (review M3: checked on a category that was fresh before, not a fixed one; the order must stay the same too, M1)
   r0=$(hook --es test_p701 "get"); before=$(val "$r0" SHOWN)
   fresh=$(echo "$r0" | grep -m1 "^STATUS_[A-Z]*=Fresh from " | sed 's/^STATUS_\([A-Z]*\)=.*/\1/')
   r=$(hook --es test_p701 "offline,cat:${fresh:-ANIME}"); echo "$r" | grep -E "^(STATUS_|SHOWN)="
@@ -4566,7 +4584,7 @@ else
   p701 "every category says the source didn't answer" "$(echo "$r" | grep -c "^STATUS_.*=Source didn't answer")" "5"
 fi
 r=$(hook --es test_p701 "get")
-p701 "the owner's titles and logs are untouched (read only)" "$(val "$r" LIB)" "$lib0"
+p701 "the owner's titles and logs are untouched after clean-up" "$(val "$r" LIB)" "$lib0"
 r=$(hook --es test_p701 "reset,get"); p701 "cleaned up for later sections" "$(val "$r" FILE)" "false"
 check p701
 echo "P7-01 device checks failed: $p701_fail"

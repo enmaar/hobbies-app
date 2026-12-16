@@ -374,9 +374,11 @@ class MainActivity : ComponentActivity() {
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
-                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } })
                     }
                 }
+                // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
+                composable("discover") { com.hobbies.tracker.ui.screens.DiscoverScreen(onBack = { if (!nav.popBackStack()) nav.navigate("library") }) }
                 composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("yearproof") }) }
                 // P6-10 proof (Hobbies Test only): the year in review, read only.
                 composable("yearproof") { com.hobbies.tracker.ui.screens.YearReviewProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }

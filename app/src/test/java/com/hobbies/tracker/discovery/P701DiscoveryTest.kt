@@ -324,10 +324,10 @@ class P701DiscoveryTest {
         assertEquals(20, Discovery.rank(many, emptyList(), emptyMap(), emptyList(), false, top = 99)[MediaType.GAME]!!.size)
     }
 
-    @Test fun theProofPageIsHobbiesTestOnly() {
-        assertEquals("discover", SettingsRoutes.pageKey("discover", isTest = true, workshopOn = true))
+    @Test fun discoverIsNoLongerAHiddenSettingsProofPage() {
+        // P7-01 build: Discover is its own screen (Library › Discover) in every build; the proof's Settings page is gone.
+        assertNull(SettingsRoutes.pageKey("discover", isTest = true, workshopOn = true))
         assertNull(SettingsRoutes.pageKey("discover", isTest = false, workshopOn = true))
-        assertFalse(SettingsRoutes.allowedRoute("settings/discover", isTest = false, workshopOn = false))
     }
 
     @Test fun requestsUseOnlyTheFreeHttpsSources() = runBlocking {
