@@ -24,8 +24,9 @@ next reward for any title until the season was fixed. Home's progress bar (`Prog
 - Web (`web/edit.js planEdit`): a season below 1 or above 1000 (the phone's season bound), or not a number, is refused
   with "Season must be between 1 and 1000."; the box has `min="1" max="1000"`. The web title card and bar
   (`web/app.js`) clamp an old season-0 row like the phone (review L1). An emptied box still saves season 1; an untouched season is never checked or written.
-- Connector (D522): refuses a season below 1 in its own small owner-merged PR (supabase/ is owner-merged; deploying it
-  is an owner step).
+- Connector (D522): `add_item`/`update_item` refuse a season below 1 or above 1000 ("\"season\" must be between 1 and
+  1000."; nothing written), in its own small owner-merged PR (supabase/ is owner-merged; deploying the function is an
+  owner step, rule 8). Checked by `scripts/connector-check.mjs` (0, -2, 0.4, 1001 refused; 2 saved).
 
 ## Rule 5 (rewards)
 Before the fix such a title made every round throw, so nothing was ever paid on its progress and no claimed ID refers to
