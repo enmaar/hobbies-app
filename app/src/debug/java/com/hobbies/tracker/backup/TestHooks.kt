@@ -74,6 +74,7 @@ import java.io.File
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
  *   P5-08a (D215-D217): test_p508a <commands> (real companions, rollout, forms, scene, format 23; see P508aHooks)
+ *   P5-09+10 (D218, D219, D224): test_p50910 <commands> (companion fall / wait / revival, memorial, expeditions; see P50910Hooks)
  *   P5-06a (D205-D208): test_p506a <commands> (encounters, catch-up win, new-season fight, format 22; see P506aHooks)
  *   P5-03b (D184, D187-D189): test_p503b <commands> (reward vault, one-time move, reveal, format 19; see P503bHooks)
  *   P5-03a (D184-D186): test_p503a <commands> (first win, combo, streak tier, format 18; see P503aHooks)
@@ -197,6 +198,7 @@ object TestHooks {
         val p506a = intent.getStringExtra("test_p506a")
         // P5-08a (D215-D217): real companions on the device (see P508aHooks).
         val p508a = intent.getStringExtra("test_p508a")
+        val p50910 = intent.getStringExtra("test_p50910")
         // P5-11 (D225-D228): the card migration on the device (see P511Hooks).
         val p511 = intent.getStringExtra("test_p511")
         // P5-12/13 (D346): the card book's display writes (cabinet, spoilers) on the device (see P512Hooks).
@@ -207,7 +209,7 @@ object TestHooks {
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
         val backupChecked = intent.getStringExtra("test_backup_checked")
-        if (p610 == null && p702 == null && p703 == null && p5paid == null && p604p == null && p601p == null && p602p == null && p512 == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
+        if (p610 == null && p702 == null && p703 == null && p5paid == null && p604p == null && p601p == null && p602p == null && p512 == null && p50910 == null && p511 == null && p508a == null && p506a == null && p505a == null && p508p == null && p501 == null && p502a == null && p502b == null && p502c == null && p503a == null && p503b == null && p504a == null && p417 == null && p415b == null && p416 == null && p415 == null && p412b == null && p414b == null && p413 == null && p412 == null && p411 == null && artlab == null && scene == null && p407 == null && p406 == null && p405 == null && p404 == null && p403 == null && backupChecked == null && restoreSettled == null && legacyRoom == null && b25 == null && b24 == null && b23 == null && b22 == null && b21 == null && b20 == null && b19 == null && b18 == null && b17 == null && bar == null && ui == null && security == null && backup == null && restore == null && fp == null && plus == null && buy == null && create == null && progress == null &&
             sync == null && notifPlus == null && logTime == null && timerStop == null && metaRace == null) return
         val app = c.applicationContext
         app.appScope.launch {
@@ -319,6 +321,7 @@ object TestHooks {
                 if (p505a != null) P505aHooks.step(app, p505a, out)
                 if (p506a != null) P506aHooks.step(app, p506a, out)
                 if (p508a != null) P508aHooks.step(app, p508a, out)
+                if (p50910 != null) P50910Hooks.step(app, p50910, out)
                 if (p511 != null) P511Hooks.step(app, p511, out)
                 if (p512 != null) P512Hooks.step(app, p512, out)
                 if (notifPlus != null || logTime != null || timerStop != null) {
