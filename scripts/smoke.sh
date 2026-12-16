@@ -17,7 +17,7 @@ smoke_select "${HEAD_MSG:-}" || exit 2
 if [ "$SMOKE_MODE" = targeted ]; then
   echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)"
 elif [ "$SMOKE_SHARD" != 0 ]; then
-  # D164: one of the three shards of a FULL run on this commit; the full run is all shards green on the same commit.
+  # D164 (D435: six shards): one shard of a FULL run on this commit; the full run is all shards green on the same commit.
   echo "SMOKE MODE: FULL (shard $SMOKE_SHARD/$SMOKE_SHARDS): core set + sections $(smoke_shard_sections)"
 else
   echo "SMOKE MODE: FULL (every section)"
