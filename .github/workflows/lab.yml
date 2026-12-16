@@ -21,11 +21,11 @@ on:
         type: choice
         options: [selfcheck, export, install, approve, generate, reconcile_total]
       variant:
-        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313), p5-08p-epic (the epic repaint, D315), or the hero pictures (D196): p5-04b-c1/c2/c3 = 4 looks each, p5-04b-s1/s2 = the 6-picture sheet of your pick; p5-05b-r1/r2 = wardrobe looks (D204), p5-07b = boss stages (D330), p5-07b-r2 = stage-2 repaint (D332), p5-08b-1/2 = companions 1-3 and 4-6 (D331), p5-12s = sample sticker card remakes (D510), p5-12c-1..9 = all 164 sticker cards in nine parts (D511), p5-12c-r1..r4 = the first 76 redone with their own scene (D512); p6-02a-1/2 = the manga style sample, styles 1-2 and 3-4 (D515)"
+        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313), p5-08p-epic (the epic repaint, D315), or the hero pictures (D196): p5-04b-c1/c2/c3 = 4 looks each, p5-04b-s1/s2 = the 6-picture sheet of your pick; p5-05b-r1/r2 = wardrobe looks (D204), p5-07b = boss stages (D330), p5-07b-r2 = stage-2 repaint (D332), p5-08b-1/2 = companions 1-3 and 4-6 (D331), p5-12s = sample sticker card remakes (D510), p5-12c-1..9 = all 164 sticker cards in nine parts (D511), p5-12c-r1..r4 = the first 76 redone with their own scene (D512), p5-12m-1/2 = the media card test set (D538); p6-02a-1/2 = the manga style sample, styles 1-2 and 3-4 (D515)"
         required: false
         type: choice
         default: main
-        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2, p5-05b-r1, p5-05b-r2, p5-07b, p5-07b-r2, p5-08b-1, p5-08b-2, p5-12s, p5-12c-1, p5-12c-2, p5-12c-3, p5-12c-4, p5-12c-5, p5-12c-6, p5-12c-7, p5-12c-8, p5-12c-9, p5-12c-r1, p5-12c-r2, p5-12c-r3, p5-12c-r4, p6-02a-1, p6-02a-2]
+        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2, p5-05b-r1, p5-05b-r2, p5-07b, p5-07b-r2, p5-08b-1, p5-08b-2, p5-12s, p5-12c-1, p5-12c-2, p5-12c-3, p5-12c-4, p5-12c-5, p5-12c-6, p5-12c-7, p5-12c-8, p5-12c-9, p5-12c-r1, p5-12c-r2, p5-12c-r3, p5-12c-r4, p5-12m-1, p5-12m-2, p6-02a-1, p6-02a-2]
       hero_pick:
         description: "p5-04b-s1/s2 only: the look you picked, like c2-r1"
         required: false

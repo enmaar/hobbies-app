@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -453,6 +453,50 @@ test("D512 redo: the first 76 cards once more with their own scene, 56 from D511
     const p1 = loadJobs(".", undefined, { variant: "p5-12c-1" });
     const again = fakeOpenAI();
     eq((await generate(gw, { jobs: p1, variant: "p5-12c-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV })).filter((r) => r.status === "settled").length, 19, "first cards are their own jobs");
+  } finally { await j.close(); }
+});
+
+test("D538 media card test set: 30 cards in story order, no picture shown, one envelope of EUR 2 / 40, never another's", async () => {
+  const mc = RUNS.mediaCards;
+  eq(mc.amountCents, 200, "EUR 2"); eq(mc.requests, 40, "30 + 10 spare");
+  const all = ["p5-12m-1", "p5-12m-2"].flatMap((v) => loadJobs(".", undefined, { variant: v }));
+  eq(all.length, 30, "30 cards"); eq(new Set(all.map((x) => x.key)).size, 30, "unique keys");
+  for (const s of [0, 20, 40, 60, 80, 100]) eq(all.filter((x) => x.step === s).length, 5, "5 cards at " + s + " %");
+  ok(all.every((x, i) => i === 0 || x.step >= all[i - 1].step), "story order (D537)");
+  const tier = (x) => /the word ([A-Z ]+?) in small/.exec(x.prompt)[1];
+  ok(all.filter((x) => ["LEGENDARY", "DEITY"].includes(tier(x))).every((x) => x.step >= 60), "Legendary and Deity only from 60 %");
+  ok(all.every((x) => x.refs.length === 0 && x.size === "1024x1536" && x.model === MODEL && x.quality === "medium" && /no gore/.test(x.prompt) && /^A premium fantasy trading card/.test(x.prompt)), "card plan");
+  ok(all.every((x) => !PRIVATE.test(x.prompt)), "no private words");
+  ok(all.every((x) => !/nudity|mature|captive|flesh|little|young|girl|boy/i.test(x.prompt)), "no wording likely to be refused");
+  const raw = JSON.parse(readFileSync("lab/p5-12m/jobs-1.json", "utf8")).jobs;
+  for (const [why, bad] of [["a picture", { refs: ["app/src/main/assets/stickers/ff9/vivi.webp"] }], ["a step", { step: 50 }], ["a square", { size: "1024x1024" }], ["a sticker key", { key: "k-ff9-vivi" }]]) {
+    let threw = false; try { checkJobs(raw.map((x, i) => i ? x : { ...x, ...bad }), "p5-12m-1"); } catch { threw = true; }
+    ok(threw, "accepted " + why);
+  }
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-1" });
+    const none = fakeOpenAI();
+    const p1 = loadJobs(".", undefined, { variant: "p5-12m-1" });
+    await rejects(generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_media_cards/, "no D538 yet");
+    eq(none.calls.length, 0, "D511 never pays for it");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-1" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaCards, source: "test", variant: "p5-12m-2" }), /never written again/, "one envelope for both runs");
+    const f = fakeOpenAI([{ status: 400, code: "moderation_blocked" }]);
+    const r1 = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r1[0].status !== "settled", "the first card was refused");
+    // The fake answer costs about 6 cents (more than twice a real card) and the held card keeps its 60-cent worst case,
+    // so EUR 2 may stop the last card: only the D538 amount ever stops one, never the refusal.
+    ok(r1.filter((r) => r.status === "settled").length >= 13, "a refused card never stops the others");
+    ok(r1.slice(1).filter((r) => r.status !== "settled").every((r) => r.status === "deferred" && /approval amount/.test(r.why)), "only the D538 amount stops one");
+    ok(f.calls.every((c) => /generations$/.test(c.url)), "no picture sent: the generations route");
+    const p2 = loadJobs(".", undefined, { variant: "p5-12m-2" });
+    const r2 = await generate(gw, { jobs: p2, variant: "p5-12m-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r2.every((r) => r.status === "settled" || (r.status === "deferred" && /approval amount/.test(r.why))), "part 2 uses the same envelope and only its amount stops it (fake cards cost twice a real one)");
+    ok(r2.filter((r) => r.status !== "settled").every((r) => r.status === "deferred" && /approval amount/.test(r.why)), "only the D538 amount ever stops one");
+    const again = fakeOpenAI();
+    const r1b = await generate(gw, { jobs: p1, variant: "p5-12m-1", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r1b.filter((r) => r.status === "already_done").length, r1.filter((r) => r.status === "settled").length, "settled cards never paid again");
   } finally { await j.close(); }
 });
 
