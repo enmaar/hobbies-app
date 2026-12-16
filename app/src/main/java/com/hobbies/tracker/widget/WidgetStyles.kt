@@ -1,9 +1,9 @@
 package com.hobbies.tracker.widget
 
 /**
- * P7-07 proof (design `reports/P7-07-08_design.md`, D282/D283): the four widget looks. Plain Kotlin, so unit tests can check it.
- * Colours reuse the app's cozy palette (`ui/theme/Theme.kt`, the widget colours in `WidgetUi.kt`). Hobbies Test only for now:
- * the live widgets keep their current look until the build after the owner's taste pick (D283).
+ * P7-07 (design `reports/P7-07-08_design.md`, D282/D283, D462): the four widget looks. Plain Kotlin, so unit tests can check it.
+ * Colours reuse the app's cozy palette (`ui/theme/Theme.kt`, the widget colours in `WidgetUi.kt`). Cozy dark is every
+ * widget's default and draws exactly what the widgets drew before P7-07; the others are opt-in per widget (D283 option A).
  *
  * [bitmaps]: which pictures a look draws (each one adds to the widget's update payload, which Android caps near 1 MB).
  */
@@ -35,9 +35,46 @@ enum class WidgetStyle(
         /** Unknown or missing keys (a newer app's look, an empty state) fall back to the default, never a crash. */
         fun of(key: String?): WidgetStyle = entries.firstOrNull { it.key == key } ?: DEFAULT
 
-        /** The tap on a widget's style chip: the next look, round and round. */
+        /** The next look, round and round (Hobbies Test hook). */
         fun next(s: WidgetStyle): WidgetStyle = entries[(s.ordinal + 1) % entries.size]
+
+        /**
+         * The look a widget really draws (design §3 flat fallback): a look the widget doesn't offer (a newer app's look, a
+         * restored state) draws the default, and an opt-in look whose pictures ([pictureBytes]) are over the payload cap
+         * draws the flat Minimal card. Cozy dark is never changed: it draws exactly what the widgets drew before P7-07, so
+         * an opt-in look that sends no more than Cozy would for the same widget ([cozyBytes]) never falls back either
+         * (review F1/F2: Glass on "All moments" sends the same covers as Cozy).
+         */
+        fun effective(wanted: WidgetStyle, kind: WidgetKind, pictureBytes: Long, cap: Long = WidgetPayload.CAP_BYTES.toLong(), cozyBytes: Long = 0): WidgetStyle {
+            val look = if (wanted in kind.looks) wanted else DEFAULT
+            return if (look != DEFAULT && look != MINIMAL && pictureBytes !in 0..maxOf(cap, cozyBytes)) MINIMAL else look
+        }
     }
+}
+
+/**
+ * D462: the home-screen widgets that have looks, and which looks each one offers. "Now" is one big cover, so it has all
+ * four; the small tile is already cover-filled (Cover would draw the same as Cozy), and the list and the streak bar have no
+ * single cover to fill with. The hero, hero scene and blocker widgets have no looks (they are pictures or one switch).
+ * [key] is stable: it names the widget in the hook output and the Settings list.
+ */
+enum class WidgetKind(val key: String, val label: String, val looks: List<WidgetStyle>) {
+    NOW("now", "Now", WidgetStyle.entries.toList()),
+    MOMENT("moment", "One moment", listOf(WidgetStyle.COZY, WidgetStyle.GLASS, WidgetStyle.MINIMAL)),
+    ALL("all", "All moments", listOf(WidgetStyle.COZY, WidgetStyle.GLASS, WidgetStyle.MINIMAL)),
+    STREAK("streak", "Streak", listOf(WidgetStyle.COZY, WidgetStyle.GLASS, WidgetStyle.MINIMAL));
+
+    companion object {
+        fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** A sentence per look for the pickers. */
+val WidgetStyle.blurb: String get() = when (this) {
+    WidgetStyle.COZY -> "The time-of-day glow with your cover (default)"
+    WidgetStyle.GLASS -> "Your cover softly blurred behind a frosted panel"
+    WidgetStyle.MINIMAL -> "Text and one thin bar on a plain dark card, no pictures"
+    WidgetStyle.COVER -> "The cover fills the widget, text on a dark fade"
 }
 
 object WidgetPayload {

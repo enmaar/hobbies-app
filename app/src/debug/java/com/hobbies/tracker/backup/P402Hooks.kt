@@ -234,7 +234,20 @@ object P402Hooks {
         val now = readAll(c)
         // F08-R: the settled look is exactly the captured restored look (settling never changes the switch or the look).
         out.append("SETTLED_UI_OK=").append(now.ui != null && com.hobbies.tracker.data.UiPrefs.decode(now.ui) == com.hobbies.tracker.data.UiPrefs.decode(capturedUi)).append('\n')
-        val expectedHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver, if (newCp) liveCp!!.at to liveCp.why else null, exactJson)
+        val rulesHero = P402Expect.settledHero(exactHero, cu.held, cu.readOnly, cu.stashHandedOver, if (newCp) liveCp!!.at to liveCp.why else null, exactJson)
+        // D437: the first hero write after an exact restore applies D142 (Ledger.afterRestore): the big vault moments that
+        // came with the file are kept as revealed lines, never played again (not on a recovery). Modelled from the restore
+        // mark captured inside the guard; the clean-up's own takePending is usually that first write.
+        val ruleHero = if (cu.readOnly) rulesHero else rulesHero.copy(vault = P402Expect.afterRestoreVault(rulesHero.vault, capturedMark))
+        // D437: on top of that, only the screen's own display steps (MainActivity.BigMoments: wakeVault, markQuiet of small
+        // Preview/Full lines, markShown of a played big moment) are accepted, as forward state steps of exactly the expected
+        // lines; see [P402Expect.screenSteps]. A read-only hero accepts none.
+        val liveVault = now.hero.vault
+        val vaultSteps = if (cu.readOnly) null else P402Expect.screenSteps(ruleHero.vault, liveVault)
+        val expectedHero = if (vaultSteps != null) ruleHero.copy(vault = liveVault) else ruleHero
+        out.append("SETTLED_VAULT_RESTORE_HIDDEN=").append(ruleHero.vault.entries.count { it.state == com.hobbies.tracker.rpg.Vault.REVEALED } - rulesHero.vault.entries.count { it.state == com.hobbies.tracker.rpg.Vault.REVEALED }).append('\n')
+        out.append("SETTLED_VAULT_SCREEN=").append(vaultSteps ?: if (cu.readOnly) "read-only" else "refused").append('\n')
+        if (vaultSteps == null && !cu.readOnly) out.append("SETTLED_VAULT_DIFF=").append(P402Expect.vaultDiff(ruleHero.vault, liveVault)).append('\n')
         val expected = BackupFormat.fingerprint(expectedItems, exact.logs, expectedHero, exactSettings)
         out.append("SETTLED_FRESH=true\n")
         out.append("SETTLED_OK=").append(expected == now.fp).append('\n')
@@ -463,6 +476,52 @@ object P402Expect {
                 ?.let { Json { ignoreUnknownKeys = true }.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(com.hobbies.tracker.rpg.LedgerEntry.serializer()), it) }.orEmpty()
         if (entries(now) != entries(prev)) out += "entries"
         return out
+    }
+
+    /**
+     * D437: D142 on the vault, from the restore mark captured inside the guard ("<at> <why>", or "none"): on an exact
+     * restore the first hero write reveals the unseen big lines earned up to the mark ([com.hobbies.tracker.rpg.Vault.afterRestore]);
+     * a recovery or no mark leaves the vault as it is.
+     */
+    fun afterRestoreVault(v: com.hobbies.tracker.rpg.RewardVault, capturedMark: String?): com.hobbies.tracker.rpg.RewardVault {
+        val parts = capturedMark?.trim()?.split(" ") ?: return v
+        val at = parts.getOrNull(0)?.toLongOrNull() ?: return v
+        return if (parts.getOrNull(1) == "recovery") v else com.hobbies.tracker.rpg.Vault.afterRestore(v, at)
+    }
+
+    /**
+     * D437: after a restore the screen (MainActivity.BigMoments) moves vault lines forward on its own, depending on its
+     * timing: waiting lines wake (`wakeVault`), a shown banner reveals its small Preview/Full lines (`markQuiet`, never a
+     * Secret or Hint line), a played big moment is revealed (`markShown`). These pay nothing ([com.hobbies.tracker.rpg.Vault]).
+     * Returns "woken:a revealed:b" when [live] is [expected] with only such steps (same lines in the same order, every
+     * other field equal, same version and fold count), else null.
+     */
+    fun screenSteps(expected: com.hobbies.tracker.rpg.RewardVault, live: com.hobbies.tracker.rpg.RewardVault): String? {
+        if (expected.version != live.version || expected.folded != live.folded || expected.entries.size != live.entries.size) return null
+        var woken = 0; var revealed = 0
+        for ((e, l) in expected.entries.zip(live.entries)) {
+            if (l != e.copy(state = l.state)) return null
+            when {
+                e.state == l.state -> {}
+                e.state == com.hobbies.tracker.rpg.Vault.WAITING && l.state == com.hobbies.tracker.rpg.Vault.READY -> woken++
+                com.hobbies.tracker.rpg.Vault.unseen(e) && l.state == com.hobbies.tracker.rpg.Vault.REVEALED &&
+                    (e.big || e.level >= com.hobbies.tracker.rpg.Vault.PREVIEW) -> revealed++
+                else -> return null
+            }
+        }
+        return "woken:$woken revealed:$revealed"
+    }
+
+    /** Diagnostics only: vault lines by id and state ("-id:state" expected only, "+id:state" live only, "id:a->b" changed). */
+    fun vaultDiff(expected: com.hobbies.tracker.rpg.RewardVault, live: com.hobbies.tracker.rpg.RewardVault): String {
+        val a = expected.entries.associateBy { it.id }; val b = live.entries.associateBy { it.id }
+        val parts = mutableListOf<String>()
+        if (expected.version != live.version) parts += "version:${expected.version}->${live.version}"
+        if (expected.folded != live.folded) parts += "folded:${expected.folded}->${live.folded}"
+        for ((id, e) in a) { val l = b[id]; when { l == null -> parts += "-$id:${e.state}"; l == e -> {}; l == e.copy(state = l.state) -> parts += "$id:${e.state}->${l.state}"; else -> parts += "$id:fields" } }
+        for ((id, l) in b) if (id !in a) parts += "+$id:${l.state}"
+        if (parts.isEmpty() && expected != live) parts += "order"
+        return parts.joinToString(",").ifEmpty { "none" }
     }
 
     fun sameHero(a: RpgState, b: RpgState): Boolean =

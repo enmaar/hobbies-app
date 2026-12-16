@@ -38,11 +38,15 @@ import com.hobbies.tracker.ui.components.HCard
 import com.hobbies.tracker.ui.components.Note
 import com.hobbies.tracker.ui.components.PrimaryButton
 import com.hobbies.tracker.ui.theme.Space
-import com.hobbies.tracker.widget.HeroSceneLabWidget
-import com.hobbies.tracker.widget.HeroSceneLabWidgetReceiver
-import com.hobbies.tracker.widget.StyleLabWidget
-import com.hobbies.tracker.widget.StyleLabWidgetReceiver
-import com.hobbies.tracker.widget.WidgetLab
+import com.hobbies.tracker.BuildConfig
+import com.hobbies.tracker.widget.HeroSceneWidget
+import com.hobbies.tracker.widget.HeroSceneWidgetReceiver
+import com.hobbies.tracker.widget.HobbyWidget
+import com.hobbies.tracker.widget.MomentWidget
+import com.hobbies.tracker.widget.NowWidget
+import com.hobbies.tracker.widget.StreakWidget
+import com.hobbies.tracker.widget.WidgetKind
+import com.hobbies.tracker.widget.WidgetLooks
 import com.hobbies.tracker.widget.WidgetStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,25 +55,28 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * P7-07 proof, Hobbies Test only (route "settings/widgetlab", refused in the real app): the app hosts its own lab widgets
- * ([StyleLabWidget], [HeroSceneLabWidget]) the way a launcher does, so the real Glance output of every look and size can be
- * seen side by side and screenshotted on the emulator. The owner can also add both lab widgets to the Hobbies Test home
- * screen. Nothing here is saved by the app (Glance keeps each lab widget's look in its own state; deleting the host removes it).
+ * P7-07, Hobbies Test only (route "settings/widgetlab", refused in the real app): the app hosts its own copies of the
+ * REAL widgets (Now, One moment, Streak, All moments in each look they offer, and the hero scene at four times of day) the
+ * way a launcher does, so the real Glance output can be seen side by side and screenshotted on the emulator. Each preview
+ * carries a "lab" mark in its own Glance state (the only place a stand-in cover is allowed); the Settings look list leaves
+ * these previews out. Nothing here is saved by the app (deleting the host removes them).
  */
 object WidgetLabHost {
     /** This app's own widget host (a launcher uses its own number; this one only holds lab previews). */
-    const val HOST_ID = 0x7077
+    const val HOST_ID = WidgetLooks.LAB_HOST_ID
 
-    enum class Kind { STYLE, HERO }
-    data class Slot(val key: String, val kind: Kind, val group: Int, val wDp: Int, val hDp: Int, val style: WidgetStyle? = null, val sky: String? = null)
+    /** [kind] null = the hero scene. */
+    data class Slot(val key: String, val kind: WidgetKind?, val group: Int, val wDp: Int, val hDp: Int, val style: WidgetStyle? = null, val sky: String? = null)
 
-    val GROUPS = listOf("Wide (4×2)", "Small (2×2)", "Hero scene")
+    val GROUPS = listOf("Now", "Tiles", "Streak + list", "Hero scene")
 
-    /** 4 looks × 2 sizes + the hero scene at four times of day: twelve previews. */
+    /** Every look each widget offers (D462) + the hero scene at four times of day: seventeen previews. */
     val slots: List<Slot> =
-        WidgetStyle.entries.map { Slot("wide-${it.key}", Kind.STYLE, 0, 300, 150, style = it) } +
-            WidgetStyle.entries.map { Slot("small-${it.key}", Kind.STYLE, 1, 150, 150, style = it) } +
-            WidgetLab.SKIES.map { Slot("hero-$it", Kind.HERO, 2, 340, 190, sky = it) }
+        WidgetKind.NOW.looks.map { Slot("now-${it.key}", WidgetKind.NOW, 0, 300, 150, style = it) } +
+            WidgetKind.MOMENT.looks.map { Slot("moment-${it.key}", WidgetKind.MOMENT, 1, 150, 150, style = it) } +
+            WidgetKind.STREAK.looks.map { Slot("streak-${it.key}", WidgetKind.STREAK, 2, 300, 70, style = it) } +
+            WidgetKind.ALL.looks.map { Slot("all-${it.key}", WidgetKind.ALL, 2, 300, 250, style = it) } +
+            HeroSceneWidget.SKIES.map { Slot("hero-$it", null, 3, 340, 190, sky = it) }
 
     var group by mutableIntStateOf(0)
     var needsConsent by mutableStateOf(false)
@@ -98,7 +105,7 @@ object WidgetLabHost {
 
     fun host(ctx: Context): AppWidgetHost = host ?: LabHost(ctx.applicationContext).also { host = it }
 
-    private fun provider(ctx: Context, k: Kind) = ComponentName(ctx, if (k == Kind.STYLE) StyleLabWidgetReceiver::class.java else HeroSceneLabWidgetReceiver::class.java)
+    private fun provider(ctx: Context, k: WidgetKind?) = ComponentName(ctx, k?.let { WidgetLooks.receiverOf(it) } ?: HeroSceneWidgetReceiver::class.java)
 
     private fun options(s: Slot) = Bundle().apply {
         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, s.wDp); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, s.wDp)
@@ -114,7 +121,7 @@ object WidgetLabHost {
      * False when Android needs the owner's one-time permission first ([needsConsent]).
      */
     suspend fun setUp(ctx: Context): Boolean = lock.withLock {
-        if (!WidgetLab.allowed) return false
+        if (!BuildConfig.IS_TEST) return false
         withContext(Dispatchers.Default) {
             runCatching {
                 val app = ctx.applicationContext
@@ -137,10 +144,14 @@ object WidgetLabHost {
                 for ((id, s) in list.zip(slots)) {
                     val gid = gm.getGlanceIdBy(id)
                     updateAppWidgetState(app, gid) { p ->
-                        s.style?.let { p[WidgetLab.STYLE] = it.key }
-                        s.sky?.let { p[WidgetLab.SKY] = it }
+                        p[WidgetLooks.LAB] = true
+                        s.style?.let { p[WidgetLooks.KEY] = it.key }
+                        s.sky?.let { p[WidgetLooks.SKY] = it }
                     }
-                    if (s.kind == Kind.STYLE) StyleLabWidget().update(app, gid) else HeroSceneLabWidget().update(app, gid)
+                    when (s.kind) {
+                        WidgetKind.NOW -> NowWidget(); WidgetKind.MOMENT -> MomentWidget(); WidgetKind.STREAK -> StreakWidget()
+                        WidgetKind.ALL -> HobbyWidget(); null -> HeroSceneWidget()
+                    }.update(app, gid)
                 }
                 // Review F1: (re)start listening after every set-up: deleteHost() drops the host's callbacks on the system
                 // side, so a listener started before it would never hear the previews again. Kept running while Hobbies
@@ -160,7 +171,7 @@ object WidgetLabHost {
         return ids.mapValues { (_, id) ->
             runCatching {
                 val p: Preferences = getAppWidgetState(app, PreferencesGlanceStateDefinition, gm.getGlanceIdBy(id))
-                p[WidgetLab.STYLE] ?: p[WidgetLab.SKY] ?: "-"
+                p[WidgetLooks.KEY] ?: p[WidgetLooks.SKY] ?: "-"
             }.getOrElse { "error" }
         }
     }
@@ -177,7 +188,7 @@ object WidgetLabHost {
 }
 
 fun LazyListScope.widgetLabItems() {
-    if (!WidgetLab.allowed) return
+    if (!BuildConfig.IS_TEST) return
     item(key = "p707-intro") {
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -185,9 +196,9 @@ fun LazyListScope.widgetLabItems() {
         SideEffect { WidgetLabHost.shown = true }
         LaunchedEffect(Unit) { WidgetLabHost.setUp(ctx) }
         HCard {
-            CardTitle("Widget looks (P7-07 proof)", "Hobbies Test only. Real widgets, drawn here the way your home screen draws them.")
+            CardTitle("Widget looks (P7-07)", "Hobbies Test only. The real widgets in every look, drawn here the way your home screen draws them.")
             ChoiceRow("Show", null, WidgetLabHost.GROUPS, WidgetLabHost.group) { WidgetLabHost.group = it }
-            Note("Tap a widget's look chip to change only that widget. You can also add “Hobbies Test · Style lab” and “Hero scene lab” to your home screen.")
+            Note("A title without a cover gets a stand-in painting here, marked “sample art”. Home-screen widgets never do.")
             if (WidgetLabHost.needsConsent) {
                 Note("Android asks once: tick “Always allow”, otherwise only one preview can be shown.")
                 // Asking for the one-time permission is the only way an app may host widgets.
@@ -197,7 +208,8 @@ fun LazyListScope.widgetLabItems() {
     }
     if (!WidgetLabHost.ready) return
     val shown = WidgetLabHost.slots.filter { it.group == WidgetLabHost.group }
-    val rows = if (WidgetLabHost.group == 1) shown.chunked(2) else shown.map { listOf(it) }
+    // Small (≤ 150 dp wide) previews sit two in a row.
+    val rows = shown.groupBy { it.wDp <= 150 }.flatMap { (small, l) -> if (small) l.chunked(2) else l.map { listOf(it) } }
     rows.forEach { row ->
         item(key = "p707-" + row.joinToString { it.key }) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m, androidx.compose.ui.Alignment.CenterHorizontally)) {
