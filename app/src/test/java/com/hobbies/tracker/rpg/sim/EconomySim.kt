@@ -236,6 +236,13 @@ object EconomySim {
         val milestones = LinkedHashMap<String, Int>()
         /** Distinct cards per rarity at the end. */
         val ownedByRarity = IntArray(Rarity.entries.size)
+        /** P6-09s: what each finished title was (moment, type), keyed like [finishedOn]. Days in [finishedOn], [killDays] and
+         *  [setDoneDay] are (time − T0) / DAY, as [finishedOn] always was: T0 is 12:00, so morning events read as the day before. */
+        val finishedWhat = LinkedHashMap<Long, Pair<Moment, MediaType>>()
+        /** P6-09s: the day of every boss kill paid (one entry per kill). */
+        val killDays = ArrayList<Int>()
+        /** P6-09s: the first day each card set was complete. */
+        val setDoneDay = LinkedHashMap<StickerSet, Int>()
     }
 
     /** Runs [p] once with [seed] under [cfg]. The time zone is UTC unless the plan travels (restored afterwards). */
@@ -371,7 +378,7 @@ object EconomySim {
                     out.goldBySource.merge(e.kind, e.gold.toLong(), { a, b -> a + b })
                     if (e.kind in setOf("crit", "chest", "lucky")) out.surprises++
                     if (e.pity) out.pity++
-                    if (e.kind == "kill") out.kills++
+                    if (e.kind == "kill") { out.kills++; out.killDays += ((now - T0) / DAY).toInt() }
                 }
                 pay.refunds.values.forEach { out.goldBySource.merge("refund", it.toLong(), { a, b -> a + b }) }
                 s = Ledger.guard(before, pay.state.copy(lastLevel = h.level), now)
@@ -385,6 +392,7 @@ object EconomySim {
                 if (cfg.difficulty == Difficulty.COZY) st = Stable.withCozy(st, true, now)
             }
             hero = h.copy(state = st)
+            h.completedSets.forEach { out.setDoneDay.putIfAbsent(it, ((now - T0) / DAY).toInt()) }
             spend(now)
             auditNow()
         }
@@ -396,6 +404,7 @@ object EconomySim {
             out.finished++
             out.milestones.merge("finish:${i.type}", 1) { a, b -> a + b }
             out.finishedOn[i.id] = ((now - T0) / DAY).toInt()
+            out.finishedWhat[i.id] = i.moment to i.type
             val n = shelf.newTitle(i.moment, now)
             items[n.id] = n; out.started++
             if (n.type == MediaType.MANGA && n.totalChapters == null) released[n.id] = 20 + Random(seed + n.id).nextInt(60)
