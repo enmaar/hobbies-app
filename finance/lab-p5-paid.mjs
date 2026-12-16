@@ -32,7 +32,7 @@ export const KEY_COLOURS = Object.freeze({ grey: "#C8C8C8", green: "#00B140" });
 /** D510: the app's own sticker pictures (public in this repository) that a sample card may show the model. */
 export const STICKER_DIR = "app/src/main/assets/stickers/";
 /** D511: one card per sticker, keyed by set and sticker file (stable, unique across the three sets). */
-const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*$/;
+const CARD_KEY = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/; // review B F3: a first card never ends in -r<n>
 /** D512: a redone card (own scene per character) keeps its card's key plus -r2, so it never collides with the first one. */
 const CARD_KEY_R2 = /^k-(so3|ff9|ffx)-[a-z0-9]+(-[a-z0-9]+)*-r2$/;
 

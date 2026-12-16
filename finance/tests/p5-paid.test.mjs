@@ -380,7 +380,7 @@ test("D511 all sticker cards: every app sticker exactly once over nine runs, one
     .filter((x) => x.file).map((x) => `app/src/main/assets/stickers/${g}/${x.file}`));
   eq(files.length, 164, "the app has 164 sticker pictures");
   eq(JSON.stringify(all.map((x) => x.refs[0]).sort()), JSON.stringify(files.sort()), "each app sticker exactly once");
-  ok(all.every((x) => x.refs.length === 1 && x.size === "1024x1536" && x.model === MODEL && x.quality === "medium" && /no nudity, no gore/.test(x.prompt)), "card plan");
+  ok(all.every((x) => x.refs.length === 1 && x.size === "1024x1536" && x.model === MODEL && x.quality === "medium" && /no gore/.test(x.prompt)), "card plan");
   ok(all.every((x) => !PRIVATE.test(x.prompt)), "no private words");
   const raw = JSON.parse(readFileSync("lab/p5-12c/jobs-1.json", "utf8")).jobs;
   let threw = false; try { checkJobs(raw.map((x, i) => i ? x : { ...x, refs: ["app/src/main/assets/hero/body_a.webp"] }), "p5-12c-1"); } catch { threw = true; }
@@ -429,8 +429,11 @@ test("D512 redo: the first 76 cards once more with their own scene, 56 from D511
   eq(JSON.stringify(redo.map((x) => x.refs[0])), JSON.stringify(first.map((x) => x.refs[0])), "same sticker as its first card");
   eq(["p5-12c-r1", "p5-12c-r2", "p5-12c-r3"].reduce((n, v) => n + runOf(v).v.count, 0), RUNS.stickerCards.requests - 164, "D511's spare exactly");
   eq(runOf("p5-12c-r4").name, "stickerCardsRedo", "the last 20 pay from D512");
+  let bad = false; try { checkJobs(JSON.parse(readFileSync("lab/p5-12c/jobs-1.json", "utf8")).jobs.map((x, i) => i ? x : { ...x, key: x.key + "-r2" }), "p5-12c-1"); } catch { bad = true; }
+  ok(bad, "a first card can't carry a redo key");
   const later = ["p5-12c-5", "p5-12c-9"].flatMap((v) => loadJobs(".", undefined, { variant: v }));
   ok([...redo, ...later].every((x) => /^A premium fantasy trading card/.test(x.prompt) && /It is the figure from the reference picture/.test(x.prompt)), "own scene in every new card");
+  ok([...redo, ...later].every((x) => !/nudity|mature|captive|flesh|little|young|girl|boy/i.test(x.prompt)), "no wording likely to be refused");
   const { j, gw } = await labJournal();
   try {
     await approveEnvelope(j.admin, { ownerWords: WORDS.stickerCards, source: "test", variant: "p5-12c-1" });
