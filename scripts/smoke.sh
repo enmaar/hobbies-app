@@ -3531,10 +3531,14 @@ p502a "computing the bar never changes the saved hero or claims" "$(val "$r" HER
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 dump_ui p502a-hero > /dev/null
 # The bar is the item right below the hero card in a lazy list: since the hero card grew (P5-04a..P5-08a) it can sit
-# below the first screen and is then not in the dump. Scroll a little once, as the P4-07 settings check does.
+# below the first screen and is then not in the dump. Scroll down (at most 4 times), as the P4-07 settings check does.
 if ! grep -q 'Next reward' smoke/p502a-hero-ui.xml; then
-  echo "P5-02a: bar not on the first Hero screen ($(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -6 | tr '\n' ' ')); scrolling once"
-  adb shell input swipe 540 1400 540 900 600; sleep 2; dump_ui p502a-hero > /dev/null
+  echo "P5-02a: bar not on the first Hero screen ($(grep -o 'text="[^"]\{1,40\}"' smoke/p502a-hero-ui.xml | head -6 | tr '\n' ' ')); scrolling"
+  # The Hobbies Test hero card carries the motion and companion test pickers, so it can take more than one screen.
+  for i in 1 2 3 4; do
+    adb shell input swipe 160 520 160 180 600; sleep 2; dump_ui p502a-hero > /dev/null  # 320x640 emulator screen
+    grep -q 'Next reward' smoke/p502a-hero-ui.xml && break
+  done
 fi
 p502a "Hero shows the bar" "$(grep -c 'Next reward' smoke/p502a-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
