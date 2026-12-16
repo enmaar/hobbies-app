@@ -1,6 +1,6 @@
 # Sign-in link check (D340) — report
 
-**Status:** ChatGPT review 8.6 → closeout F01–F05 done (below); internal re-check 9.3 / 9.2. **Risk:** LOW-RISK under D144 (no backup format, migration, signing or release); it touches sign-in and sync, so rule 19 adds one external ChatGPT review. **Origin:** P7-09 read-only pre-audit (`reports/P7-09_preaudit.md`), done early as its own small batch.
+**Status:** ACCEPTED for merge: ChatGPT review 8.6 → closeout F01–F05 done (below); internal re-check 9.3 / 9.2; build + SIGNIN emulator run green on every head since. **Risk:** LOW-RISK under D144 (no backup format, migration, signing or release); it touches sign-in and sync, so rule 19 adds one external ChatGPT review. **Origin:** P7-09 read-only pre-audit (`reports/P7-09_preaudit.md`), done early as its own small batch.
 
 ## Goal
 The emailed sign-in link for the online profile must only sign the phone in when this phone asked for that link, and never replace an existing sign-in or attach the phone to a different account than the one requested. No server or redirect setting may change (owner-only).
