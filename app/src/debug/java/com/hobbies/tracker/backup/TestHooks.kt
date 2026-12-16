@@ -70,7 +70,8 @@ import java.io.File
  *   P5-02b (D182): test_p502b <commands> (saved quests and raids, switch-over copy, swap/skip, goals, format 17; see P502bHooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
- *   P7-07 proof (D282/D283): test_p707 get | setup | cycle:<slot> | reset | wording (lab widgets; see P707Hooks)
+ *   P5-14 (D229): test_p514 <commands> (craft, Undo, refusals, backup round trip; see P514Hooks)
+ *   P7-07 (D282/D283/D461-D464): test_p707 get | setup | group:n | cycle:<slot> | set:<slot>:<look> | cap:<n> | drive:on|off | reset | wording (see P707Hooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
@@ -407,12 +408,14 @@ object TestHooks {
         "test_p605p" to { _, arg, out -> P605pHooks.step(arg, out) },
         // P6-05: the product village (see P605Hooks).
         "test_p605" to { app, arg, out -> P605Hooks.step(app, arg, out) },
-        // P7-07 proof (D282/D283): the widget lab (see P707Hooks).
+        // P7-07 (D282/D283): the real widgets in the Widget lab (see P707Hooks).
         "test_p707" to { app, arg, out -> P707Hooks.step(app, arg, out) },
         "test_p606p" to { _, arg, out -> P606pHooks.step(arg, out) },
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
         // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
+        // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
+        "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

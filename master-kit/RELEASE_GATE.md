@@ -290,9 +290,10 @@ SEC-01 (fixed in the closeout, see reports/B05a-closeout.md): the `records_rev` 
 - [ ] Owner note (D142/DEF-19): finishing a title within a minute of adding it gives no recap (the reward is still paid).
 
 ### P7-05a3 / P7-05c — web tags, row-number fallback, Claude connector (reports/P7-05a3_report.md, P7-05c_report.md)
-- [ ] **Before the web and connector changes go live (P7-13 deploy), ChatGPT closeout F06:** the phone decodes a title
-  stored with `"id": null` and a session with `"itemId": null` by its row key (DEFERRED "P7-05a3"); `P705a3FixtureTest`
-  passes without its phoneNull exception.
+- [x] **Before the web and connector changes go live (P7-13 deploy), ChatGPT closeout F06:** the phone decodes a title
+  or session stored with `"id": null` by its row key, and sets a session with `"itemId": null` aside (never refuses a
+  recovery for it) (D455; A-F2 in DEFERRED "P7-05a3 F06 review leftovers" before the final D44 verification, `reports/P7-05a3_F06_report.md`); `P705a3FixtureTest` passes without its phoneNull exception.
+  **Built 2026-12-16 (D455); ChatGPT 9.3 ACCEPT (set-aside accepted); PR #160 integrated 2026-12-16 with green build and targeted emulator run (core + B03a, B03b, B04b): DONE.**
 
 ### v1.1 additions (2026-12-07; nothing above removed or weakened)
 - [ ] **FQ01:** one final production release only, after P7-12 (isolated real-save rehearsal) and with each live action approved in P7-13.
