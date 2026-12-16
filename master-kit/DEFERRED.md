@@ -619,10 +619,17 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   mismatch is released with the reason "documented free refusal" though nothing was sent (own reason text would read
   better); `rehearse()` keeps bytes in memory only, so the lab wiring PR must save each picture (log/artifact) as it
   arrives. | P5-PICb2 (rehearsal bytes: the lab PR) | Open
+- **P5-PICb1 rehearsal fix (reviews 9.1 / 9.1), lows:** (1) pre-existing (D318): the cut-out check looks at the corners,
+  the one-pixel border and "some solid pixel"; an opaque box inside a one-pixel transparent frame would pass
+  (`clearPixels` is unused): add a minimum clear share or a wider clear margin before P5-PICb2's real routes. (2) The
+  rehearsal skips a picture whose try 1 booked a picture and has no try 2 (conservative: at worst one try 2 unused); no
+  test builds that exact state. (3) No test for a rerun after a crash with an expired RESERVED attempt (`rehearse()` now
+  sweeps first, the same call `runBatch` makes). | P5-PICb2 | Open
 - **P5-PICb1 ChatGPT closeout (7.6, F01-F06 fixed; internal verify 9.2 / 9.2), known limits:** (1) a non-zero
   `output_tokens_details.text_tokens` (text output, reported for some image models) has no price on these routes, so such
   an answer is HELD for reconciliation: before the paid rehearsal, check a real answer's usage shape; a text-output price
-  needs an owner price card. (2) The independent replay does not re-check an INTENT_FX entry's account/approval against
+  needs an owner price card. **Checked 2026-12-16 (rehearsal run #64): the real answer reports `text_tokens: 0` and
+  `image_tokens` = `output_tokens`, so limit (1) does not occur on this route.** (2) The independent replay does not re-check an INTENT_FX entry's account/approval against
   its intent, nor recompute the INTENT row's own worst case (the head anchor and `compareWithLive` catch both against
   the live journal). (3) The replay judges freshness by the entry's write time: a refresh at exactly Brussels midnight
   could be a false alarm. (4) The replay refuses prices printed in exponent form or with more than 12 decimals (all
@@ -951,6 +958,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-04a-5 | Golden test never feeds an online ledger (the helper strips it; `Ledger.forCloud` never sends one) and does not use the `b04b`/`p4-06` fixtures the design names (it uses 7 others + formats 14-26). | L | Next hero-format batch |
 | P7-04a-6 | ChatGPT F01/F02 server side: the writer claim should be bound to the inspected hero rev, epoch and generation, and `hobbies_write`/the claim should refuse a hero of a newer `heroFormat` in the same transaction (the phone now re-reads after the claim and checks formats on every answer; an older app is only fenced by `wireMin` 2). | M | P7-04b server drafts (rule-8 card at P7-13) |
 | P7-04a-7 | ChatGPT F03: readers (P7-06 web, connector) should read hero, view and head in one consistent read (one database function); the freshness rule is safe for separate reads (never an older hero's view), this only avoids a needless "updating". Precondition for the first reader with G09. | L | P7-04b / P7-06 |
+| P7-04a-8 | Final closeout check (minor): if taking a readable-again online hero keeps failing on the phone (e.g. the ledger copy fails each time), the phone stays safely blocked but only shows the old "newer version" note; add a note that the take failed. | L | P7-04b |
+| P7-04a-9 | Final closeout check (nit): an `rpg:hero` key set aside stays aside if the row vanishes completely (null, not marked deleted); hero rows are only marked deleted, so practically unreachable. Optional: drop an `rpg` key from the aside list when its row is gone. | L | P7-04b |
 
 ## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
 | ID | Finding | Sev | Target |

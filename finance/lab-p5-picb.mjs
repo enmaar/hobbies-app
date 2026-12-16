@@ -54,22 +54,53 @@ export function cornersClear(png) {
   return info.cornersClear && info.borderMax < 16;
 }
 
+const ENDED = Object.freeze(["SETTLED", "DISPOSED", "RELEASED"]);
+
+/**
+ * What an earlier run left for picture [n] (from the journal, never from the provider): null = nothing finished, it runs
+ * (also try 2 after a billed try 1); "open" = a try is still open or held (the run stops); otherwise why it is finished
+ * ("both tries used...", or "try 1's picture was booked"): a booked picture, good or refused, is in that run's output.
+ */
+export async function earlierRun(db, n) {
+  const st = async (attempt) => (await db.query("select fin.job_status($1) as s", [rehearsalJob(n, attempt).logicalKey])).rows[0].s;
+  const tries = [await st(1), await st(2)];
+  const attempts = tries.flatMap((s) => s?.attempts ?? []);
+  if (attempts.some((a) => !ENDED.includes(a.state))) return "open";
+  const sent = (s) => (s?.attempts ?? []).some((a) => a.sent);
+  if (tries[1] && sent(tries[1])) return tries[1].attempts.some((a) => a.output_sha256 || a.late_sha256) ? "both tries used; a picture was booked, its bytes are in that run's output" : "both tries used";
+  // Try 1 brought a picture in an earlier run: its bytes are only in that run's log, so it can't be checked again here;
+  // it is never paid over by a try 2 (conservative: at worst one try 2 is not used).
+  if (tries[0]?.attempts?.some((a) => a.output_sha256 || a.late_sha256)) return "try 1's picture was booked; its bytes are in that run's output";
+  return null;
+}
+
 /**
  * lab-send: runs the rehearsal. ctx: { db (fin_gateway), apiKey, fetchImpl?, fx {rate,date}, approval? (must be the D527 id if given), env (the
- * lab-send env; the Gateway re-checks paidLabAllowed), routes?, log }. Returns { pictures: [{ n, sha, bytes }], results }.
+ * lab-send env; the Gateway re-checks paidLabAllowed), routes?, log }. Returns { pictures: [{ n, sha, bytes }], results, skipped: [n of pictures an earlier run finished] }.
  */
 export async function rehearse(ctx) {
   const approval = await rehearsalApproval(ctx.db, ctx.approval);   // closeout F02: only the exact D527 envelope
   const routes = ctx.routes ?? loadRoutes();
   const route = routes.routes.find((r) => r.id === ROUTE_ID);
   const store = new Map();
-  const provider = openaiImages(route, { set: async (sha, b) => { store.set(sha, b); } }, { apiKey: ctx.apiKey, fetchImpl: ctx.fetchImpl });
+  // Every picture's bytes leave this process as soon as they exist (ctx.keep, e.g. a file in the run's output folder),
+  // before the answer is recorded: a paid picture is never lost when the run dies later (review round 2 N-1).
+  const keepNow = async (sha, b) => { store.set(sha, b); if (ctx.keep) await ctx.keep(sha, b); };
+  const provider = openaiImages(route, { set: keepNow }, { apiKey: ctx.apiKey, fetchImpl: ctx.fetchImpl });
   const run = (job) => runBatch({ app: APP, history: HISTORY, jobs: [job] }, { db: ctx.db, routes, approvals: { [ROUTE_ID]: approval },
-    providerFor: () => provider, store: { get: async (s) => store.get(s) ?? null, set: async (s, b) => { store.set(s, b); } },
+    providerFor: () => provider, store: { get: async (s) => store.get(s) ?? null, set: keepNow },
     fx: ctx.fx, worker: "lab-p5-picb", timeoutMs: 110_000, paidLab: true, env: ctx.env });
   const log = ctx.log ?? (() => {});
-  const pictures = [], results = [];
+  const pictures = [], results = [], skipped = [];
+  // Review (9.1/9.1): end expired leases first, so a crashed run's reserved or answered try is released, held or settled
+  // before the earlier-run check below (else every rerun would stop on it). The same call runBatch makes.
+  await ctx.db.query("select fin.sweep()");
   for (let n = 1; n <= PICTURES; n++) {
+    // A rerun: a picture an earlier run finished (delivered, or both tries used) is skipped, not asked again: its bytes
+    // live only in that run's log, so asking would answer "bytes not here" and stop the run. Any open try stops it.
+    const before = await earlierRun(ctx.db, n);
+    if (before === "open") { log(`picture ${n}: a try from an earlier run is still open; the rehearsal stops here`); break; }
+    if (before) { log(`picture ${n}: finished in an earlier run (${before}); skipped`); results.push({ n, attempt: 0, answer: "EARLIER_RUN", charged: null }); skipped.push(n); continue; }
     let r = (await run(rehearsalJob(n, 1)))[0];
     results.push({ n, attempt: 1, answer: r.answer, charged: r.charged });
     if (r.answer === "FAILED_OUTPUT" && r.charged) {
@@ -89,5 +120,5 @@ export async function rehearse(ctx) {
     log(`picture ${n}: delivered, ${r.asset.width}x${r.asset.height}, corners transparent: yes`);
     pictures.push({ n, sha: r.asset.sha256, bytes, cornersClear: true });
   }
-  return { pictures, results };
+  return { pictures, results, skipped };
 }
