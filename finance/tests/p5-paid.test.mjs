@@ -16,8 +16,8 @@ const USAGE = { input_tokens: 2600, input_tokens_details: { text_tokens: 300, im
 let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
-const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2" };
+const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures", manga: "the euro limit for the manga is 12" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", manga: "p6-02a" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -51,14 +51,14 @@ test("the committed jobs are the card plans: 3 + 3 wardrobe, 12 boss, 30 compani
     ok(jobs.every((x) => x.model === MODEL && x.quality === "medium" && (x.background ?? "opaque") === "opaque"), v + " model/quality/background");
     ok(jobs.every((x) => !PRIVATE.test(x.prompt)), v + ": no private words in a public prompt");
   }
-  eq(`${n.wardrobe}/${n.boss}/${n.companion}`, "6/12/30", "planned pictures");
+  eq(`${n.wardrobe}/${n.boss}/${n.companion}/${n.manga}`, "6/12/30/28", "planned pictures");
   // Review A5: an allow-list, not a deny-list. Bosses are the app's own kinds (Encounters.CREATURES); companions are
   // "an original ..." creatures; wardrobe words are the app's own gear.
   ok(loadJobs(".", undefined, { variant: "p5-07b" }).every((x) => CREATURES.some((c) => x.prompt.includes(`the ${c}: a`))), "every boss is one of the app's own kinds");
   ok(["p5-08b-1", "p5-08b-2"].every((v) => loadJobs(".", undefined, { variant: v }).every((x) => /(sheet of|evolution sheet:) an original /.test(x.prompt))), "every companion is an original creature");
   eq(HERO_PICK_SHA256.length, 64, "the approved look is pinned by its hash");
   for (const [k, r] of Object.entries(RUNS)) ok(n[k] <= r.requests, k + " within its envelope");
-  eq(`${RUNS.wardrobe.amountCents}/${RUNS.boss.amountCents}/${RUNS.companion.amountCents}`, "200/300/700", "the card amounts");
+  eq(`${RUNS.wardrobe.amountCents}/${RUNS.boss.amountCents}/${RUNS.companion.amountCents}/${RUNS.manga.amountCents}`, "200/300/700/1200", "the card amounts");
   const w = loadJobs(".", undefined, { variant: "p5-05b-r1" });
   ok(w.every((x) => x.refs[0] === `@output:hero-${HERO_PICK}` && x.refs.length === 2), "every wardrobe look draws on the chosen hero + one app art piece");
   const b = loadJobs(".", undefined, { variant: "p5-07b" });
@@ -258,6 +258,57 @@ test("D332 stage-2 repaint: own envelope, draws on the first run's stage 1 from 
     const without = fakeOpenAI();
     const r3 = await generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: without, fx: FX, outDir: out(), env: LAB_ENV });
     ok(r3.every((r) => r.status === "already_done"), "not paid again"); eq(without.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+});
+
+test("P6-02a manga sample (D515): 4 styles x (line-up + 6 panels), panels draw on their own line-up, no words, EUR 12 cap, own envelope", async () => {
+  const jobs = loadJobs(".", undefined, { variant: "p6-02a" });
+  eq(jobs.length, 28, "28 pictures");
+  for (const st of ["seinen", "manhwa", "novel", "hd2d"]) {
+    const cast = jobs.filter((x) => x.key === `m-${st}-cast`);
+    eq(cast.length, 1, st + " line-up");
+    ok(cast[0].refs.length === 0 && /#C8C8C8/.test(cast[0].prompt), st + ": line-up on flat grey for the cut-out (D318), draws on nothing");
+    const p = jobs.filter((x) => x.key.startsWith(`m-${st}-p`));
+    eq(p.length, 6, st + " panels");
+    ok(p.every((x) => x.refs.length === 1 && x.refs[0] === `@output:m-${st}-cast`), st + ": each panel draws on its own line-up");
+    ok(p.every((x) => !/Background: one flat/.test(x.prompt)), st + ": panels are full scenes");
+  }
+  ok(jobs.every((x) => /No text, no letters, no speech bubbles/.test(x.prompt) && /no gore/.test(x.prompt)), "no words (D253), dark but no gore (D341)");
+  ok(jobs.every((x) => /Ilse|toll-woman|Cinder/.test(x.prompt)), "only the made-up characters");
+  eq(`${RUNS.manga.amountCents}/${RUNS.manga.requests}`, "1200/40", "EUR 12 hard cap");
+  const raw = JSON.parse(readFileSync("lab/p6-02a/jobs.json", "utf8")).jobs;
+  for (const [why, bad] of [
+    ["panel from another style", raw.map((x) => x.key === "m-seinen-p2" ? { ...x, refs: ["@output:m-manhwa-cast"] } : x)],
+    ["line-up with a ref", raw.map((x) => x.key === "m-novel-cast" ? { ...x, refs: ["@output:m-seinen-cast"] } : x)],
+    ["panel before its line-up", [raw[1], raw[0], ...raw.slice(2)]],
+    ["words in a picture", raw.map((x, i) => i === 3 ? { ...x, prompt: x.prompt.replace("No text, no letters, no speech bubbles", "with speech bubbles") } : x)],
+    ["line-up without key colour", raw.map((x, i) => i === 0 ? { ...x, prompt: x.prompt.replace("#C8C8C8", "#FFFFFF") } : x)],
+    ["panel on a key colour", raw.map((x, i) => i === 2 ? { ...x, prompt: x.prompt + " Background: one flat, plain, even light grey colour (#C8C8C8) everywhere" } : x)],
+    ["other model", raw.map((x, i) => i === 5 ? { ...x, model: "gpt-image-2.6-sunburst" } : x)],
+    ["a 29th picture", [...raw, { ...raw[1], key: "m-seinen-p7" }]]]) {
+    let threw = false; try { checkJobs(bad, "p6-02a"); } catch { threw = true; }
+    ok(threw, "accepted " + why);
+  }
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.companion, source: "test", variant: "p5-08b-1" });
+    const none = fakeOpenAI();
+    await rejects(generate(gw, { jobs, variant: "p6-02a", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_manga/, "no D515 yet");
+    eq(none.calls.length, 0, "another envelope never pays for it");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.manga, source: "test", variant: "p6-02a" });
+    // A stop after the seinen style: the re-run on a fresh runner resumes from the encrypted cache and pays nothing twice.
+    const d1 = out(), cache = out();
+    // The first runner ends after the seinen style (cancelled or timed out between pictures).
+    const r1 = await generate(gw, { jobs: jobs.slice(0, 7), variant: "p6-02a", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
+    eq(r1.filter((r) => r.status === "settled").length, 7, "seinen settled before the stop");
+    eq(cacheOut(d1, cache, KEY), 7, "kept in the cache");
+    const d2 = out(); eq(cacheIn(cache, d2, KEY), 7, "back on the new runner");
+    const f = fakeOpenAI();
+    const r2 = await generate(gw, { jobs, variant: "p6-02a", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(r2.filter((r) => r.status === "already_done").length, 7, "seinen not paid again");
+    eq(r2.filter((r) => r.status === "settled").length, 21, "the other 21 made");
+    ok(f.calls.filter((c) => c.form).every((c) => c.form.getAll("image[]").length === 1), "each panel with its line-up attached");
+    eq(f.calls.filter((c) => c.json).length, 3, "the other 3 line-ups sent without a reference");
   } finally { await j.close(); }
 });
 

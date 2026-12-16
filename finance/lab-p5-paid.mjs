@@ -62,6 +62,16 @@ export const RUNS = Object.freeze({
       "p5-08b-2": { file: "lab/p5-08b/jobs-2.json", count: 15, key: /^c[4-6]-(look|form[1-4])$/, cache: true },
     }),
   }),
+  // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
+  // synthetic scene (the made-up Lantern Road) in 4 manga styles, so the owner can pick style and layout (D251). Per style
+  // one character line-up on flat grey (a figure: cut out afterwards, D318) + 6 full-scene panels drawing on it (panels
+  // are full scene art like card art: no cut-out, the app draws the words over them, D253). 28 pictures planned; the
+  // rest of the 40 requests only for a retry. The EUR 12 is a hard cap, never a target.
+  manga: Object.freeze({
+    decision: Object.freeze({ id: "D515", words: "the euro limit for the manga is 12" }),
+    category: "lab_manga", requests: 40, amountCents: 1200, lock: 602515, tag: "p6-02a",
+    variants: Object.freeze({ "p6-02a": { file: "lab/p6-02a/jobs.json", count: 28, key: /^m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])$/, cache: true } }),
+  }),
 });
 
 export const VARIANT_NAMES = Object.values(RUNS).flatMap((r) => Object.keys(r.variants));
@@ -97,9 +107,17 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
     if (j.quality !== "medium") throw new Error("jobs: quality outside the plan in " + j.key);
     if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
-    const kc = /Background: one flat, plain, even (?:light grey|green) colour \((#[0-9A-F]{6})\) everywhere/.exec(j.prompt)?.[1];
-    if (!Object.values(KEY_COLOURS).includes(kc)) throw new Error("jobs: a figure needs a flat key colour background for its cut-out (D318) in " + j.key);
-    if (!/inside the frame with a clear empty border/.test(j.prompt)) throw new Error("jobs: a figure must stay inside the frame (cut-out) in " + j.key);
+    // P6-02a: a manga picture carries no words (the app draws them, D253); a panel is a full scene (like card art, no
+    // cut-out), every other picture is a figure on a flat key colour for its cut-out (D318).
+    if (name === "manga" && !/No text, no letters, no speech bubbles/.test(j.prompt)) throw new Error("jobs: a manga picture carries no words (D253) in " + j.key);
+    const panel = name === "manga" && /-p[1-6]$/.test(j.key);
+    if (panel) {
+      if (/Background: one flat/.test(j.prompt)) throw new Error("jobs: a manga panel is a full scene, not a figure on a key colour, in " + j.key);
+    } else {
+      const kc = /Background: one flat, plain, even (?:light grey|green) colour \((#[0-9A-F]{6})\) everywhere/.exec(j.prompt)?.[1];
+      if (!Object.values(KEY_COLOURS).includes(kc)) throw new Error("jobs: a figure needs a flat key colour background for its cut-out (D318) in " + j.key);
+      if (!/inside the frame with a clear empty border/.test(j.prompt)) throw new Error("jobs: a figure must stay inside the frame (cut-out) in " + j.key);
+    }
     const refs = j.refs ?? [];
     if (refs.length > 2) throw new Error("jobs: more than 2 references in " + j.key);
     if (name === "wardrobe") {
@@ -114,6 +132,8 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
         throw new Error("jobs: stage 2 must draw on its own stage 1, in " + j.key);
       if (name === "bossRedo" && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st2-r2$/, "-st1")}`))
         throw new Error("jobs: a repainted stage 2 must draw on its own stage 1, in " + j.key);
+      if (name === "manga" && (panel ? !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-p[1-6]$/, "-cast")}`) : refs.length !== 0))
+        throw new Error("jobs: a manga panel draws only on its own style's line-up (and a line-up on nothing), in " + j.key);
       if (name === "companion" && /-form[1-4]$/.test(j.key) && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-form[1-4]$/, "-look")}`))
         throw new Error("jobs: a piece sheet must draw on its own evolution sheet, in " + j.key);
     }
@@ -220,7 +240,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4]))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6]))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
