@@ -98,6 +98,39 @@ object AppLinks {
         }
     }
 
+    // ---- P7-03 "Open in Mihon" (D275 A): exact title or a pasted source link; Add / Download stay the owner's taps in Mihon.
+
+    enum class MihonResult { LINK, TITLE, LAUNCHER, MISSING, FAILED }
+
+    /** What [openInMihon] did: the result and the intents it tried, in order (the test hook reads these). */
+    data class MihonOpen(val result: MihonResult, val tried: List<Intent>)
+
+    const val MIHON_SITE = "https://mihon.app"
+
+    /**
+     * Opens [target] in Mihon: a link as ACTION_SEARCH, else (or when that can't start) the title search, else the plain
+     * app. Cancels any pending library-helper request first (design §3, AC4). Main thread. [installed] and [start] are
+     * injectable for the Hobbies Test hook only; nothing is stored or logged.
+     */
+    fun openInMihon(
+        c: Context, pkg: String, target: MihonTarget.Target, title: String,
+        installed: Boolean = Launcher.isInstalled(c, pkg),
+        start: (Intent) -> Boolean = { i -> runCatching { c.startActivity(i) }.isSuccess },
+    ): MihonOpen {
+        MihonOpener.cancel()
+        if (!installed) return MihonOpen(MihonResult.MISSING, emptyList())
+        val tried = mutableListOf<Intent>()
+        val order = listOfNotNull(target as? MihonTarget.Target.Link, MihonTarget.Target.Title(title))
+        for (t in order) {
+            val i = MihonTarget.intent(t, pkg)
+            tried += i
+            if (start(i)) return MihonOpen(if (t is MihonTarget.Target.Link) MihonResult.LINK else MihonResult.TITLE, tried)
+        }
+        val plain = Launcher.launchIntent(c, pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (plain != null) { tried += plain; if (start(plain)) return MihonOpen(MihonResult.LAUNCHER, tried) }
+        return MihonOpen(MihonResult.FAILED, tried)
+    }
+
     // ---- Nuvio
 
     fun nuvioMetaUri(imdb: String): Uri = Uri.parse("nuvio://meta?type=series&id=${URLEncoder.encode(imdb, "UTF-8")}")
