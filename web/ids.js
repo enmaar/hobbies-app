@@ -3,7 +3,7 @@
 // three run test-fixtures/p4-06/ids-golden.json. Pure: no network, no page.
 
 /** D129: the version of the online row/operation contract this client speaks (master-kit/WIRE_CONTRACT.md). */
-export const WIRE = 1;
+export const WIRE = 2;
 /** 2^53 - 1: the largest whole number JavaScript holds exactly. */
 export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 /** Phone numbers stay below this; web/Claude numbers made before P4-06 are from here up to 2^52. */

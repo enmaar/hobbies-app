@@ -198,9 +198,12 @@ class P504aTest {
         val cloud = json.encodeToString(RpgState.serializer(), Ledger.forCloud(st))
         assertTrue(cloud.contains("\"identity\"") && cloud.contains(words))
         val remoteWithout = st.copy(identity = HeroIdentity(), gold = st.gold)
-        assertEquals(st.identity, RewardRound.mergeRemote(st, remoteWithout).identity)
+        // P7-04a (D532): through the contract's replace (Identity.forReplace), the only way an online hero arrives.
+        assertEquals(st.identity, TestReplace.pure(st, remoteWithout).identity)
+        assertEquals(st.identity, TestReplace.book(st, remoteWithout).state.identity)
         val other = st.copy(identity = HeroIdentity(mint()))
-        assertEquals("the phone is the only writer", st.identity, RewardRound.mergeRemote(st, other).identity)
+        assertEquals("the phone is the only writer", st.identity.copy(otherOnline = null), TestReplace.pure(st, other).identity.copy(otherOnline = null))
+        assertEquals("another hero online is only noted", other.identity.id, TestReplace.pure(st, other).identity.otherOnline)
     }
 
     @Test fun ac5b_forReplace_emptyTakesOnline_sameIdKeepsLocal_otherIdIsKeptAside() {
@@ -236,7 +239,7 @@ class P504aTest {
         val st = approved(base())
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(27, ok.data.version) // P6-01a turn 2: 27 (story version 2)
+        assertEquals(28, ok.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse(BackupCheck.inspect(text, true, current = 19) is Inspection.Ok)
         val plain = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), base(), PortableSettings(), true, "test", t0))

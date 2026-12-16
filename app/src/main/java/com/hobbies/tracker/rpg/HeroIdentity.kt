@@ -279,9 +279,6 @@ object Identity {
 
     // ------------------------------------------------------------------ online profile (design-check F1, AC 5b)
 
-    /** `RewardRound.mergeRemote`: the phone is the identity's only writer; the online copy never replaces it. */
-    fun forMerge(local: HeroIdentity, @Suppress("UNUSED_PARAMETER") remote: HeroIdentity): HeroIdentity = local
-
     private fun open(state: String) = state == DRAFT || state == CHOSEN
 
     /**

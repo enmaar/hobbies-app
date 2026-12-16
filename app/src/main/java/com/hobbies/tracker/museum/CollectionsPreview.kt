@@ -3,6 +3,7 @@ package com.hobbies.tracker.museum
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.museum.Collections.Monument
 import com.hobbies.tracker.rpg.Encounters
 import com.hobbies.tracker.rpg.Rarity
 import com.hobbies.tracker.rpg.RpgState
@@ -17,9 +18,6 @@ import com.hobbies.tracker.rpg.Stickers
 object CollectionsPreview {
     /** A milestone: [need] members done. The last milestone completes the set. */
     data class Set(val slug: String, val name: String, val blurb: String, val milestones: List<Int>, val monument: Monument)
-
-    /** The village monument shown once a set is complete (shape and tier are display only). */
-    enum class Monument(val label: String) { OBELISK("Obelisk"), STATUE("Statue"), ARCH("Arch"), SHRINE("Shrine"), TOWER("Tower") }
 
     data class Progress(val set: Set, val have: Int, val crossed: List<Int>) {
         val need: Int get() = set.milestones.last()

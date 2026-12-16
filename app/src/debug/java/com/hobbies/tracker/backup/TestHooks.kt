@@ -88,6 +88,7 @@ import java.io.File
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
  *   P6-08p: test_p608p get | set:tab=...,demo=1|0,rows=N,filter=all|real|rpg,scroll=N,force=,still=,off= | page:N (the museum proof, read-only; see P608pHooks)
+ *   P6-08: test_p608 get | set:tab=..,room=1,real=..,sort=..,family=..,stars=N,spoiler=1,query=..,export=1,scroll=N (museum, see P608Hooks)
  *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
@@ -95,6 +96,7 @@ import java.io.File
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
+ *   P6-04a save part: test_p604m get | v2 | failcopy | events | talk | keep | edit | del (memories; see P604a2Hooks)
  *   P6-04 proof: test_p604p get | set:temp=,role=,form=,moment= | react:… | ask:… | inject | character | bookmark | delete | copy | restore | restorenew (see P604pHooks)
  *   P6-01 proof: test_p601p get | reset | plan | write | finish | stage | level | week (see P601pHooks)
  *   P6-01a: test_p601a get | on | on:all | run | off (story engine on the real hero, in memory; see P601aHooks)
@@ -108,6 +110,7 @@ import java.io.File
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P7-08p: test_p708 <steps> (history import preview + export files: reset, fixture:, big, cancel, export, assets, get; see P708pHooks)
+ *   P7-04a: test_p704a <steps> (hero contract, format gate and display row on the real hero: view, newer, bad, same; see P704aHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
@@ -420,6 +423,7 @@ object TestHooks {
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
         // P6-08p proof: the museum, read-only (see P608pHooks).
         "test_p608p" to { _, arg, out -> P608pHooks.step(arg, out) },
+        "test_p608" to { app, arg, out -> P608Hooks.step(app, arg, out) },
         // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
         // P6-01a (save-free): the story engine on the real hero, in memory (see P601aHooks).
@@ -437,8 +441,12 @@ object TestHooks {
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
+        // P6-04a save part (D403): the characters' memories in story.db, backup format 28 (see P604a2Hooks).
+        "test_p604m" to { app, arg, out -> P604a2Hooks.step(app, arg, out) },
         // D385-D387: the paid picture import on the real hero, library and stash (see P5PaidImportHooks).
         "test_p5paidi" to { app, arg, out -> P5PaidImportHooks.step(app, arg, out) },
+        // P7-04a (D530-D533): the hero section contract, format gate and display row on the real hero (see P704aHooks).
+        "test_p704a" to { app, arg, out -> P704aHooks.step(app, arg, out) },
         // D565-D567: the sticker card pictures, a made-up pack through the real import (see CardArtHooks).
         "test_cardart" to { app, arg, out -> CardArtHooks.step(app, arg, out) },
     )

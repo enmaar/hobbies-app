@@ -117,7 +117,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ShortcutCard("🏆", "Hall of fame", "${s.finished()} finished", C.Amber, Modifier.weight(1f), onHall)
+                ShortcutCard(if (com.hobbies.tracker.museum.Museum.enabled) "🏛" else "🏆", if (com.hobbies.tracker.museum.Museum.enabled) "Museum" else "Hall of fame", "${s.finished()} finished", C.Amber, Modifier.weight(1f), onHall)
                 ShortcutCard("📅", "Monthly recap", com.hobbies.tracker.data.YearReview.monthName(java.time.YearMonth.from(s.gameDayOf(System.currentTimeMillis()))), C.Rose, Modifier.weight(1f), onRecap)
             }
         }

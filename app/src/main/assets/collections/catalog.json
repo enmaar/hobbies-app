@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "sets": [
+    { "slug": "first-steps", "v": 1, "name": "First steps", "blurb": "Finish titles of any kind", "rule": { "kind": "finish" }, "milestones": [1, 5, 10, 25, 50], "monument": "OBELISK" },
+    { "slug": "every-corner", "v": 1, "name": "Every corner", "blurb": "Finish a title in each moment", "rule": { "kind": "moments" }, "all": true, "monument": "ARCH" },
+    { "slug": "manga-shelf", "v": 1, "name": "Manga shelf", "blurb": "Finish manga", "rule": { "kind": "finish", "type": "MANGA" }, "milestones": [1, 3, 5, 10], "monument": "TOWER" },
+    { "slug": "story-road", "v": 1, "name": "Story road", "blurb": "Finish audiobooks and e-books", "rule": { "kind": "finish", "types": ["AUDIOBOOK", "EBOOK"] }, "milestones": [1, 3, 5, 10], "monument": "TOWER" },
+    { "slug": "quest-log", "v": 1, "name": "Quest log", "blurb": "Finish games", "rule": { "kind": "finish", "type": "GAME" }, "milestones": [1, 3, 5, 10], "monument": "STATUE" },
+    { "slug": "screen-light", "v": 1, "name": "Screen light", "blurb": "Finish anime and series", "rule": { "kind": "finish", "types": ["ANIME", "SERIES"] }, "milestones": [1, 3, 5, 10], "monument": "ARCH" },
+    { "slug": "boss-hunter", "v": 1, "name": "Boss hunter", "blurb": "Win boss fights", "rule": { "kind": "boss" }, "milestones": [1, 5, 10, 25], "monument": "STATUE" },
+    { "slug": "second-run", "v": 1, "name": "Second run", "blurb": "Finish a title again", "rule": { "kind": "replay" }, "milestones": [1, 3], "monument": "OBELISK" },
+    { "slug": "grown-up", "v": 1, "name": "Grown companions", "blurb": "Companions in their final form", "rule": { "kind": "companions" }, "milestones": [1, 3, 10], "monument": "SHRINE" },
+    { "slug": "cards-ff9", "v": 1, "name": "Keeper of the Crystal", "blurb": "Every FF IX card", "rule": { "kind": "cards", "set": "FF9" }, "all": true, "monument": "SHRINE" },
+    { "slug": "cards-ffx", "v": 1, "name": "Hero of Spira", "blurb": "Every FF X card", "rule": { "kind": "cards", "set": "FFX" }, "all": true, "monument": "SHRINE" },
+    { "slug": "cards-so3", "v": 1, "name": "Breaker of the Sphere", "blurb": "Every Star Ocean 3 card", "rule": { "kind": "cards", "set": "SO3" }, "all": true, "monument": "SHRINE" }
+  ]
+}

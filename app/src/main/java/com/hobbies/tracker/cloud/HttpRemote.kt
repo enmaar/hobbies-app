@@ -102,8 +102,13 @@ internal class HttpRemote(
 
 /** [SyncState] in cloud_sync_state.json (written to a temporary file first, then renamed). */
 class FileStateStore(private val file: File) : StateStore {
-    override fun load(): SyncState =
-        runCatching { CloudRows.json.decodeFromString(SyncState.serializer(), file.readText()) }.getOrDefault(SyncState())
+    // P7-04a ChatGPT closeout (R2): if the app died between the fallback's delete and its rename, the complete new state
+    // is still in the temporary file: it is read instead of starting from nothing (a fresh state would also forget a
+    // newer-format hero until the next format check).
+    override fun load(): SyncState {
+        for (f in listOf(file, File(file.path + ".tmp"))) runCatching { if (f.isFile) return CloudRows.json.decodeFromString(SyncState.serializer(), f.readText()) }
+        return SyncState()
+    }
 
     override fun save(s: SyncState) {
         val tmp = File(file.path + ".tmp")

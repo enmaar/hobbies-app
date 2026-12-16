@@ -39,6 +39,10 @@ traces() {
 BACKUP_FORMAT_NOW=$(grep -o 'const val CURRENT = [0-9]*' app/src/main/java/com/hobbies/tracker/backup/BackupFormat.kt | grep -o '[0-9]*$')
 [ -z "$BACKUP_FORMAT_NOW" ] && { echo "FAILED: BackupFormat.CURRENT not found"; exit 2; }
 echo "Backup format the app writes now: $BACKUP_FORMAT_NOW"
+# P6-04a save part: the story version the app stores now (StoryState.VERSION), so story sections don't go stale.
+STORY_VERSION_NOW=$(grep -o 'const val VERSION = [0-9]*' app/src/main/java/com/hobbies/tracker/story/StoryModel.kt | grep -o '[0-9]*$')
+[ -z "$STORY_VERSION_NOW" ] && { echo "FAILED: StoryState.VERSION not found"; exit 2; }
+echo "Story version the app stores now: $STORY_VERSION_NOW"
 adb root
 sleep 3
 adb wait-for-device

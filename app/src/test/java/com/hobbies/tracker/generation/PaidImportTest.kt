@@ -235,7 +235,8 @@ class PaidImportTest {
         assertEquals(k1, Wardrobe.forReplace(st.wardrobe, cloud.wardrobe).key)
         assertEquals(k1, Wardrobe.forReplace(WardrobeState(key = k1), cloud.wardrobe).key)
         assertEquals(k1, Wardrobe.forReplace(st.wardrobe, cloud.wardrobe, sameHero = false).key)
-        assertEquals(k1, Wardrobe.forMerge(st.wardrobe, cloud.wardrobe).key)
+        // P7-04a (D532): through the whole contract too (the merge path is retired).
+        assertEquals(k1, com.hobbies.tracker.rpg.TestReplace.pure(st, cloud).wardrobe.key)
     }
 
     @Test fun lookKey_recoveryFindsLooksMadeWithAnyEarlierKey_withTheirOwnIds() {
@@ -293,7 +294,7 @@ class PaidImportTest {
         val st = hero(Wardrobe.newKey())
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(27, ok.data.version) // P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs); D385 brought the key in at 25
+        assertEquals(28, ok.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs); D385 brought the key in at 25
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-24 app refuses it", BackupCheck.inspect(text, true, current = 24) is Inspection.Ok)
         // A key inside a file that says format 24, or a malformed key: refused, never repaired. Review r1: each file is

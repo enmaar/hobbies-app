@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
         }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -392,7 +392,7 @@ class MainActivity : ComponentActivity() {
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
-                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } })
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } })
                     }
                 }
                 // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
@@ -400,7 +400,8 @@ class MainActivity : ComponentActivity() {
                 composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }) }
                 // P6-10: the year in review (D266-D268).
                 composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
-                composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
+                // P6-08: the museum replaces the Hall of Fame where it is switched on (Hobbies Test until the P6-08+09 switch-on).
+                composable("hall") { if (com.hobbies.tracker.museum.Museum.enabled) com.hobbies.tracker.ui.screens.MuseumScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) else HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
                 composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
                 // P6-08p: the museum proof, Hobbies Test only (the screen draws nothing and the deep link is refused in the real app).
                 composable(com.hobbies.tracker.ui.screens.MuseumProof.ROUTE) { com.hobbies.tracker.ui.screens.MuseumProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("settings") }) }
@@ -413,9 +414,9 @@ class MainActivity : ComponentActivity() {
                     val page = com.hobbies.tracker.ui.screens.SettingsPage.of(it.arguments?.getString("page")) ?: com.hobbies.tracker.ui.screens.SettingsPage.ABOUT
                     com.hobbies.tracker.ui.screens.SettingsPageScreen(page, state, onBack = { if (!nav.popBackStack()) nav.navigate("settings") }, onOpen = ::settingsPage, onReleases = { nav.navigate("releases") { launchSingleTop = true } },
                         onHabits = { nav.navigate("habits") { launchSingleTop = true } },
-                        onMuseum = { nav.navigate(com.hobbies.tracker.ui.screens.MuseumProof.ROUTE) { launchSingleTop = true } })
+                        onMuseum = { nav.navigate(if (com.hobbies.tracker.museum.Museum.enabled) "hall" else com.hobbies.tracker.ui.screens.MuseumProof.ROUTE) { launchSingleTop = true } })
                 }
-                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }) }
+                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }) }
                 // P4-15 (D161): the private Habits hub (prayer). Its data lives only in the private box on this phone.
                 composable("habits") {
                     com.hobbies.tracker.ui.screens.HabitsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("hero") },
