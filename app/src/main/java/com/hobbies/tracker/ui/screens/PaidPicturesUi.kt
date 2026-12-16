@@ -38,9 +38,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * P5-05b / P5-07b / P5-08b (D385–D387): Hero › Overview › "Painted pictures". The owner opens a paid picture pack file
+ * (wardrobe looks, boss stages, companion pieces); nothing is downloaded or paid on the phone. Same gate as the hero
  * creator (C06: Hobbies Test now, the real app at release); the picture pack import is hidden in the car, at bedtime and
  * in quiet hours, the card picture import (D565, D568) only while driving.
- * creator (C06: Hobbies Test now, the real app at release) and hidden in the car, at bedtime and in quiet hours.
  */
 @Composable
 internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, readOnly: Boolean) {
