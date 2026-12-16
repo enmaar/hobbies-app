@@ -16,7 +16,7 @@ import java.time.ZoneId
  * P6-04a, save-free part (design `master-kit/reports/P6-01_P6-04_design.md` §3.2): the characters' local talk on the real
  * Hero screen, from the real hero, companion, boss and the spoiler wall's view. Pure (no Android): every rule is
  * unit-tested. It reads; it never writes the hero, the save, choices, unlocks or the story, and it keeps nothing (no
- * transcript, no memory: memories, summaries and their backup format come with the save part of P6-04a). Free and offline:
+ * transcript; memories are [Memories], stored by [Story], P6-04a save part). Free and offline:
  * only the local dialogue bank ([TalkBank]) and the visible story. Every line passes [Talk.check] before it shows.
  *
  * The character context holds only what the lines need: the hero's name, the creator's temperament and role words (they
@@ -124,6 +124,14 @@ object TalkLive {
     /** The hero's checked answer to a bubble, or null when the moment no longer allows one. */
     fun answer(c: Talk.Context, scene: Scene, bubble: String, locked: List<String>): Talk.Said? =
         if (bubble in bubbles(c, scene)) Talk.show(c, Talk.answer(c, Talk.Speaker.HERO, bubble), locked) else null
+
+    /** P6-04a save part (D247 C): the names a conversation summary may use (already safe names from the context). */
+    fun summaryValues(c: Talk.Context): Map<String, String> = buildMap {
+        put("hero", c.hero)
+        if (c.companion.isNotBlank()) put("companion", c.companion)
+        c.title?.let { put("title", it) }
+        c.boss?.let { put("boss", it) }
+    }
 
     /** Growth's victories (D245, from unlock records): boss fights won, not rollout ones. Screen and hook share it. */
     fun victories(st: RpgState): Int = st.stable.encounters.values.sumOf { l -> l.count { it.state == Encounters.WON && !it.legacy } }

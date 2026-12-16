@@ -135,7 +135,7 @@ class P406SyncIdsTest {
         a.local.store.items[3] = a.local.store.items[3]!!.copy(title = "Renamed here")
         oldRow(user, "item", "40", itemJson("40", "Made by a newer client"))
         val ops0 = opCount()
-        DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 2, wire_min = 2")
+        DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 3, wire_min = 3")
         try {
             val r = a.sync()
             assertTrue(r.toString(), r is Outcome.Failed && r.why.contains("Update"))
@@ -233,7 +233,7 @@ class P406SyncIdsTest {
         b.local.store.items[50] = item(50)
         val before = b.local.store.items.toMap()
         val p = b.engine.preview { null }
-        DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 2, wire_min = 2")
+        DbRemote.su(dbUrl, "update public.hobbies_wire set wire = 3, wire_min = 3")
         try {
             val r1 = b.engine.recoverOnline(user, p)
             assertTrue(r1.toString(), r1 is SyncEngine.Choice.Failed && r1.message.contains("Update"))
@@ -249,7 +249,7 @@ class P406SyncIdsTest {
     @Test fun p406_aServerWithoutWireFieldsIsVersionOne() = runBlocking {
         // An older server (B04b) answers without wire fields: the phone treats it as version 1 and syncs normally.
         val user = newUser(); val a = seeded(user)
-        assertEquals(Ids.WIRE.toLong(), a.remote.head()["wireMin"]!!.jsonPrimitive.content.toLong())
+        assertEquals(1L, a.remote.head()["wireMin"]!!.jsonPrimitive.content.toLong()) // the server minimum stays 1 until P7-13 (D281)
         DbRemote.su(dbUrl, "delete from public.hobbies_wire")
         try {
             assertTrue(a.remote.head()["wireMin"]?.jsonPrimitive?.contentOrNull == null)

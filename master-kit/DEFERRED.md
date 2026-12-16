@@ -619,10 +619,17 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   mismatch is released with the reason "documented free refusal" though nothing was sent (own reason text would read
   better); `rehearse()` keeps bytes in memory only, so the lab wiring PR must save each picture (log/artifact) as it
   arrives. | P5-PICb2 (rehearsal bytes: the lab PR) | Open
+- **P5-PICb1 rehearsal fix (reviews 9.1 / 9.1), lows:** (1) pre-existing (D318): the cut-out check looks at the corners,
+  the one-pixel border and "some solid pixel"; an opaque box inside a one-pixel transparent frame would pass
+  (`clearPixels` is unused): add a minimum clear share or a wider clear margin before P5-PICb2's real routes. (2) The
+  rehearsal skips a picture whose try 1 booked a picture and has no try 2 (conservative: at worst one try 2 unused); no
+  test builds that exact state. (3) No test for a rerun after a crash with an expired RESERVED attempt (`rehearse()` now
+  sweeps first, the same call `runBatch` makes). | P5-PICb2 | Open
 - **P5-PICb1 ChatGPT closeout (7.6, F01-F06 fixed; internal verify 9.2 / 9.2), known limits:** (1) a non-zero
   `output_tokens_details.text_tokens` (text output, reported for some image models) has no price on these routes, so such
   an answer is HELD for reconciliation: before the paid rehearsal, check a real answer's usage shape; a text-output price
-  needs an owner price card. (2) The independent replay does not re-check an INTENT_FX entry's account/approval against
+  needs an owner price card. **Checked 2026-12-16 (rehearsal run #64): the real answer reports `text_tokens: 0` and
+  `image_tokens` = `output_tokens`, so limit (1) does not occur on this route.** (2) The independent replay does not re-check an INTENT_FX entry's account/approval against
   its intent, nor recompute the INTENT row's own worst case (the head anchor and `compareWithLive` catch both against
   the live journal). (3) The replay judges freshness by the entry's write time: a refresh at exactly Brussels midnight
   could be a false alarm. (4) The replay refuses prices printed in exponent form or with more than 12 decimals (all
@@ -947,6 +954,25 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review B F4: restoring a format 16–26 backup with a story turns the stored engine off (exact restore, no `scenesFrom` in version 1), while a pre-16 backup keeps the phone's clock. Both defensible; revisit when the engine has a real-app switch.
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
 
+## P6-04a save part (story version 3 memories, format 28), 2026-12-16 (PR #198)
+- Review B F4: no unit test drives `Story.changeMemories`' restore-generation/guard drop or a restore rollback with tombstones (no Android test runner in unit tests); covered by the code path shared with `reconcile` and the P6-04a2 device restore check. Add when instrumented tests exist.
+- Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app.
+- Review B (info): SQLite WAL/journal files may briefly keep deleted memory text on the disk until the next checkpoint; app-private storage. Consider `secure_delete` / a checkpoint after a forget before real-app exposure.
+- Review A F5 (mostly removed by F1b): the `failcopy` test switch is one-shot and global; any other story write could consume it. Keep device checks ordered so nothing else writes in between.
+
+## P7-04a (hero sync contract, 2026-12-16)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| P7-04a-1 | The online replacement takes stable sections such as encounters without a section-level check of their own (only companions, wardrobe, identity and cards have one). Pre-existing; the contract is golden-equal to it. | L | P7-04b or the next hero-format batch |
+| P7-04a-2 | `restore_commit` keeps unstaged `rpg` rows: an old `hero_view` stays after a profile restore and is shown as stale by its epoch until the next write. By design; note for P7-04b's server drafts. | L | P7-04b |
+| P7-04a-3 | `heroNewer` stays set when the newer online hero row is later deleted (pull skips deleted hero rows): hero push and "Replace my online profile" stay refused until a hero row arrives again or a recovery resets it. Safe direction; no client deletes rpg rows. | L | P7-04b (server refuses rpg deletes) |
+| P7-04a-4 | The server's delete path skips the rpg writer check (`p406_ids_wire.sql`: `if v_mode = 'delete' then continue;` before it), so any signed-in client could tombstone `rpg/*`. The phone now sends the hero alone past a deleted view row; the server should refuse rpg deletes. | L | P7-04b server drafts (rule-8 card at P7-13) |
+| P7-04a-5 | Golden test never feeds an online ledger (the helper strips it; `Ledger.forCloud` never sends one) and does not use the `b04b`/`p4-06` fixtures the design names (it uses 7 others + formats 14-26). | L | Next hero-format batch |
+| P7-04a-6 | ChatGPT F01/F02 server side: the writer claim should be bound to the inspected hero rev, epoch and generation, and `hobbies_write`/the claim should refuse a hero of a newer `heroFormat` in the same transaction (the phone now re-reads after the claim and checks formats on every answer; an older app is only fenced by `wireMin` 2). | M | P7-04b server drafts (rule-8 card at P7-13) |
+| P7-04a-7 | ChatGPT F03: readers (P7-06 web, connector) should read hero, view and head in one consistent read (one database function); the freshness rule is safe for separate reads (never an older hero's view), this only avoids a needless "updating". Precondition for the first reader with G09. | L | P7-04b / P7-06 |
+| P7-04a-8 | Final closeout check (minor): if taking a readable-again online hero keeps failing on the phone (e.g. the ledger copy fails each time), the phone stays safely blocked but only shows the old "newer version" note; add a note that the take failed. | L | P7-04b |
+| P7-04a-9 | Final closeout check (nit): an `rpg:hero` key set aside stays aside if the row vanishes completely (null, not marked deleted); hero rows are only marked deleted, so practically unreachable. Optional: drop an `rpg` key from the aside list when its row is gone. | L | P7-04b |
+
 ## P7-09d (save-free a11y/speed slice, 2026-12-16; for P7-09 proper / P7-10)
 | ID | Finding | Sev | Target |
 |---|---|---|---|
@@ -954,3 +980,5 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | scope (D556 pick 4) | A11Y-6 in `Library.kt` (switch rows read twice) and A11Y-11 (Stats weekday column fixed 30×120 dp, `maxLines = 1` titles) | L | P7-09 proper, after #155 merges |
 | scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition) and PERF-7 rest (widgets' own snapshot collectors and forced updates) | L | P7-09 proper |
 | review A6 / B5 | Several P7-09d tests only read source text; the repo has no Robolectric/Compose semantics harness to check toggleable, checkbox and stepper nodes, `CoverCache.blurFor` or the `forItem` query on a real database | L | P7-09 proper / P7-11 (test harness decision) |
+- ChatGPT closeout (2026-12-16): F05 (export vs forget) is coordinated in `Story.exportMemoriesFile`/`dropExport` (epoch + lock) but has no unit test (needs a Context); add with instrumented tests. A copy another app already received is outside the app's control.
+- ChatGPT closeout F04 note: active summaries must equal `Memories.clean(summary)`, so a later change to the banned-word list could make stored memories invalid and block reading: any such change needs a matching upgrade or a "from" date (same as N2 above).

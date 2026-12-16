@@ -438,21 +438,6 @@ object Companions {
     }
 
     /**
-     * An online copy merged over the phone's (sync): the phone's companions and its rollout time stay (only writer; ChatGPT
-     * F05: the phone's `companionsFrom` is authoritative, never moved). Companions only the other copy has are kept, but only
-     * on a phone that has rolled out itself (after its own checked copy); a phone not rolled out yet (also right after a
-     * restore of an older save) takes none, and its own rollout gives every title its companion again. A damaged other copy
-     * is ignored.
-     */
-    fun forMerge(local: StableRewards, remote: StableRewards): StableRewards {
-        if (!active(local) || remote.companions.isEmpty() || problem(remote) != null) return local
-        val book = remote.companions + local.companions
-        if (book == local.companions) return local
-        // ChatGPT F01: the merged list is checked as a whole too.
-        return local.copy(companions = book).takeIf { problem(it) == null } ?: local
-    }
-
-    /**
      * ChatGPT F02: an online copy that REPLACES the phone's stable record (a phone whose record isn't migrated yet, or the
      * recovery replace): its companions only when they pass [problem] (else none: the next round rolls out again, baseline);
      * the phone's own companions (if any) are kept over it, with the phone's rollout time.

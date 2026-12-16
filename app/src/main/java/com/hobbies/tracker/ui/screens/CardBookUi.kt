@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.hobbies.tracker.generation.CardArt
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -205,6 +207,12 @@ fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolea
         !e.owned -> "Missing card, ${e.rarity.label}"
         else -> "${e.name}, ${e.rarity.label}" + if (e.count > 1) ", ${e.count} copies" else ""
     }
+    // D566: an owned, visible built-in sticker with an imported painted card shows that card whole (frame painted in).
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CardArt.load(ctx) } }
+    val arts by CardArt.files.collectAsState()
+    val art = CardArt.shows(e.owned, e.locked, e.sticker?.set != null, e.id, arts)
+    if (art != null) { PaintedCard(e, art, col, tier, time, modifier, big, onOpen, spoken); return }
     Column(
         modifier.aspectRatio(0.72f)
             .drawBehind { if (lit) glow(col, tier, time?.value ?: 0f) }
@@ -233,6 +241,29 @@ fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolea
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.count > 1 && !e.locked) Text("×${e.count}", color = col, fontSize = if (big) 13.sp else 10.sp)
         Spacer(Modifier.height(if (big) 14.dp else 6.dp)) // room for the gem
+    }
+}
+
+/** D566: the imported painted card, whole (its own frame, plates and gem), with the tier glow behind and the copy count. */
+@Composable
+private fun PaintedCard(e: CardShelf.Entry, art: String, col: Color, tier: Int, time: State<Float>?, modifier: Modifier, big: Boolean, onOpen: (() -> Unit)?, spoken: String) {
+    val ctx = LocalContext.current
+    LaunchedEffect(art) { CardArt.drawnForTest++ }
+    Box(
+        modifier.aspectRatio(0.72f)
+            .drawBehind { glow(col, tier, time?.value ?: 0f) }
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button) { onOpen() } else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
+        contentAlignment = Alignment.Center,
+    ) {
+        coil.compose.AsyncImage(
+            model = remember(art) { coil.request.ImageRequest.Builder(ctx).data(java.io.File(art)).crossfade(false).build() },
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(if (big) 16.dp else 6.dp)),
+        )
+        if (e.count > 1) Text("×${e.count}", color = Color.White, fontSize = if (big) 14.sp else 10.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(if (big) 10.dp else 4.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp))
     }
 }
 
