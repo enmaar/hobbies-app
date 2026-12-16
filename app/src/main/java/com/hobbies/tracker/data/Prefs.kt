@@ -402,7 +402,8 @@ class Prefs(private val context: Context) {
     suspend fun setAnilistUser(v: String) = context.store.edit { it[K.anilist] = v.trim() }
     suspend fun setSteamId(v: String) = context.store.edit { it[K.steamId] = v.trim() }
     suspend fun setListenSync(v: Boolean) = context.store.edit { it[K.listenSync] = v }
-    suspend fun setSyncInfo(source: String, text: String) = context.store.edit { it[K.sync(source)] = text }
+    /** P7-09 PRIV-3: redacted at the one place it is written (this store is in every game backup). */
+    suspend fun setSyncInfo(source: String, text: String) = context.store.edit { it[K.sync(source)] = com.hobbies.tracker.system.Redact.text(text) }
     suspend fun setLastAutoSync(v: Long) = context.store.edit { it[K.lastAutoSync] = v }
     /** Nudges widgets to redraw (e.g. when the Undo button should disappear). */
     suspend fun touchWidget() = context.store.edit { it[K.widgetTick] = System.currentTimeMillis() }

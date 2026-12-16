@@ -96,11 +96,10 @@ fun NextRewardHome(settings: Settings) {
     val st by ctx.rpgStore.state.collectAsState()
     val readOnly by ctx.rpgStore.readOnly.collectAsState()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
-    val s = snap ?: return
-    if (st.cls == null) return
-    val hero = remember(st, s, settings.unlocked, settings.streakFreeze) {
-        runCatching { Rpg.hero(s, st, settings.unlocked, settings.streakFreeze) }.onFailure { CrashLog.error(ctx, "next reward home", it) }.getOrNull()
-    } ?: return
+    // P7-09 PERF-5: worked out off the main thread (Home stays smooth while it is worked out).
+    val computed = rememberHero(snap, st, settings.unlocked, settings.streakFreeze, "next reward home")
+    if (snap == null || st.cls == null) return
+    val hero = computed?.getOrNull() ?: return
     NextRewardBar(hero, settings, readOnly = readOnly)
 }
 
