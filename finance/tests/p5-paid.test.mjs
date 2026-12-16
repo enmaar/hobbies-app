@@ -521,6 +521,7 @@ test("D546 last: the 9 never-tried cards from a fresh EUR 2 envelope; nothing pa
   ok(last.every((x) => p2.some((y) => y.key === x.key && y.step === x.step) && !painted.includes(x.key) && !held.includes(x.key)), "only part 2's never-tried cards");
   eq(new Set([...last.map((x) => x.key), ...painted, ...held]).size, 15, "with the painted and held ones: all of part 2");
   ok(last.every((x) => !/Final Fantasy/.test(x.prompt) && /^A premium fantasy trading card/.test(x.prompt) && x.refs.length === 0 && !PRIVATE.test(x.prompt)), "no franchise phrase (fewer refusals), no picture, no private words");
+  ok(last.every((x) => !/nudity|mature|captive|flesh|little|young|girl|boy|charging|falling|laser|monstrous|alien/i.test(x.prompt)), "gentle wording (fewer refusals)");
   eq(last[last.length - 1].key, "k-ff7-bizarro-sephiroth", "the most refusal-prone card last");
   ok(!/[ ,]p5-12[mn]-/.test(readFileSync(".github/workflows/lab.yml", "utf8").split("options: [main")[1].split("]")[0]) && /p5-12o-1/.test(readFileSync(".github/workflows/lab.yml", "utf8")), "only the new part is offered");
   let off = false; try { checkJobs(JSON.parse(readFileSync("lab/p5-12m/last-1.json", "utf8")).jobs.map((x, i) => i ? x : { ...x, key: "k-ff7-sephiroth" }), "p5-12o-1"); } catch { off = true; }
@@ -536,6 +537,7 @@ test("D546 last: the 9 never-tried cards from a fresh EUR 2 envelope; nothing pa
     const f = fakeOpenAI([{ status: 400, code: "moderation_blocked" }]);
     const r = await generate(gw, { jobs: last, variant: "p5-12o-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: out(), env: LAB_ENV });
     ok(r[0].status !== "settled", "a refused card");
+    eq(f.calls.length, 9, "one call per card: the refused card is not retried");
     eq(r.filter((x) => x.status === "settled").length, 8, "the other 8 still settle from D546");
     ok(f.calls.every((c) => /generations$/.test(c.url)), "generations route");
     const again = fakeOpenAI();
