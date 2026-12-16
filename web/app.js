@@ -6,13 +6,13 @@ import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFini
 import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
 import { makeProfile, PAGE_SELECT } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
-import { newWebId } from "./ids.js";
+import { newWebId, withRowId } from "./ids.js";
 import { PLACE_LABEL, placeOf, withPlace, setAside, momentOff, refusesPlace, offText } from "./places.js";
 // P7-05a (T1-T4, T13-T15): the phone's look, Library rules, duplicate check and session history (checked in CI against
 // the phone's own results: test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
 import { uiFromPrefs, visibleMoments, ACCENT_COLOR, TEXT_SCALE } from "./look.js";
 import * as Lib from "./library.js";
-import { parse as parseTags, label as tagLabel, inUse as tagsInUse } from "./tags.js";
+import { parse as parseTags, label as tagLabel, inUse as tagsInUse, withTags, STARTERS as TAG_STARTERS } from "./tags.js";
 import { sessionText, sessionsOf, lastDays } from "./history.js";
 // P7-05a2 (T6 show, T8, T9, T16): the phone's lengths, What now and Stats rules (shared cases: web-cases-2.json).
 import * as Len from "./lengths.js";
@@ -148,7 +148,7 @@ async function plusOne(id) {
       const logId = newId();
       const opId = newOpId("web:plus");
       return runOperation({
-        call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+        call: opCall,
         opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
         plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
         source: SOURCE,
@@ -162,6 +162,14 @@ async function plusOne(id) {
   }
   render();
   toast(`${MOMENTS[i.moment].emoji} ${i.title}: ${progressText(state.items.get(key) ?? plan.after)}`);
+}
+
+// One operation call. P7-05a3 (T23): a newer title the server answers with (a conflict) is planned again by its row
+// number, also when that old row has no `id` field of its own (syncwrite.js matches the title by `data.id`).
+async function opCall(args) {
+  const res = await write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message }));
+  if (!Array.isArray(res?.results)) return res;
+  return { ...res, results: res.results.map((r) => (r && r.data && (r.kind === "item" || r.kind === "log") ? { ...r, data: withRowId(r.kind, String(r.id), r.data, r.deleted) } : r)) };
 }
 
 async function makeActive(id) {
@@ -193,7 +201,7 @@ async function finish(id, rating, note, quote) {
     const logId = newId();
     const opId = newOpId("web:finish");
     return runOperation({
-      call: (args) => write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message })),
+      call: opCall,
       opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
       plan: (cur) => {
         const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
@@ -671,7 +679,8 @@ function editDialog(id) {
     <label>Note</label><input type="text" data-f="note" maxlength="140" value="${esc(i.note ?? "")}">
     <label>Favourite quote</label><textarea data-f="quote" rows="2" maxlength="280">${esc(i.quote ?? "")}</textarea>
     <label>Cover image link</label><input type="text" data-f="coverUrl" value="${esc(i.coverUrl ?? "")}">
-    ${parseTags(i.tags).length ? `<label>Tags</label><div class="small">${parseTags(i.tags).map((t) => `<span class="pill">#${esc(t)}</span>`).join(" ")} <span class="faint">(change tags on your phone)</span></div>` : ""}
+    <label>Tags <span class="faint">(commas between them; up to 8)</span></label><input type="text" data-tags maxlength="240" value="${esc(parseTags(typeof i.tags === "string" ? i.tags : null).join(", "))}">
+    <div class="row chips" style="margin-top:4px">${TAG_STARTERS.map((t) => `<button type="button" class="chip" data-tagstart="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
     ${lengthBlock(i)}
     ${historyBlock(i)}
     <div class="dialog-actions">
@@ -680,6 +689,14 @@ function editDialog(id) {
     </div>`,
   (d) => {
     d.querySelector("#e-cancel").onclick = () => d.close();
+    // P7-05a3 (T7): a starter tag is added to (or taken out of) the tags field; nothing is saved until Save.
+    const tagBox = d.querySelector("[data-tags]");
+    const tagChips = () => { const cur = parseTags(tagBox.value); d.querySelectorAll("[data-tagstart]").forEach((b) => b.classList.toggle("on", cur.includes(b.dataset.tagstart))); };
+    d.querySelectorAll("[data-tagstart]").forEach((b) => b.onclick = () => {
+      const cur = parseTags(tagBox.value); const t = b.dataset.tagstart;
+      tagBox.value = (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(", "); tagChips();
+    });
+    tagBox.oninput = tagChips; tagChips();
     d.querySelector("#e-del").onclick = async () => {
       if (!confirm(`Delete "${i.title}" and its history for good?`)) return;
       d.close(); await removeItem(i.id);
@@ -703,6 +720,12 @@ function editDialog(id) {
       if ((wanted !== placeOf(i) || u.moment !== i.moment) && refusesPlace(state.prefs, u.moment, wanted)) { toast(offText(MOMENTS[u.moment].label)); return; }
       if (place !== placeOf(i)) withPlace(u, i, place);
       else if (u.moment !== i.moment && placeOf(i) === "ARCHIVED") u.shelf = "";
+      // P7-05a3 (T7): tags are written only when they changed, always as the phone's one text ("" clears; a title that
+      // never had tags and gets none stays without the field). Two edits at once: the last one wins, as for any field.
+      // Tags that aren't text (another client's list) are left as they are unless you type new ones.
+      const tagsNow = parseTags(tagBox.value);
+      const tagsWere = parseTags(typeof i.tags === "string" ? i.tags : null);
+      if (tagsNow.join(",") !== tagsWere.join(",")) u.tags = withTags(i, tagsNow).tags;
       // B18: un-favouriting stores false (not nothing) so the change syncs.
       const fav = d.querySelector("[data-fav]").checked;
       if (fav !== (i.favorite === true)) u.favorite = fav;

@@ -2,7 +2,7 @@
 // writing through hobbies_write. Moved out of app.js unchanged (P4-06 closeout) so CI can run the real code paths
 // (createTitle, save, loadAll) against a real database: app.js passes the Supabase client in, tests pass their own.
 import { mergeWrite, createClash, withFreshIds } from "./syncwrite.js";
-import { wireRefusal, rowNumber } from "./ids.js";
+import { wireRefusal, rowNumber, withRowId } from "./ids.js";
 
 /**
  * P4-06 closeout (correction 4): the columns read with every row. `id_text` and `item_text` are the exact texts of the
@@ -51,6 +51,9 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     await remember(data.results ?? data.result?.results ?? []);
     return data;
   }
+  // P7-05a3 (T23): what this page last read of a row, with a title's or session's `id` taken from its row number (so an
+  // edit of an old row without `id` is planned and compared on that number; a merge then has no `id` change to send).
+  const seenOf = (r) => ({ data: structuredClone(withRowId(r.kind, String(r.id), r.data, r.deleted, textsOf(r))), rev: r.rev, deleted: r.deleted });
   async function remember(results) {
     for (const r of results) {
       if (!r || r.rev == null) continue;
@@ -58,7 +61,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       // conflict or a deletion: someone else's row, maybe set aside) is read again with its exact id texts.
       if ((r.kind === "item" || r.kind === "log") && (r.status === "conflict" || r.status === "deleted" || r.status === "aside")) { await reread(r.kind, String(r.id)); continue; }
       const key = `${r.kind}:${r.id}`;
-      seen.set(key, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
+      seen.set(key, seenOf(r));
       if (r.status === "applied" || r.status === "demoted" || r.status === "conflict" || r.status === "deleted") applyRow({ kind: r.kind, id: String(r.id), data: r.data, deleted: r.deleted });
     }
   }
@@ -68,7 +71,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     if (error || !data) return;
     if (!data.length) { seen.delete(`${kind}:${id}`); applyRow({ kind, id, data: null, deleted: true }); return; }
     const r = data[0];
-    seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted });
+    seen.set(`${r.kind}:${r.id}`, seenOf(r));
     applyRow(r);
   }
   // Returns true only when every change was saved (B17 closeout F04: a finish never follows a failed edit).
@@ -136,7 +139,8 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       (r.kind === "item" ? state.items : state.logs).delete(r.id); return;
     }
     const map = r.kind === "item" ? state.items : r.kind === "log" ? state.logs : null;
-    if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, r.data); }
+    // P7-05a3 (T23): a row without its own `id` is shown and changed by its row number, never by data.id.
+    if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, withRowId(r.kind, r.id, r.data, r.deleted, textsOf(r))); }
     else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
     else if (r.kind === "status" && r.id === "phone") state.status = r.deleted ? null : { ...r.data, reportedAt: r.updated_at };
     else if (r.kind === "rpg" && r.id === "hero") {
@@ -160,7 +164,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     while (true) {
       const { data, error } = await page(since);
       if (error) { toast(error.message); break; }
-      data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev, deleted: r.deleted }); if (!r.deleted) applyRow(r); });
+      data.forEach((r) => { seen.set(`${r.kind}:${r.id}`, seenOf(r)); if (!r.deleted) applyRow(r); });
       if (data.length < 1000) break;
       since = data[data.length - 1].rev;
     }
@@ -178,7 +182,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       return;
     }
     const prev = seen.get(`${row.kind}:${row.id}`);
-    if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, { data: structuredClone(row.data), rev: row.rev, deleted: row.deleted }); applyRow(row); render(); }
+    if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, seenOf(row)); applyRow(row); render(); }
   }
 
   return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live, wireOk });

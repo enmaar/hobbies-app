@@ -1,6 +1,6 @@
 // P7-05a (T7, read part): the phone's tag rules (Tags.kt, B22/D74), for showing and filtering tags. A title's tags are
 // one comma-separated text: lowercase, trimmed, no duplicates, at most MAX tags of at most MAX_LEN letters. null = never
-// set, "" = cleared. The web only READS tags here; writing them is a separate, sync-reviewed step.
+// set, "" = cleared. P7-05a3 (T7): the web also writes them, always as that one text (never a list), like the phone.
 // Checked against the phone in CI (test-fixtures/p7-05a/web-cases.json, scripts/web-parity-check.mjs).
 export const MAX = 8;
 export const MAX_LEN = 24;
@@ -19,6 +19,33 @@ export function parse(stored) {
   const out = [];
   for (const t of stored.split(",").map(normalize)) if (t && !out.includes(t)) out.push(t);
   return out.slice(0, MAX);
+}
+
+/** The one-tap starter tags (O19), as on the phone. */
+export const STARTERS = ["cozy", "intense", "funny", "emotional", "comfort rewatch", "short"];
+
+/** The stored text for a list of tags: "" for none (only for a title that had tags before; see withTags). */
+export function encode(tags) {
+  const out = [];
+  for (const t of tags.map(normalize)) if (t && !out.includes(t)) out.push(t);
+  return out.slice(0, MAX).join(",");
+}
+
+/**
+ * [i] with these tags (a new object), or [i] itself when nothing changes for the sync: a title that never had tags
+ * (null or missing) and gets none stays without the field, as on the phone (Tags.withTags).
+ */
+export function withTags(i, tags) {
+  const enc = encode(tags);
+  return enc === "" && i.tags == null ? i : { ...i, tags: enc };
+}
+
+/** Adds or removes one tag (Tags.toggle). */
+export function toggle(i, tag) {
+  const t = normalize(tag);
+  if (!t) return i;
+  const cur = parse(typeof i.tags === "string" ? i.tags : null);
+  return withTags(i, cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]);
 }
 
 /** "Comfort rewatch" for display. */
