@@ -115,7 +115,7 @@ object RewardRound {
      * stable reward data once migrated) is kept, so a remote hero can never replace or drop the stable records.
      */
     // D338 review F1: the merged claims decide which milestone entitlements are held (Cards.alignEnts).
-    fun mergeRemote(local: RpgState, remote: RpgState): RpgState = Cards.alignEnts(remote.copy(
+    fun mergeRemote(local: RpgState, remote: RpgState): RpgState = Cards.keepPhoneMilestones(local, remote.copy(
         pending = local.pending, claimed = local.claimed + remote.claimed,
         surprisesFrom = if (local.surprisesFrom > 0) local.surprisesFrom else remote.surprisesFrom,
         recentSurprises = local.recentSurprises, stash = local.stash, vault = local.vault,
@@ -123,7 +123,8 @@ object RewardRound {
         identity = Identity.forMerge(local.identity, remote.identity),
         // P5-05a: the wardrobe too (the phone is its only writer).
         wardrobe = Wardrobe.forMerge(local.wardrobe, remote.wardrobe),
-        // P5-11 (D336): the card book too (provenance and entitlements never come from the online row).
+        // P5-11 (D336): the card book too (provenance and entitlements never come from the online row); ChatGPT D338 F01:
+        // and its milestone claims and counts follow the phone's decisions ([Cards.keepPhoneMilestones]).
         cards = Cards.forReplace(local.cards, remote.cards),
         // ChatGPT closeout F02: the phone's stable record stays, but fights (and their activation time and new-season boss
         // runs) only the online copy has are kept, never dropped while their claims come over.

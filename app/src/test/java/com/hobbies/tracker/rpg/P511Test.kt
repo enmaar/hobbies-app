@@ -257,7 +257,7 @@ class P511Test {
         assertTrue(refused(st.copy(stickers = st.stickers + ("FF9:alpha" to Cards.MAX_COUNT + 1))))
         assertTrue(refused(st.copy(cards = st.cards.copy(used = listOf(CardUse("x", "FF9:alpha", t0, 1, "mystery"))))))
         val e = Cards.entId("q50", 4, 1, 50)
-        val ent = CardEnt(e, "q50", 4, 1, 50, Cards.cardOf(e), "RARE", t0)
+        val ent = CardEnt(e, "q50", 4, 1, 50, Cards.cardOf(e), "RARE", Cards.MS_FROM) // ChatGPT D338 F03: granted after the start
         assertTrue("ents while switched off", refused(st.copy(cards = st.cards.copy(ents = mapOf(e to ent)))))
         assertTrue("wrong card for its id", refused(st.copy(cards = st.cards.copy(msFrom = t0, ents = mapOf(e to ent.copy(card = Cards.cardOf("x")))))))
         val withCat = st.cards.copy(msFrom = Cards.MS_FROM, ents = mapOf(e to ent), cat = mapOf(ent.card to CardCat("q50", "RARE", 4, "Made-up")))
@@ -510,23 +510,135 @@ class P511Test {
         assertNull(Cards.problem(again))
     }
 
-    @Test fun d338_localUndoNotSent_onlineStillHoldsTheCard_replaceAndMergeStayConsistent() = kotlinx.coroutines.runBlocking {
+    /** One ordinary sync pull as the phone does it: merge inside HeroBook.update (Ledger.guard, then the card records). */
+    private fun pull(local: RpgState, online: RpgState, now: Long) = Cards.note(Ledger.guard(local, RewardRound.mergeRemote(local, online), now), now)
+
+    private fun exact(st: RpgState, card: String, held: Boolean, e: String) {
+        assertEquals(if (held) 1 else null, st.stickers[card])
+        assertEquals(held, e in st.claimed)
+        assertEquals(!held, st.cards.ents[e]!!.revoked)
+        assertTrue(Cards.invariant(st))
+        assertNull(Cards.problem(st))
+        val a = Ledger.audit(st)
+        assertTrue("ledger ${a.diff} ${a.overPaid} ${a.unclaimed}", a.ok && a.overPaid.isEmpty() && a.unclaimed.isEmpty())
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", tm))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
+    }
+
+    @Test fun d338_closeoutF01_localUndo_beatsAStaleOnlineGrant_alsoAfterTheWindowAndRepeatedPulls() {
         val (_, granted) = granted()
-        val e = Cards.entId("q25", 5, 1, 25)
+        val e = Cards.entId("q25", 5, 1, 25); val card = Cards.cardOf(e)
         val i = item(5)
-        // Undo on the phone (inside the window), not uploaded; the online row still has the card and its claim.
+        // Undo on the phone (inside the window), not uploaded yet; the online row still has the card and its claim.
         val undone = Cards.note(Cards.round(granted, listOf(boss(i, 20)), listOf(i), tm + 2 * min, null, calm = false, startOk = true), tm + 2 * min)
-        assertTrue(undone.cards.ents[e]!!.revoked)
+        exact(undone, card, held = false, e)
         val online = Ledger.forCloud(granted)
-        val merged = Cards.note(Ledger.guard(undone, RewardRound.mergeRemote(undone, online), tm + 3 * min), tm + 3 * min)
-        assertFalse(merged.cards.ents[e]!!.revoked)
-        assertNull(Cards.problem(merged))
-        val dir = kotlin.io.path.createTempDirectory("p511undo").toFile()
+        var st = pull(undone, online, tm + 3 * min)
+        exact(st, card, held = false, e)
+        assertEquals(Vault.REVOKED, st.vault.entries.single { it.reward == e }.state)
+        // Repeated pulls of the same stale row, also after the Undo window: the phone's decision stays.
+        st = pull(st, online, tm + 4 * min)
+        val late = tm + 3 * Surprises.UNDO_WINDOW_MS
+        st = Cards.note(Cards.round(st, listOf(boss(i, 20)), listOf(i), late, null, calm = false, startOk = true), late)
+        st = pull(st, online, late + min)
+        st = pull(st, online, late + 2 * min)
+        exact(st, card, held = false, e)
+        assertEquals(1, st.vault.entries.count { it.reward == e })
+    }
+
+    @Test fun d338_closeoutF01_localGrant_keptAgainstAnOlderOnlineRowWithoutIt() {
+        val (older, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25); val card = Cards.cardOf(e)
+        val st = pull(pull(granted, Ledger.forCloud(older), tm + 2 * min), Ledger.forCloud(older), tm + 3 * min)
+        exact(st, card, held = true, e)
+        assertEquals(granted.vault.entries.single { it.reward == e }, st.vault.entries.single { it.reward == e })
+    }
+
+    @Test fun d338_closeoutF01_legitimateRedo_afterSync_sameCardSameLine() {
+        val (_, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25); val card = Cards.cardOf(e)
+        val i = item(5)
+        val undone = Cards.note(Cards.round(granted, listOf(boss(i, 20)), listOf(i), tm + 2 * min, null, calm = false, startOk = true), tm + 2 * min)
+        val synced = pull(undone, Ledger.forCloud(granted), tm + 3 * min)
+        val redo = Cards.note(Cards.round(synced, listOf(boss(i, 30)), listOf(i), tm + 4 * min, null, calm = false, startOk = true), tm + 4 * min)
+        exact(redo, card, held = true, e)
+        assertEquals(Vault.READY, redo.vault.entries.single { it.reward == e }.state)
+        assertEquals(1, redo.vault.entries.count { it.reward == e })
+        // A pull of the online row after the redo changes nothing.
+        exact(pull(redo, Ledger.forCloud(granted), tm + 5 * min), card, held = true, e)
+    }
+
+    @Test fun d338_closeoutF02_explicitCloudReplacement_onlineWins_vaultLineReturnsWithoutReplay() = kotlinx.coroutines.runBlocking {
+        val (older, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25); val card = Cards.cardOf(e)
+        val i = item(5)
+        val undone = Cards.note(Cards.round(granted, listOf(boss(i, 20)), listOf(i), tm + 2 * min, null, calm = false, startOk = true), tm + 2 * min)
+        // D45: the online hero replaces this one (after the checked copy): its card and claim come back, the same line
+        // returns as already seen (no second celebration).
+        val dir = kotlin.io.path.createTempDirectory("p511repl").toFile()
         HeroBook(dir, clock = { tm + 3 * min }).replaceExact(undone, "restore", imported = false)
         val b = book(dir, { tm + 3 * min }, known(granted))
-        assertTrue(b.replaceFromCloud(online))
-        assertFalse(b.state.value.cards.ents[e]!!.revoked)
-        assertNull(Cards.problem(b.state.value))
+        assertTrue(b.replaceFromCloud(Ledger.forCloud(granted)))
+        val st = b.state.value
+        exact(st, card, held = true, e)
+        assertEquals(1, st.vault.entries.count { it.reward == e })
+        assertEquals(Vault.REVEALED, st.vault.entries.single { it.reward == e }.state)
+        assertTrue(Vault.peekBig(st.vault).none { it.reward == e })
+        // And the other way: an older online hero without the card takes it (and its line) away.
+        val dir2 = kotlin.io.path.createTempDirectory("p511repl2").toFile()
+        HeroBook(dir2, clock = { tm + 3 * min }).replaceExact(granted, "restore", imported = false)
+        val b2 = book(dir2, { tm + 3 * min }, known(granted))
+        assertTrue(b2.replaceFromCloud(Ledger.forCloud(older)))
+        assertTrue(b2.state.value.cards.ents[e]!!.revoked)
+        assertNull(b2.state.value.stickers[card])
+        assertEquals(Vault.REVOKED, b2.state.value.vault.entries.single { it.reward == e }.state)
+        assertNull(Cards.problem(b2.state.value))
+    }
+
+    @Test fun d338_closeoutF03_impossibleMilestones_withConsistentIdsClaimsCatalogAndCounts_areRefused() {
+        val (_, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25)
+        val json = Json { encodeDefaults = false }
+        val base = json.encodeToString(RpgState.serializer(), granted)
+        fun forged(kind: String, ord: Int, at: Long? = null): RpgState {
+            val e2 = Cards.entId(kind, 5, 1, ord)
+            var t = base.replace(e, e2).replace(Cards.cardOf(e), Cards.cardOf(e2)).replace("\"kind\":\"q25\"", "\"kind\":\"$kind\"").replace("\"ord\":25", "\"ord\":$ord")
+            val st = json.decodeFromString(RpgState.serializer(), t)
+            return if (at == null) st else st.copy(cards = st.cards.copy(ents = st.cards.ents.mapValues { it.value.copy(at = at) }))
+        }
+        fun refused(st: RpgState) = BackupCheck.inspect(BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", tm)), true) !is Inspection.Ok
+        assertFalse("the real one passes", refused(granted))
+        assertNull(Cards.problem(forged("q25", 25)))
+        assertTrue("25 % card at 30", refused(forged("q25", 30)))
+        assertTrue("finish 2", refused(forged("finish", 2)))
+        assertTrue("season 0", refused(forged("season", 0)))
+        assertTrue("an unsupported kind", refused(forged("vol", 1)))
+        assertTrue("granted before the start", refused(forged("q25", 25, at = Cards.MS_FROM - 1)))
+    }
+
+    @Test fun d338_closeoutFreshPhoneRecovery_thenRoundAndBackup_noSecondGrant() = kotlinx.coroutines.runBlocking {
+        val (_, granted) = granted()
+        val e = Cards.entId("q25", 5, 1, 25); val card = Cards.cardOf(e)
+        val i = item(5)
+        val dir = kotlin.io.path.createTempDirectory("p511fresh").toFile()
+        val b = book(dir, { tm + 2 * min }, known(granted))
+        assertTrue(b.replaceFromCloud(Ledger.forCloud(granted)))
+        // The first rounds on the new phone: rollout, start (fixed time), the title still past 25 %: nothing again.
+        val st = b.update { x ->
+            val rolled = Cards.activate(x, tm + 3 * min)
+            Cards.round(rolled, listOf(boss(i, 40)), listOf(i), tm + 3 * min, null, calm = false, startOk = true)
+        }.state
+        val st2 = b.update { x -> Cards.round(x, listOf(boss(i, 45)), listOf(i), tm + 4 * min, null, calm = false, startOk = true) }.state
+        assertEquals(Cards.MS_FROM, st2.cards.msFrom)
+        assertEquals(1, st2.stickers[card])
+        assertTrue(e in st2.claimed)
+        assertTrue(st2.cards.ents.isEmpty())
+        assertTrue(Cards.invariant(st2))
+        assertNull(Cards.problem(st2))
+        assertTrue(Ledger.audit(st2).ok)
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st2, PortableSettings(), true, "test", tm + 4 * min))
+        assertTrue(BackupCheck.inspect(text, true) is Inspection.Ok)
+        assertEquals(st.stickers, st2.stickers)
     }
 
     @Test fun d338_onlineRowWithMilestoneNames_restoresOnAFreshPhone() {
