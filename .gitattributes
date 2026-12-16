@@ -1,0 +1,6 @@
+# D390: DEVELOPMENT_LOG.md only gets lines added at the end. When two branches each add lines there, git keeps both
+# sides instead of reporting a conflict (built-in "union" driver; it applies to local merges such as a thread merging
+# integration into its branch). A line edited on one side next to lines added on the other would be kept twice, so
+# after editing an old line, check the merged file. DECISIONS.md is left out on purpose: a clash of two branches taking
+# the same D-number must stay a visible conflict.
+master-kit/DEVELOPMENT_LOG.md merge=union
