@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hobbies.tracker.data.Settings
+import com.hobbies.tracker.generation.CardArt
 import com.hobbies.tracker.generation.HeroCreator
 import com.hobbies.tracker.generation.PaidImport
 import com.hobbies.tracker.rpg.CompanionArt
@@ -59,6 +60,19 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
             state.toast(result.message)
         }
     }
+    // D565: the painted sticker cards come in as their own pack (kept outside the save, shown in the card book).
+    val cardArts by CardArt.files.collectAsState()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { CardArt.load(ctx) } }
+    val cardImporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            val result = withContext(NonCancellable + Dispatchers.IO) {
+                CardArt.import(ctx) { ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file couldn't be opened.") }
+            }
+            busy = false
+            state.toast(result.message)
+        }
+    }
     Section("🎨 Painted pictures") {
         val w = counts["wardrobe"] ?: 0; val b = counts["boss"] ?: 0; val c = counts["companion"] ?: 0
         Text(
@@ -67,9 +81,15 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
                 (if (pending > 0) " $pending still being set up; that finishes on a later visit." else ""),
             color = C.Muted, fontSize = 13.sp,
         )
+        Text(if (cardArts.isEmpty()) "Painted sticker cards: none yet. Import the card pack to see your cards painted in the card book."
+            else "Painted sticker cards kept on this phone: ${cardArts.size}. Your owned cards show them in the card book.",
+            color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         if (HeroCreator.calm(prefs) || readOnly) return@Section
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton(if (busy) "Importing…" else "Import a picture pack", { if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream")) })
+        }
+        Row(modifier = Modifier.padding(top = 8.dp)) {
+            SecondaryButton(if (busy) "Importing…" else "Import card pictures", { if (!busy) cardImporter.launch(arrayOf("application/zip", "application/octet-stream")) })
         }
     }
 }

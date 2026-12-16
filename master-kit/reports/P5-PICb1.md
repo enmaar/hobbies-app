@@ -74,3 +74,17 @@ Failing first: 6 new tests failed on the old code (`/mnt/project-files/p5-picb/c
 | F06 | `finance/deno-tool/package-lock.json` tracked (sha512 per package; test pins it); exact CI commands run green from a clean checkout (`closeout-clean-checkout-run.txt`). | `finance/tests/p5-picb.test.mjs` |
 
 Evidence: all finance suites green under Node and Deno 2.9.9 (p5-picb 22, p5-pic 18, p4-13 51, closeout 44, p4-10 21, ...), `deno check` and storage 5/5. Internal verification of the closeout: 9.2 / 9.2 (accepted); their small follow-ups applied without another round (zero text-output count accepted, whole-border cut-out check, grey+alpha in the rehearsal check, DST-proof 7-day check). Known limits: `DEFERRED.md`. No app code changed: the emulator run on d8eaaf7 stays valid.
+
+## Rehearsal, part 1 (D527, lab run #64, 2026-12-16)
+
+- Lab upgrade (run #41) was loss-free (1379 rows, 227 intents, balances identical). The D527 envelope was written once
+  (run #42); two later approve runs were refused by `fin.approve_rehearsal_d527` ("already exists"), as designed.
+- Picture 1: two requests sent (try 1 and try 2), both answered 200 with the expected usage shape
+  (`input_tokens` 57 = text 57 + image 0, `output_tokens` 439 = output image tokens, output text 0, total 496), about
+  USD 0.0135 each, both settled from usage (billed). Both pictures were clean 1024x1024 transparent cut-outs, but the
+  gateway judged them "empty": `decodePng` counted only alpha 255 as solid, and OpenAI's cut-outs top out at alpha 254
+  (about 290,000 pixels at 250-254, none at 255). The run stopped after picture 1, as designed; nothing else was sent.
+- Fix (this follow-up): a pixel is solid from alpha 250 (`SOLID_ALPHA`); a rerun skips a picture an earlier run
+  finished (its bytes live only in that run's log) instead of stopping on "bytes not here"; the lab `keep` hook is
+  ported. Failing-first: the new assertions fail on the old `png.mjs` ("alpha 254 is a solid figure: expected null, got
+  'the picture is empty'"). Part 2 (pictures 2-4, at most 4 requests left in the envelope) runs after this merges.
