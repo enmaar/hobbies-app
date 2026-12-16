@@ -63,7 +63,11 @@ jobs:
       # D71: this repository started over at run 1. Build numbers continue after the old repository (last build 196),
       # so versions keep going up and Hobbies Test still installs over the old test builds (same test key).
       - name: Build number
-        run: echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 200))" >> "$GITHUB_ENV"
+        # CI speed-up (2026-12-16): the version is set for the whole job, so the unit tests compile Hobbies Test with the
+        # same version as the build step below and that step reuses the compiled code instead of compiling it again.
+        run: |
+          n=$((GITHUB_RUN_NUMBER + 200))
+          { echo "BUILD_NUMBER=$n"; echo "VERSION_CODE=$n"; echo "VERSION_NAME=1.0.$n"; } >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -71,10 +75,18 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false  # TEMPORARY (measurement only): removed before merge
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # CI speed-up (2026-12-16): compile Hobbies Test and its unit tests in the background while the script and database
+      # checks below run (they don't use Gradle). The unit-test step waits for it; nothing is built for release or
+      # published before the unit tests pass, and a failed background compile is redone and reported by that step.
+      - name: Start compiling in the background (overlaps the checks below)
+        run: bash scripts/ci-gradle-bg.sh start precompile compileDebugUnitTestKotlin
 
       - name: Day rules of the web version and the Claude connector (B03b shared cases)
         run: node scripts/day-rules-check.mjs
@@ -147,6 +159,7 @@ jobs:
           # B04b: the phone's sync engine against the same throwaway database (these tests fail, never skip, in CI).
           HOBBIES_TEST_PG: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=throwaway-test-only
         run: |
+          bash scripts/ci-gradle-bg.sh wait precompile
           chmod +x gradlew
           set -o pipefail
           ./gradlew testDebugUnitTest 2>&1 | tee test.log || { echo "===== FAILED TESTS ====="; grep -E "FAILED|Exception|What went wrong" -A3 test.log | head -120; exit 1; }

@@ -58,6 +58,8 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false  # TEMPORARY (measurement only): removed before merge
 
       - uses: actions/setup-node@v4
         with:
@@ -68,23 +70,10 @@ jobs:
 
       # Owner 2026-12-12 (thread "Tune Claude rules to the 10 findings"): only the debug APK here. The unit tests (with
       # the throwaway database) already run on the same push in build.yml, and a batch needs both runs green (rule 15).
-      - name: Debug APK
-        run: |
-          chmod +x gradlew
-          set -o pipefail
-          ./gradlew assembleDebug 2>&1 | tee build.log || { echo "===== ERRORS ====="; grep -E "^e: |error:|What went wrong|FAILED|Exception" -A3 build.log | head -120; exit 1; }
-
-      - name: Database schema is saved in the repo
-        # Room writes the schema of every database version to app/schemas. If it changed or is missing,
-        # the new file must be committed (and a migration added) so old data can always be upgraded safely.
-        run: |
-          changed=$(git status --porcelain --untracked-files=all app/schemas)
-          if [ -n "$changed" ]; then
-            echo "Room schema changed or missing. Commit these files and add a migration if the version went up:"
-            echo "$changed"
-            for f in $(git ls-files -o -m --exclude-standard app/schemas); do echo "===== $f"; echo "gzip+base64: $(gzip -9c "$f" | base64 -w0)"; done
-            exit 1
-          fi
+      # CI speed-up (2026-12-16): the debug APK compiles in the background while the emulator is downloaded and boots;
+      # the emulator step first waits for it (a failed build stops the run there, with its errors).
+      - name: Debug APK (started in the background)
+        run: bash scripts/ci-gradle-bg.sh start build assembleDebug
 
       - name: Free disk space and enable KVM
         run: |
@@ -103,7 +92,11 @@ jobs:
           disable-animations: true
           disk-size: 3000M
           ram-size: 3072M
-          script: timeout 33m bash scripts/smoke.sh
+          # First the debug APK (built in the background above) and the schema check, then the smoke test itself.
+          script: |
+            bash scripts/ci-gradle-bg.sh wait build strict
+            bash scripts/check-room-schemas.sh
+            timeout 33m bash scripts/smoke.sh
         env:
           GH_TOKEN: ${{ github.token }}
           # B05a: "[smoke-from:hobbies-test-NNN]" in the commit message picks the build the update test starts from
