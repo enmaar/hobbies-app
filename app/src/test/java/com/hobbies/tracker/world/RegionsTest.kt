@@ -1,0 +1,105 @@
+package com.hobbies.tracker.world
+
+import com.hobbies.tracker.data.Moment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** P6-06p: the world map is a pure function of saved facts; locked places leak nothing; visiting never pays. */
+class RegionsTest {
+    private val allButKobo = Moment.entries.toSet() - Moment.KOBO
+    private fun open(f: Regions.Facts) = Regions.views(f).filter { it.open }.map { it.id }
+
+    @Test fun startsWithTheVillageOnly() {
+        val v = Regions.views(Regions.Facts(allButKobo))
+        assertEquals(7, v.size) // 8 places, Kobo switched off
+        assertEquals(listOf(Regions.VILLAGE), open(Regions.Facts(allButKobo)))
+    }
+
+    @Test fun lockedPlacesShowNoNameBlurbOrNpc() {
+        Regions.views(Regions.Facts(allButKobo)).filter { !it.open }.forEach {
+            assertNull(it.name); assertNull(it.blurb); assertTrue(it.npcs.isEmpty()); assertEquals(Regions.LOCKED_LABEL, it.label)
+        }
+    }
+
+    @Test fun aFinishedTitleOpensItsFamilyRegion() {
+        val f = Regions.Facts(allButKobo, mapOf(Moment.CAR to 1, Moment.DECK to 0))
+        assertEquals(listOf(Regions.VILLAGE, "rgn:road"), open(f))
+    }
+
+    @Test fun switchingAMomentOffHidesItsRegionAndOnBringsItBackOpen() {
+        val finished = mapOf(Moment.KOBO to 2)
+        assertFalse(Regions.views(Regions.Facts(allButKobo, finished)).any { it.id == "rgn:stacks" })
+        assertTrue("rgn:stacks" in open(Regions.Facts(Moment.entries.toSet(), finished)))
+    }
+
+    @Test fun onlyTheExactValidatedStoryUnlockOpensTheFord() {
+        assertFalse("rgn:ford" in open(Regions.Facts(allButKobo, unlocks = setOf("unlock:proof.ford.x", "proof.ford", "gold:ford"))))
+        assertTrue("rgn:ford" in open(Regions.Facts(allButKobo, unlocks = setOf("unlock:proof.ford"))))
+    }
+
+    @Test fun sameFactsRebuildTheSameWorld() {
+        val f = Regions.Facts(allButKobo, mapOf(Moment.CAR to 3, Moment.BEDTIME to 1), setOf("unlock:proof.ford"))
+        assertEquals(Regions.views(f), Regions.views(f.copy(finished = LinkedHashMap(f.finished).toMap(), unlocks = f.unlocks.toSet())))
+    }
+
+    @Test fun placeIdsAreDerivedUniqueAndPermanent() {
+        val ids = Regions.CATALOG.map { it.id }
+        assertEquals(ids.toSet().size, ids.size)
+        assertTrue(ids.all { Regex("rgn:[a-z]+").matches(it) })
+        // Slugs are permanent (a renamed place keeps its slug): changing this list needs a catalog version note.
+        assertEquals(listOf("rgn:village", "rgn:road", "rgn:ink", "rgn:stacks", "rgn:keep", "rgn:arcade", "rgn:dusk", "rgn:ford"), ids)
+        assertEquals(1, Regions.VERSION)
+    }
+
+    @Test fun walkingArrivesExactlyAndOnlyToOpenPlaces() {
+        var pos = Pair(0.5f, 0.5f)
+        val to = Pair(0.18f, 0.28f)
+        repeat(100) { pos = Regions.walk(pos, to, 0.02f) }
+        assertEquals(to, pos)
+        val step = Regions.walk(Pair(0f, 0f), Pair(1f, 0f), 0.1f)
+        assertEquals(0.1f, step.first, 1e-6f)
+        val v = Regions.views(Regions.Facts(allButKobo))
+        assertNull(Regions.target(v, "rgn:road"))
+        assertEquals(Regions.VILLAGE, Regions.target(v, Regions.VILLAGE)?.id)
+    }
+
+    @Test fun cardsOnlyForOpenPlacesAndTheirOwnNpcs() {
+        val v = Regions.views(Regions.Facts(allButKobo, mapOf(Moment.CAR to 1)))
+        assertTrue(Regions.card(v, "rgn:road", "npc.road.carter")!!.isNotBlank())
+        assertNull(Regions.card(v, "rgn:ink", "npc.ink.printer")) // locked
+        assertNull(Regions.card(v, "rgn:road", "npc.ink.printer")) // not its NPC
+        assertNull(Regions.card(v, "rgn:ford", "npc.ford.hermit")) // locked story place
+    }
+
+    @Test fun cardTextsAreShortCalmAndRewardFree() {
+        val banned = Regex("\\b(xp|gold|coins?|loot|reward|streak|missed|lazy|should|must|hurry)\\b", RegexOption.IGNORE_CASE)
+        Regions.ALL_CARDS.forEach {
+            assertTrue(it, it.length <= 140); assertFalse(it, it.contains('\n')); assertFalse(it, banned.containsMatchIn(it))
+        }
+    }
+
+    @Test fun everyDestinationIsAlsoARow() {
+        val v = Regions.views(Regions.Facts(Moment.entries.toSet()))
+        val rows = Regions.rows(v)
+        assertEquals(v.size + 5, rows.size)
+        assertTrue(rows.containsAll(listOf("Log", "Timer", "Library", "Hero", "Stats")))
+    }
+
+    /** AC7: no reward, money or save code can take a world event: none of it references the world package. */
+    @Test fun noRewardOrSavePathReferencesTheWorld() {
+        val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
+        val guarded = listOf("rpg", "generation", "data", "backup", "sync", "story", "habit", "prayer", "fitness")
+        val hits = guarded.flatMap { d -> File(root, d).walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .filter { it.readText().contains("com.hobbies.tracker.world") || it.readText().contains("Regions.") }.map { it.path }.toList() }
+        assertEquals(emptyList<String>(), hits)
+        // and the world package itself imports nothing from those packages except the Moment enum
+        File(root, "world").walkTopDown().filter { it.isFile }.forEach { f ->
+            val imports = f.readLines().filter { it.startsWith("import com.hobbies.tracker.") }
+            assertEquals(f.path, listOf("import com.hobbies.tracker.data.Moment"), imports)
+        }
+    }
+}
