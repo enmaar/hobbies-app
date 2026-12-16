@@ -35,6 +35,7 @@ object SettingsRoutes {
         "village",
         "regions",
         "sanctuary",
+        "importproof",
     )
     private val testOnly = setOf(
         "design",
@@ -49,6 +50,7 @@ object SettingsRoutes {
         "village",
         "regions",
         "sanctuary",
+        "importproof",
     )
 
     /**
