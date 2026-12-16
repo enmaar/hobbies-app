@@ -2752,8 +2752,11 @@ check p608p-looks
 # The emulator's software GPU needs seconds per frame of this screen and goes away under minutes of motion, so the
 # motion runs only for a few seconds, and frames are counted over 12 s (a phone
 # draws ~60 a second). No recording: at this frame rate it would show nothing.
-hook --es test_p608p set:tab=TROPHIES,top=1,still=0,force=1 > /dev/null
-museum_route 4
+# The smoke keeps Android's animator scale at 0, which the app reads as "Remove animations" (Motion OFF): turn it on
+# and start the app again so the motion level is read afresh.
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+adb shell am force-stop "$PKG"; sleep 2; museum_route 5
+hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,top=1,still=0,force=1 > /dev/null; sleep 3
 a=$(val "$(hook --es test_p608p get)" FRAMES); sleep 12; b=$(val "$(hook --es test_p608p get)" FRAMES)
 hook --es test_p608p set:still=1 > /dev/null
 p608p "control: the hall on screen moves at full motion" "$([ -n "$a" ] && [ "${b:-0}" -gt $(( a + 1 )) ] && echo yes || echo "$a -> $b")" "yes"
