@@ -630,6 +630,8 @@ object Rpg {
         val owned = st.stickers.keys
         val completed = StickerSet.entries.filter { set -> Stickers.inSet(set).all { it.id in owned } }
         val allTitles = titles + completed.map { Title("set:${it.name}", it.title, "Complete the ${it.label} sticker set") }
+            // P5-14b (D238): a completed card pack set's cosmetic title, when its pack names one.
+            .plus(PackCatalog.setTitles(owned).map { (id, t, d) -> Title(id, t, d) })
             // P5-06a: family titles (display only; no number bonus, so any hobby can beat any boss).
             .plus(if (stable && Encounters.on(sr, now)) Encounters.titles(sr) else emptyList())
 
@@ -847,12 +849,16 @@ object Rpg {
         return m
     }
 
-    fun roll(pull: String, lucky: Int, rnd: java.util.Random): Sticker {
+    /**
+     * One sticker pull. P5-14b (D238): [extra] = the card pack cards of a rarity in the pool for this event (its moment's
+     * drop steps); appended after the built-in cards, so the rarity roll and a pool without pack cards are exactly as before.
+     */
+    fun roll(pull: String, lucky: Int, rnd: java.util.Random, extra: (Rarity) -> List<Sticker> = { emptyList() }): Sticker {
         val o = odds(pull, lucky)
         var x = rnd.nextDouble() * o.values.sum()
         var rarity = o.keys.first()
         for ((r, w) in o) { if (x < w) { rarity = r; break }; x -= w }
-        val pool = Stickers.ofRarity(rarity).ifEmpty { Stickers.all }
+        val pool = (Stickers.ofRarity(rarity) + extra(rarity)).ifEmpty { Stickers.all }
         return pool[rnd.nextInt(pool.size)]
     }
 }
