@@ -16,8 +16,9 @@ const USAGE = { input_tokens: 2600, input_tokens_details: { text_tokens: 300, im
 let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
-const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures", manga: "the euro limit for the manga is 12" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", manga: "p6-02a-1" };
+const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -258,6 +259,41 @@ test("D332 stage-2 repaint: own envelope, draws on the first run's stage 1 from 
     const without = fakeOpenAI();
     const r3 = await generate(gw, { jobs, variant: "p5-07b-r2", apiKey: KEY, fetchImpl: without, fx: FX, outDir: out(), env: LAB_ENV });
     ok(r3.every((r) => r.status === "already_done"), "not paid again"); eq(without.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+});
+
+test("D510 sample cards: own envelope under EUR 2, one per tier, each from exactly one app sticker; never pays from another envelope", async () => {
+  const sr = RUNS.stickerSample;
+  eq(sr.amountCents, 200, "under EUR 2"); eq(sr.requests, 8, "6 cards + 2 retries");
+  const jobs = loadJobs(".", undefined, { variant: "p5-12s" });
+  eq(jobs.length, 6, "six samples");
+  eq(new Set(jobs.map((x) => x.key.split("-")[1])).size, 6, "one per rarity tier");
+  ok(jobs.every((x) => x.refs.length === 1 && x.refs[0].startsWith("app/src/main/assets/stickers/") && x.size === "1024x1536" && x.model === MODEL && x.quality === "medium"), "one app sticker, portrait, cheap model");
+  ok(jobs.every((x) => !PRIVATE.test(x.prompt)), "no private words");
+  const raw = JSON.parse(readFileSync("lab/p5-12s/jobs.json", "utf8")).jobs;
+  for (const bad of [["app/src/main/assets/hero/body_a.webp"], ["app/src/main/assets/stickers/../hero/x.webp"], ["@output:s-rare-x"], [], [raw[0].refs[0], raw[1].refs[0]]]) {
+    let threw = false; try { checkJobs(raw.map((x, i) => i ? x : { ...x, refs: bad }), "p5-12s"); } catch { threw = true; }
+    ok(threw, "accepted a card reference " + JSON.stringify(bad));
+  }
+  let threw = false; try { checkJobs(raw.slice(1), "p5-12s"); } catch { threw = true; } ok(threw, "accepted 5 jobs");
+  const { j, gw } = await labJournal();
+  try {
+    await rejects(approveEnvelope(j.admin, { ownerWords: "yes", source: "test", variant: "p5-12s" }), /D510/, "other words refused");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.companion, source: "test", variant: "p5-08b-1" });
+    const none = fakeOpenAI();
+    await rejects(generate(gw, { jobs, variant: "p5-12s", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_sticker_sample/, "no D510 yet");
+    eq(none.calls.length, 0, "D331 never pays for it");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.stickerSample, source: "test", variant: "p5-12s" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.stickerSample, source: "test", variant: "p5-12s" }), /never written again/, "once ever");
+    const f = fakeOpenAI(), d = out();
+    const res = await generate(gw, { jobs, variant: "p5-12s", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d, env: LAB_ENV });
+    eq(res.filter((r) => r.status === "settled").length, 6, "6 cards settled");
+    ok(f.calls.every((c) => c.form && c.form.getAll("image[]").length === 1 && c.form.getAll("image[]")[0].type === "image/webp"), "each with its sticker attached");
+    const prov = JSON.parse(readFileSync(join(d, "paid-provenance.json"), "utf8"));
+    eq(prov.outputs.length, 6, "provenance lists all six");
+    const again = fakeOpenAI();
+    const r2 = await generate(gw, { jobs, variant: "p5-12s", apiKey: KEY, fetchImpl: again, fx: FX, outDir: out(), env: LAB_ENV });
+    ok(r2.every((r) => r.status === "already_done"), "not paid again"); eq(again.calls.length, 0, "nothing sent");
   } finally { await j.close(); }
 });
 

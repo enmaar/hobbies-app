@@ -25,10 +25,12 @@ export const ART_DIR = "app/src/main/assets/hero/";
 export const HERO_PICK = "c1-r1";
 /** Review A4: the approved look's exact bytes (sha256 from the P5-04b sheet run's encrypted provenance, run 49579213957). */
 export const HERO_PICK_SHA256 = "33ed78735d20556499283558013b5f5e8a16346f306f732852f0371774f57954";
-/** Review B3 (D318): the flat key colour each figure is painted on, so the cut-out can find it (grey or green). */
 /** D253: the app draws every word over a manga picture; the picture itself asks for none. */
 export const NO_WORDS = "No text, no letters, no speech bubbles, no captions, no sound effects, no logos, no watermark, no panel border.";
+/** Review B3 (D318): the flat key colour each figure is painted on, so the cut-out can find it (grey or green). */
 export const KEY_COLOURS = Object.freeze({ grey: "#C8C8C8", green: "#00B140" });
+/** D510: the app's own sticker pictures (public in this repository) that a sample card may show the model. */
+export const STICKER_DIR = "app/src/main/assets/stickers/";
 
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
@@ -53,6 +55,15 @@ export const RUNS = Object.freeze({
     // Owner 2026-12-16 00:34 UTC: stage damage far more dramatic and mature. The 6 stage-2 pictures repainted from
     // their own stage 1 (kept in the p5-07b encrypted cache); 2 requests spare for a retry.
     variants: Object.freeze({ "p5-07b-r2": { file: "lab/p5-07b/jobs-r2.json", count: 6, key: /^b-[a-z]+(-[a-z]+)*-st2-r2$/, cache: true } }),
+  }),
+  stickerSample: Object.freeze({
+    // Owner 2026-12-16 12:58 UTC in the project chat (D510): "give me an example of what that would look like. you may use
+    // openai api to show me a few examples of the card remakes". A few sample remakes of existing stickers as full D232
+    // cards (frame, name plate, tier gem and painted art in one picture; full card art is exempt from the cut-out rule,
+    // D318). One request per tier, two spare for a retry; under EUR 2. The budget for all 164 is a separate owner card.
+    decision: Object.freeze({ id: "D510", words: "you may use openai api to show me a few examples of the card remakes" }),
+    category: "lab_sticker_sample", requests: 8, amountCents: 200, lock: 512510, tag: "p5-12s",
+    variants: Object.freeze({ "p5-12s": { file: "lab/p5-12s/jobs.json", count: 6, key: /^s-(common|rare|veryrare|epic|legendary|deity)-[a-z0-9]+(-[a-z0-9]+)*$/, card: true } }),
   }),
   companion: Object.freeze({
     decision: Object.freeze({ id: "D331", words: "A: up to EUR 7, 30 pictures" }),
@@ -114,6 +125,15 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
     if (j.quality !== "medium") throw new Error("jobs: quality outside the plan in " + j.key);
     if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
+    const refs = j.refs ?? [];
+    if (v.card) {
+      // A sample card redraws exactly one of the app's own sticker pictures; nothing else is shown to the model.
+      if (refs.length !== 1 || !refs[0].startsWith(STICKER_DIR) || refs[0].includes("..") || !refs[0].endsWith(".webp") || !existsSync(join(repoRoot, refs[0])))
+        throw new Error("jobs: a sample card draws on exactly one of the app's own sticker pictures, in " + j.key);
+      if (j.size !== "1024x1536") throw new Error("jobs: a card is portrait 1024x1536, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
     // P6-02a: a manga picture carries no words (the app draws them, D253); a panel is a full scene (like card art, no
     // cut-out), every other picture is a figure on a flat key colour for its cut-out (D318).
     if (name === "manga" && (!j.prompt.includes(NO_WORDS) || /speech bubble|caption|letter|lettering|sound effect|onomatopoeia|title/i.test(j.prompt.replace(NO_WORDS, ""))))
@@ -126,7 +146,6 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
       if (!Object.values(KEY_COLOURS).includes(kc)) throw new Error("jobs: a figure needs a flat key colour background for its cut-out (D318) in " + j.key);
       if (!/inside the frame with a clear empty border/.test(j.prompt)) throw new Error("jobs: a figure must stay inside the frame (cut-out) in " + j.key);
     }
-    const refs = j.refs ?? [];
     if (refs.length > 2) throw new Error("jobs: more than 2 references in " + j.key);
     if (name === "wardrobe") {
       if (refs[0] !== "@pick") throw new Error("jobs: a wardrobe look must draw on the chosen hero first, in " + j.key);
