@@ -157,7 +157,7 @@ object WidgetLooks {
     /** Largest picture payload per "kind:look" (0 when it fell back to the flat card). */
     val payload = ConcurrentHashMap<String, Long>()
     private val counters = ConcurrentHashMap<String, Int>()
-    var fallbacks: Int get() = counters["fallbacks"] ?: 0; set(v) { counters["fallbacks"] = v }
+    val fallbacks: Int get() = counters["fallbacks"] ?: 0
     val plusShown: Int get() = counters["plus"] ?: 0
     val plusHidden: Int get() = counters["noplus"] ?: 0
     fun countPlus(shown: Boolean) { counters.merge(if (shown) "plus" else "noplus", 1, Int::plus) }
@@ -171,7 +171,9 @@ object WidgetLooks {
      */
     fun draw(kind: WidgetKind, wanted: WidgetStyle, pics: List<Bitmap?>, cozyPics: List<Bitmap?> = emptyList()): WidgetStyle {
         val bytes = distinctBytes(pics)
-        val look = WidgetStyle.effective(wanted, kind, bytes, cap(), distinctBytes(cozyPics))
+        // While the Hobbies Test hook lowers the cap, Cozy's allowance is off too, so the flat fallback itself is proven
+        // (fix check N1: with today's looks no opt-in look sends more than Cozy, so the real app never needs it).
+        val look = WidgetStyle.effective(wanted, kind, bytes, cap(), if (capOverride != null) 0 else distinctBytes(cozyPics))
         val tag = "${kind.key}:${if (wanted in kind.looks) wanted.key else WidgetStyle.DEFAULT.key}"
         renders.merge(tag, 1, Int::plus)
         val fell = look == WidgetStyle.MINIMAL && wanted != WidgetStyle.MINIMAL && wanted in kind.looks

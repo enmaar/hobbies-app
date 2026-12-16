@@ -290,8 +290,8 @@ class MomentWidget : GlanceAppWidget() {
                 Column(modifier = panel) {
                     Text(item?.title ?: if (off) "${m.label} is off" else "Nothing picked", style = style(text, if (size.width < 140.dp) 12 else 14, true), maxLines = 2)
                     if (item != null) {
-                        // A tile is narrow: how far along, with the time left when there is room.
-                        Text(if (size.width < 150.dp) WidgetWording.progress(item) else WidgetWording.line(item), style = style(if (look == WidgetStyle.MINIMAL) Color(look.muted) else accent, 11, true), maxLines = 2)
+                        // How far along and the time left, on up to two lines (a tile is narrow).
+                        Text(WidgetWording.line(item), style = style(if (look == WidgetStyle.MINIMAL) Color(look.muted) else accent, 11, true), maxLines = 2)
                         Progress.fraction(item)?.let { f ->
                             Spacer(GlanceModifier.height(4.dp))
                             LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(3.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))

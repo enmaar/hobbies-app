@@ -87,6 +87,7 @@ class HeroSceneWidget : GlanceAppWidget() {
             Triple(if (st.cls == null) null else Rpg.hero(snap, st, p.unlocked, p.streakFreeze), sky, DayWins.tier(snap.currentStreak))
         }
             .distinctUntilChangedBy { (h, sky, t) -> Triple(sky, t, h?.let { listOf(it.level, it.state.home, it.state.wardrobe.shown, it.weaponTier, it.armorTier, it.homeDamaged, it.state.name, it.cls) }) }
+            // build() catches its own drawing errors (last good picture), so one bad draw never ends the session.
             .map { (h, sky, t) -> build(c, h, sky, t) }
             // Review F3: an error upstream keeps the last good picture (no hero data then: the plain name tag is left out).
             .catch { e ->

@@ -4529,8 +4529,14 @@ p707 "a preview's look matches its slot" "$(echo "$st" | tr ',' '\n' | grep -cE 
 for i in 1 2 3 4 5 6 7 8; do r=$(hook --es test_p707 get); [ "$(val "$r" HERO_SKIES)" = "dawn,day,dusk,night" ] && [ "$(val "$r" RENDERS | tr ',' '\n' | grep -c '=')" = 13 ] && break; sleep 3; done
 p707 "every widget drew every look it offers ($(val "$r" RENDERS))" "$(val "$r" RENDERS | tr ',' '\n' | cut -d= -f1 | tr '\n' ' ')" "all:cozy all:glass all:minimal moment:cozy moment:glass moment:minimal now:cover now:cozy now:glass now:minimal streak:cozy streak:glass streak:minimal "
 p707 "the hero scene was drawn at dawn, day, dusk and night" "$(val "$r" HERO_SKIES)" "dawn,day,dusk,night"
-optmax=$(val "$r" PAYLOAD | tr ',' '\n' | grep -v ':cozy=' | cut -d= -f2 | sort -n | tail -1)
-p707 "picture payload of every opt-in look stays under the cap (${optmax:-0} <= $(val "$r" CAP))" "$([ "${optmax:-0}" -le "$(val "$r" CAP)" ] && echo yes || echo no)" "yes"
+# An opt-in look sends no more than the cap, or than Cozy dark sends for the same widget (Glass = Cozy's pictures).
+over=0
+for kv in $(val "$r" PAYLOAD | tr ',' ' '); do
+  k=${kv%%=*}; v=${kv#*=}; case "$k" in *:cozy) continue;; esac
+  cz=$(val "$r" PAYLOAD | tr ',' '\n' | grep "^${k%%:*}:cozy=" | cut -d= -f2); lim=$(val "$r" CAP); [ "${cz:-0}" -gt "$lim" ] && lim=$cz
+  [ "$v" -le "$lim" ] || { echo "P7-07 info: $k sends $v > $lim"; over=$((over + 1)); }
+done
+p707 "picture payload of every opt-in look stays under the cap or Cozy's own ($(val "$r" PAYLOAD))" "$over" "0"
 p707 "the hero scene picture stays under the cap ($(val "$r" HERO_PAYLOAD))" "$([ "$(val "$r" HERO_PAYLOAD)" -gt 0 ] && [ "$(val "$r" HERO_PAYLOAD)" -le "$(val "$r" CAP)" ] && echo yes || echo no)" "yes"
 p707 "no flat fallback was needed" "$(val "$r" FALLBACKS)" "0"
 p707 "no error while drawing or hosting" "$(val "$r" HERO_ERROR)/$(val "$r" HOST_ERROR)" "none/none"
@@ -4589,7 +4595,7 @@ if [ "$(val "$r" HAS_CAR)" = "true" ]; then
   hook --es test_p707 drive:on > /dev/null; hook --es test_p707 setup > /dev/null; sleep 8
   r=$(hook --es test_p707 get)
   p707 "while driving the car +1 is hidden ($(val "$r" PLUS_HIDDEN) hidden, $(val "$r" PLUS_SHOWN) shown)" "$([ "$(val "$r" PLUS_HIDDEN)" -gt 0 ] 2>/dev/null && echo yes || echo no)" "yes"
-  hook --es test_p707 drive:off > /dev/null; hook --es test_p707 reset > /dev/null; hook --es test_p707 setup > /dev/null; sleep 8
+  hook --es test_p707 drive:off > /dev/null; sleep 4; hook --es test_p707 reset > /dev/null; hook --es test_p707 setup > /dev/null; sleep 8
   r=$(hook --es test_p707 get)
   p707 "not driving: no +1 is hidden" "$(val "$r" PLUS_HIDDEN)" "0"
 else
