@@ -1096,7 +1096,9 @@ class SyncEngine(
             // like "07", a number JavaScript can't hold, an `id` field naming another number) is SET ASIDE: left online
             // untouched, never read as another title, remembered as unreadable like in a normal sync. A row with a safe
             // number whose contents can't be read still stops the recovery (nothing changed).
-            val aside = live.filter { (it.kind == "item" || it.kind == "log") && CloudRows.rowNumber(it.kind, it.id, it.data, false) == null }.map { it.key }.toSet()
+            // D455 (F06): a session that names no title is set aside too (the web shows it under "a deleted title"), never
+            // a reason to refuse the whole recovery.
+            val aside = live.filter { (it.kind == "item" || it.kind == "log") && (CloudRows.rowNumber(it.kind, it.id, it.data, false) == null || CloudRows.sessionWithoutTitle(it.kind, it.data)) }.map { it.key }.toSet()
             val online = live.filter { it.key !in aside }
             val items = online.filter { it.kind == "item" }.map { r -> CloudRows.itemOf(r.data, Ids.number(r.id)!!) ?: return Choice.Failed("A title online can't be read (${r.id}). Nothing was changed.") }
             val logs = online.filter { it.kind == "log" }.map { r -> CloudRows.logOf(r.data, Ids.number(r.id)!!) ?: return Choice.Failed("A session online can't be read (${r.id}). Nothing was changed.") }
@@ -1147,7 +1149,7 @@ class SyncEngine(
             val asideAll = adopt(live, all.maxOfOrNull { it.rev } ?: 0, p.epoch, heroElsewhere = elsewhere, heroFp = null)
             local.setHeroReadOnly(elsewhere)
             local.changedFromRemote()
-            val asideNote = if (asideAll == 0) "" else " $asideAll old online row(s) with an unusual number were left online untouched and not brought over."
+            val asideNote = if (asideAll == 0) "" else " $asideAll old online row(s) with an unusual number (or a session without a title) were left online untouched and not brought over."
             return Choice.Done((if (elsewhere) "Your online profile is on this phone now. The hero is kept by another phone." else "Your online profile is on this phone now, hero included.") + asideNote)
         } catch (e: OfflineError) {
             return Choice.Failed("No connection. Nothing was changed; try again when you're online.")

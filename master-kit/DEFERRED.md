@@ -722,7 +722,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
-- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+- **DONE 2026-12-16 (D455, `reports/P7-05a3_F06_report.md`; ChatGPT review pending): RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
   `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
   title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
   (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
