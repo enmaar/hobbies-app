@@ -1,7 +1,6 @@
 package com.hobbies.tracker.discovery
 
 import com.hobbies.tracker.data.MediaType
-import com.hobbies.tracker.data.QuickAddRules
 import com.hobbies.tracker.data.QuickDest
 import com.hobbies.tracker.ui.components.Status
 import org.junit.After
@@ -54,6 +53,7 @@ class DiscoverGapTest {
         val now = 1_800_000_000_000L
         val today = Discover.whenText(now - 60_000, now, zone)
         val older = Discover.whenText(now - 3 * 86_400_000L, now, zone)
+        assertEquals(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now - 60_000)), today)
         assertTrue(older.length > today.length)
         assertTrue(older.endsWith(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(now - 3 * 86_400_000L))))
     }
@@ -74,16 +74,24 @@ class DiscoverGapTest {
         assertNull(Discover.meta(cand(MediaType.ANIME, length = null)).seasonEpisodes)
     }
 
+    private val expected = mapOf(
+        MediaType.AUDIOBOOK to com.hobbies.tracker.data.Moment.CAR, MediaType.MANGA to com.hobbies.tracker.data.Moment.QUICK,
+        MediaType.EBOOK to com.hobbies.tracker.data.Moment.KOBO, MediaType.GAME to com.hobbies.tracker.data.Moment.DECK,
+        MediaType.ANIME to com.hobbies.tracker.data.Moment.BEDTIME, MediaType.SERIES to com.hobbies.tracker.data.Moment.BEDTIME,
+    )
+
     @Test fun aSomedayAddIsSomedayOnlyTrimmedAndInTheRightMoment() {
         for (t in MediaType.entries) {
             val c = cand(t)
             val save = Discover.somedaySave(c, emptyList())
             assertEquals(QuickDest.SOMEDAY, save.dest)
             assertEquals("A title", save.title)
-            assertEquals(QuickAddRules.momentFor(t), save.moment)
-            assertEquals(Discover.momentOf(c), save.moment)
+            assertEquals(expected.getValue(t), save.moment)
             assertTrue(save.ackIds.isEmpty())
         }
+        // The duplicates the owner confirmed are exactly the ones acknowledged.
+        val hits = listOf(7L, 9L).map { com.hobbies.tracker.data.DupHit(it, "A title", com.hobbies.tracker.data.Moment.BEDTIME, com.hobbies.tracker.data.Place.SOMEDAY, false) }
+        assertEquals(setOf(7L, 9L), Discover.somedaySave(cand(MediaType.ANIME), hits).ackIds)
         val long = cand(MediaType.MANGA).copy(title = "x".repeat(300))
         assertEquals(200, Discover.somedaySave(long, emptyList()).title.length)
     }

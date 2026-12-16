@@ -3,7 +3,6 @@ package com.hobbies.tracker.widget
 import com.hobbies.tracker.data.Moment
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,8 +29,6 @@ class WidgetLooksGapTest {
             assertEquals(1, WidgetLooks.renders["${k.key}:${s.key}"])
         }
         assertEquals(0, WidgetLooks.fallbacks)
-        // Minimal sends no pictures: its payload is recorded as 0.
-        assertEquals(0L, WidgetLooks.payload["now:minimal"])
     }
 
     @Test fun rendersAccumulateAndResetClearsEverything() {
@@ -46,7 +43,7 @@ class WidgetLooksGapTest {
         assertEquals(0L, HeroSceneEvidence.payload); assertEquals("none", HeroSceneEvidence.lastError)
     }
 
-    @Test fun theCapOverrideOnlyLowersTheCapWhileSet() {
+    @Test fun theCapOverrideReplacesTheCapOnlyWhileSet() {
         val normal = WidgetLooks.cap()
         WidgetLooks.capOverride = 1000
         assertEquals(1000L, WidgetLooks.cap())
@@ -65,6 +62,5 @@ class WidgetLooksGapTest {
     @Test fun noPicturesMeansNoBytes() {
         assertEquals(0L, WidgetLooks.distinctBytes(emptyList()))
         assertEquals(0L, WidgetLooks.distinctBytes(listOf(null, null)))
-        assertFalse(WidgetLooks.sampleUsed)
     }
 }

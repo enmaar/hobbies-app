@@ -14,6 +14,7 @@ import java.io.File
  */
 class PaidImportGapTest {
     private val tmp = File(System.getProperty("java.io.tmpdir"), "paidimportgap-${System.nanoTime()}").apply { mkdirs() }
+    @org.junit.Before fun setUp() { PaidImport.failAtForTest = null }
     @After fun tearDown() { PaidImport.failAtForTest = null; tmp.deleteRecursively() }
 
     private fun hex(n: Int) = "%064x".format(n)
@@ -58,19 +59,31 @@ class PaidImportGapTest {
     }
 
     @Test fun rollbackNeverDeletesByANameThatIsNotAPictureHash() {
+        val real = HeroPack.sha256(bytesOf(5))
         HeroPack.keep(tmp, bytesOf(5))
         val kept = HeroPack.dir(tmp).listFiles()!!.map { it.name }.sorted()
-        // Hostile or damaged journal entries: path tricks, upper case, wrong length.
-        val names = listOf("../paid-pictures.json", "*", hex(5).uppercase(), hex(5).take(63), "")
+        // Hostile or damaged journal entries naming the very picture that is there: upper case, path tricks, wrong length.
+        val names = listOf(real.uppercase(), "$real/..", "../hero-packs/$real", real.take(63), real + "0", "*", "")
         PaidImport.journalFile(tmp).writeText("""{"format":1,"added":${names.joinToString(",", "[", "]") { "\"$it\"" }}}""")
         PaidImport.stashFile(tmp).writeText("""{"format":1}""")
         PaidImport.rollback(tmp)
         assertEquals(kept, HeroPack.dir(tmp).listFiles()!!.map { it.name }.sorted())
         assertTrue(PaidImport.stashFile(tmp).exists())
         assertFalse(PaidImport.journalFile(tmp).exists())
-        // Repeating it is harmless.
+    }
+
+    @Test fun rollbackRemovesAnUnlistedJournalPictureButKeepsOneTheListNames() {
+        val named = HeroPack.sha256(bytesOf(1)); val loose = HeroPack.sha256(bytesOf(2))
+        HeroPack.keep(tmp, bytesOf(1)); HeroPack.keep(tmp, bytesOf(2))
+        PaidImport.stashFile(tmp).writeText("""{"format":1,"pictures":[{"slot":"s","sha256":"$named","bytes":65,"width":64,"height":64,"mime":"image/png","route":"r","variant":"v"}]}""")
+        PaidImport.journalFile(tmp).writeText("""{"format":1,"added":["$named","$loose"]}""")
         PaidImport.rollback(tmp)
-        assertEquals(kept, HeroPack.dir(tmp).listFiles()!!.map { it.name }.sorted())
+        assertTrue(HeroPack.file(tmp, named).isFile)
+        assertFalse(HeroPack.file(tmp, loose).isFile)
+        assertFalse(PaidImport.journalFile(tmp).exists())
+        // Safe to repeat.
+        PaidImport.rollback(tmp)
+        assertTrue(HeroPack.file(tmp, named).isFile)
     }
 
     @Test fun importedTriggersSkipsOtherHeroesVersionsAndMalformedNames() {

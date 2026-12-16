@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Test-gap pass 2 (tests only): the pure card-pack rules that P514bTest reaches only through whole ZIP installs.
@@ -33,7 +34,8 @@ class CardPacksRulesGapTest {
     // ---------------------------------------------------------------- names and plain text
 
     @Test fun reservedNamesCoverBuiltInSetsIdKindsAndHobbiesPrefixAnyCase() {
-        for (n in listOf("ff9", "FFX", "so3", "crd", "craft", "pack", "cpk", "shop", "hobbies", "hobbies-extra", "HOBBIESx")) assertTrue(n, CardPacks.reserved(n))
+        val all = listOf("ff9", "ffx", "so3", "crd", "ent", "craft", "run", "enc", "rwd", "ast", "job", "imp", "pack", "cpk", "set", "undo", "fix", "drop", "kill", "chest", "level", "shop")
+        for (n in all + all.map { it.uppercase() } + listOf("hobbies", "hobbies-extra", "HOBBIESx")) assertTrue(n, CardPacks.reserved(n))
         for (n in listOf("my-pack", "ff10", "crafty", "packs", "hobby")) assertFalse(n, CardPacks.reserved(n))
     }
 
@@ -78,10 +80,10 @@ class CardPacksRulesGapTest {
             manifest(version = 1_000_001) to "version",
             manifest(title = "") to "title",
             manifest(rights = " x") to "rights",
-            manifest(sets = emptyList()) to "sets",
-            manifest(sets = (1..51).map { set("s$it") }, cards = (1..51).map { def("c$it", set = "s$it") }) to "sets",
-            manifest(cards = emptyList()) to "cards",
-            manifest(cards = (1..501).map { def("c$it") }) to "cards",
+            manifest(sets = emptyList()) to "must have 1-50 sets",
+            manifest(sets = (1..51).map { set("s$it") }, cards = (1..51).map { def("c$it", set = "s$it") }) to "must have 1-50 sets",
+            manifest(cards = emptyList()) to "must have 1-500 cards",
+            manifest(cards = (1..501).map { def("c$it") }) to "must have 1-500 cards",
             manifest(sets = listOf(set("s1"), set("s1"))) to "set in this card pack has a bad or repeated id",
             manifest(sets = listOf(set("S1"))) to "bad or repeated id",
             manifest(sets = listOf(set(title = "x".repeat(61)))) to "set title",
@@ -152,6 +154,30 @@ class CardPacksRulesGapTest {
         assertTrue(refusedBy { CardPacks.remove(r, "my-pack", 400) }.contains("isn't installed"))
         assertTrue(refusedBy { CardPacks.setDrops(r, "my-pack", true, 400) }.contains("isn't installed"))
         assertTrue(refusedBy { CardPacks.remove(CardPacks.Registry(), "other", 1) }.contains("isn't installed"))
+    }
+
+    @Test fun removeWithAClockSetBackNeverGoesBeforeTheLastChange() {
+        val r = CardPacks.remove(CardPacks.setDrops(installed(), "my-pack", true, 500), "my-pack", 10)
+        val p = r.pack("my-pack")!!
+        assertEquals(500L, p.removedAt)
+        assertEquals(500L, p.updatedAt)
+        assertNull(CardPacks.problem(r))
+    }
+
+    @Test fun theDropSwitchCannotChangeMoreThanMaxStepsTimes() {
+        var r = installed()
+        var t = 1000L
+        // Each on or off appends one step; the 1001st change is refused.
+        repeat(CardPacks.MAX_STEPS) { i -> r = CardPacks.setDrops(r, "my-pack", i % 2 == 0, t++) }
+        assertEquals(CardPacks.MAX_STEPS, r.pack("my-pack")!!.steps.size)
+        assertTrue(refusedBy { CardPacks.setDrops(r, "my-pack", CardPacks.MAX_STEPS % 2 == 0, t) }.contains("too often"))
+    }
+
+    @Test fun poolAtListsPacksInNameOrder() {
+        var r = CardPacks.setDrops(installed(manifest(ns = "zeta-pack")), "zeta-pack", true, 200)
+        r = CardPacks.setDrops(CardPacks.install(r, checked(manifest(ns = "alpha-pack")), false, 300), "alpha-pack", true, 400)
+        assertEquals(listOf("alpha-pack:c1", "zeta-pack:c1"), CardPacks.poolAt(r, 400))
+        assertEquals(listOf("zeta-pack:c1"), CardPacks.poolAt(r, 399))
     }
 
     @Test fun sameOrLowerVersionIsRefusedWhileInstalled() {
@@ -232,7 +258,7 @@ class CardPacksRulesGapTest {
 
     @Test fun theFiftyFirstPackIsRefused() {
         var r = CardPacks.Registry()
-        for (i in 1..CardPacks.MAX_PACKS) r = CardPacks.install(r, checked(manifest(ns = "pack-%03d".format(i))), false, 100L + i)
+        for (i in 1..CardPacks.MAX_PACKS) r = CardPacks.install(r, checked(manifest(ns = String.format(Locale.ROOT, "pack-%03d", i))), false, 100L + i)
         assertTrue(refusedBy { CardPacks.plan(r, checked(manifest(ns = "pack-999"))) }.contains("most card packs"))
         // An update of one already there is still fine.
         assertEquals(CardPacks.How.UPDATE, CardPacks.plan(r, checked(manifest(ns = "pack-001", version = 2))).how)
@@ -249,7 +275,7 @@ class CardPacksRulesGapTest {
         val cases = listOf(
             CardPacks.Registry(format = 2) to "newer",
             CardPacks.Registry(gen = -1) to "count",
-            CardPacks.Registry(packs = (1..51).map { p.copy(ns = "pack-%03d".format(it)) }) to "too many",
+            CardPacks.Registry(packs = (1..51).map { p.copy(ns = String.format(Locale.ROOT, "pack-%03d", it)) }) to "too many",
             reg(p, p) to "twice",
             reg(p.copy(ns = "craft")) to "invalid name",
             reg(p.copy(ns = "x")) to "invalid name",

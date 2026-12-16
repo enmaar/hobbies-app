@@ -44,11 +44,14 @@ class RitualsGapTest {
             row(key = "rit_short"), row(key = "RIT_" + "1".repeat(32)),
             row(moment = "NOPE"), row(moment = "CAR"), row(moment = "BEDTIME"),
             row(days = listOf("FUNDAY")), row(days = emptyList()), row(days = listOf("MONDAY", "FUNDAY")),
-            row(start = -1), row(start = 660, end = 660), row(start = 700, end = 600), row(end = 24 * 60 + 1),
+            row(start = -1), row(start = 660, end = 660), row(start = 700, end = 600), row(end = 24 * 60 + 1), row(start = 1440, end = 1441),
             row(created = "yesterday"),
         )
         for (r in bad) assertTrue("should drop $r", RitualCodec.fromFile(RitualFile(rituals = listOf(r))).rituals.isEmpty())
     }
+
+    @Test fun aWindowEndingAtMidnightIsKept() =
+        assertEquals(1, RitualCodec.fromFile(RitualFile(rituals = listOf(row(start = 1200, end = 24 * 60)))).rituals.size)
 
     @Test fun repeatedKeysKeepTheFirstAndLongLabelsAndIgnoresAreClamped() {
         val s = RitualCodec.fromFile(RitualFile(rituals = listOf(row(label = "x".repeat(200), ignores = 99), row(moment = "DECK"), row(key = key2, ignores = -5))))
@@ -123,8 +126,13 @@ class RitualsGapTest {
         assertTrue(Rituals.holdText(Rituals.Hold.AFTER_WINDOW, r).contains("11:30"))
         assertTrue(Rituals.holdText(Rituals.Hold.NOT_TODAY, r).contains("Steam Deck"))
         assertTrue(Rituals.holdText(Rituals.Hold.ALREADY_DONE, r).startsWith("Steam Deck"))
-        // Without a ritual nothing crashes and the generic word is used.
-        for (h in Rituals.Hold.entries) assertTrue(Rituals.holdText(h, null).isNotBlank())
+        // Without a ritual (decide() only does this for the global holds) the generic word is used. BEFORE_WINDOW and
+        // AFTER_WINDOW always come with their ritual (Rituals.decide); their null text is a DEFERRED row, not pinned here.
+        val global = listOf(Rituals.Hold.NONE_MADE, Rituals.Hold.ALL_PAUSED, Rituals.Hold.QUIET_HOURS, Rituals.Hold.AFTER_BEDTIME, Rituals.Hold.ALREADY_NUDGED)
+        for (h in global + Rituals.Hold.NOT_TODAY + Rituals.Hold.ALREADY_DONE) {
+            val t = Rituals.holdText(h, null)
+            assertTrue(h.name, t.isNotBlank() && !t.contains("null"))
+        }
         assertTrue(Rituals.holdText(Rituals.Hold.NOT_TODAY, null).contains("ritual"))
         assertTrue(Rituals.holdText(Rituals.Hold.ALREADY_DONE, null).startsWith("It"))
     }
@@ -136,7 +144,8 @@ class RitualsGapTest {
         assertEquals("at lunch", seen[12]); assertEquals("at lunch", seen[13])
         assertEquals("in the afternoon", seen[14]); assertEquals("in the afternoon", seen[16])
         assertEquals("after work", seen[17]); assertEquals("after work", seen[18])
-        assertEquals("in the evening", seen[19]); assertEquals("in the evening", seen[3])
+        assertEquals("in the evening", seen[19]); assertEquals("in the evening", seen[22])
+        assertEquals("in the evening", seen[0]); assertEquals("in the evening", seen[3])
     }
 
     @Test fun everyMomentHasAWord() {
