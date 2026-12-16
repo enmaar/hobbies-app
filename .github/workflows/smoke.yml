@@ -58,8 +58,6 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false  # TEMPORARY (measurement only): removed before merge
 
       - uses: actions/setup-node@v4
         with:
