@@ -237,10 +237,12 @@ async function generateRehearsal() {
     }
     await c.end();
   }
-  for (const r of out.results) say(`picture ${r.n} try ${r.attempt}: ${r.answer}${r.charged ? " (billed)" : ""}`);
-  say(`clean pictures: ${out.pictures.length} of ${rehearsal.PICTURES}; requests sent this run: ${fetchImpl.sent()}`);
+  for (const r of out.results) say(`picture ${r.n} try ${r.attempt}: ${r.answer}${r.charged === null ? " (an earlier run)" : r.charged ? " (billed)" : ""}`);
+  // A rerun skips pictures an earlier run finished (their bytes are in that run's log): this run owes only the rest.
+  const owed = rehearsal.PICTURES - (out.skipped?.length ?? 0);
+  say(`clean pictures this run: ${out.pictures.length} of ${owed}${out.skipped?.length ? ` (skipped, finished earlier: ${out.skipped.join(", ")})` : ""}; requests sent this run: ${fetchImpl.sent()}`);
   if (fetchImpl.sent() === 0) throw new Error("nothing was sent this run: the rehearsal already ran (each picture is bought once). Tell Claude.");
-  if (out.pictures.length !== rehearsal.PICTURES) throw new Error("the rehearsal stopped early (see the lines above); nothing after that point was sent. Tell Claude.");
+  if (out.pictures.length !== owed) throw new Error("the rehearsal stopped early (see the lines above); nothing after that point was sent. Tell Claude.");
 }
 
 async function cmdApprove() {

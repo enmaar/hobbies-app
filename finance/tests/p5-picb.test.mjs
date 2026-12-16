@@ -12,7 +12,8 @@ import { handle, canonical, REAL_APP } from "../app-gateway.mjs";
 import { Gateway, FailClosed } from "../gateway.mjs";
 import { openaiImages, costFromUsage, requestProblem, paidAppAllowed, APP_ACCOUNT } from "../openai-images.mjs";
 import { ecbUsdRate, cachedEcbRate } from "../fx.mjs";
-import { approveRehearsal, rehearse, rehearsalJob, cornersClear, ROUTE_ID as REH_ROUTE, SOURCE as REH_SOURCE } from "../lab-p5-picb.mjs";
+import { approveRehearsal, rehearse, rehearsalJob, cornersClear, earlierRun, ROUTE_ID as REH_ROUTE, SOURCE as REH_SOURCE } from "../lab-p5-picb.mjs";
+import { decodePng, cutoutProblem } from "../png.mjs";
 
 const ROUTES = loadRoutes();
 const HISTORY = "h" + "0123456789abcdef01234567";
@@ -37,10 +38,10 @@ const batch = (jobs, app = REAL_APP) => ({ app, history: HISTORY, jobs });
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 const chunk = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td)); return Buffer.concat([l, td, c]); };
-function png(alpha, seed = 1, w = 1024, h = 1024, edgesClear = alpha) {
+function png(alpha, seed = 1, w = 1024, h = 1024, edgesClear = alpha, solid = 255) {
   const bpp = alpha ? 4 : 3;
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
-  const row = Buffer.alloc(1 + w * bpp); for (let x = 0; x < w; x++) { row[1 + x * bpp] = seed & 255; if (alpha) row[4 + x * bpp] = x === 0 || (edgesClear && x === w - 1) ? 0 : 255; }
+  const row = Buffer.alloc(1 + w * bpp); for (let x = 0; x < w; x++) { row[1 + x * bpp] = seed & 255; if (alpha) row[4 + x * bpp] = x === 0 || (edgesClear && x === w - 1) ? 0 : solid; }
   const clearRow = Buffer.alloc(1 + w * bpp);   // a cut-out's top and bottom rows: fully transparent
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
     chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, (_, y) => (edgesClear && (y === 0 || y === h - 1) ? clearRow : row))))), chunk("IEND", Buffer.alloc(0))]);
@@ -437,6 +438,9 @@ test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the la
     const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
     let n = 0;
     const fake = fakeOpenAI({ pngOf: () => png(++n !== 2, n) });   // picture 2's first try comes back opaque
+    // Real OpenAI cut-outs top out at alpha 254 (rehearsal 2026-12-16): a figure, not "empty"; alpha 249 is too faint.
+    eq(cutoutProblem(decodePng(png(true, 1, 64, 64, true, 254))), null, "alpha 254 is a solid figure");
+    eq(cutoutProblem(decodePng(png(true, 1, 64, 64, true, 249))), "the picture is empty", "alpha 249 everywhere is no figure");
     const kept = new Map();
     const out = await rehearse({ db, apiKey: KEY, fetchImpl: fake.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap, env: labEnv,
       keep: async (sha, b) => { kept.set(sha, b); } });
@@ -457,7 +461,32 @@ test("rehearsal tool (D527): one envelope only; 4 transparent pictures on the la
       const f2 = fakeOpenAI({ status: 400 });
       const held = await rehearse({ db: await j2.as("fin_gateway"), apiKey: KEY, fetchImpl: f2.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap2, env: labEnv });
       eq(held.pictures.length, 0, "a refusal is held: no picture"); eq(f2.calls.length, 1, "and the run stops after one request");
+      // A rerun after the hold: the held try is still open, so the run stops before asking anything (review 9.1/9.1).
+      const db2 = await j2.as("fin_gateway");
+      eq(await earlierRun(db2, 1), "open", "a held try from an earlier run is open");
+      const again2 = await rehearse({ db: db2, apiKey: KEY, fetchImpl: f2.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap2, env: labEnv });
+      eq(again2.pictures.length + again2.results.length, 0, "the rerun stops at once"); eq(f2.calls.length, 1, "and sends nothing");
     } finally { await j2.close(); }
+    // A rerun after a stopped run (the real rehearsal, 2026-12-16): picture 1 used both tries in run 1 (pictures judged
+    // empty), so run 2 skips it (its bytes live only in run 1's log), never asks or pays for it again, and continues.
+    const j3 = await freshJournal(`p5picb_${runId}_${++dbN}`);
+    try {
+      await j3.admin.query("select fin.transfer('INITIAL', 'INITIAL/CREATION', 100, 'test: creation funds')").catch(() => {});
+      const ap3 = await approveRehearsal(j3.admin, { ownerWords: "Yes, up to €0.50" });
+      const db3 = await j3.as("fin_gateway");
+      let m = 0;
+      const f3 = fakeOpenAI({ pngOf: () => png(true, ++m, 1024, 1024, true, m <= 2 ? 249 : 254) });
+      const go = () => rehearse({ db: db3, apiKey: KEY, fetchImpl: f3.fetchImpl, fx: { rate: "1.1600", date: todayStr() }, approval: ap3, env: labEnv });
+      const r1 = await go();
+      eq(r1.pictures.length, 0, "run 1: picture 1 failed twice"); eq(f3.calls.length, 2, "run 1: two requests, then it stops");
+      eq(await earlierRun(db3, 1), "both tries used; a picture was booked, its bytes are in that run's output", "picture 1 is finished"); eq(await earlierRun(db3, 2), null, "picture 2 never ran");
+      const r2 = await go();
+      eq(r2.results[0].answer, "EARLIER_RUN", "run 2 skips picture 1"); eq(r2.skipped.join(), "1", "and says so"); eq(r2.results[0].charged, null, "not billed by this run"); eq(r2.pictures.map((p) => p.n).join(), "2,3,4", "and delivers 2-4");
+      eq(f3.calls.length, 5, "three new requests, none for picture 1");
+      await go();
+      eq(f3.calls.length, 5, "a third run sends nothing");
+      eq(verifyExport(await exportRows(j3.admin)).ok, true, "chain verifies");
+    } finally { await j3.close(); }
   } finally { await j.close(); }
 });
 
