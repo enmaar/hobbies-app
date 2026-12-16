@@ -32,7 +32,12 @@ HOBBIES_SIM_RUNS=4 ./gradlew testDebugUnitTest --tests '*P514CraftSimTest'` (abo
    a year (~130 card entitlements). Rule A (no Legendary) gives about 28 Epic a year; rule B also gives ~5 Legendary (34 for
    the high-volume player, more than the 11 Legendary cards that exist). These are new `crd_` cards, outside the drop pools.
 
-**Suggested picks for the numbers cards (owner decides):** crafting **mid** with **pity 5** and **near-complete ½** (small,
+**Owner numbers cards (G05/G19 gate approvals, 2026-12-16):** crafting = **mid** (gold 60/180/500/1200/3000, spares 2/2/2/1/1)
+with **pity 5** and **near-complete ½**, **Deity not craftable** (card 00:14 UTC, "Mid + pity, Deity not craftable"); milestone card
+rarities = **rule A** (25 % Common, 50 % Rare, 75 % Very rare, season end Rare, finish Epic; Legendary and Deity only from
+achievements; card 00:15 UTC). These unlock P5-11's milestone switch (own small follow-up) and the P5-14 build's numbers.
+
+**Suggested picks (as put on the cards):** crafting **mid** with **pity 5** and **near-complete ½** (small,
 fair, costs nothing), Deity **not craftable** (achievements only), Legendary craftable with 1 spare (this exact mix was not run: read it between the rows "craft mid + pity 5 + near-complete ½"
 and "craft mid, Legendary/Deity not craftable, pity 5"); milestone rarities
 **rule A** (Legendary and Deity stay for real achievements). Shop pack retired in the same build as crafting.
