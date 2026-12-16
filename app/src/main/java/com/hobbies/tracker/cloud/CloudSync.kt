@@ -161,7 +161,8 @@ class CloudSync(
                 put("listenFollow", s.listenSync)
                 put("listenNotificationAccess", runCatching { com.hobbies.tracker.sync.ListenSyncService.isEnabled(context) }.getOrDefault(false))
             }
-            putJsonObject("lastLinkSync") { s.syncInfo.forEach { (k, v) -> put(k, v) } }
+            // P7-09 PRIV-3: safe lines only (also hidden at the read boundary, Prefs; P7-09c F03).
+            put("lastLinkSync", StatusParts.lastLinkSync(s.syncInfo))
             // B05a: only whether a car is set, not its Bluetooth name (data minimization; nothing reads the name).
             put("carBluetooth", if (s.carBtAddress != null || s.carBtName != null) "set" else "not set")
             put("dailyBackupFile", s.backupUri != null)
@@ -508,4 +509,10 @@ class CloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             WorkManager.getInstance(c).enqueueUniquePeriodicWork("cloud-sync", ExistingPeriodicWorkPolicy.KEEP, req)
         }
     }
+}
+
+/** P7-09c F05: pure pieces of the phone status, so their serialization is tested directly. */
+internal object StatusParts {
+    fun lastLinkSync(m: Map<String, String>): kotlinx.serialization.json.JsonObject =
+        buildJsonObject { com.hobbies.tracker.system.Redact.lines(m).forEach { (k, v) -> put(k, v) } }
 }

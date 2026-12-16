@@ -707,7 +707,7 @@ private fun LazyListScope.hallItems(items: List<Item>, hero: RpgState?, t: () ->
     grid("hc", cards, 3) { s, m ->
         // The plain card picture inside the D232 frame (the frame shows the rarity). HoloSticker's offscreen layer per card
         // is too heavy for the emulator's software GPU with a screen full of them.
-        FramedCard(s.rarity, s.name, t, m, caption = s.set.short) { PlainSticker(s) }
+        FramedCard(s.rarity, s.name, t, m, caption = s.short) { PlainSticker(s) }
     }
     val replays = hero?.stable?.runs?.values?.flatMap { tr -> tr.records.filter { it.run > 1 && !it.withdrawn } }.orEmpty().sortedByDescending { it.finishedAt }
     item(key = "h-replay") { SectionTitle("Replays", "${replays.size} second (or later) runs") }

@@ -212,10 +212,10 @@ test("without an envelope nothing is sent", async () => {
 });
 
 test("ECB rate parsing takes the USD rate and its date, and refuses a file without one", async () => {
-  const xml = `<Cube><Cube time='2026-12-10'><Cube currency='JPY' rate='170.1'/><Cube currency='USD' rate='1.1612'/></Cube></Cube>`;
+  const xml = `<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"><Cube><Cube time='2026-12-10'><Cube currency='JPY' rate='170.1'/><Cube currency='USD' rate='1.1612'/></Cube></Cube></gesmes:Envelope>`;
   const r = await ecbUsdRate(async () => ({ ok: true, text: async () => xml }));
   eq(r.rate, "1.1612", "rate"); eq(r.date, "2026-12-10", "date");
-  await rejects(ecbUsdRate(async () => ({ ok: true, text: async () => "<Cube/>" })), /without a USD rate/, "no rate");
+  await rejects(ecbUsdRate(async () => ({ ok: true, text: async () => "<Cube/>" })), /ECB file refused/, "no rate");
   await rejects(ecbUsdRate(async () => ({ ok: false, status: 503 })), /not available/, "down");
 });
 

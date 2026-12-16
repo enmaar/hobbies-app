@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { Gateway } from "./gateway.mjs";
 import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
+import { requestProblem, APP_ACCOUNT } from "./openai-images.mjs";
+import { decodePng, cutoutProblem } from "./png.mjs";
 
 /** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
 export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
@@ -42,6 +44,10 @@ export function checkRoutes(t) {
     if (r.paid && MOCK_ACCOUNTS.includes(r.provider_account)) throw new Error("routes: a mock is never paid in " + r.id);
     if (!Array.isArray(r.dims) || r.dims.length === 0) throw new Error("routes: no billable dimensions in " + r.id);
     for (const d of r.dims) if (!/^[0-9]+(\.[0-9]+)?$/.test(d.price ?? "") || !/^[0-9]+$/.test(d.max ?? "")) throw new Error("routes: unpriced or unbounded dimension in " + r.id);
+    // P5-PICb1: a paid route's fixed request is strict (exactly its fields); a free route never carries one.
+    if (r.request !== undefined && !r.paid) throw new Error("routes: a free route has no request in " + r.id);
+    const bad = r.paid ? requestProblem(r) : null;
+    if (bad) throw new Error("routes: " + bad + " in " + r.id);
   }
   for (const r of t.routes) {
     if (r.fallback === undefined) continue;
@@ -152,10 +158,13 @@ export function productMock(model, script = [], store = new Map(), providerAccou
   };
 }
 
-/** Reads a picture's type and size from its first bytes (PNG only here; the phone checks PNG/WebP/JPEG). */
+/**
+ * Reads a picture fully (ChatGPT closeout F03: finance/png.mjs decodes and checks the whole file, never the header
+ * alone): { mime, width, height, alpha, info } or null for anything that is not a complete, valid PNG.
+ */
 export function pngInfo(buf) {
-  if (!buf || buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47 || buf.subarray(12, 16).toString("ascii") !== "IHDR") return null;
-  return { mime: "image/png", width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  const info = decodePng(buf);
+  return info && { mime: "image/png", width: info.width, height: info.height, alpha: info.hasAlpha, info };
 }
 
 // ------------------------------------------------------------------------------------------------ the run
@@ -172,8 +181,10 @@ const answer = (j, kind, extra = {}) => ({ jobId: j.jobId, logicalKey: j.logical
  *   providerFor   (route) => provider (productMock for mock routes; a paid adapter only inside a paid lab run),
  *   store         Map sha256 -> bytes the provider delivered,
  *   down          Set of provider accounts that are unreachable right now (an outage known before sending),
- *   fx            { rate, date } (EUR per provider currency unit, ECB),
- *   worker, paidLab (boolean: an owner-started lab-send run on the lab branch) }
+ *   fx            { rate, date }: provider currency (USD) per 1 EUR, ECB (the journal's direction, fin.worst_case); null =
+ *                 no fresh rate: nothing new is reserved (the job waits, DEFERRED),
+ *   worker, paidLab (boolean: an owner-started lab-send run on the lab branch),
+ *   paidApp (boolean, P5-PICb1: the in-app function runs with PICTURES_PAID=1 and its key), env (the Gateway's switch env) }
  * Jobs run in priority order (hero, then boss victories, then companion evolutions, then the rest), oldest first.
  */
 export async function runBatch(batch, ctx) {
@@ -197,7 +208,13 @@ function routeOf(ctx, id) { return ctx.routes.routes.find((r) => r.id === id) ??
 function usable(ctx, batch, r) {
   if (!r || !r.approved) return "no approved route";
   if (r.paid && batch.app === TEST_APP) return "test mode never charges";
-  if (r.paid && !ctx.paidLab) return "a paid route runs only inside an owner-started paid lab run";
+  if (r.paid && !ctx.paidLab && !ctx.paidApp) return "a paid route runs only inside an owner-started paid lab run or behind the app's switch";
+  // Review B-5: each switch serves only its own provider account (the app's function never builds a lab-key job, and
+  // a lab run never a job on the app's account), so no intent is written that its Gateway would then refuse.
+  if (r.paid && ctx.paidApp && !ctx.paidLab && r.provider_account !== APP_ACCOUNT) return "this route is not the app's own account";
+  if (r.paid && ctx.paidLab && !ctx.paidApp && r.provider_account === APP_ACCOUNT) return "the app's account is never used by a lab run";
+  // P5-PICb1: a paid route without a fixed request needs a recipe (P5-PICb2): never reserved or sent from here.
+  if (r.paid && !r.request) return "no recipe yet for this route";
   if (!ctx.approvals?.[r.id]) return "no owner envelope for this route";
   return null;
 }
@@ -220,6 +237,17 @@ async function deliverFrom(ctx, j, st) {
   const info = pngInfo(bytes);
   if (sha !== want || !info) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the provider's picture is damaged", charged: true });
   const route = routeOf(ctx, st.job?.route) ?? {};
+  // ChatGPT closeout F03: a route with a fixed request delivers only a picture of exactly the size it asked for, and a
+  // transparent-figure route (D318) only a real cut-out: every pixel's alpha rebuilt, the four corners fully clear and
+  // a figure present. Otherwise the try was billed but is not delivered (FAILED_OUTPUT, charged): try 2 may run.
+  if (route.request) {
+    const [w, h] = String(route.request.size).split("x").map(Number);
+    if (info.width !== w || info.height !== h) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the picture has the wrong size", charged: true });
+  }
+  if (route.request?.background === "transparent") {
+    const bad = cutoutProblem(info.info);
+    if (bad) return answer(j, "FAILED_OUTPUT", { ...r, reason: bad, charged: true });
+  }
   return answer(j, "DELIVERED", { ...r, charged: true, asset: { sha256: sha, bytes: bytes.length, mime: info.mime, width: info.width,
     height: info.height, source: "gen:" + sha, provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: 1 } });
 }
@@ -281,6 +309,8 @@ async function runJob(batch, j, ctx, depth = 0) {
   }
   const why = usable(ctx, batch, route);
   if (why) return answer(j, why === "test mode never charges" ? "REFUSED" : "DEFERRED", { reason: why });
+  // P5-PICb1: no fresh ECB rate = nothing new is reserved (the job waits under its key); never a guessed rate.
+  if (!ctx.fx) return answer(j, "DEFERRED", { intent: st?.intent ?? null, reason: "no fresh exchange rate; the job waits" });
   let intent = st?.intent;
   if (!intent) {
     const job = { job_id: j.jobId, logical_key: j.logicalKey, category: j.category, target_asset: j.targetAsset, history: j.history,
@@ -297,9 +327,17 @@ async function runJob(batch, j, ctx, depth = 0) {
       return answer(j, "DEFERRED", { reason: "the journal refused the job: " + String(e.message).replace(/^.*fin: /, "").slice(0, 160) });
     }
   }
-  const gw = new Gateway({ db: ctx.db, provider: ctx.providerFor(route), worker: ctx.worker, timeoutMs: ctx.timeoutMs ?? 2000 });
+  const gw = new Gateway({ db: ctx.db, provider: ctx.providerFor(route), worker: ctx.worker, timeoutMs: ctx.timeoutMs ?? 2000,
+    ...(ctx.env ? { env: ctx.env } : {}) });
   if (ctx.beforeDispatch) await ctx.beforeDispatch(j);   // tests only: a deterministic point between the check and the dispatch
-  const r = await gw.run(intent, j.attempt === 2 ? { t1Seen } : {});
+  let r = await gw.run(intent, j.attempt === 2 ? { t1Seen } : {});
+  // P5-PICb1 (closes the P5-PICa known limit 1): a waiting intent whose rate became too old gets today's rate once (only
+  // if none of its attempts was ever sent; the journal decides in one locked step), then reserves under its own key.
+  if (r.status === "refused" && r.reason === "exchange rate too old" && depth < 1) {
+    const f = (await ctx.db.query("select fin.refresh_intent_fx($1, $2, $3) as f", [intent, ctx.fx.rate, ctx.fx.date])).rows[0].f;
+    if (!f.ok) return answer(j, "DEFERRED", { intent, reason: "exchange rate too old; " + String(f.reason).slice(0, 120) });
+    r = await gw.run(intent, j.attempt === 2 ? { t1Seen } : {});
+  }
   st = await status(ctx, j.logicalKey);
   switch (r.status) {
     case "settled": case "already_done": {

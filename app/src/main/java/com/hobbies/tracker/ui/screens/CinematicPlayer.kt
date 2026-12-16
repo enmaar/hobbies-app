@@ -212,7 +212,7 @@ private fun ScenePlayer(still: Boolean, onClose: () -> Unit) {
 private val FANFARE_SHOT = CinematicProof.scene.shots.indexOfFirst { it.picture == "rich-boss-4-defeated" }
 
 @Composable
-private fun BoxScope.SceneTexts(sh: Cinematic.Shot, frame: () -> Cinematic.Frame, still: Boolean) {
+internal fun BoxScope.SceneTexts(sh: Cinematic.Shot, frame: () -> Cinematic.Frame, still: Boolean) {
     sh.title?.let { title ->
         fun a(): Float { val f = frame(); return if (still) 1f else ((f.localMs - 300) / 700f).coerceIn(0f, 1f) * ((sh.ms - f.localMs) / 600f).coerceIn(0f, 1f) }
         Text(title, color = Color(0xFFFFE2A8), fontSize = 34.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
@@ -245,14 +245,14 @@ private fun BoxScope.SceneTexts(sh: Cinematic.Shot, frame: () -> Cinematic.Frame
 }
 
 @Composable
-private fun BoxScope.EndCard(onAgain: () -> Unit, onDone: () -> Unit) {
+internal fun BoxScope.EndCard(onAgain: () -> Unit, onDone: () -> Unit, line: String = "It stays in the reader. Watching again sends nothing and costs nothing.") {
     Column(
         Modifier.align(Alignment.Center).padding(32.dp).background(Color(0xE6150F1D), RoundedCornerShape(24.dp))
             .border(1.dp, Color(0x55FFD27A), RoundedCornerShape(24.dp)).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Scene complete", color = Color(0xFFFFE2A8), fontSize = 22.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
-        Text("It stays in the reader. Watching again sends nothing and costs nothing.", color = C.Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text(line, color = C.Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         PrimaryButton("Watch again", onAgain, Modifier.fillMaxWidth())
         SecondaryButton("Done", onDone, Modifier.fillMaxWidth())
     }
@@ -275,23 +275,27 @@ private fun DrawScope.drawPicture(img: ImageBitmap, cam: Cinematic.Cam, alpha: F
     return c
 }
 
-private fun DrawScope.drawShot(s: Cinematic.Script, f: Cinematic.Frame, sec: Float) {
+/** P6-02b: shared with the story player; [art]/[softArt] find a shot's pictures (the proof's lab cache by default). */
+internal fun DrawScope.drawShot(
+    s: Cinematic.Script, f: Cinematic.Frame, sec: Float,
+    art: (String) -> ImageBitmap? = CinemaArt::get, softArt: (String) -> ImageBitmap? = CinemaArt::soft,
+) {
     val sh = s.shots[f.index]
     val w = size.width; val h = size.height
     val dx = f.shakeX * w; val dy = f.shakeY * h
     drawRect(Color(0xFF0B0812))
     if (f.prev >= 0) {
         val ps = s.shots[f.prev]
-        CinemaArt.get(ps.picture)?.let { drawPicture(it, ps.to, 1f, 0f, 0f) }
-        ps.layer?.let { k -> CinemaArt.get(k)?.let { drawPicture(it, Cinematic.layerCam(ps, 1f), 1f, 0f, 0f) } }
+        art(ps.picture)?.let { drawPicture(it, ps.to, 1f, 0f, 0f) }
+        ps.layer?.let { k -> art(k)?.let { drawPicture(it, Cinematic.layerCam(ps, 1f), 1f, 0f, 0f) } }
     }
-    val img = CinemaArt.get(sh.picture)
+    val img = art(sh.picture)
     val crop = img?.let { drawPicture(it, f.cam, f.mix, dx, dy) }
     // HD-2D: a nearer layer that moves faster than the background (depth).
-    sh.layer?.let { k -> CinemaArt.get(k)?.let { drawPicture(it, Cinematic.layerCam(sh, f.p), f.mix, dx, dy) } }
+    sh.layer?.let { k -> art(k)?.let { drawPicture(it, Cinematic.layerCam(sh, f.p), f.mix, dx, dy) } }
     // Tilt-shift: the soft copy over the top and bottom, faded out towards the sharp middle.
     if (sh.tilt && !f.still) {
-        val soft = CinemaArt.soft(sh.picture)
+        val soft = softArt(sh.picture)
         if (soft != null && img != null) {
             drawIntoCanvas { it.saveLayer(Rect(0f, 0f, w, h), Paint()) }
             drawPicture(soft, f.cam, f.mix, dx, dy, scaleFrom = img)

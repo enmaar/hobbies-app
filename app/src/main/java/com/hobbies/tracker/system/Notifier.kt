@@ -31,6 +31,8 @@ object Notifier {
     const val CH_RELEASES = "releases"
     /** P4-15b (D166): reminders the owner switched on (prayer). A neutral name: it never says what the reminder is for. */
     const val CH_PERSONAL = "personal"
+    /** P7-02 (D274 A): the one gentle nudge a day for a ritual the owner made. Silent; never at night or while driving. */
+    const val CH_RITUALS = "rituals"
 
     const val ID_CAR = 10
     const val ID_BEDTIME = 11
@@ -41,6 +43,7 @@ object Notifier {
     const val ID_WEEKLY = 1900
     const val ID_RELEASES = 1950
     const val ID_PERSONAL = 1960
+    const val ID_RITUAL = 1970
 
     fun createChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -54,6 +57,7 @@ object Notifier {
                 NotificationChannel(CH_SYNC, "App links", NotificationManager.IMPORTANCE_LOW).apply { description = "When a link to Steam, PlayStation, Trakt or AniList needs attention" },
                 NotificationChannel(CH_PERSONAL, "Personal reminders", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Reminders you switched on yourself"; lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET },
                 NotificationChannel(CH_RELEASES, "New releases", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "At most once a day: new episodes, chapters and wishlist games (never at night or while driving)" },
+                NotificationChannel(CH_RITUALS, "Rituals you made", NotificationManager.IMPORTANCE_LOW).apply { description = "At most one silent nudge a day, only for rituals you made yourself (never at night, at bedtime or while driving)"; setSound(null, null); enableVibration(false) },
             )
         )
         nm.deleteNotificationChannel(CH_CAR_OLD)
@@ -99,6 +103,50 @@ object Notifier {
 
     fun cancel(c: Context, id: Int) = NotificationManagerCompat.from(c).cancel(id)
 
+    /**
+     * P7-02: the ritual nudge. Silent, low priority, local only; the text is the smallest real step and the owner's own
+     * reason ("You chose: manga after dinner."), never a streak or a warning, never a private habit (rituals can't be
+     * made for prayer or fitness). Tap opens the title (and counts as answered); "Not today" quiets that ritual for the
+     * day. Returns true when it was handed to Android.
+     */
+    /**
+     * P7-02 review: a ritual nudge can really be seen: the permission, the app's notifications and the "Rituals you made"
+     * channel are all on. When not, the nudge becomes Home's in-app card instead (AC8), never a silent lost nudge.
+     */
+    fun ritualsCanPost(c: Context): Boolean {
+        if (!canPost(c) || !NotificationManagerCompat.from(c).areNotificationsEnabled()) return false
+        val ch = c.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CH_RITUALS)
+        return ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** [timeoutMs]: the nudge disappears when its window closes (review: no stale nudge the next day). */
+    fun ritual(c: Context, d: com.hobbies.tracker.rituals.Rituals.Decision.Nudge, day: java.time.LocalDate, timeoutMs: Long? = null): Boolean {
+        if (!ritualsCanPost(c)) return false
+        val key = d.ritual.key
+        val open = Intent(c, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            d.step.item?.let { putExtra(MainActivity.EXTRA_ITEM, it.id) }
+            putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY, key)
+        }
+        val skip = Intent(c, MidnightReceiver::class.java).setAction(com.hobbies.tracker.rituals.RitualEngine.ACTION_NOT_TODAY)
+            .putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY, key).putExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_DAY, day.toString())
+        val b = NotificationCompat.Builder(c, CH_RITUALS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(d.ritual.moment.color.toInt())
+            .setContentTitle(d.title)
+            .setContentText(d.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${d.text}\n${d.why}"))
+            .setContentIntent(PendingIntent.getActivity(c, 1970, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .addAction(0, "Not today", PendingIntent.getBroadcast(c, 1971, skip, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setLocalOnly(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        timeoutMs?.takeIf { it > 0 }?.let { b.setTimeoutAfter(it) }
+        return try { NotificationManagerCompat.from(c).notify(ID_RITUAL, b.build()); true } catch (_: SecurityException) { false }
+    }
+
     fun openApp(c: Context, itemId: Long? = null, req: Int = 0): PendingIntent {
         val i = Intent(c, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -122,7 +170,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(Moment.CAR.color.toInt())
             .setContentTitle("${item.title} is ready in Listen")
-            .setContentText(Progress.main(item))
+            .setContentText(com.hobbies.tracker.widget.WidgetWording.line(item))
             .setContentIntent(content)
             .setAutoCancel(true)
             .setSilent(true)
@@ -136,7 +184,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(Moment.CAR.color.toInt())
             .setContentTitle(if (minutes >= 3) "$minutes min with ${shortTitle(item.title)}. Save it?" else "Drive over. How far did you get?")
-            .setContentText("${item.title} · ${Progress.main(item)}")
+            .setContentText("${item.title} · ${com.hobbies.tracker.widget.WidgetWording.line(item)}")
             .setContentIntent(openApp(c, item.id, 3))
             .setAutoCancel(true)
             .setTimeoutAfter(60 * 60 * 1000L)
@@ -254,7 +302,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(Moment.BEDTIME.color.toInt())
             .setContentTitle(if (item != null) "🌙 Bedtime: ${item.title}" else "🌙 Bedtime")
-            .setContentText(if (item != null) "${Progress.main(item)} · a couple of episodes, then sleep" else "Pick something cozy for tonight")
+            .setContentText(if (item != null) "${com.hobbies.tracker.widget.WidgetWording.progress(item)} · a couple of episodes, then sleep" else "Pick something cozy for tonight")
             .setContentIntent(openApp(c, item?.id, 4))
             .setAutoCancel(true)
         if (item != null && AppLinks.nuvioPackage(c) != null) {
@@ -274,7 +322,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(item.moment.color.toInt())
             .setContentTitle("${item.moment.emoji} ${item.title}")
-            .setContentText("${Progress.main(item)} · timer running, stop it in the app when you're done")
+            .setContentText("${com.hobbies.tracker.widget.WidgetWording.progress(item)} · timer running, stop it in the app when you're done")
             .setWhen(start)
             .setUsesChronometer(true)
             .setShowWhen(true)

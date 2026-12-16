@@ -88,6 +88,21 @@ abstract class LibraryDao {
         insertRefs(refs)
     }
 
+    @Query("DELETE FROM asset_refs WHERE assetId = :id AND version = :version") abstract suspend fun deleteRefsOf(id: String, version: Int)
+    @Query("DELETE FROM asset_versions WHERE assetId = :id AND version = :version") abstract suspend fun deleteRowOf(id: String, version: Int)
+
+    /**
+     * P5-14b ChatGPT F08: takes away one row that an unfinished card pack install added, only while it is still exactly that
+     * row (same picture, owned by that one card and nothing else). Called only by [RoomLibraryStore.removeUncommitted].
+     */
+    @Transaction
+    open suspend fun removeIfOnly(id: String, version: Int, sha256: String, ref: String): Boolean {
+        val r = row(id, version) ?: return false
+        if (r.sha256 != sha256 || refs(id, version) != listOf(ref)) return false
+        deleteRefsOf(id, version); deleteRowOf(id, version)
+        return true
+    }
+
     @Transaction
     open suspend fun insertWithRefs(r: AssetVersionRow, refs: List<AssetRefRow>) { insertRow(r); insertRefs(refs) }
 }
@@ -137,6 +152,8 @@ class RoomLibraryStore(private val dao: LibraryDao) : LibraryStore {
 
     override suspend fun insert(v: AssetVersion) = dao.insertWithRefs(rowOf(v), v.refs.map { AssetRefRow(v.assetId, v.version, it) })
 
+    override suspend fun removeUncommitted(assetId: String, version: Int, sha256: String, ref: String) =
+        dao.removeIfOnly(assetId, version, sha256, ref)
     override suspend fun replaceAllForRestore(rows: List<AssetVersion>) =
         dao.replaceAllForRestore(rows.map { rowOf(it) }, rows.flatMap { v -> v.refs.map { AssetRefRow(v.assetId, v.version, it) } })
     override suspend fun addRefs(assetId: String, version: Int, refs: Set<String>) =

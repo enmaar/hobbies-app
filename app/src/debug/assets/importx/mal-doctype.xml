@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE myanimelist [ <!ENTITY x SYSTEM "file:///etc/hostname"> ]>
+<myanimelist>
+	<anime><series_animedb_id>1</series_animedb_id><series_title>&x;</series_title></anime>
+</myanimelist>

@@ -246,7 +246,7 @@ object NextReward {
         kind == "pct" -> 100 - i.percent
         kind == "ch" -> (i.totalChapters ?: 0) - i.chapter
         kind == "left" -> i.minutesLeft ?: 0
-        kind.startsWith("ep:") -> i.seasonCounts.sum() - (i.seasonCounts.take(i.season - 1).sum() + i.episode)
+        kind.startsWith("ep:") -> i.seasonCounts.sum() - (i.seasonCounts.take(i.seasonsBefore).sum() + i.episode)
         i.type == MediaType.GAME -> 1_000_000
         else -> 100_000
     }
@@ -259,7 +259,7 @@ object NextReward {
         kind == "left" -> i.copy(minutesLeft = ((i.minutesLeft ?: 0) - k).coerceAtLeast(0))
         kind.startsWith("ep:") -> {
             val c = i.seasonCounts
-            var abs = c.take(i.season - 1).sum() + i.episode + k
+            var abs = c.take(i.seasonsBefore).sum() + i.episode + k
             var s = 1
             while (s < c.size && abs > c[s - 1]) { abs -= c[s - 1]; s++ }
             i.copy(season = s, episode = abs)

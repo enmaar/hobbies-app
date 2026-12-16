@@ -6,7 +6,7 @@ import com.hobbies.tracker.data.ProgressRules
 import com.hobbies.tracker.rpg.DayWins
 
 /**
- * P7-07 proof: one shared wording table for widgets (and, in the build, notifications), design §3 "Wording":
+ * P7-07 (D463): one shared wording table for widgets and the progress notifications, design §3 "Wording":
  * "12 of 40 chapters", "about 3 h left (estimated)", "measured by Steam". Plain Kotlin, so unit tests can check it.
  *
  * Privacy (rule 16, design §3): it only ever reads a hobby [Item] or the streak tier, never a habit, prayer or private-box
@@ -18,7 +18,8 @@ object WidgetWording {
         MediaType.AUDIOBOOK, MediaType.MANGA ->
             i.totalChapters?.takeIf { it > 0 }?.let { "${i.chapter} of $it ${plural(it, "chapter")}" } ?: "Chapter ${i.chapter}"
         MediaType.EBOOK -> if (i.percent <= 0) "Not started" else "${i.percent.coerceAtMost(100)}% read"
-        MediaType.GAME -> if (i.hoursPlayed <= 0.0) "Not started" else "${hours(i.hoursPlayed)} played"
+        MediaType.GAME -> if (i.hoursPlayed <= 0.0) "Not started"
+            else "${hours(i.hoursPlayed)} played" + (i.percent.takeIf { it in 1..100 }?.let { " · $it%" } ?: "")
         MediaType.ANIME, MediaType.SERIES -> buildString {
             if (i.type == MediaType.SERIES || i.season > 1 || i.seasonCounts.size > 1) append("S${i.season} · ")
             append("Episode ${i.episode}")
@@ -44,6 +45,12 @@ object WidgetWording {
         return "about ${rounded(minutes)} left (estimated)"
     }
 
+    /**
+     * The one progress line widgets and notifications show (D463): how far along, then the time left when known
+     * ("4 of 10 chapters · 2 h 5 min left", "34% read · about 1.5 h left (estimated)", "12 h played · 40%").
+     */
+    fun line(i: Item): String = listOfNotNull(progress(i), left(i)).joinToString(" · ")
+
     /** Where a number comes from, when an app measured it: "measured by Steam". Null for what the owner logged. */
     fun source(i: Item): String? = when (i.linkSource) {
         "steam" -> if (i.type == MediaType.GAME) "measured by Steam" else null
@@ -63,6 +70,10 @@ object WidgetWording {
         if (t.version != DayWins.RULE_VERSION || t.tier == DayWins.Tier.NONE) return days
         return "$days · ${t.tier.emoji} ${t.tier.label}"
     }
+
+    /** Just the badge, for tight spots ("🥈 Silver"); null without a tier or with a newer rule version. */
+    fun tierBadge(t: DayWins.StreakTier): String? =
+        if (t.version != DayWins.RULE_VERSION || t.tier == DayWins.Tier.NONE) null else "${t.tier.emoji} ${t.tier.label}"
 
     fun plural(n: Int, word: String) = if (n == 1) word else word + "s"
 

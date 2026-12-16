@@ -1,5 +1,6 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,7 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
     // The save this card was read from (a reveal from before a restore or an online replacement changes nothing).
     val token = remember(st) { ctx.rpgStore.vaultToken() }
     var showSeen by remember { mutableStateOf(false) }
+    val open: (String) -> Unit = { id -> scope.launch { VaultReveal.request(ctx, id)?.let { state.toast(it) } } }
     val unseen = v.entries.filter { Vault.unseen(it) }.sortedByDescending { it.at }
     val seen = v.entries.filter { !Vault.unseen(it) }.sortedByDescending { it.at }
     Section("🎁 Reward vault") {
@@ -51,11 +53,14 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
         unseen.take(20).forEach { e ->
             val (t, s0) = Vault.shown(e)
             val s = if (Vault.isLegacy(e)) listOf(s0, "from before the vault").filter { it.isNotEmpty() }.joinToString(" · ") else s0
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            // P6-03 (D252/D254): tap a line to open its step-up reveal (it waits in the car and in quiet hours).
+            val canOpen = !readOnly && !busy && e.state == Vault.READY
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp).let { m -> if (canOpen) m.clickable(onClickLabel = "Open") { open(e.id) } else m }) {
                 Column(Modifier.weight(1f)) {
                     Text("• $t", color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (s.isNotEmpty()) Text(s, color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (canOpen) Text("Open ›", color = C.Violet, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
             }
         }
         if (unseen.size > 20) Text("…and ${unseen.size - 20} more", color = C.Muted, fontSize = 12.sp)
@@ -72,7 +77,10 @@ internal fun VaultCard(st: RpgState, state: AppState, readOnly: Boolean) {
             if (showSeen) seen.take(30).forEach { e ->
                 val (t, s0) = Vault.shown(e)
                 val s = if (Vault.isLegacy(e)) listOf(s0, "from before the vault").filter { it.isNotEmpty() }.joinToString(" · ") else s0
-                Text("• $t${if (s.isNotEmpty()) " · $s" else ""}", color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // P6-03: a shown line can be watched again (opens at Full; nothing is saved or paid).
+                val again = !readOnly && !busy && e.state == Vault.REVEALED
+                Text("• $t${if (s.isNotEmpty()) " · $s" else ""}", color = C.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = if (again) Modifier.fillMaxWidth().clickable(onClickLabel = "Show again") { open(e.id) }.padding(vertical = 4.dp) else Modifier)
             }
         }
         if (v.folded > 0) Text("${v.folded} older rewards are kept as a count (already yours).", color = C.Muted, fontSize = 12.sp)

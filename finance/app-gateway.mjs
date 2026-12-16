@@ -3,8 +3,9 @@
 // One plain module, web-standard only (Request/Response, WebCrypto) plus the shared product core (product.mjs, the same
 // money and queue rules the lab runner uses). Everything that touches the outside is injected: the journal connection
 // (logged in as fin_app_gateway), the provider, the storage bucket and the login check. The Deno function
-// (supabase/functions/pictures-gateway) and the Node/Deno tests import it unchanged. MOCK ROUTES ONLY in this batch:
-// a paid route is refused until P5-PICb (owner route approval, envelope, deploy cards).
+// (supabase/functions/pictures-gateway) and the Node/Deno tests import it unchanged. P5-PICb1: a paid route runs only
+// when the function says so (deps.paidApp: PICTURES_PAID=1 + its own key) AND the route is owner-approved with a fixed
+// request (no phone text until P5-PICb2's recipes); the exchange rate comes from ECB each day (deps.fxNow), never a default.
 //
 // Who may ask: the owner's login (OWNER_USER_ID) AND a request signed by the real app's own install key (an Android
 // Keystore key whose public half the owner registered once as the APP_INSTALL_KEY secret). The web version and the
@@ -84,7 +85,9 @@ async function deliveredShas(db, key) {
 /**
  * Handles one request. deps = {
  *   db            pg-like client logged in as fin_app_gateway,
- *   routes, approvals, providerFor, fx, worker, timeoutMs   (product.mjs runBatch context),
+ *   routes, approvals, providerFor, worker, timeoutMs   (product.mjs runBatch context),
+ *   fxNow         async () -> { rate, date } | null   (P5-PICb1: today's ECB rate; null = jobs wait, nothing reserved),
+ *   paidApp       boolean (P5-PICb1: PICTURES_PAID=1 and the function holds its key), gatewayEnv (the Gateway's switch env),
  *   bucket        { get(sha) -> bytes|null, put(sha, bytes), remove(sha), signedUrl(sha, seconds) -> url, expired(days) -> [sha] },
  *   userOf        async (bearer token) -> user id | null   (the login check),
  *   env           { OWNER_USER_ID, PICTURES_ENABLED, APP_INSTALL_KEY },
@@ -119,9 +122,11 @@ export async function handle(req, deps) {
         try { batch = parseJobBatch(body.batch); } catch (e) { return refuse(400, String(e.message).slice(0, 120)); }
         // Only the real app buys pictures here: Hobbies Test is never registered, and never charges (P4-13a rule).
         if (batch.app !== REAL_APP) { log("refused: not the real app"); return refuse(403, "only the real app uses this gateway"); }
-        // Mock routes only until P5-PICb: a paid route is never dispatched from here yet (paidLab stays false).
-        const ctx = { db, routes: deps.routes, approvals: deps.approvals, providerFor: deps.providerFor, fx: deps.fx,
-          worker: deps.worker ?? "app-gateway", timeoutMs: deps.timeoutMs ?? 110_000, paidLab: false,
+        // P5-PICb1: a paid route only behind the function's switch (paidApp); the lab flag never comes from here.
+        const fx = deps.fxNow ? await deps.fxNow().catch(() => null) : (deps.fx ?? null);
+        const ctx = { db, routes: deps.routes, approvals: deps.approvals, providerFor: deps.providerFor, fx,
+          worker: deps.worker ?? "app-gateway", timeoutMs: deps.timeoutMs ?? 110_000, paidLab: false, paidApp: deps.paidApp === true,
+          ...(deps.gatewayEnv ? { env: deps.gatewayEnv } : {}),
           store: { get: (sha) => deps.bucket.get(sha), set: (sha, b) => deps.bucket.put(sha, b) } };
         const results = await runBatch(batch, ctx);
         log(`ask: ${results.length} job(s): ` + results.map((r) => r.answer).join(","));
@@ -132,7 +137,9 @@ export async function handle(req, deps) {
         if (!KEY_RX.test(body.logicalKey ?? "") || !SHA_RX.test(body.sha256 ?? "")) return refuse(400, "bad status");
         const { shas } = await deliveredShas(db, body.logicalKey);
         if (!shas.includes(body.sha256)) return refuse(404, "no such picture for this job");
-        if (!(await deps.bucket.exists(body.sha256))) return json(410, { error: "the server copy is gone", gone: true });
+        // P5-PICb1 (closes the P5-PICa known limit 2): a gone copy names its picture, so a phone that lost its queue table
+        // still repairs it from the backup folder by hash (the journal keeps only the hash; never a paid try).
+        if (!(await deps.bucket.exists(body.sha256))) return json(410, { error: "the server copy is gone", gone: true, sha256: body.sha256 });
         return json(200, { url: await deps.bucket.signedUrl(body.sha256, LINK_SECONDS), seconds: LINK_SECONDS });
       }
       case "ack": {

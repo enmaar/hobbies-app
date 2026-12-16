@@ -84,7 +84,11 @@ internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Bo
         val layers by produceState<LivingScene.Layers?>(null, h.cls, h.weaponTier, h.armorTier, h.state.home, com.hobbies.tracker.rpg.HeroArt.auraOf(h), h.homeDamaged, h.level >= 10, h.level >= 20, h.hp < 40, frame, sky, withWeapon, style, wPx, figure) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching { LivingScene.build(ctx, h, wPx, hPx, sky, style, frame, withWeapon, figure) }
-                    .onFailure { HeroSceneChoice.lastError = it.toString().take(300); android.util.Log.w("HeroScene", "living scene not built", it) }
+                    .onFailure {
+                        HeroSceneChoice.lastError = it.toString().take(300)
+                        // P7-09 PRIV-5: no full trace in logcat; the redacted crash log (Settings, phone status) keeps it.
+                        if (it !is kotlinx.coroutines.CancellationException) com.hobbies.tracker.system.CrashLog.error(ctx, "living scene not built", it)
+                    }
                     .getOrNull()
             }
         }

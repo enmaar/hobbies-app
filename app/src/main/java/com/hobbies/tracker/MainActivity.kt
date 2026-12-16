@@ -2,6 +2,7 @@
 
 package com.hobbies.tracker
 
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
@@ -93,7 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0), navigationBarStyle = SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
-        handle(intent)
+        handle(intent, restored = savedInstanceState != null)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -152,13 +153,20 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, restored: Boolean = false) {
         intent ?: return
         val id = intent.getLongExtra(EXTRA_ITEM, -1)
         if (id > 0) pendingItem = id
+        // P7-02: a ritual nudge was tapped: counts as answered (never as ignored). Only a well-formed local key, and only
+        // for a real tap: not when Android re-creates the screen or reopens it from Recents with the old intent (review).
+        val replay = restored || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)?.takeIf { !replay && com.hobbies.tracker.rituals.Rituals.KEY.matches(it) }?.let { k ->
+            intent.removeExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)
+            lifecycleScope.launch { runCatching { com.hobbies.tracker.rituals.RitualEngine.opened(applicationContext, k) } }
+        }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            it == "week" || it == "library" || it == "releases" || it == "habits" || (it == "yearproof" && BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -239,8 +247,11 @@ class MainActivity : ComponentActivity() {
         val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
         val quietN = rpgState.stash.size + rpgState.vault.entries.count { !it.big && com.hobbies.tracker.rpg.Vault.unseen(it) }
         val waitingN = rpgState.vault.entries.count { it.state == com.hobbies.tracker.rpg.Vault.WAITING }
-        LaunchedEffect(quietN, waitingN, motion) {
+        val revealOpen = com.hobbies.tracker.ui.screens.VaultReveal.openId != null
+        LaunchedEffect(quietN, waitingN, motion, revealOpen) {
             if (quietN == 0 && waitingN == 0) return@LaunchedEffect
+            // P6-03 review: never a banner under an open vault reveal (it would mark lines shown unseen); runs again after.
+            if (revealOpen) return@LaunchedEffect
             while (ctx.rpgStore.screenHandOverPausedForTest) kotlinx.coroutines.delay(1_000)
             if (motion != com.hobbies.tracker.ui.fx.MotionLevel.FULL) {
                 if (com.hobbies.tracker.ui.fx.Motion.celebrationNow(ctx) != com.hobbies.tracker.ui.fx.CelebrationStyle.WAIT) ctx.rpgStore.wakeVault()
@@ -280,7 +291,14 @@ class MainActivity : ComponentActivity() {
         }
         // B17: never on top of a Boss defeated recap (it waits until the recap is closed).
         if (com.hobbies.tracker.ui.screens.RecapGate.showing) return
-        ready?.takeIf { it == head }?.let { e ->
+        // P6-03: never under an open vault reveal (it would play unseen behind it and be marked shown); it waits.
+        if (com.hobbies.tracker.ui.screens.VaultReveal.openId != null) return
+        // P6-03: a moment whose vault line was revealed meanwhile (from the vault card) is not played twice.
+        LaunchedEffect(head, rpgState.vault) {
+            val h = head ?: return@LaunchedEffect
+            if (!com.hobbies.tracker.rpg.Celebration.stillToPlay(h.first, rpgState.vault)) { queue.remove(h); h.first?.let { played += it; tokens.remove(it) } }
+        }
+        ready?.takeIf { it == head }?.takeIf { com.hobbies.tracker.rpg.Celebration.stillToPlay(it.first, rpgState.vault) }?.let { e ->
             com.hobbies.tracker.rpg.BigMomentOverlay(e.second) {
                 queue.remove(e)
                 // ChatGPT F02: marked shown now that it has played (bound to the save it was read from).
@@ -374,12 +392,14 @@ class MainActivity : ComponentActivity() {
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
-                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } })
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } })
                     }
                 }
-                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("yearproof") }) }
-                // P6-10 proof (Hobbies Test only): the year in review, read only.
-                composable("yearproof") { com.hobbies.tracker.ui.screens.YearReviewProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
+                // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
+                composable("discover") { com.hobbies.tracker.ui.screens.DiscoverScreen(onBack = { if (!nav.popBackStack()) nav.navigate("library") }) }
+                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }) }
+                // P6-10: the year in review (D266-D268).
+                composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
                 composable("hall") { HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
                 composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
                 // P6-08p: the museum proof, Hobbies Test only (the screen draws nothing and the deep link is refused in the real app).
@@ -443,6 +463,10 @@ class MainActivity : ComponentActivity() {
             com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
             AmountSheet(state)
             BigMoments()
+            // P6-03: the step-up vault reveal (one host, outside every scrolling list).
+            com.hobbies.tracker.ui.screens.VaultRevealHost()
+            // P6-02b: the story reader (novel, panels, cinematic), one host outside every scrolling list.
+            com.hobbies.tracker.ui.screens.StoryReaderHost()
             // Small banners (loot, streak) on top of everything; they never catch taps outside themselves.
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { FxHost() }
             // P4-15 (P4-12b closeout F05): a recovery code is shown only on this full-screen, screenshot-blocked layer.

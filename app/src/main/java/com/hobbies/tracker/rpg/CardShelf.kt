@@ -35,13 +35,21 @@ object CardShelf {
     /** One line of a card's history (P5-13 provenance). [at] null = date unknown (from before cards). */
     data class Line(val src: String, val at: Long?, val n: Int, val ref: String?, val pull: String?, val luck: Int, val dup: Boolean, val untilAt: Long? = null)
 
-    fun collectionOf(id: String): String = if (id.startsWith(Cards.KIND + "_")) MS else Stickers.byId[id]?.set?.name ?: id.substringBefore(':')
+    fun collectionOf(id: String): String = if (id.startsWith(Cards.KIND + "_")) MS else Stickers.card(id)?.collection ?: id.substringBefore(':')
 
-    /** D234: story-linked collections (milestone cards may show story subjects) hide unrevealed spoilers; others show all. */
-    fun spoilMode(c: CardBook, collection: String): String = c.spoil[collection] ?: if (collection == MS) HIDE else SHOW
+    /** P5-14b: a card pack collection key (`<namespace>/<set id>`). */
+    fun isPack(collection: String): Boolean = '/' in collection
 
-    /** A spoiler card is locked while its collection hides spoilers and it hasn't been revealed. Sticker cards have no spoilers. */
+    /**
+     * D234: story-linked collections (milestone cards may show story subjects) hide unrevealed spoilers; others show all.
+     * P5-14b (D479): card pack collections follow the milestone switch (hidden by default) unless set on their own.
+     */
+    fun spoilMode(c: CardBook, collection: String): String = c.spoil[collection]
+        ?: if (collection == MS) HIDE else if (isPack(collection)) c.spoil[MS] ?: HIDE else SHOW
+
+    /** A spoiler card is locked while its collection hides spoilers and it hasn't been revealed. Built-in sticker cards have no spoilers. */
     fun locked(c: CardBook, id: String): Boolean {
+        PackCatalog.byId[id]?.let { s -> return s.spoiler && spoilMode(c, s.collection) == HIDE && id !in c.seen }
         val cat = c.cat[id] ?: return false
         return cat.spoiler && spoilMode(c, MS) == HIDE && id !in c.seen
     }
@@ -54,7 +62,12 @@ object CardShelf {
         val last = HashMap<String, Long>()
         c.acq.forEach { a -> if ((last[a.card] ?: Long.MIN_VALUE) < a.at) last[a.card] = a.at }
         val out = ArrayList<Entry>(Stickers.all.size + c.cat.size)
-        Stickers.all.forEach { s -> out += Entry(s.id, s.name, s.rarity, s.set.name, st.stickers[s.id] ?: 0, s, null, false, last[s.id]) }
+        Stickers.all.forEach { s -> out += Entry(s.id, s.name, s.rarity, s.collection, st.stickers[s.id] ?: 0, s, null, false, last[s.id]) }
+        // P5-14b: card pack cards: the current ones always, retired / removed ones only while owned (never taken away).
+        PackCatalog.byId.values.forEach { s ->
+            val n = st.stickers[s.id] ?: 0
+            if (!s.retired || n > 0) out += Entry(s.id, s.name, s.rarity, s.collection, n, s, null, locked(c, s.id), last[s.id], s.mythic)
+        }
         c.cat.forEach { (id, cat) ->
             val r = runCatching { Rarity.valueOf(cat.rarity) }.getOrDefault(Rarity.COMMON)
             val revoked = c.ents.values.any { it.card == id && it.revoked }
@@ -87,9 +100,10 @@ object CardShelf {
     /** Owned / total per collection, in catalog order (sticker sets, then milestone cards when there are any). */
     fun progress(all: List<Entry>): List<Triple<String, Int, Int>> =
         all.groupBy { it.collection }.map { (k, v) -> Triple(k, v.count { it.owned }, v.size) }
-            .sortedBy { (k, _, _) -> if (k == MS) Int.MAX_VALUE else runCatching { StickerSet.valueOf(k).ordinal }.getOrDefault(Int.MAX_VALUE - 1) }
+            .sortedWith(compareBy<Triple<String, Int, Int>> { (k, _, _) -> if (k == MS) Int.MAX_VALUE else runCatching { StickerSet.valueOf(k).ordinal }.getOrDefault(Int.MAX_VALUE - 1) }.thenBy { it.first })
 
-    fun label(collection: String): String = if (collection == MS) "Milestones" else runCatching { StickerSet.valueOf(collection).short }.getOrDefault(collection)
+    fun label(collection: String): String = if (collection == MS) "Milestones"
+        else runCatching { StickerSet.valueOf(collection).short }.getOrNull() ?: PackCatalog.label(collection) ?: collection
 
     /** P5-13: a card's history, newest first: records, folded counts (with their date range), then legacy copies. */
     fun history(c: CardBook, id: String): List<Line> {
@@ -107,7 +121,9 @@ object CardShelf {
      * P5-13: the normalised odds of the pull that gave the copy (its saved pull kind and Lucky Star rank; the pool size is today's catalog, which hasn't changed since P5-11): the chance of the
      * card's rarity, and of this exact card inside it. Null when the source has no odds table (legacy, milestone, import).
      */
-    fun odds(pull: String?, luck: Int, rarity: Rarity, poolSize: Int = Stickers.ofRarity(rarity).size): Pair<Double, Double>? {
+    fun odds(pull: String?, luck: Int, rarity: Rarity, poolSize: Int? = null, at: Long? = null): Pair<Double, Double>? {
+        // P5-14b: the pool of that moment: the built-in cards plus the pack cards in drops then ([at]; null = built-in only).
+        val poolSize = poolSize ?: (Stickers.ofRarity(rarity).size + (at?.let { PackCatalog.pool(rarity, it).size } ?: 0))
         if (pull == null) return null
         val o = Rpg.odds(pull, luck.coerceIn(0, Perk.LUCKY.max))
         val sum = o.values.sum()
@@ -130,6 +146,7 @@ object CardShelf {
         "milestone" -> "Milestone"
         "craft" -> "Crafted"
         "import" -> "Brought in with a backup or online copy"
+        "undo" -> "Given back by an Undo"
         else -> src.replaceFirstChar { it.uppercase() }
     }
 
@@ -153,7 +170,8 @@ object CardShelf {
     }
 
     /** Reveals one spoiler card (after the user's confirm). Only sets `seen`; claims nothing. */
-    fun reveal(c: CardBook, id: String): CardBook? = if (c.cat[id]?.spoiler != true) null else if (id in c.seen) c else c.copy(seen = c.seen + id)
+    fun reveal(c: CardBook, id: String): CardBook? =
+        if (c.cat[id]?.spoiler != true && PackCatalog.byId[id]?.spoiler != true) null else if (id in c.seen) c else c.copy(seen = c.seen + id)
 
     /** Hides a revealed card again. */
     fun hide(c: CardBook, id: String): CardBook = c.copy(seen = c.seen - id)

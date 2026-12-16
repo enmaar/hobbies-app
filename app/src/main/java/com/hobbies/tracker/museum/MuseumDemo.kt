@@ -87,7 +87,7 @@ object MuseumDemo {
             add(LedgerEntry(++seq, "fix:drop:${won[1].id}:s1:3", Ledger.CORRECTION, now - 19 * day, Bal(gold = -15, earned = -15), link = "drop:${won[1].id}:s1:3", note = "duplicate drop taken back"))
         }
         // Cards: a good part of every set, all of the first set (so one monument stands).
-        val stickers = Stickers.all.mapIndexedNotNull { k, s -> if (s.set.ordinal == 0 || k % 3 == 0) s.id to 1 else null }.toMap()
+        val stickers = Stickers.all.mapIndexedNotNull { k, s -> if (s.set?.ordinal == 0 || k % 3 == 0) s.id to 1 else null }.toMap()
         val hero = RpgState(heroClass = "MONK", name = "Demo", stickers = stickers,
             stable = StableRewards(encounters = enc, runs = runs), ledger = RewardLedger(version = 1, seq = seq, entries = ledger))
         return World(items, logs, hero)
