@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +33,7 @@ import com.hobbies.tracker.ui.theme.C
  * ones show their name and where they wait, cards still ahead show what D570 allows. Display only; shown only while
  * [MediaShelf.on] (switched off in the app until media cards A, D571). Pictures arrive with media cards C.
  */
-fun LazyListScope.mediaCards(owned: Map<String, Int>) {
+fun LazyListScope.mediaCards(owned: Map<String, Int>, hidden: (MediaShelf.Title, MediaShelf.Card) -> Boolean = { _, c -> c.spoiler }) {
     val sets = MediaShelf.sets
     if (sets.isEmpty()) return
     item(key = "mc-head") {
@@ -43,13 +44,13 @@ fun LazyListScope.mediaCards(owned: Map<String, Int>) {
     }
     for (t in sets) {
         val sum = MediaShelf.summary(t, owned)
-        item(key = "mc-t-${t.key}") {
+        item(key = "mc-h:${t.key}") {
             val next = sum.nextAt?.let { " · next ${sum.nextCount} at $it %" } ?: " · all unlocked"
             Text("${t.title} · ${sum.owned}/${sum.total}$next", color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                 modifier = Modifier.padding(top = 6.dp))
         }
-        MediaShelf.slots(t, owned).chunked(3).forEachIndexed { i, row ->
-            item(key = "mc-${t.key}-$i") {
+        MediaShelf.slots(t, owned, hidden = { hidden(t, it) }).chunked(3).forEachIndexed { i, row ->
+            item(key = "mc-r:${t.key}:$i") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { s -> Box(Modifier.weight(1f)) { MediaSlot(t, s) } }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -70,7 +71,9 @@ private fun MediaSlot(t: MediaShelf.Title, s: MediaShelf.Slot) {
             centre = if (s.state == MediaShelf.State.LOCKED) "?" else "✦",
             spokenAs = MediaShelf.spoken(s),
         )
-        Text(s.caption, color = C.Faint, fontSize = 10.sp, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
+        Text(s.caption, color = C.Faint, fontSize = 10.sp, textAlign = TextAlign.Center, maxLines = 2,
+            // The card already says its caption (spokenAs); one stop, not two.
+            modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics { })
     }
 }
 

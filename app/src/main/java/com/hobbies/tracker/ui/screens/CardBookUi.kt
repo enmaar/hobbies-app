@@ -135,7 +135,7 @@ fun LazyListScope.cardBook(st: RpgState, picks: CardBookPicks, now: Long, onOpen
         }
     }
     // Media cards B (D571): the shelves of the titles you are enjoying; nothing while switched off.
-    mediaCards(st.stickers)
+    mediaCards(st.stickers) { t, c -> c.spoiler && CardShelf.spoilMode(st.cards, "media/${t.key}") == CardShelf.HIDE && c.id !in st.cards.seen }
     val cab = CardShelf.cabinet(st)
     if (cab.isNotEmpty()) item(key = "cb-cabinet") { Cabinet(all.filter { it.id in cab }.sortedBy { cab.indexOf(it.id) }, onOpen) }
     if (shown.isEmpty()) item(key = "cb-empty") { Text("No cards here yet.", color = C.Faint, fontSize = 13.sp) }

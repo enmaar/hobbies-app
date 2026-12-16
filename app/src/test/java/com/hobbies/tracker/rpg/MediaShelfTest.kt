@@ -39,7 +39,7 @@ class MediaShelfTest {
     @Test fun ownedReadyAndLocked() {
         val t = title(45, listOf(card(1, 0), card(2, 20, route = MediaShelf.Route.SHOP), card(3, 40, route = MediaShelf.Route.RANDOM), card(4, 60, Rarity.LEGENDARY)))
         val s = MediaShelf.slots(t, mapOf("media.test:c1" to 2)).associateBy { it.card.id }
-        assertEquals(MediaShelf.State.OWNED, s.getValue("media.test:c1").state); assertEquals("×2", s.getValue("media.test:c1").caption)
+        assertEquals(MediaShelf.State.OWNED, s.getValue("media.test:c1").state); assertEquals("Owned", s.getValue("media.test:c1").caption); assertEquals(2, s.getValue("media.test:c1").count)
         assertEquals(MediaShelf.State.READY, s.getValue("media.test:c2").state); assertEquals("In this title's shop pack", s.getValue("media.test:c2").caption)
         assertTrue(s.getValue("media.test:c2").showName)
         assertEquals("Can drop from any pack", s.getValue("media.test:c3").caption)
@@ -57,6 +57,16 @@ class MediaShelfTest {
         at(MediaShelf.Look.BACK).getValue("media.test:c1").let { assertTrue(it.back); assertFalse(it.showTier); assertFalse(it.showName) }
         at(MediaShelf.Look.NAME).getValue("media.test:c1").let { assertTrue(it.showName); assertTrue(it.showTier) }
         assertTrue(at(MediaShelf.Look.NAME).getValue("media.test:c2").back)
+    }
+
+    @Test fun theSpoilerSwitchHidesReadyAndOwnedSpoilersToo() {
+        val t = title(100, listOf(card(1, 0, Rarity.EPIC, spoiler = true), card(2, 20, Rarity.EPIC, spoiler = true)))
+        val hide = MediaShelf.slots(t, mapOf("media.test:c2" to 1), hidden = { it.spoiler })
+        assertTrue(hide.all { it.back && !it.showName && !it.showTier })
+        assertEquals(listOf(MediaShelf.State.READY, MediaShelf.State.OWNED), hide.map { it.state })
+        hide.forEach { assertFalse(MediaShelf.spoken(it).contains("Hero")) }
+        val shown = MediaShelf.slots(t, mapOf("media.test:c2" to 1), hidden = { false })
+        assertTrue(shown.none { it.back }); assertTrue(shown.all { it.showName })
     }
 
     @Test fun aHiddenNameIsNeverSpoken() {

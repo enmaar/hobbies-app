@@ -23,10 +23,19 @@ Hobbies Test fills the shelves only through the `test_mediacards` hook, and only
 - **D574:** owned cards stay owned whatever the progress. An Undo that steps back (A) never hides a card you own. Until media cards C paints them, cards have no picture: a ✦ or ? glyph stands in.
 
 ## Evidence
-- Unit tests: `MediaShelfTest` (10). Full suite executed locally: 2365 tests, 0 failures. CI evidence of record is on the PR.
+- Unit tests: `MediaShelfTest` (11). Full suite executed locally: 2366 tests, 0 failures. CI evidence of record is on the PR.
 - Emulator: new section `MEDIA-B` (`scripts/smoke-sections/0740-MEDIA-B.sh`), targeted run `[smoke-only:MEDIA-B]` on the head commit.
 - No phone test needed: the app shows nothing new while it is switched off.
 
 ## Known limits (for A)
 - The shelves read a plain field, so a change shows when the card book is next drawn. A can turn it into a state flow when it fills the source.
 - No buy button and no shop logic: both belong to A.
+
+## Review (one round, LOW-RISK)
+Reviewer A scored 9.2 and reviewer B 9.3, with no blockers. Fixes applied:
+- Ready and owned spoiler cards now follow the spoiler switch (D234/D479) and show the plain back until revealed.
+- Lazy-list keys can no longer collide.
+- The caption is no longer read twice by a screen reader.
+- An owned card shows its copy count once.
+
+The rest is in DEFERRED "Media cards B".

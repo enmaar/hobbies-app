@@ -64,12 +64,18 @@ object MediaShelf {
 
     fun unlocked(c: Card, progress: Int): Boolean = c.step <= reached(progress)
 
-    /** A title's cards in story order (step, then list order), each with what it may show. */
-    fun slots(set: Title, owned: Map<String, Int>, look: Look = LOCKED_LOOK): List<Slot> =
+    /**
+     * A title's cards in story order (step, then list order), each with what it may show. [hidden]: a spoiler card the
+     * spoiler switch still hides (D234/D479, design §2 rule 5); it shows the plain back whatever its state.
+     */
+    fun slots(set: Title, owned: Map<String, Int>, look: Look = LOCKED_LOOK, hidden: (Card) -> Boolean = { it.spoiler }): List<Slot> =
         set.cards.withIndex().sortedWith(compareBy({ it.value.step }, { it.index })).map { (_, c) ->
             val n = (owned[c.id] ?: 0).coerceAtLeast(0)
+            val state = if (n > 0) State.OWNED else if (unlocked(c, set.progress)) State.READY else State.LOCKED
             when {
-                n > 0 -> Slot(c, State.OWNED, n, showName = true, showTier = true, back = false, caption = "×$n".takeIf { n > 1 } ?: "Owned")
+                c.spoiler && hidden(c) -> Slot(c, state, n, showName = false, showTier = false, back = true,
+                    caption = if (state == State.LOCKED) "Unlocks at ${c.step} %" else "Spoiler card · open it to reveal")
+                n > 0 -> Slot(c, State.OWNED, n, showName = true, showTier = true, back = false, caption = "Owned")
                 unlocked(c, set.progress) -> Slot(c, State.READY, 0, showName = true, showTier = true, back = false, caption = c.route.where)
                 else -> {
                     val l = if (c.spoiler) Look.BACK else look
