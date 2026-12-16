@@ -1193,5 +1193,57 @@ class StableRewardsTest {
         assertEquals(drops(together, 4).toSet().size, drops(together, 4).size)
     }
 
+    @Test fun d338_aShorterLengthGrantsNoMilestoneCard_realChaptersStillDo() {
+        // DEFERRED P5-11 prerequisite (design §3.3/AC3): a metadata change moves no milestone. The boss run anchors the
+        // damage when the denominator changes (B20), and milestone cards judge that damage.
+        val s = fresh(listOf(manga(ch = 0, total = 100)))
+        repeat(20) { s.plus(1) }
+        val cards = Cards.activateMilestones(Cards.activate(s.st, s.now), s.hero().bosses, s.items, s.now, from = s.now)
+        val before = boss(s, 1)
+        // The total is corrected from 100 to 40 chapters: 20/40 would read 50 %, but no chapter was read.
+        s.set(s.item(1).copy(totalChapters = 40)); s.process()
+        val after = boss(s, 1)
+        assertTrue("${before.fraction} -> ${after.fraction}", kotlin.math.abs(before.fraction - after.fraction) < 0.02f)
+        val none = Cards.milestones(cards, s.hero().bosses, s.items, s.now + 1, approved = true)
+        assertTrue(none.cards.ents.isEmpty())
+        // Real chapters after that still cross 25 % (one card, not the 50 % the new total alone would suggest).
+        repeat(2) { s.plus(1) }
+        val one = Cards.milestones(none, s.hero().bosses, s.items, s.now + 2, approved = true)
+        assertEquals(listOf("q25"), one.cards.ents.values.map { it.kind })
+    }
+
+    @Test fun d338_closeout_metadataCorrection_productionActivationContract_endsInAValidBackup() {
+        // ChatGPT D338 closeout: the same metadata check, run the way the app runs it: times after the owner's start
+        // (MS_FROM), the book rolled out and started by Cards.round with this save's safety copy (startOk) and the default
+        // start, every write through the ledger guard and Cards.note, and the final hero checked as a backup.
+        val s = Sim(listOf(manga(ch = 0, total = 100)), st = hero(), now = Cards.MS_FROM + day).also { it.process(firstTime = true) }
+        fun write(f: (RpgState) -> RpgState) { val b = s.st; s.st = Cards.note(Ledger.guard(b, f(b), s.now), s.now) }
+        fun round() = write { Cards.round(it, s.hero().bosses, s.items, s.now, null, calm = false, startOk = true) }
+        write { Cards.activate(it, s.now) }
+        repeat(20) { s.plus(1) }
+        round()
+        assertEquals(Cards.MS_FROM, s.st.cards.msFrom)
+        assertTrue(s.st.cards.ents.isEmpty())
+        // The total is corrected from 100 to 40 chapters: 20/40 would read 50 %, but no chapter was read.
+        s.hours(1); s.set(s.item(1).copy(totalChapters = 40)); s.process(); round()
+        assertTrue(s.st.cards.ents.isEmpty())
+        // Real chapters after that cross 25 % once (not 50 %), with one vault line.
+        s.hours(1); repeat(2) { s.plus(1) }; round()
+        assertEquals(listOf("q25"), s.st.cards.ents.values.map { it.kind })
+        val e = s.st.cards.ents.values.single()
+        assertTrue(e.at >= Cards.MS_FROM && e.id in s.st.claimed && s.st.stickers[e.card] == 1)
+        assertEquals(1, s.st.vault.entries.count { it.reward == e.id })
+        // A second round changes nothing (no second grant, no second line).
+        s.hours(1); round()
+        assertEquals(1, s.st.stickers[e.card]); assertEquals(1, s.st.vault.entries.count { it.reward == e.id })
+        assertTrue(Cards.invariant(s.st))
+        assertEquals(null, Cards.problem(s.st))
+        val a = Ledger.audit(s.st)
+        assertTrue("${a.diff} ${a.overPaid} ${a.unclaimed}", a.ok && a.overPaid.isEmpty() && a.unclaimed.isEmpty())
+        val text = com.hobbies.tracker.backup.BackupFormat.encode(com.hobbies.tracker.backup.BackupFormat.make(emptyList(), emptyList(), s.st,
+            com.hobbies.tracker.backup.PortableSettings(), true, "test", s.now))
+        assertTrue(com.hobbies.tracker.backup.BackupCheck.inspect(text, true) is com.hobbies.tracker.backup.Inspection.Ok)
+    }
+
     private fun fixture(name: String) = listOf(java.io.File("../test-fixtures/$name"), java.io.File("test-fixtures/$name")).first { it.exists() }.readText()
 }

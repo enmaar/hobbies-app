@@ -3,7 +3,12 @@ package com.hobbies.tracker.backup
 import android.content.Context
 import com.hobbies.tracker.rpg.Cards
 import com.hobbies.tracker.rpg.CardBook
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Place
+import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.Ledger
+import com.hobbies.tracker.rpg.Vault
 import com.hobbies.tracker.rpgStore
 import java.io.File
 
@@ -19,13 +24,20 @@ import java.io.File
  *   touch     clears the card book locally (the restore must bring it back)
  *   restore   restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
  *   oldrestore  the newest backup as a format-23 save from before the rollout (no cards), restored: OLD_RESTORE
+ *   msadd     D338: adds a made-up manga (100 chapters, chapter 0) as the Quick pick (the old pick is remembered)
+ *   msch:N    sets that manga to chapter N (an edit with its activity time, like the progress screen)
+ *   msdone    deletes the made-up manga (its cards stay owned) and puts the old Quick pick back
  * Always printed last: ON, COPY_TAG_FILES (safety copies with the p511 tag), COUNTS_SAME (sticker counts equal the ones at
- * reset), INV (legacy + records - used = counts), LEGACY (copies), ACQ (records), USED, MS_OFF (milestones off, no
- * entitlement), PROBLEM, CLAIMS, GOLD, AUDIT (ledger clean).
+ * reset), INV (legacy + records - used = counts), LEGACY (copies), ACQ (records), USED, MS_ON (milestones started at the
+ * fixed D338 time), ENTS (milestone cards held), MS_VAULT (their vault lines, not revoked), PROBLEM, CLAIMS, GOLD, AUDIT
+ * (ledger clean).
  */
 object P511Hooks {
     private var counts: Map<String, Int>? = null
     private var mark: Pair<CardBook, Map<String, Int>>? = null
+    private var msItem: Long? = null
+    private var oldPick: Long? = null
+    private const val PREFIX = "P511 Manga"
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -78,7 +90,27 @@ object P511Hooks {
                 line("RESTORE", if (i is Inspection.Ok) P402Hooks.restoreExact(app, i.data, StringBuilder()).javaClass.simpleName else "no-file")
                 line("RESTORED_SAME", mark != null && fp(store.state.value) == mark)
             }
+            "msadd" -> {
+                val repo = app.repo
+                oldPick = repo.activeNow().firstOrNull { it.moment == Moment.QUICK }?.id
+                val id = repo.add("$PREFIX ${System.currentTimeMillis()}", MediaType.MANGA, Moment.QUICK)
+                repo.save(repo.get(id)!!.copy(chapter = 0, totalChapters = 100))
+                repo.moveTo(id, Place.NOW)
+                msItem = id
+                line("MSADD", "ok")
+            }
+            "msdone" -> {
+                val repo = app.repo
+                repo.allItemsOnce().filter { it.title.startsWith(PREFIX) }.forEach { repo.delete(it.id) }
+                oldPick?.let { id -> repo.get(id)?.let { repo.moveTo(it.id, Place.NOW) } }
+                msItem = null; oldPick = null
+                line("MSDONE", "ok")
+            }
             "get" -> Unit
+            else -> if (cmd.startsWith("msch:")) msItem?.let { id ->
+                val repo = app.repo
+                repo.save(repo.get(id)!!.copy(chapter = cmd.removePrefix("msch:").toInt(), lastActivityAt = System.currentTimeMillis()))
+            }
         }
         val st = store.state.value
         val cb = st.cards
@@ -89,7 +121,9 @@ object P511Hooks {
         line("LEGACY", cb.legacy.values.sum())
         line("ACQ", cb.acq.size)
         line("USED", cb.used.size)
-        line("MS_OFF", cb.msFrom == 0L && cb.ents.isEmpty())
+        line("MS_ON", cb.msFrom == Cards.MS_FROM)
+        line("ENTS", cb.ents.values.count { !it.revoked })
+        line("MS_VAULT", st.vault.entries.count { it.cls == Cards.CARD_MOMENT && it.state != Vault.REVOKED })
         line("PROBLEM", Cards.problem(st) ?: "none")
         line("CLAIMS", st.claimed.size)
         line("GOLD", st.gold)

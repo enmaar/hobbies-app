@@ -8,6 +8,8 @@ import com.hobbies.tracker.privatebox.PrivateBox
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.ZoneId
@@ -30,9 +32,12 @@ object Habits {
 
     private fun store(c: Context) = BoxHabitStore(PrivateBox.engine(c))
 
+    /** One refresh at a time, so a slower, older read can never be published after a newer one (P4-15a review A F9). */
+    private val refreshing = Mutex()
+
     /** Reads the box again. Cheap "off" when there is no box (the real app before set-up creates nothing). */
-    suspend fun refresh(c: Context) {
-        if (!PrivateBox.isOn(c)) { _view.value = HabitView.EMPTY; _box.value = null; return }
+    suspend fun refresh(c: Context) = refreshing.withLock {
+        if (!PrivateBox.isOn(c)) { _view.value = HabitView.EMPTY; _box.value = null; return@withLock }
         _box.value = PrivateBox.guarded(c, null) { PrivateBox.engine(c).status() }
         _view.value = PrivateBox.guarded(c, HabitView.EMPTY) { store(c).view() ?: HabitView.EMPTY }
     }

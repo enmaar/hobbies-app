@@ -44,9 +44,8 @@ class ProgressTextGapTest {
         assertEquals("45m played", Progress.short(g.copy(hoursPlayed = 0.75)))
         assertEquals("12h played · 30%", Progress.main(g.copy(hoursPlayed = 12.0, percent = 30)))
         assertEquals("1h 30m played", Progress.short(g.copy(hoursPlayed = 1.5)))
-        // KNOWN (DEFERRED "Test-gap pass" T-1, cosmetic): minutes are rounded after the hours are cut off, so 1.999 h
-        // reads "1h 60m played" instead of "2h played". Pinned as it is today; a later fix changes this line on purpose.
-        assertEquals("1h 60m played", Progress.hours(1.999))
+        // DEFERRED "Test-gap pass" T-1, fixed: the total minutes are rounded first, so 1.999 h carries to "2h played".
+        assertEquals("2h played", Progress.hours(1.999))
         assertEquals("Not started", Progress.hours(-1.0))
     }
 
