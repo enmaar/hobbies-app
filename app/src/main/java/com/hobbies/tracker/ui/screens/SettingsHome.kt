@@ -87,6 +87,7 @@ fun LazyListScope.homeItems() {
     item { BarCard() }
     item { RewardBarCard() }
     item { GameMasterCard() }
+    item { RanksSettingsCard() }
     if (TalkSwitch.offered) item { CharacterTalkCard() }
 }
 
