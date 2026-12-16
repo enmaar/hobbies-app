@@ -59,9 +59,26 @@ object CloudRows {
         return n
     }
 
+    /**
+     * P7-05a3 closeout F06 (D455): a row's own `"id": null` is the same as no `id` field (as on the server, the web and in
+     * Claude, which all read a row by its key). It is left out before decoding, so the title or session is read by its key
+     * instead of being unreadable. Only this one field. A stored `null` online is never rewritten by a merge from here
+     * (a merge sends the stored base's own `id` back unchanged); a full replace (+1, Finish) writes the title's own number.
+     */
+    private fun withoutNullId(o: JsonObject): JsonObject = if (o["id"] is JsonNull) JsonObject(o - "id") else o
+
+    /**
+     * D455: a live session row that names no title (`itemId` missing or JSON null). The web and Claude list it under "a
+     * deleted title"; this phone can't keep a session without a title, so it sets it aside like a session whose title isn't
+     * here: read again on every sync, never taken, written or deleted from here, except by an explicit "Replace my online
+     * profile" (as for any orphan session; the server keeps an archive). [logOf] stays null for it.
+     */
+    fun sessionWithoutTitle(kind: String, data: JsonElement): Boolean =
+        kind == "log" && (data as? JsonObject)?.let { it["itemId"] == null || it["itemId"] is JsonNull } == true
+
     /** A row's data as a title; null when it can't be read (counted and retried, never silently skipped). */
     fun itemOf(e: JsonElement, id: Long): Item? = runCatching {
-        val o = e.jsonObject
+        val o = withoutNullId(e.jsonObject)
         // B22: "tags" is known only as text. A row whose "tags" is something else (another client's list, say) keeps it as
         // an unknown field, sent back unchanged, instead of making the whole title unreadable.
         val tags = o["tags"]
@@ -72,7 +89,7 @@ object CloudRows {
     }.getOrNull()
 
     fun logOf(e: JsonElement, id: Long): LogEntry? = runCatching {
-        val o = e.jsonObject
+        val o = withoutNullId(e.jsonObject)
         json.decodeFromJsonElement(LogEntry.serializer(), JsonObject(o - "extra")).copy(id = id, extra = extraOf(o, logKeys))
     }.getOrNull()
 
