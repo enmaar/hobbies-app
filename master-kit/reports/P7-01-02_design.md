@@ -94,7 +94,7 @@ Emulator sections `[smoke-only:P7-01]` and `[smoke-only:P7-02]` (core set + own 
 | D271 | Where do discovery feedback and rituals live? | Phone-only atomic files, no backup-format change; may move into the P7-08 format later | small (picked under D198) |
 | D272 | AI in discovery (money + what leaves the phone) | A: free local only. **B (recommended): free local first; AI reasons/discovery only on tap, via the gateway, in the monthly cap, prompt = titles + tags + feedback reasons only.** C: automatic weekly AI discovery within the cap | OWNER CARD: money / privacy |
 | D273 | Discovery size and refresh | Top 10 per category (5–20 setting), daily free refresh, manual refresh button | small (picked under D198) |
-| D274 | Ritual nudge defaults (G23 frequency) | **A (recommended): rituals off until the owner makes one; max 1 nudge a day; auto-pause after 3 ignores.** B: one daily nudge on by default. C: no notifications, in-app ritual cards only | OWNER CARD: taste |
+| D274 | Ritual nudge defaults (G23 frequency) | **A (recommended): rituals off until the owner makes one; max 1 nudge a day; auto-pause after 3 ignores.** B: one daily nudge on by default. C: no notifications, in-app ritual cards only | OWNER CARD: taste. **Decided A (owner, 2026-12-16)** |
 
 ## 7. Traceability
 | Prompt clause / case / row | Section |
