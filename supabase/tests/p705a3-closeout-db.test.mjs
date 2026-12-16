@@ -454,4 +454,7 @@ await pool.end();
 await admin.query(`drop database if exists ${DB}`);
 await admin.end();
 console.log(failed === 0 ? `PASS: ${passed} web editor checks on the isolated database` : `${failed} FAILURES (${passed} passed)`);
-process.exit(failed ? 1 : 0);
+if (failed) process.exit(1);
+// P7-05b (Wave B): the web's undo, correction, length and top-insert checks run next on their own isolated database
+// (chained here so the CI step that runs this file runs them too).
+await import("./p705b-db.test.mjs");

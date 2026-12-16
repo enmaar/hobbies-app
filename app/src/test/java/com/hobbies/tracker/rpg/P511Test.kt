@@ -234,7 +234,7 @@ class P511Test {
         val st = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), seen = listOf("FFX:beta"), spoil = mapOf("FF9" to "hide"))) }
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(24, ok.data.version)
+        assertEquals(27, ok.data.version) // P6-01a turn 2: 27 (story version 2)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-23 app refuses it", BackupCheck.inspect(text, true, current = 23) is Inspection.Ok)
         // An empty book is not written (older heroes stay byte-identical).
@@ -249,7 +249,9 @@ class P511Test {
         assertTrue(refused(st.copy(cards = st.cards.copy(version = 2))))
         assertTrue(refused(st.copy(cards = st.cards.copy(from = 0))))
         assertTrue(refused(st.copy(cards = st.cards.copy(fav = List(10) { "FF9:x$it" }))))
-        assertTrue(refused(st.copy(cards = st.cards.copy(crafts = 1))))
+        // P5-14 (D229): crafting counters are valid now on a rolled-out book; a damaged one is still refused.
+        assertTrue(refused(st.copy(cards = st.cards.copy(crafts = -1))))
+        assertTrue(refused(st.copy(cards = st.cards.copy(pity = mapOf("RARE" to 99)))))
         assertTrue(refused(st.copy(cards = st.cards.copy(cat = mapOf("FF9:crd_x" to CardCat("q25", "COMMON", 1, "x"))))))
         // ChatGPT F01: counts that the records don't explain, oversized lists and absurd counts are refused whole.
         assertTrue(refused(st.copy(stickers = st.stickers + ("FFX:beta" to 9))))
@@ -386,6 +388,26 @@ class P511Test {
         assertEquals(2, st.cards.msBase["s:8"])
         st = Cards.milestones(st, emptyList(), listOf(s.copy(season = 3)), tm + min, approved = true)
         assertEquals(setOf(Cards.entId("season", 8, 1, 2)), st.cards.ents.keys)
+    }
+
+    /** D520 review F1: a season of 0 or less (or a huge one) never writes a baseline the backup check refuses. */
+    @Test fun milestones_seasonBaseAlwaysValid_d520() {
+        for (season in listOf(0, -1, -7, Int.MIN_VALUE, 200_000, Int.MAX_VALUE)) {
+            val s = Item(id = 8, title = "Made-up Series", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = season, episode = 1, seasonEpisodes = "10,10,10")
+            // Seen at activation and seen for the first time in a later round: both baselines stay valid.
+            var st = Cards.activateMilestones(Cards.activate(hero(), tm), emptyList(), listOf(s), tm)
+            assertEquals(season.coerceIn(1, 100_000), st.cards.msBase["s:8"])
+            assertNull("season $season at activation", Cards.problem(st))
+            st = Cards.note(Cards.milestones(st, emptyList(), listOf(s.copy(id = 9)), tm + min, approved = true), tm + min)
+            assertEquals(season.coerceIn(1, 100_000), st.cards.msBase["s:9"])
+            assertNull("season $season in a round", Cards.problem(st))
+            // Fixing the season to 1 or 2 afterwards pays only seasons that really ended after the baseline.
+            st = Cards.note(Cards.milestones(st, emptyList(), listOf(s.copy(season = 2)), tm + 2 * min, approved = true), tm + 2 * min)
+            assertEquals(if (season <= 1) setOf(Cards.entId("season", 8, 1, 1)) else emptySet<String>(), st.cards.ents.keys)
+            assertNull(Cards.problem(st))
+        }
+        // Normal seasons keep their own baseline.
+        assertEquals(3, Cards.seasonBase(Item(id = 1, title = "x", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = 3)))
     }
 
     @Test fun newCardsNeverJoinTheDropPools() {

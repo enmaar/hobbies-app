@@ -47,14 +47,14 @@ class P705a3FixtureTest {
             val number = CloudRows.rowNumber(kind, key, data, false)
             assertEquals("number $o", o["number"]!!.jsonPrimitive.longOrNull, number)
             val id = number?.let { if (kind == "item") CloudRows.itemOf(data, it)?.id else CloudRows.logOf(data, it)?.id }
-            // The web shows and changes a readable row by its number. The phone reads the same number from the key, except
-            // that it can't decode a title whose `id` is JSON null or a session whose `itemId` is JSON null (non-null Long):
-            // the phone counts that row as unreadable; a web +1 or Finish (a full replace) writes `id` and heals a title,
-            // a web edit (a merge) doesn't. Known phone gap, DEFERRED "P7-05a3". Only these cases skip the phone compare.
-            // (Also a session whose `itemId` is JSON null.) Any other row the phone can't read would fail here.
-            val phoneNull = id == null && number != null && (data.jsonObject["id"] is JsonNull || (kind == "log" && data.jsonObject["itemId"] is JsonNull))
-            if (!phoneNull) assertEquals("id $o", o["id"]!!.jsonPrimitive.longOrNull, id)
-            else assertEquals("web id $o", number, o["id"]!!.jsonPrimitive.longOrNull)
+            // The web shows and changes a readable row by its number; the phone reads the same number from the key, also
+            // for a row stored with `"id": null` (ChatGPT closeout F06, D455). The one difference left: a session that names
+            // no title (`itemId` missing or null) is listed by the web under "a deleted title", while this phone can't keep
+            // a session without a title and sets it aside (CloudRows.sessionWithoutTitle; never decoded with a made-up title).
+            if (number != null && CloudRows.sessionWithoutTitle(kind, data)) {
+                assertEquals("phone sets it aside $o", null, id)
+                assertEquals("web id $o", number, o["id"]!!.jsonPrimitive.longOrNull)
+            } else assertEquals("id $o", o["id"]!!.jsonPrimitive.longOrNull, id)
             n++
         }
         assertTrue(n >= 12)

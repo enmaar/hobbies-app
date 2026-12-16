@@ -95,7 +95,7 @@ data class CardBook(
     /** Milestone grants count from here (0 = off until the G05/G19 numbers card), with each run's progress then. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val msFrom: Long = 0,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val msBase: Map<String, Int> = emptyMap(),
-    /** P5-14: crafts made and pity counters. Empty until then. */
+    /** P5-14 (D229): crafts made (the next craft is `craft:<crafts + 1>:<nonce>`) and pity counters ([Crafting.protect]). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val crafts: Int = 0,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val pity: Map<String, Int> = emptyMap(),
     /** ChatGPT F04: copies ever booked by reconciling (counted before folding, so a fold can't hide them). */
@@ -143,7 +143,7 @@ object Cards {
     /** The card id prefix of new (non-sticker) cards. Registered D128 kind `crd` (Kotlin only). */
     const val KIND = "crd"
 
-    val SOURCES = setOf("legacy", "daily", "chest", "quest", "raid", "lucky", "kill", "pack", "booster", "milestone", "craft", "import")
+    val SOURCES = setOf("legacy", "daily", "chest", "quest", "raid", "lucky", "kill", "pack", "booster", "milestone", "craft", "import", "undo")
     /** D227: the seven milestone kinds. `vol` and `arc` have no producer yet (no verified volume / canon arc end): off. */
     val KINDS = listOf("q25", "q50", "q75", "vol", "season", "arc", "finish")
     val SPOIL_MODES = setOf("hide", "show")
@@ -172,6 +172,9 @@ object Cards {
         e.cls == Ledger.RAID -> "raid"
         e.cls == Ledger.VICTORY -> "kill"
         e.cls == Ledger.SPEND && e.ref.startsWith("shop:pack:") -> "pack"
+        // P5-14: a craft's card, and spares an Undo of a craft gives back.
+        e.cls == Ledger.CRAFT -> "craft"
+        e.cls == Ledger.CORRECTION && e.link?.startsWith("craft:") == true -> "undo"
         else -> "import"
     }
 
@@ -272,7 +275,8 @@ object Cards {
         var folded = c.folded
         for (e in fresh) {
             val src = srcOf(e)
-            val pull = pulls[e.ref] ?: pullOf(src)
+            // P5-14 review B-F3: an explicit null (a drop turned by pity) means "no odds"; a missing ref uses its source's table.
+            val pull = if (e.ref in pulls) pulls[e.ref] else pullOf(src)
             var copy = 0
             for ((k, n) in e.d.stickers) {
                 if (k.isBlank()) continue
@@ -283,7 +287,7 @@ object Cards {
                     acq += CardAcq(ref, k, e.at, src, e.day, pull, if (back) 0 else luck, dup = (count[k] ?: 0) > 0, back = back)
                     count[k] = (count[k] ?: 0) + 1
                 } else {
-                    used += CardUse(e.ref, k, e.at, -n, if (e.cls == Ledger.CORRECTION) "undo" else if (e.ref.startsWith("fix:stickers")) "album" else "other")
+                    used += CardUse(e.ref, k, e.at, -n, if (e.cls == Ledger.CORRECTION) "undo" else if (e.cls == Ledger.CRAFT) "craft" else if (e.ref.startsWith("fix:stickers")) "album" else "other")
                     count[k] = (count[k] ?: 0) + n
                 }
             }
@@ -337,7 +341,7 @@ object Cards {
         if (!active(st.cards) || st.cards.msFrom > 0) return st
         val base = HashMap<String, Int>()
         bosses.filter { it.seg <= 1 }.forEach { b -> base[runKey(b.item.id, b.run)] = pctOf(b) }
-        items.filter { Encounters.seasonal(it) }.forEach { base["s:${it.id}"] = it.season }
+        items.filter { Encounters.seasonal(it) }.forEach { base["s:${it.id}"] = seasonBase(it) }
         // Baselines of a book restored from before the start keep what it already judged (never a second grant).
         return st.copy(cards = st.cards.copy(msFrom = from, msBase = (base + st.cards.msBase).toSortedMap()))
     }
@@ -408,13 +412,19 @@ object Cards {
         return out
     }
 
+    /**
+     * D520 review F1: a season baseline is always one [problem] accepts (1..100 000). A season of 0 or less (web/Claude
+     * rows) counts as season 1 ([due] starts at 1 anyway, so nothing pays differently); a huge one is capped.
+     */
+    internal fun seasonBase(i: Item): Int = i.season.coerceIn(1, 100_000)
+
     private fun pctOf(b: Boss) = if (b.dead) 100 else (b.fraction * 100).toInt().coerceIn(0, 100)
 
     /** Baselines for runs and seasonal titles seen for the first time since `msFrom` (nothing paid for them). */
     private fun baselines(c: CardBook, bosses: List<Boss>, items: List<Item>): CardBook {
         val add = HashMap<String, Int>()
         bosses.filter { it.seg <= 1 }.forEach { b -> runKey(b.item.id, b.run).let { k -> if (k !in c.msBase) add[k] = pctOf(b) } }
-        items.filter { Encounters.seasonal(it) }.forEach { i -> "s:${i.id}".let { k -> if (k !in c.msBase) add[k] = i.season } }
+        items.filter { Encounters.seasonal(it) }.forEach { i -> "s:${i.id}".let { k -> if (k !in c.msBase) add[k] = seasonBase(i) } }
         return if (add.isEmpty()) c else c.copy(msBase = (c.msBase + add).toSortedMap())
     }
 
@@ -559,8 +569,8 @@ object Cards {
         // Bounds (folding keeps real books far below these).
         if (c.acq.size > FOLD_AT || c.used.size > FOLD_AT || c.folded.size > MAX_FOLDED || c.legacy.size > MAX_FOLDED || c.cat.size > MAX_FOLDED ||
             c.ents.size > MAX_FOLDED || c.msBase.size > MAX_FOLDED || c.seen.size > MAX_FOLDED || c.spoil.size > 100) return "a card book that is too large"
-        // P5-14 fields: empty until then.
-        if (c.crafts != 0 || c.pity.isNotEmpty()) return "card crafting from a newer version of Hobbies"
+        // P5-14 (D229): the craft counter and pity counters (an older app refuses them as "from a newer version").
+        Crafting.problem(c)?.let { return it }
         if (c.legacy.any { (k, n) -> k.isBlank() || n <= 0 || n > MAX_COUNT }) return "an invalid legacy card count"
         if (c.acq.any { it.card.isBlank() || it.ref.isBlank() || it.src !in SOURCES || it.luck !in 0..Perk.LUCKY.max || it.at < 0 }) return "an invalid card record"
         if (c.used.any { it.card.isBlank() || it.ref.isBlank() || it.n <= 0 || it.n > MAX_COUNT || it.why !in USE_WHY || it.at < 0 }) return "an invalid card record"
@@ -622,6 +632,7 @@ object Cards {
         val bad = st.stickers.keys.firstOrNull { it.startsWith(KIND + "_") && !safeNewId(it) }
         if (bad != null) return "a card with an invalid id"
         if (!invariant(st)) return "card records that don't match the card counts"
+        Crafting.problem(st)?.let { return it }
         for (e in st.cards.ents.values) if ((e.id in st.claimed) == e.revoked) return "a milestone card whose claim doesn't match it"
         return null
     }

@@ -238,7 +238,7 @@ object Rpg {
             MediaType.GAME -> if (i.percent > 0) Parts("pct", i.percent.toDouble(), 100.0) else work(i.hoursPlayed * 60)
             MediaType.ANIME, MediaType.SERIES -> {
                 val counts = i.seasonCounts
-                if (counts.isNotEmpty() && counts.sum() > 0) Parts("ep:" + counts.joinToString(","), (counts.take(i.season - 1).sum() + i.episode).toDouble(), counts.sum().toDouble())
+                if (counts.isNotEmpty() && counts.sum() > 0) Parts("ep:" + counts.joinToString(","), (counts.take(i.seasonsBefore).sum() + i.episode).toDouble(), counts.sum().toDouble())
                 else work(i.episode * mpu)
             }
         }
@@ -254,7 +254,7 @@ object Rpg {
         kind == "ch" -> i.chapter.toDouble()
         kind == "left" -> if (i.minutesLeft != null && (i.totalMinutes ?: 0) > 0) ((den?.takeIf { it > 0 } ?: i.totalMinutes!!.toDouble()) - i.minutesLeft) else null
         kind.startsWith("ep:") -> kind.removePrefix("ep:").split(',').mapNotNull { it.toIntOrNull() }.let { c ->
-            if (i.season - 1 <= c.size) (c.take(i.season - 1).sum() + i.episode).toDouble() else null
+            if (i.seasonsBefore <= c.size) (c.take(i.seasonsBefore).sum() + i.episode).toDouble() else null
         }
         kind.startsWith("min:") -> kind.removePrefix("min:").toDoubleOrNull()?.let { mpu ->
             when (i.type) {
@@ -334,7 +334,7 @@ object Rpg {
             MediaType.GAME -> i.hoursPlayed * 60
             MediaType.EBOOK -> i.percent / 100.0 * totalMinutes(i)
             MediaType.ANIME, MediaType.SERIES -> {
-                val earlier = i.seasonCounts.take((i.season - 1).coerceAtLeast(0)).sum()
+                val earlier = i.seasonCounts.take(i.seasonsBefore).sum()
                 (earlier + i.episode) * minutesPerUnit(i)
             }
         }
@@ -630,6 +630,8 @@ object Rpg {
         val owned = st.stickers.keys
         val completed = StickerSet.entries.filter { set -> Stickers.inSet(set).all { it.id in owned } }
         val allTitles = titles + completed.map { Title("set:${it.name}", it.title, "Complete the ${it.label} sticker set") }
+            // P5-14b (D238): a completed card pack set's cosmetic title, when its pack names one.
+            .plus(PackCatalog.setTitles(owned).map { (id, t, d) -> Title(id, t, d) })
             // P5-06a: family titles (display only; no number bonus, so any hobby can beat any boss).
             .plus(if (stable && Encounters.on(sr, now)) Encounters.titles(sr) else emptyList())
 
@@ -847,12 +849,16 @@ object Rpg {
         return m
     }
 
-    fun roll(pull: String, lucky: Int, rnd: java.util.Random): Sticker {
+    /**
+     * One sticker pull. P5-14b (D238): [extra] = the card pack cards of a rarity in the pool for this event (its moment's
+     * drop steps); appended after the built-in cards, so the rarity roll and a pool without pack cards are exactly as before.
+     */
+    fun roll(pull: String, lucky: Int, rnd: java.util.Random, extra: (Rarity) -> List<Sticker> = { emptyList() }): Sticker {
         val o = odds(pull, lucky)
         var x = rnd.nextDouble() * o.values.sum()
         var rarity = o.keys.first()
         for ((r, w) in o) { if (x < w) { rarity = r; break }; x -= w }
-        val pool = Stickers.ofRarity(rarity).ifEmpty { Stickers.all }
+        val pool = (Stickers.ofRarity(rarity) + extra(rarity)).ifEmpty { Stickers.all }
         return pool[rnd.nextInt(pool.size)]
     }
 }

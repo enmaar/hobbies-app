@@ -43,6 +43,8 @@ class HobbiesApp : Application() {
         com.hobbies.tracker.data.ItemWrites.onError = { e -> CrashLog.error(this, "releases", e) }
         repo = Repository(this, db, Prefs(this), scope)
         runCatching { com.hobbies.tracker.rpg.Stickers.load(this) }.onFailure { CrashLog.error(this, "stickers", it) }
+        // P5-14b (D478): the card packs' catalog (and their drop steps) before the first reward round. No-op without packs.
+        runCatching { com.hobbies.tracker.rpg.CardPackFiles.loadOnStart(this) }.onFailure { CrashLog.error(this, "card packs", it) }
         rpg = com.hobbies.tracker.rpg.RpgStore(this)
         // B17: made before a restore may be found unfinished below, so a recovered save is recorded without recaps.
         completions = com.hobbies.tracker.data.CompletionInbox(this)
@@ -84,6 +86,10 @@ class HobbiesApp : Application() {
                 com.hobbies.tracker.sync.SyncWorker.ensureScheduled(this@HobbiesApp)
                 BackupWorker.ensureScheduled(this@HobbiesApp)
                 runCatching { com.hobbies.tracker.system.ReleaseAlerts.reschedule(this@HobbiesApp) }
+                // P7-01 (D273): the daily free Discover refresh (does nothing until Discover was used once).
+                runCatching { com.hobbies.tracker.discovery.DiscoverWorker.ensureScheduled(this@HobbiesApp) }
+                // P7-02 (D274 A): the next ritual window alarm; nothing is armed until the owner makes a ritual.
+                runCatching { com.hobbies.tracker.rituals.RitualEngine.reschedule(this@HobbiesApp) }
             }
             runCatching { repo.seedOnce() }
             // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.
@@ -118,6 +124,8 @@ class HobbiesApp : Application() {
                 .collect { (_, running) ->
                     if (!running && com.hobbies.tracker.story.Story.exists(this@HobbiesApp))
                         runCatching { com.hobbies.tracker.story.Story.reconcile(this@HobbiesApp) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "story", e) }
+                    // P6-01a (save-free): the in-memory engine pass, only while its Hobbies Test switch is on (off by default).
+                    if (!running && com.hobbies.tracker.story.StoryShadow.on) com.hobbies.tracker.story.StoryShadow.run(this@HobbiesApp)
                 }
         }
         // P4-03 (D101, "the switch wins"): whenever the library or the switch changes (here, a sync from the web or

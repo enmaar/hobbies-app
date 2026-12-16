@@ -36,4 +36,10 @@ object Redact {
     )
 
     fun text(s: String): String = rules.fold(s) { acc, (re, f) -> re.replace(acc) { f(it) } }
+
+    /**
+     * P7-09 PRIV-3: every value of a map of status lines, hidden the same way, then cut like the crash log (a quoted answer
+     * saved before P7-09c). The keys are fixed source names and stay.
+     */
+    fun lines(m: Map<String, String>): Map<String, String> = m.mapValues { CrashLog.trim(text(it.value)) }
 }

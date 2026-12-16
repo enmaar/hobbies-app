@@ -10,13 +10,17 @@ import com.hobbies.tracker.discovery.Verdict
 import com.hobbies.tracker.net.Fetch
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpgStore
-import com.hobbies.tracker.ui.screens.DiscoverProof
+import com.hobbies.tracker.discovery.Discover
+import com.hobbies.tracker.discovery.AiAnswer
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.data.Shelf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * P7-01 proof (Hobbies Test only): the Discover page's controller through the real store and the real network.
+ * P7-01 (Hobbies Test hooks): the Discover page's controller through the real store and the real network.
  * Comma-separated steps, then KEY=value lines.
  *   reset            : delete the phone-only discovery file and the page's state
  *   load             : read the file, the owner's list (read only) and the Kobo switch, as the page does
@@ -27,6 +31,13 @@ import java.io.File
  *   dislike:<REASON> : Not for me on the top title (TOO_LONG, NOT_MY_GENRE, ALREADY_KNOW, JUST_HIDE)
  *   clear            : Clear feedback
  *   ask              : open the Not-for-me reasons of the top title (for the screenshot)
+ *   someday          : the preview's "Add to Someday" on the top title (its duplicates confirmed, as "Add anyway" does)
+ *   preview          : open the Someday preview of the top title (for the screenshot)
+ *   unadd:<id>       : delete the title a someday step added (clean-up)
+ *   ai               : "Ask AI why" on the top title (Hobbies Test: the free mock, no network)
+ *   top:<n>          : the list size (5-20)
+ *   twice            : two "Add to Someday" taps on the top title at the same moment (only one may add)
+ *   daily:<0|1>      : the "Refresh once a day" switch
  * Every call prints: ALLOWED, CAT, CATS, per category N_<T> / STATUS_<T> / TOP_<T>, TRACE (every listed title traces
  * to a source answer), FEEDBACK, FILE (the file exists), LIB (hash of the owner's titles and logs) and HERO (hash of
  * the hero's save) so the device check can prove nothing else changed, and up to 5 SAMPLE_<T> lines.
@@ -45,37 +56,84 @@ object P701Hooks {
             when {
                 cmd == "reset" -> {
                     withContext(Dispatchers.IO) { File(app.filesDir, DiscoveryStore.FILE).delete() }
-                    withContext(Dispatchers.Main) { DiscoverProof.state = DiscoveryState(); DiscoverProof.askingFor = null; DiscoverProof.category = MediaType.ANIME }
+                    withContext(Dispatchers.Main) { Discover.resetMemory() }
                 }
-                cmd == "load" -> DiscoverProof.load(app)
-                cmd == "refresh" -> DiscoverProof.refresh(app)
-                cmd == "offline" -> DiscoverProof.refresh(app, NoNet)
-                cmd.startsWith("cat:") -> withContext(Dispatchers.Main) { DiscoverProof.category = MediaType.valueOf(cmd.removePrefix("cat:")); DiscoverProof.askingFor = null }
+                cmd == "load" -> Discover.load(app)
+                cmd == "refresh" -> Discover.refresh(app)
+                cmd == "offline" -> Discover.refresh(app, NoNet)
+                cmd.startsWith("cat:") -> withContext(Dispatchers.Main) { Discover.category = MediaType.valueOf(cmd.removePrefix("cat:")); Discover.askingFor = null }
                 cmd.substringBefore(':') in setOf("like", "unlike") || cmd.startsWith("dislike:") || cmd == "ask" -> {
                     val at = if (cmd.startsWith("like:") || cmd.startsWith("unlike:")) cmd.substringAfter(':').toInt() else 0
-                    val top = DiscoverProof.ranked()[DiscoverProof.category]?.getOrNull(at)?.candidate
+                    val top = Discover.ranked()[Discover.category]?.getOrNull(at)?.candidate
                     line("ACTED_ON", top?.key ?: "none")
                     acted = top?.key
                     if (top != null) when {
-                        cmd.startsWith("like") -> DiscoverProof.feedback(app, top, Verdict.LIKE)
-                        cmd.startsWith("unlike") -> DiscoverProof.feedback(app, top, null)
-                        cmd == "ask" -> withContext(Dispatchers.Main) { DiscoverProof.askingFor = top.key }
-                        else -> DiscoverProof.feedback(app, top, Verdict.DISLIKE, DislikeReason.valueOf(cmd.removePrefix("dislike:")))
+                        cmd.startsWith("like") -> Discover.feedback(app, top, Verdict.LIKE)
+                        cmd.startsWith("unlike") -> Discover.feedback(app, top, null)
+                        cmd == "ask" -> withContext(Dispatchers.Main) { Discover.askingFor = top.key }
+                        else -> Discover.feedback(app, top, Verdict.DISLIKE, DislikeReason.valueOf(cmd.removePrefix("dislike:")))
                     }
                 }
-                cmd == "clear" -> DiscoverProof.clearFeedback(app)
+                cmd == "someday" || cmd == "preview" -> {
+                    val top = Discover.ranked()[Discover.category]?.firstOrNull()?.candidate
+                    line("ACTED_ON", top?.key ?: "none")
+                    acted = top?.key
+                    if (top != null && cmd == "preview") withContext(Dispatchers.Main) { Discover.adding = top }
+                    if (top != null && cmd == "someday") {
+                        val before = app.repo.snapshotNow().items
+                        line("ADD_RESULT", Discover.addToSomeday(app, top, Discover.duplicates(top, before)))
+                        val after = app.repo.snapshotNow().items
+                        val new = after.filter { n -> before.none { it.id == n.id } }
+                        line("ADDED", new.joinToString("|") { "${it.id}:${it.status}:${it.shelf}:${it.moment}:${it.source}:${it.externalId}" }.ifEmpty { "none" })
+                        line("ADDED_ID", new.firstOrNull()?.id ?: -1)
+                        // AC5: the old titles are exactly as they were (no pick or Up next changed).
+                        line("OTHERS_SAME", before.sortedBy { it.id } == after.filter { a -> before.any { it.id == a.id } }.sortedBy { it.id })
+                        line("SOMEDAY_ONLY", new.all { it.status == Status.ON_HOLD && it.shelf == Shelf.SOMEDAY })
+                    }
+                }
+                cmd.startsWith("unadd:") -> { val id = cmd.removePrefix("unadd:").toLong(); if (id > 0) app.repo.delete(id, eraseHistory = true); Discover.load(app) }
+                cmd == "ai" -> {
+                    val top = Discover.ranked()[Discover.category]?.firstOrNull()?.candidate
+                    line("ACTED_ON", top?.key ?: "none")
+                    if (top != null) {
+                        line("AI_PAYLOAD", com.hobbies.tracker.discovery.DiscoverAi.wire(com.hobbies.tracker.discovery.DiscoverAi.payload(top, Discover.state.feedback)).take(300))
+                        line("AI", when (val a = Discover.askAi(top)) { is AiAnswer.Reason -> "reason:test=${a.test}"; is AiAnswer.Unavailable -> "unavailable" })
+                    }
+                }
+                cmd.startsWith("top:") -> Discover.setTop(app, cmd.removePrefix("top:").toInt())
+                cmd.startsWith("daily:") -> Discover.setDaily(app, cmd.removePrefix("daily:") == "1")
+                cmd == "twice" -> {
+                    val top = Discover.ranked()[Discover.category]?.firstOrNull()?.candidate
+                    line("ACTED_ON", top?.key ?: "none")
+                    if (top != null) {
+                        val before = app.repo.snapshotNow().items
+                        val dups = Discover.duplicates(top, before)
+                        val r = kotlinx.coroutines.coroutineScope {
+                            listOf(async { Discover.addToSomeday(app, top, dups) }, async { Discover.addToSomeday(app, top, dups) }).map { it.await() }
+                        }
+                        line("TWICE_RESULTS", r.joinToString("|"))
+                        val after = app.repo.snapshotNow().items
+                        val new = after.filter { n -> before.none { it.id == n.id } }
+                        line("TWICE_NEW", new.size)
+                        line("ADDED_ID", new.firstOrNull()?.id ?: -1)
+                    }
+                }
+                cmd == "clear" -> Discover.clearFeedback(app)
                 cmd == "get" -> Unit
                 else -> line("ERROR", "unknown step $cmd")
             }
         }
-        val ranked = DiscoverProof.ranked()
-        line("ALLOWED", DiscoverProof.allowed)
-        line("CAT", DiscoverProof.category)
-        line("CATS", Discovery.categories(DiscoverProof.koboOn).joinToString("|"))
-        val all = DiscoverProof.state.allCandidates()
+        val ranked = Discover.ranked()
+        line("TOP", Discover.state.top)
+        line("DAILY", Discover.state.daily)
+        line("BG_ALLOWED", Discover.backgroundAllowed(Discover.state))
+        line("AI_TAPS", Discover.aiTaps)
+        line("CAT", Discover.category)
+        line("CATS", Discovery.categories(Discover.koboOn).joinToString("|"))
+        val all = Discover.state.allCandidates()
         ranked.forEach { (t, list) ->
             line("N_$t", list.size)
-            line("STATUS_$t", DiscoverProof.statusLine(t).first)
+            line("STATUS_$t", Discover.statusLine(t).first)
             line("TOP_$t", list.firstOrNull()?.candidate?.key ?: "none")
             list.take(5).forEachIndexed { i, r ->
                 val k = r.candidate
@@ -92,8 +150,8 @@ object P701Hooks {
         line("TRACE", if (shown.isEmpty()) "empty" else traced)
         line("SHOWN", shown.size)
         // Where the title acted on now stands in its category (-1 = hidden / not listed).
-        acted?.let { k -> line("RANK_OF_ACTED", ranked[DiscoverProof.category]?.indexOfFirst { it.candidate.key == k } ?: -1) }
-        line("FEEDBACK", DiscoverProof.state.feedback.joinToString("|") { "${it.verdict}:${it.reason ?: "-"}:${it.key}" }.ifEmpty { "none" })
+        acted?.let { k -> line("RANK_OF_ACTED", ranked[Discover.category]?.indexOfFirst { it.candidate.key == k } ?: -1) }
+        line("FEEDBACK", Discover.state.feedback.joinToString("|") { "${it.verdict}:${it.reason ?: "-"}:${it.key}" }.ifEmpty { "none" })
         line("FILE", File(app.filesDir, DiscoveryStore.FILE).exists())
         // A content digest (the saved JSON form), not hashCode(): a restart reloads the rows as new objects.
         val snap = app.repo.snapshotNow()

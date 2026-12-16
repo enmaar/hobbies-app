@@ -79,6 +79,10 @@ interface SaveStores {
     suspend fun readStory(): com.hobbies.tracker.story.StoryState = com.hobbies.tracker.story.StoryState()
     /** P5-01: replaces the story canon exactly (one story.db transaction). */
     suspend fun replaceStory(s: com.hobbies.tracker.story.StoryState) {}
+    /** P5-14b (D475): the card pack registry (empty when this phone never had a pack). */
+    suspend fun readPacks(): com.hobbies.tracker.rpg.CardPacks.Registry = com.hobbies.tracker.rpg.CardPacks.Registry()
+    /** P5-14b: replaces the card pack registry exactly (one atomic file write) and refreshes the catalog. */
+    suspend fun replacePacks(r: com.hobbies.tracker.rpg.CardPacks.Registry) {}
 }
 
 /**
@@ -167,15 +171,17 @@ class RestoreEngine(
         val items: List<Item>, val logs: List<LogEntry>, val hero: RpgState, val settings: PortableSettings, val dayRuleAt: Long, val ui: String?,
         val library: List<com.hobbies.tracker.pictures.PictureEntry>,
         val story: com.hobbies.tracker.story.StoryState,
+        val packs: com.hobbies.tracker.rpg.CardPacks.Registry,
     ) {
         val fp by lazy {
             BackupFormat.fingerprint(items, logs, hero, settings) + ":" + dayRuleAt + ":" + ui + ":" +
-                com.hobbies.tracker.pictures.PictureManifest.fingerprint(library) + ":" + com.hobbies.tracker.story.StoryBackup.fingerprint(story)
+                com.hobbies.tracker.pictures.PictureManifest.fingerprint(library) + ":" + com.hobbies.tracker.story.StoryBackup.fingerprint(story) + ":" +
+                com.hobbies.tracker.rpg.CardPacks.fingerprint(packs)
         }
     }
 
     private suspend fun readAll() = Reading(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings(), stores.readDayRuleAt(),
-        stores.readUi(), stores.readLibrary(), stores.readStory())
+        stores.readUi(), stores.readLibrary(), stores.readStory(), stores.readPacks())
 
     /**
      * Builds a sealed v3 backup of what's on the phone now. The three stores can't be read in one transaction, so
@@ -199,7 +205,7 @@ class RestoreEngine(
             if (a.fp == b.fp) return BackupFormat.make(b.items, b.logs, b.hero, b.settings, isTestApp, appVersion, clock(),
                 BackupFormat.dayRuleExtras(b.dayRuleAt) + BackupFormat.opsExtras(stores.readOps()) + BackupFormat.uiExtras(b.ui) +
                     BackupFormat.libraryExtras(b.library) + BackupFormat.privateBoxExtras(stores.readPrivatePointer()) +
-                    BackupFormat.storyExtras(b.story))
+                    BackupFormat.storyExtras(b.story) + BackupFormat.packsExtras(b.packs))
             if (attempt < SNAPSHOT_TRIES - 1) kotlinx.coroutines.delay(150L * (attempt + 1))
         }
         throw IllegalStateException("Your save kept changing while the backup was being made. Try again in a moment.")
@@ -223,6 +229,13 @@ class RestoreEngine(
         }
         try { BackupFormat.storyOf(data) } catch (e: Exception) {
             return RestoreResult.NotStarted("The story in this backup is damaged, so nothing was changed.")
+        }
+        val packsIn = try { BackupFormat.packsOf(data) } catch (e: Exception) {
+            return RestoreResult.NotStarted("The card packs in this backup are damaged, so nothing was changed.")
+        }
+        // ChatGPT F06: the packs and their pictures must agree (checked for every caller, before anything is written).
+        BackupFormat.packPicturesProblem(packsIn, pictures)?.let {
+            return RestoreResult.NotStarted("The card packs in this backup don't match its pictures, so nothing was changed.")
         }
         // D380 closeout F04: also here, before anything is written (the screens check first; this holds for every caller).
         BackupCheck.settingsProblem(data)?.let { return RestoreResult.NotStarted("$it Nothing was changed.") }
@@ -328,13 +341,26 @@ class RestoreEngine(
         // P4-12a (D153): the picture rows. A backup from before format 14 says nothing about pictures: the phone's stay
         // exactly as they are (not even rewritten). A rollback or recovery passes the safety copy (format 14), so the
         // phone's own picture rows always come back with it.
-        val library = BackupFormat.libraryOf(data)
+        val packs = BackupFormat.packsOf(data)
+        // P5-14b review A-F1: a backup from before format 26 says nothing about card packs, so the phone keeps its packs;
+        // their picture rows (refs only `cpk:`) stay with them, or a later backup would carry the packs without their art.
+        val library = BackupFormat.libraryOf(data)?.let { l ->
+            if (packs != null) l else {
+                val have = l.map { it.assetId to it.version }.toSet()
+                l + stores.readLibrary().filter { e -> e.refs.isNotEmpty() && e.refs.all { it.startsWith("cpk:") } && (e.assetId to e.version) !in have }
+            }
+        }
         if (library != null) stores.replaceLibrary(library)
         // P5-01 (D170): the story canon, exactly. A backup from before format 16 holds no story: the story goes back to
         // empty, keeping only the moment it was switched on, so owed chapters are rebuilt from the restored hero's
         // triggers after it (Story.reconcile, after the restore). A rollback or recovery passes the safety copy (format 16).
-        val story = BackupFormat.storyOf(data) ?: com.hobbies.tracker.story.StoryState(storyFrom = stores.readStory().storyFrom)
+        // P6-01a turn 2 (D448): the engine's scene clock is kept the same way (it is a switch-on moment, like storyFrom).
+        val story = BackupFormat.storyOf(data) ?: stores.readStory().let { com.hobbies.tracker.story.StoryState(storyFrom = it.storyFrom, scenesFrom = it.scenesFrom) }
         stores.replaceStory(story)
+        // P5-14b (D475): the card packs, exactly. A backup from before format 26 says nothing about packs: the phone's stay
+        // as they are (not even rewritten). A rollback or recovery passes the safety copy (format 26), so the phone's own
+        // packs always come back with it.
+        if (packs != null) stores.replacePacks(packs)
         checkpoint("stores-written")
         val expected = BackupFormat.fingerprint(data.items, data.logs, hero, settings)
         val actual = BackupFormat.fingerprint(stores.readItems(), stores.readLogs(), stores.readHero(), stores.readSettings())
@@ -343,6 +369,8 @@ class RestoreEngine(
         if (ui != null && stores.readUi() != ui) throw IllegalStateException("The restored save didn't match the backup when checked.")
         if (com.hobbies.tracker.story.StoryBackup.fingerprint(stores.readStory()) != com.hobbies.tracker.story.StoryBackup.fingerprint(story))
             throw IllegalStateException("The restored story didn't match the backup when checked.")
+        if (packs != null && com.hobbies.tracker.rpg.CardPacks.fingerprint(stores.readPacks()) != com.hobbies.tracker.rpg.CardPacks.fingerprint(packs))
+            throw IllegalStateException("The restored card packs didn't match the backup when checked.")
         if (library != null) {
             if (com.hobbies.tracker.pictures.PictureManifest.fingerprint(stores.readLibrary()) != com.hobbies.tracker.pictures.PictureManifest.fingerprint(library))
                 throw IllegalStateException("The restored pictures didn't match the backup when checked.")

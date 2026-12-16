@@ -54,13 +54,15 @@ p608p_lost() {
 if [ "$p608p_alive" = 1 ]; then
 hook --es test_p608p set:scroll=3 > /dev/null; sleep 4
 adb exec-out screencap -p > smoke/p608p-trophies.png; show_png p608p-trophies
-# The emulator's software GPU sometimes went away on a screen full of framed cards; their live glow and sparkles are
-# left out for these screenshots (the still gold frames stay; the larger owner screenshots show everything).
+# The emulator's software GPU goes away now and then on a screen full of framed cards (HALLS passed on eca85af and
+# 416660f, lost on 78eac81). So HALLS is opened with its card frames, covers and live glow left out and no extra
+# gallery screenshot (the owner's phone-size screenshots show the full look); JOURNAL and COLLECTIONS keep their
+# still frames and only leave out the live glow.
 for tb in HALLS JOURNAL COLLECTIONS; do
-  hook --es test_p608p set:tab=$tb,scroll=3,off=live > /dev/null; museum_route 4
+  parts=live; [ "$tb" = HALLS ] && parts=live+frame+aura+cover
+  hook --es test_p608p set:tab=$tb,scroll=3,off=$parts > /dev/null; museum_route 4
   n=$(echo "$tb" | tr 'A-Z' 'a-z')
   adb exec-out screencap -p > "smoke/p608p-$n.png"; show_png "p608p-$n"
-  [ "$tb" = HALLS ] && { hook --es test_p608p set:scroll=9 > /dev/null; sleep 4; adb exec-out screencap -p > smoke/p608p-cards.png; show_png p608p-cards; }
   if ! timeout 15 adb get-state > /dev/null 2>&1; then p608p_lost "screenshots, tab $tb"; break; fi
 done
 fi

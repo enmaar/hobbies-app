@@ -85,7 +85,7 @@ object Galleries {
         return Pet(c.id, c.item, c.name, i?.title ?: "A removed title", c.form, c.forms, c.born, c.legacy, falls.isNotEmpty(), falls.lastOrNull()?.at)
     }
 
-    private fun card(s: Sticker, n: Int) = Card(s.id, s.name, s.rarity, n, s.asset, s.set.short)
+    private fun card(s: Sticker, n: Int) = Card(s.id, s.name, s.rarity, n, s.asset, s.short)
 
     /** A look's readable name from its trigger (`base`, `w<tier>` weapon, `a<band>` armour). */
     fun lookName(trigger: String): String = when {

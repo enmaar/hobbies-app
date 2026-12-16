@@ -164,8 +164,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         bossesAlive = hero.bosses.count { it.fighting },
         questsDone = hero.quests.count { it.done && !it.skipped },
         questsTotal = hero.quests.count { !it.skipped },
-        stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 },
-        stickersTotal = all.size,
+        stickersOwned = all.count { (st.stickers[it.id] ?: 0) > 0 } + com.hobbies.tracker.rpg.PackCatalog.current.count { (st.stickers[it.id] ?: 0) > 0 },
+        stickersTotal = all.size + com.hobbies.tracker.rpg.PackCatalog.current.size,
         skillPoints = hero.skillPoints,
         gold = hero.state.gold,
         companions = remember(st.stable.companions, s.items) { com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).size },
@@ -174,6 +174,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val companionsWithHero = remember(st.stable.companions, st.stable.companionsFrom, s.items) {
         if (com.hobbies.tracker.rpg.Companions.active(st.stable)) com.hobbies.tracker.rpg.Companions.withHero(st.stable, s.items).map { it.first } else emptyList()
     }
+    // P5-05b / P5-07b / P5-08b (D385–D387): imported paid pictures into the library, due looks attached, pieces loaded.
+    PaidPicturesPass(st, companionsWithHero, calmNow, heroReadOnly)
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = companionsWithHero
         CompanionScene.driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
@@ -217,6 +219,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
                 NextRewardBar(hero, prefs, readOnly = heroReadOnly)
                 if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
                 CompanionLine(st.stable, s.items, calmNow) { sectionKey = HeroSection.COMPANIONS.key }
+                TalkLine(hero, s.items, s.logs, prefs) // P6-04a: characters talk (switch, Hobbies Test only for now)
             }
         }
         if (heroReadOnly) item(key = "hero-readonly") {
@@ -239,7 +242,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         // P6-08: the museum's entry from Hero (only where the museum is switched on).
         if (com.hobbies.tracker.museum.Museum.enabled) item(key = "hero-museum") { MuseumHeroTile(onMuseum) }
         when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
                 val alive = hero.bosses.filter { it.fighting }
                 val dead = hero.bosses.filter { it.dead }
@@ -864,28 +867,18 @@ private fun QuestsCard(h: Hero, state: AppState) = Column {
 private fun ShopCard(h: Hero, state: AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var opened by remember { mutableStateOf<List<Sticker>?>(null) }
     fun handle(r: RpgStore.Buy) = when (r) {
-        is RpgStore.Buy.Ok -> { if (r.stickers.isNotEmpty()) opened = r.stickers; state.toast(r.text) }
+        is RpgStore.Buy.Ok -> state.toast(r.text)
         is RpgStore.Buy.No -> state.toast(r.why)
     }
     Section("🛒 Shop · 🪙 ${h.state.gold}") {
         val next = Gear.homes.getOrNull(h.state.home + 1)
         val cost = Gear.homeCost.getOrNull(h.state.home)
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
-        ShopRow("🎴", "Sticker pack", "3 stickers, common to very rare", Gear.PACK_COST) { scope.launch { handle(ctx.rpgStore.buyPack()) } }
+        // P5-14 (D230): the gold-bought random pack is retired; a missing card is crafted from the card book instead.
         ShopRow("❄️", "Streak freeze", "Saves one missed day from punishment", Gear.FREEZE_COST) { scope.launch { handle(ctx.rpgStore.buyFreeze()) } }
         Spacer(Modifier.height(6.dp))
-        Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up.", color = C.Faint, fontSize = 12.sp)
-    }
-    opened?.let { got ->
-        AlertDialog(
-            onDismissRequest = { opened = null },
-            confirmButton = { TextButton(onClick = { opened = null }) { Text("Nice!") } },
-            title = { Text("🎴 Your pack") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { got.forEach { StickerCard(it, owned = 1, wide = true) } } },
-            containerColor = C.Surface,
-        )
+        Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up. Missing a card? Craft it in your card book.", color = C.Faint, fontSize = 12.sp)
     }
 }
 
@@ -945,7 +938,7 @@ private fun StickerCard(s: Sticker, owned: Int, wide: Boolean = false, onOpen: (
             Column {
                 Text(if (have) s.name else "???", color = if (have) C.Text else C.Faint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(s.kind.label + if (owned > 1) " ×$owned" else "", color = col.copy(alpha = if (have) 1f else 0.5f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${s.rarity.label} · ${s.set.short}", color = col, fontSize = 12.sp)
+                Text("${s.rarity.label} · ${s.short}", color = col, fontSize = 12.sp)
             }
         }
     } else {
@@ -953,16 +946,16 @@ private fun StickerCard(s: Sticker, owned: Int, wide: Boolean = false, onOpen: (
             HoloSticker(s, have, Modifier.fillMaxWidth().aspectRatio(1f))
             Text(if (have) s.name else "???", color = if (have) C.Text else C.Faint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(s.kind.label + if (owned > 1) " ×$owned" else "", color = col.copy(alpha = if (have) 1f else 0.5f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            GameTag(s.set)
+            GameTag(s)
         }
     }
 }
 
 /** A small coloured tag that says which game a sticker is from. */
 @Composable
-private fun GameTag(set: StickerSet) {
-    Box(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(set.frame).copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-        Text(set.short, color = Color(set.frame), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun GameTag(s: Sticker) {
+    Box(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Color(s.frame).copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Text(s.short, color = Color(s.frame), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
