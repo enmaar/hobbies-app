@@ -54,6 +54,8 @@ unit tests (rule 29: LOW-RISK, fixes verified, no second round):
 - A-L4: the bank's §8 sample now matches the code (bedtime finish → quiet lines at the next open).
 - B-F4: quiet and boss lines shortened to the style guide; B-F7: the leak test also asserts lines are shown.
 - A-M1: owner GO and the G21 order recorded (header, EXECUTION_ORDER, D401).
+Fix check (reviewer B, fresh context, on 3b23ee4f): **9.2**, accept; N1 (the fallback test could not fail) fixed with a
+test that forces the fallback; N2 (older two-sentence quiet lines) deferred. Final scores **9.1 / 9.2**.
 Deferred (DEFERRED.md "P6-04a save-free"): A-L3 / B-F5 bedtime silence follows the app-wide quiet hours, not the bedtime
 setting; B-F6 the line can change when the item scrolls back into view.
 

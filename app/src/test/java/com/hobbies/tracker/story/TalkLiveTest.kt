@@ -135,6 +135,11 @@ class TalkLiveTest {
         val named = TalkLive.context(view(), hero().copy(name = "Sealed Gate"), listOf(nine), 1L, emptyList(), 0)
         for (ctx in listOf("open.day", "progress", "finish", "boss"))
             assertTrue(TalkLive.lines(named, TalkLive.Scene(ctx, Talk.Moment.NORMAL, 1, bossFell = true), day, listOf("Sealed Gate")).none { it.text.contains("Sealed Gate", ignoreCase = true) })
+        // Fix-check N1: the finish line is refused (locked title), so the fallback runs; it names the hero and is refused too.
+        val both = named.copy(title = "Sealed Gate")
+        val fin = TalkLive.lines(both, TalkLive.Scene("finish", Talk.Moment.NORMAL, 1), day, listOf("Sealed Gate"))
+        assertTrue(fin.none { it.speaker.kind == "hero" })
+        assertTrue(fin.none { it.text.contains("Sealed Gate", ignoreCase = true) })
         // Screen and hook count growth's victories the same way (won, not rollout fights).
         assertEquals(0, TalkLive.victories(hero()))
         val normal = TalkLive.Scene("open.day", Talk.Moment.NORMAL, 1)
