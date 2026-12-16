@@ -81,7 +81,8 @@ data class OpParam(
  *
  * Lock order (no deadlock): cloud sync lock → the library edit gate ([com.hobbies.tracker.backup.EditGate], counted,
  * never waits) → [lock] → Room transaction. No network request is made while [lock] is held. Rewards, widgets and
- * settings are updated after the lock is released.
+ * settings are updated after the lock is released, with one exception: a favourite, look or Cozy mark (P4-14b,
+ * [com.hobbies.tracker.rpg.MarkFlow]) runs its reward round inside [lock] (order: this lock → hero file, as a restore).
  */
 class ProgressOps(
     private val store: ProgressStore,
