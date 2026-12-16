@@ -114,8 +114,8 @@ P5-03b and P6-01a built. Assumed: each entitlement has a stable derived id and m
 | D | Question | Pick | Type |
 |---|---|---|---|
 | D249 | Combine P6-02b and P6-03 into one build | yes, each keeps its ACs | small (picked under D198) |
-| D250 | Money for the same-scene manga prototype. A: local mock panels only (no real comparison). B: small paid prototype (3 styles × 4–6 panels) under a G07 envelope from the €40 lab account, amount on the card from measured P4-10 cost per picture. C: skip, choose style from words. **Recommended B** | open | OWNER CARD: money |
-| D251 | Manga style and layout, after seeing the prototype: colour seinen / vertical manhwa / painterly; vertical scroll or pages. **Recommended: vertical scroll (phone-first); style picked from the samples** | open | OWNER CARD: taste |
+| D250 | Money for the same-scene manga prototype. A: local mock panels only (no real comparison). B: small paid prototype (3 styles × 4–6 panels) under a G07 envelope from the €40 lab account, amount on the card from measured P4-10 cost per picture. C: skip, choose style from words. **Recommended B** | **answered B; envelope D515 €12** | OWNER CARD: money |
+| D251 | Manga style and layout, after seeing the prototype: colour seinen / vertical manhwa / painterly; vertical scroll or pages. **Recommended: vertical scroll (phone-first); style picked from the samples** | **answered 2026-12-16: B vertical manhwa, vertical scroll** | OWNER CARD: taste |
 | D252 | Celebration feel. A: calm (short reveal, scene only on "Watch"). B: full (anticipation build-up, encounter scene starts by itself, Skip always). C: ask each time. Plus quiet hours beyond bedtime: wait in the vault like bedtime (recommended) or still card as today. **Recommended B + wait** | open | OWNER CARD: taste |
 | D253 | Reading position, "seen" marks, dialogue text | device display settings, no save change; dialogue drawn as app text over pictures | small (picked under D198) |
 | D254 | When an entry counts as revealed | when Full is first shown (skip included); interrupted = shows again | small (picked under D198) |
