@@ -640,6 +640,12 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Read Mihon's own automatic backup (`.tachibk`, gzip protobuf; owner-picked folder, read-only, local) to learn library membership and last chapter read offline, without AniList. New data source + parser for a format Mihon does not promise to keep; not in P7-03 (`reports/P7-03_research.md` §3.6). Proposed home: rethink / after P7-05.
 - Mihon has no intent that opens the library filtered to one title (`SHOW_LIBRARY` carries no query). Without a source link (a resolvable link does reach the owner's library entry), `MihonOpener` (accessibility) stays the only way to land on the owner's own copy. If Mihon ever adds such an intent, replace the helper with it. Also re-check link resolution after Mihon's tachiyomix 1.7 source API change (`f8d0357`, 2026-12-11) ships in a release. Proposed home: P7-09 hardening (re-check the Mihon release then).
 
+## P7-05a1 (web look and Library), 2026-12-16
+- The Kobo switch stored as the text "true": the web reads `=== true` (look.js and places.js momentOff), the phone `booleanOrNull`. The phone writes a real boolean, so no effect today; change both web readers together (never only one).
+- Smart Home order on the web shows your own order: the "fits right now" moment first needs the What now port (P7-05a2).
+- A title shared to the web app is lost when you first have to sign in by email link (the link opens a new page); the pairing-code sign-in keeps it.
+- JavaScript trim() and Kotlin trim() differ on a few control characters (U+001C-U+001F, U+FEFF) in tag and search folding; no practical effect.
+- Gradle does not list `test-fixtures/` as an input of `testDebugUnitTest`: a fixture-only change can leave the shared-case tests up to date (not re-run) locally or from a build cache. Declare the folder as a test input in `app/build.gradle.kts` (owner-merged file).
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
