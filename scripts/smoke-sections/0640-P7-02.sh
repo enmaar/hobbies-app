@@ -14,6 +14,8 @@ p702() { if [ "$2" = "$3" ]; then echo "P7-02 ok: $1"; else echo "P7-02 FAILED: 
 rituals_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/rituals > /dev/null; sleep "${1:-6}"; }
 # D437 (P5-15 full run): earlier sections in the same shard can leave big moments / vault lines that the open screen
 # takes a moment later (a hero write that is not this section's). Open the app and wait until the hero is quiet first.
+# D437: reveal every vault line earlier sections left unseen (a later screen would hand it over mid-section).
+hook --es test_p603 settleall > /dev/null
 hero_quiet test_p702
 # D437 (P5-15 full run, run 49880352921): with the app open on Home, the real Home card draws a ritual at the REAL
 # clock when it falls in the sample window (19:00-20:30), recording a shown nudge on today that the day:+1 steps then

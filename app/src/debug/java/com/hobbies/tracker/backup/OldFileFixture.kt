@@ -2,6 +2,7 @@ package com.hobbies.tracker.backup
 
 import com.hobbies.tracker.data.BackupData
 import com.hobbies.tracker.rpg.CardBook
+import com.hobbies.tracker.rpg.Cards
 import com.hobbies.tracker.rpg.RpgState
 import kotlinx.serialization.json.Json
 
@@ -10,7 +11,7 @@ import kotlinx.serialization.json.Json
  * wrote. A real format-N file never holds a section that only format N+1 or later can carry, and the app rightly refuses
  * such a file (fail closed). In a sharded full run earlier sections leave newer data on the test hero (a wardrobe look
  * key, a card book, installed card packs), so every fixture strips what is newer than its target format here:
- * cards (since 24), the wardrobe look key (since 25), card packs (since 26), the pictures list (since 14).
+ * cards and their milestone vault moments (since 24), the wardrobe look key (since 25), card packs (since 26), the pictures list (since 14).
  * [heroEdit] applies the fixture's own changes (e.g. no companions for a format-22 file). Hobbies Test only.
  */
 object OldFileFixture {
@@ -18,7 +19,8 @@ object OldFileFixture {
 
     fun strippedHero(h: RpgState, version: Int): RpgState {
         var out = h
-        if (version < 24) out = out.copy(cards = CardBook())
+        // Milestone card moments (vault class "card") exist only with a card book (format 24+); they go with it.
+        if (version < 24) out = out.copy(cards = CardBook(), vault = out.vault.copy(entries = out.vault.entries.filter { it.cls != Cards.CARD_MOMENT }))
         if (version < 25 && out.wardrobe.key.isNotEmpty()) out = out.copy(wardrobe = out.wardrobe.copy(key = ""))
         return out
     }

@@ -14,6 +14,8 @@ p701() { if [ "$2" = "$3" ]; then echo "P7-01 ok: $1"; else echo "P7-01 FAILED: 
 discover_route() { timeout 60 adb shell am start -W -n $ACT --es open_route discover > /dev/null; sleep "${1:-6}"; }
 # D437 (P5-15 full run): earlier sections in the same shard can leave big moments / vault lines that the open screen
 # takes a moment later (a hero write that is not this section's). Open the app and wait until the hero is quiet first.
+# D437: reveal every vault line earlier sections left unseen (a later screen would hand it over mid-section).
+hook --es test_p603 settleall > /dev/null
 hero_quiet test_p701
 r=$(hook --es test_p701 "reset,load,get"); echo "$r" | grep -E "^(TOP|CATS|TRACE|FILE|LIB)="
 lib0=$(val "$r" LIB); hero0=$(val "$r" HERO_FIELDS); herof0=$(val "$r" HERO)
