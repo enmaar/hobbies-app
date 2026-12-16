@@ -313,7 +313,12 @@ function coerce(fields: Record<string, string>, key: string, v: unknown): any {
   }
   switch (base) {
     case "string": return String(v);
-    case "int": { const n = Math.round(Number(v)); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`); return n; }
+    case "int": {
+      const n = Math.round(Number(v)); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`);
+      // D522: a season is 1 to 1000 (a season of 0 or less used to stop the phone's reward round, D520; 1000 = its bound).
+      if (key === "season" && fields === ITEM_FIELDS && (n < 1 || n > 1000)) throw new UserError(`"season" must be between 1 and 1000.`);
+      return n;
+    }
     case "number": { const n = Number(v); if (!Number.isFinite(n)) throw new UserError(`"${key}" must be a number.`); return n; }
     // P7-05c review: only a clear yes or no (anything else, e.g. "on" for the Shorts blocker, used to mean false).
     case "bool": {

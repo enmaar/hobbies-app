@@ -76,6 +76,16 @@ check("unclear yes/no refused", await call("update_settings", { changes: { short
 await call("log_progress", { id: 3, operation_id: "op-check-1" });
 const w2 = writes.at(-1);
 check("+1 on a title without id: replace with its change number", [w2[0].id, w2[0].mode, w2[0].base_rev, w2[0].data.id, w2[0].data.chapter, w2[1].mode, w2[1].data.itemId], ["3", "replace", 11, 3, 4, "create", 3]); // rev 11: the tag edit above was stored
+// D522: a season below 1 or above 1000 is refused and writes nothing; 1..1000 still saves.
+{
+  const n0 = writes.length;
+  check("season 0 refused", [await call("update_item", { id: 3, changes: { season: 0 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
+  check("season -2 refused", [await call("update_item", { id: 3, changes: { season: "-2" } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
+  check("season 1001 refused", [await call("update_item", { id: 3, changes: { season: 1001 } }), writes.length], [`"season" must be between 1 and 1000.`, n0]);
+  check("season 0.4 refused (rounds to 0)", await call("update_item", { id: 3, changes: { season: 0.4 } }), `"season" must be between 1 and 1000.`);
+  await call("update_item", { id: 3, changes: { season: 2 } });
+  check("season 2 saved", rows.item.find((r) => r.id === "3").data.season, 2);
+}
 check("set-aside title not found", await call("get_item", { id: 6 }), "No item with id 6. Use list_items to find the right id.");
 check("sessions with a text itemId (the stored one and the +1's new one)", (await call("get_item", { id: 3 })).recentSessions.length, 2);
 check("the stored row without id: the tag edit and the +1 are both kept", [rows.item.find((r) => r.id === "3").data.tags, rows.item.find((r) => r.id === "3").data.chapter], ["funny,cozy", 4]);
