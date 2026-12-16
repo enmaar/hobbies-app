@@ -29,7 +29,7 @@ import java.io.File
  *   touch     clears the collection fields and the test set's claims locally (the restore must bring them back)
  *   (any other word, e.g. `get`, only prints)
  *   restore   restores the newest backup through the real restore engine: RESTORE, RESTORED_SAME
- * Always printed last: ACTIVE, FROM_SET (collectionsFrom > 0), OFF, COPY_AT (newest p609 safety copy time, 0 = none),
+ * Always printed last: HERO (the hero has a class), DIAG, ACTIVE, FROM_SET (collectionsFrom > 0), OFF, COPY_AT (newest p609 safety copy time, 0 = none),
  * TEST_CLAIMS (the test set's claims, sorted keys), TEST_DONE (its mark: paid|unpaid|none), TEST_GOLD (gold on its
  * completion ledger line, -1 = none), TEST_GOLD_WANT (what D430 says it must be), TEST_TITLE (its title is in the hero's list), MARKS (all marks), PROBLEM (none =
  * the saved fields are valid), AUDIT (ledger clean), FORMAT (BackupFormat.CURRENT), SHIPPED (sets in the real catalog).
@@ -103,6 +103,8 @@ object P609Hooks {
         }
         val st = store.state.value
         val sr = st.stable
+        line("HERO", st.heroClass != null)
+        line("DIAG", "v=${sr.version}/${com.hobbies.tracker.rpg.Stable.VERSION} off=${sr.collectionsOff} needs=${CollectionBook.needsStart(st)} copyFor=${store.colCopyFor != null} fail=${store.failCollectionsCopyForTest}")
         line("ACTIVE", CollectionBook.active(sr))
         line("FROM_SET", sr.collectionsFrom > 0)
         line("OFF", sr.collectionsOff)
