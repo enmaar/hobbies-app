@@ -84,17 +84,18 @@ object Crafting {
     fun sparesOf(st: RpgState, r: Rarity, now: Long): List<Pair<String, Int>> {
         val revocable = HashMap<String, Int>()
         st.recentSurprises.values.forEach { g -> val k = g.sticker; if (k != null && now - g.at < Surprises.UNDO_WINDOW_MS) revocable[k] = (revocable[k] ?: 0) + 1 }
-        return st.stickers.filter { (id, _) -> Stickers.byId[id]?.rarity == r }
+        return st.stickers.filter { (id, _) -> Stickers.card(id)?.rarity == r }
             .map { (id, n) -> id to n - 1 - (revocable[id] ?: 0) }.filter { it.second > 0 }
             .sortedWith(compareBy({ -it.second }, { it.first }))
     }
 
     /** The cost of [id] now, or null when it isn't a craftable card at all (not a sticker card). */
     fun quote(st: RpgState, id: String, now: Long): Quote? {
-        val s = Stickers.byId[id] ?: return null
+        // P5-14b: card pack cards too (a current card of an installed pack; retired or removed ones can't be made).
+        val s = Stickers.card(id) ?: return null
         val r = s.rarity
         val base = GOLD[r]
-        val missing = Stickers.inSet(s.set).count { (st.stickers[it.id] ?: 0) <= 0 }
+        val missing = Stickers.inCollection(s).count { (st.stickers[it.id] ?: 0) <= 0 }
         val near = base != null && missing in 1..NEAR_MISSING
         val gold = if (base == null) 0 else if (near) base / 2 else base
         val need = SPARES[r] ?: 0
@@ -106,6 +107,7 @@ object Crafting {
         val why = when {
             !Cards.active(st.cards) -> "Your card book isn't ready yet. Earn any reward first."
             (st.stickers[id] ?: 0) > 0 -> "You already own this card."
+            s.pack != null && !PackCatalog.craftable(s) -> "This card's pack was removed, or the card isn't in its newest version."
             base == null -> "${r.label} cards come only from real achievements."
             have < need -> "You need $need spare ${r.label.lowercase()} ${if (need == 1) "copy" else "copies"} (you have $have)."
             st.gold < gold -> "You need $gold gold."

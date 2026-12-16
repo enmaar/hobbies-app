@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- synthetic MyAnimeList-style export: invented titles and ids -->
+<myanimelist>
+	<myinfo>
+		<user_id>1</user_id>
+		<user_name>ACCOUNT-NAME-MARKER</user_name>
+		<user_export_type>1</user_export_type>
+	</myinfo>
+	<anime>
+		<series_animedb_id>800001</series_animedb_id>
+		<series_title><![CDATA[Moonlit Courier]]></series_title>
+		<series_type>TV</series_type>
+		<series_episodes>24</series_episodes>
+		<my_id>0</my_id>
+		<my_watched_episodes>24</my_watched_episodes>
+		<my_start_date>2022-01-03</my_start_date>
+		<my_finish_date>2022-02-20</my_finish_date>
+		<my_score>9</my_score>
+		<my_status>Completed</my_status>
+		<my_comments><![CDATA[COMMENT-MARKER]]></my_comments>
+		<my_times_watched>1</my_times_watched>
+		<my_tags><![CDATA[]]></my_tags>
+	</anime>
+	<anime>
+		<series_animedb_id>800002</series_animedb_id>
+		<series_title><![CDATA[Paper Lantern Club]]></series_title>
+		<series_type>TV</series_type>
+		<series_episodes>24</series_episodes>
+		<my_watched_episodes>20</my_watched_episodes>
+		<my_start_date>2024-05-00</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>0</my_score>
+		<my_status>Watching</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800003</series_animedb_id>
+		<series_title>Tea &amp; Thunder</series_title>
+		<series_type>OVA</series_type>
+		<series_episodes>6</series_episodes>
+		<my_watched_episodes>2</my_watched_episodes>
+		<my_start_date>0000-00-00</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>6</my_score>
+		<my_status>On-Hold</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800004</series_animedb_id>
+		<series_title>Starfall Academy</series_title>
+		<series_type>TV</series_type>
+		<series_episodes>0</series_episodes>
+		<my_watched_episodes>0</my_watched_episodes>
+		<my_start_date>0000-00-00</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>0</my_score>
+		<my_status>Plan to Watch</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800005</series_animedb_id>
+		<series_title>Rust and Petals</series_title>
+		<series_type>TV</series_type>
+		<series_episodes>12</series_episodes>
+		<my_watched_episodes>3</my_watched_episodes>
+		<my_start_date>2023-03-01</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>4</my_score>
+		<my_status>Dropped</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800006</series_animedb_id>
+		<series_title>Lullaby Clip</series_title>
+		<series_type>Music</series_type>
+		<series_episodes>1</series_episodes>
+		<my_watched_episodes>1</my_watched_episodes>
+		<my_start_date>0000-00-00</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>0</my_score>
+		<my_status>Completed</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800007</series_animedb_id>
+		<series_title>Echo Harbor</series_title>
+		<series_type>TV</series_type>
+		<series_episodes>13</series_episodes>
+		<my_watched_episodes>13</my_watched_episodes>
+		<my_start_date>2023-09-10</my_start_date>
+		<my_finish_date>2023-08-01</my_finish_date>
+		<my_score>10</my_score>
+		<my_status>Completed</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800008</series_animedb_id>
+		<series_title>Clockwork Fox</series_title>
+		<series_type>TV</series_type>
+		<series_episodes>12</series_episodes>
+		<my_watched_episodes>12</my_watched_episodes>
+		<my_start_date>0000-00-00</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>11</my_score>
+		<my_status>Completed</my_status>
+	</anime>
+	<anime>
+		<series_animedb_id>800009</series_animedb_id>
+		<series_title>Velvet Static</series_title>
+		<series_type>TV</series_type>
+		<series_episodes>12</series_episodes>
+		<my_watched_episodes>12</my_watched_episodes>
+		<my_start_date>0000-00-00</my_start_date>
+		<my_finish_date>0000-00-00</my_finish_date>
+		<my_score>0</my_score>
+		<my_status>Rewatching</my_status>
+	</anime>
+</myanimelist>

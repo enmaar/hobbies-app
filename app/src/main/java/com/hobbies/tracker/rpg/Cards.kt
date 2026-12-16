@@ -341,7 +341,7 @@ object Cards {
         if (!active(st.cards) || st.cards.msFrom > 0) return st
         val base = HashMap<String, Int>()
         bosses.filter { it.seg <= 1 }.forEach { b -> base[runKey(b.item.id, b.run)] = pctOf(b) }
-        items.filter { Encounters.seasonal(it) }.forEach { base["s:${it.id}"] = it.season }
+        items.filter { Encounters.seasonal(it) }.forEach { base["s:${it.id}"] = seasonBase(it) }
         // Baselines of a book restored from before the start keep what it already judged (never a second grant).
         return st.copy(cards = st.cards.copy(msFrom = from, msBase = (base + st.cards.msBase).toSortedMap()))
     }
@@ -412,13 +412,19 @@ object Cards {
         return out
     }
 
+    /**
+     * D520 review F1: a season baseline is always one [problem] accepts (1..100 000). A season of 0 or less (web/Claude
+     * rows) counts as season 1 ([due] starts at 1 anyway, so nothing pays differently); a huge one is capped.
+     */
+    internal fun seasonBase(i: Item): Int = i.season.coerceIn(1, 100_000)
+
     private fun pctOf(b: Boss) = if (b.dead) 100 else (b.fraction * 100).toInt().coerceIn(0, 100)
 
     /** Baselines for runs and seasonal titles seen for the first time since `msFrom` (nothing paid for them). */
     private fun baselines(c: CardBook, bosses: List<Boss>, items: List<Item>): CardBook {
         val add = HashMap<String, Int>()
         bosses.filter { it.seg <= 1 }.forEach { b -> runKey(b.item.id, b.run).let { k -> if (k !in c.msBase) add[k] = pctOf(b) } }
-        items.filter { Encounters.seasonal(it) }.forEach { i -> "s:${i.id}".let { k -> if (k !in c.msBase) add[k] = i.season } }
+        items.filter { Encounters.seasonal(it) }.forEach { i -> "s:${i.id}".let { k -> if (k !in c.msBase) add[k] = seasonBase(i) } }
         return if (add.isEmpty()) c else c.copy(msBase = (c.msBase + add).toSortedMap())
     }
 

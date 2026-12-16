@@ -12,6 +12,7 @@ import * as hist from "../web/history.js";
 import * as len from "../web/lengths.js";
 import * as wn from "../web/whatnow.js";
 import * as stats from "../web/stats.js";
+import { planEdit, formOf, SEASON_REFUSED } from "../web/edit.js";
 import * as opsb from "../web/opsb.js";
 
 const fx = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases.json", import.meta.url), "utf8"));
@@ -110,6 +111,23 @@ for (const c of f3.rows) {
   check("row id: deleted / prefs / list pass through", [withRowId("item", "7", d, true), withRowId("prefs", "main", d, false), withRowId("item", "7", null, false)], [d, d, null]);
   const odd = { id: 7 }; check("row id: exact texts win", withRowId("item", "7", odd, false, { id: "7.0", itemId: null }), odd);
   const same = { id: 7 }; check("row id: already right, same object", withRowId("item", "7", same, false) === same, true);
+}
+
+// D521: the web title editor refuses a season below 1 (it used to stop the phone's reward round, D520); 1+ and an
+// emptied box (= 1) still save; a season left untouched is never checked or written.
+{
+  const base = { id: 9, title: "S", type: "SERIES", moment: "BEDTIME", status: "ACTIVE", season: 2, episode: 3 };
+  const fields = ["season", "episode", "seasonEpisodes", "episodeMinutes"];
+  const edit = (season, b = base) => { const before = formOf(b, fields); const after = { ...before, f: { ...before.f, season } };
+    return planEdit({ base: b, before, after, moments: { BEDTIME: { types: ["SERIES", "ANIME"], label: "Bedtime" } }, prefs: {}, queueEnd: () => 1 }); };
+  for (const v of ["0", "-1", "0.4", "-0.6", "abc", "1001", "1e9"]) check(`season ${v} refused`, edit(v), { refused: SEASON_REFUSED });
+  check("season 1000 saved", edit("1000").item.season, 1000);
+  check("season 3 saved", [edit("3").item.season, edit("3").changed], [3, true]);
+  check("season 0.6 rounds to 1", edit("0.6").item.season, 1);
+  check("season emptied = 1", edit("").item.season, 1);
+  const old0 = { ...base, season: 0 }; const b = formOf(old0, fields);
+  const r = planEdit({ base: old0, before: b, after: { ...b, f: { ...b.f, episode: "4" } }, moments: { BEDTIME: { types: ["SERIES"], label: "Bedtime" } }, prefs: {}, queueEnd: () => 1 });
+  check("untouched season 0 not checked or rewritten", [r.refused, r.item?.season, r.item?.episode], [undefined, 0, 4]);
 }
 
 // Web-only: a `length` that isn't an object is read as none (the web never trusts a badly shaped row).

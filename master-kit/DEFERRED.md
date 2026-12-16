@@ -401,7 +401,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 | Closeout B L1 | A Close write that keeps failing (box paused, BOX-E40, or a lasting write error) retries every 10 minutes with a location reading until the box unblocks (battery only, no data risk); cap the retries | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Done in P7-09a (D357: no reading for a stale stay; growing waits, stop after 24 h; `P709GymBatteryTest`) |
 | P7-09a (D357 pick 4) | PERF-2: a +1 still waits for the widget refresh, achievements and the reward round before it returns; making that one debounced background job needs the test hooks and the restore wait (`awaitEditsDone`) changed with it, and measured +1 timings | P7-09 | Open |
 | P7-09a (D357 pick 4) | BAT-6 rest: the accessibility service still receives content/scroll events from every app (narrowing them with `setServiceInfo` while no target app is in front needs a real-phone check of the blocker and the Mihon helper) | P7-09 | Open |
-| P7-09a (rule 19 split) | PRIV-3 rest: redact the sync problem notification text (`sync/Sync.kt` friendly), redact old `lastLinkSync` lines on upload (`cloud/CloudSync.kt`), redact `Backups.friendly`; built and reviewed in P7-09a, taken out because sync/backup paths need the ChatGPT review | P7-09 (sync group with BAT-7/BAT-8, one ChatGPT review) | Open |
+| P7-09a (rule 19 split) | PRIV-3 rest: redact the sync problem notification text (`sync/Sync.kt` friendly), redact old `lastLinkSync` lines on upload (`cloud/CloudSync.kt`), redact `Backups.friendly`; built and reviewed in P7-09a, taken out because sync/backup paths need the ChatGPT review | P7-09 (sync group with BAT-7/BAT-8, one ChatGPT review) | Done (P7-09c, D471: `Sync.friendly` redacted, old status lines redacted on upload; `Backups.friendly` was already redacted on `integration`) |
 | Closeout B L2 | A failed write on an "enter" plans a retry that finds no stay: that stay is missed (safe direction) | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | Closeout A N3 / B L3 | Cleanup with the box off or unreadable removes no alerts; the next event removes them itself ("off") | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
 | Closeout B L4 | A Hobbies Test wipe doesn't compare spot lists: a spot added in the same session in the commit window loses its record; its alert removes itself on its next event | P4-17 → not done at the Phase 4 end; carried forward to P7-09 (hardening) unless an earlier Phase 5–7 batch takes it (P4 safety closeout, 2026-12-14) | Open |
@@ -589,7 +589,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   nonce store at P5-PICb); CI installs Deno 2.9.9 from npm without a checksum (P5-PICb: lockfile or checksum);
   `HttpGenGateway.open` uses `runBlocking` (IO dispatcher only); no overall download deadline (per-read timeouts
   only); `recover()` during an unlocked download only requeues (untested); a restored DISPATCHED job after its ack goes
-  to NEEDS_REVIEW instead of being repaired from the backup folder. | P5-PICb / first paid product run | Open
+  to NEEDS_REVIEW instead of being repaired from the backup folder. | P5-PICb1 (D525): Deno pinned by lockfile with integrity hashes (`finance/deno-tool`); L-03 / N-1 / trusted view re-checked against the route-driven adapter (report). Re-dated: nonce store (all actions idempotent) and the phone items (`runBlocking`, download deadline, recover() during step 2, B-11) → P5-PICb2; JOB_BIND growth (info) and N-2 views/triggers → P7-11 audit; monthly reconciliation run → first real app spending (release) | Open (partly) |
 ## P5-05a (wardrobe), 2026-12-15 (for P5-05b and later)
 - P5-05b: real evolution pictures through the lab route after the D204 envelope card; the request text = identity spec + sheet + body-shape words for strength looks (D202), never gym, visits, weeks or dates; the starting look's build follows the strength stage reached at activation.
 - P5-05b / VDES-03: stances (pose variants of the rig) and the auras' final look are taste choices; P5-05a draws two still glows only.
@@ -606,11 +606,30 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   paid run:** a budget wait longer than the journal's 4-day exchange-rate
   limit stays waiting under its key ("exchange rate too old"); needs an "unsent intent rate refresh" journal entry
   (P5-PICb, Neon upgrade). (2) If the phone's queue table is lost (not a save restore), a re-ask whose server copy is
-  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb | Open
+  gone answers "held"; P5-PICb: return the delivered metadata with a gone flag so the backup repair can run. | P5-PICb | Resolved in P5-PICb1 (D525): (1) `fin.refresh_intent_fx` / INTENT_FX (tests `p5-picb` FX ×3); (2) `status` answers a gone copy with `gone` + its `sha256` (the journal keeps only the hash; the phone checks the backup copy by hash) |
 - **P5-PICa closeout verification lows:** `PictureLibrary.remote()` is a deny-list (gen/http/https), better: sources
   declare themselves; the ack pass lists and reads the backup folder per picture (list once per pass or read by id);
   lab/debug pages show all-time mock totals; a LOST picture is not repaired again when the owner later chooses the folder
-  that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb | Open
+  that holds it (retry LOST repairs on a folder change, or say "choose the folder with your pictures first"). | P5-PICb2 (phone side; re-dated by D525) | Open
+- **P5-PICb1 review round 1 (A 9.1 / B 8.6), accepted as known:** (B-7) the gateway's D318 alpha check reads the
+  route's request as it is now, not as it was when the job's intent was written; harmless while a route's request never
+  changes under the same id (a new look = a new route id), recheck when P5-PICb2 adds recipes. (A-5) the once-per-intent
+  freeze guard recognises its own earlier FREEZE by its reason text; a structured payload field would be sturdier (and a
+  broken rate source with N waiting jobs freezes at most N times). Round 2 (9.3 / 9.3) lows: a local model/maxima
+  mismatch is released with the reason "documented free refusal" though nothing was sent (own reason text would read
+  better); `rehearse()` keeps bytes in memory only, so the lab wiring PR must save each picture (log/artifact) as it
+  arrives. | P5-PICb2 (rehearsal bytes: the lab PR) | Open
+- **P5-PICb1 ChatGPT closeout (7.6, F01-F06 fixed; internal verify 9.2 / 9.2), known limits:** (1) a non-zero
+  `output_tokens_details.text_tokens` (text output, reported for some image models) has no price on these routes, so such
+  an answer is HELD for reconciliation: before the paid rehearsal, check a real answer's usage shape; a text-output price
+  needs an owner price card. (2) The independent replay does not re-check an INTENT_FX entry's account/approval against
+  its intent, nor recompute the INTENT row's own worst case (the head anchor and `compareWithLive` catch both against
+  the live journal). (3) The replay judges freshness by the entry's write time: a refresh at exactly Brussels midnight
+  could be a false alarm. (4) The replay refuses prices printed in exponent form or with more than 12 decimals (all
+  routes use plain strings). (5) A journal upgraded with the pre-closeout P5-PICb1 functions would be refused by
+  `upgrade()` (none exists: the lab upgrade runs after merge). (6) The P4-10 lab adapter's own `costFromUsage`
+  (`openai-provider.mjs`) still coerces with `Number()` (predates this batch; harden when that tool is next used).
+  | P5-PICb2 (1: before the rehearsal) | Open
 
 ## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
 Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.
@@ -696,6 +715,17 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - The picture load on IO can't be cancelled and may refill the cache after the page closed; check `isActive` or clear on finish.
 - The reveal's `drawWithCache` captures changing values, so it rebuilds on recomposition (rare now).
 - Product build: host full-screen views at screen level (never inside a lazy list item), as the proof's fix did.
+## P6-03 (celebration reveal), review lows, 2026-12-16 (for P6-02b / P6-01a)
+- The encounter chapter offer ("Watch the scene" / "chapter on its way") waits for P6-02b chapters; today a boss/encounter win plays the local win build-up only.
+- `ProvideMotion` re-reads the situation once a minute: right after 04:00 (or a drive ending) the first big moment can still show as the still card for up to a minute (existing behaviour, not new).
+- `CelebrationStats`, `VaultReveal` counters and the test knobs (`QuietHours.clockForTest`, `slowForTest`, `command`) live in main code like the earlier `…ForTest` flags; only debug hooks set them.
+## P6-02b (story readers), review lows, 2026-12-16
+- Hook `test_p602b world` does not forget the pictures it stored under the made-up chapter's ids; a second run on the same emulator data starts with them present (CI always starts fresh). Make it idempotent if the section is ever run twice on one device.
+- A text-only panel has no "Story text n of m" announcement for TalkBack (its words are read). Add one if the owner's TalkBack check asks for it.
+- The nested `ProvideMotion` starts from default settings for its first frame, so while driving one "picture on its way" shimmer frame can move before the level turns calm (Watch is refused while driving).
+- The encounter "Watch the scene" offer (P6-03 lows) still waits: the chapter link per encounter comes with P6-01a's scene binding.
+- ~~D251 (manga style and pages vs scroll) is still the owner's pick after the style samples; only `Reader.mangaRows` changes.~~ Closed 2026-12-16: owner picked vertical manhwa read as a vertical scroll, which is what the readers already do (no code change).
+
 ## P7-03 research (Mihon), 2026-12-15
 - Read Mihon's own automatic backup (`.tachibk`, gzip protobuf; owner-picked folder, read-only, local) to learn library membership and last chapter read offline, without AniList. New data source + parser for a format Mihon does not promise to keep; not in P7-03 (`reports/P7-03_research.md` §3.6). Proposed home: rethink / after P7-05.
 - Mihon has no intent that opens the library filtered to one title (`SHOW_LIBRARY` carries no query). Without a source link (a resolvable link does reach the owner's library entry), `MihonOpener` (accessibility) stays the only way to land on the owner's own copy. If Mihon ever adds such an intent, replace the helper with it. Also re-check link resolution after Mihon's tachiyomix 1.7 source API change (`f8d0357`, 2026-12-11) ships in a release. Proposed home: P7-09 hardening (re-check the Mihon release then).
@@ -714,6 +744,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   list) where the phone's strict decode drops the whole estimate. Display only, rows the phone never writes.
 - Phone: `WhatNow.almostDone` and `Progress.fraction` call `take(season - 1)`, which throws when `season <= 0`. The web
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too. **Done for the display rules** (leftovers pass 3, D500): it can (the web's edit box and the connector store any whole number); `Progress.fraction`, `WhatNow.almostDone` and `NextReward` (`limitOf`, `advance`) read season 0 or less like season 1 (`SeasonZeroTest`). **Still open [Medium] (reward path, not changed in a leftovers pass):** `RpgEngine` `parts` (`ep:` line, `RpgEngine.kt:241`) and `progressIn` still call `take(i.season - 1)` and throw for such a title. One ACTIVE series with season 0 or less and known episode counts makes the whole hero calculation and every reward round fail (`Rpg.hero`, `advanceRuns`; `RpgStore.process` only logs it): no XP, loot or quests for any title until it is fixed. The `NextReward` clamp only takes effect once `parts` is clamped (`bossLoot` calls `parts` first). Also `ui/screens/Detail.kt:464` writes `counts[i.season - 1]` and throws when episodes this season are typed on such a title. Clamp them with a reward-path review (rule 5) and decide whether the web/connector should refuse a season below 1.
+  **DONE 2026-12-16 (D520-D522, `reports/SEASON0_fix.md`):** the phone counts season <= 0 as season 1 everywhere (engine,
+  next reward, Progress, What now, Detail editor), the web editor refuses it, the connector refusal is its own owner-merged PR.
+- Season-0 fix review (L2/F3, Low): `Item.episodesThisSeason` still reads nothing for season <= 0, so a +1 on such an
+  (old web/Claude) row never rolls into the next season and Detail's "Episodes this season" box is empty until the
+  season is fixed. Reading season 1 there would roll season 0 -> season 1 at episode 1 (progress backwards); fix only
+  together with a one-time season 0 -> 1 repair of such rows.
 ## P7-01p (discovery proof), 2026-12-16 (for the P7-01 build)
 - L2: only "Not my genre" lowers tags (design §3 says every dislike); confirm in the build.
 - L5: one key per Open Library work; with Kobo on a book in both lists shows once and feedback hides it in both.
@@ -793,12 +829,27 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | `CardShelf.entries` is rebuilt on every Hero list rebuild; cheap at 164 cards, remember it by `st.cards`/`st.stickers` before 1000+ cards (review A6) | with the 1000+ card benchmark above | Open |
 | A missing spoiler card can be revealed (display only; the cabinet button stays hidden for cards not owned) (review A5) | milestone activation follow-up | Open |
 
+## P7-01 build (discovery), 2026-12-16
+- **Paid AI text in Discover (D272 B):** needs its own G07 envelope card and a gateway text-job route (financial contract change, one at a time, rule 18); until then the real app's "Ask AI why" answers "not switched on yet, nothing sent or spent".
+- **C09 physical background test (G23):** the daily Discover refresh (and P7-02 ritual alarms) must pass the physical window (reboot, Doze, permission revoke, duplicate job, clean-up) before the real app's release (RELEASE_GATE).
+- From P7-01p, still open: TVmaze US-only schedule; AniList "(0 ratings)" wording; Open Library sorted search slow (honest timeout).
+- Review lows (fix round): Steam's review summary still answers "too big" for some games even with `num_per_page=0` (games may show "No rating"; try `appreviews` with `filter=summary` or the store `appdetails` metacritic score later); the background refresh merges the whole fetch under the lock (fine at today's sizes); the Someday preview has no cover image yet; "Ask AI why" is hidden in the real app until the D272 envelope exists (shown again by the same switch).
+- Rule-27 gotcha candidate: a new top-level screen must be added to `SettingsRoutes.topRouteAllowed`, or `open_route` links (smoke screenshots, shortcuts) silently land on Home (P7-01 first run).
+
+## P7-02 build (rituals), review lows, 2026-12-16
+- The Home in-app card is read once when Home opens; it does not appear while Home stays open as a window starts (next visit shows it).
+- A "Not today" from a nudge posted before a time-zone change compares the game day of the new zone.
+- Notification "Open" when the title was deleted meanwhile opens Home (the tap still counts as answered).
+- The alarm uses `setWindow` (10 min); the exact start can be up to 10 minutes late by design (no exact-alarm permission).
+- Fix check N3: the Rituals page shows "Rituals" as page title and card title (CardTitle ignores LocalCardTitles); cosmetic, and the smoke "page drawn" check should look for a page-only text when this changes.
+
 ## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
 - The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
 - Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.
 - Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
 - The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
 - D274 decided A (owner, 2026-12-16): no more card needed.
+- **Done in the P7-02 build:** the three final-review lows below (createdDay + Not-today days, in-app recorded only when drawn, settle before acting), SecureRandom keys, saved state (AC8).
 - Final review (9.1): "Welcome back" can show on a ritual made today (missed days are counted from the last log, not from when the ritual was made); give rituals a `createdDay` and skip days marked "Not today".
 - Final review: with notifications off, an in-app card is marked shown when the window opens even if the app is never opened, so 3 such days could pause a ritual unseen; mark in-app nudges only when drawn, or don't count unseen ones as ignored.
 - Final review: `answered()` / `notToday()` reset the ignore count at once; older shown nudges settled later count from 0 again (only after a gap with the app closed). Settle before acting in the real build.
@@ -847,9 +898,35 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Without "Always allow" the permission screen binds one preview per try (note on the page tells the owner to tick it).
 - Nits: "sample art" chip also shows on Minimal (which draws no picture); `cap:<n>` hook throws on bad input (test only); the smoke cover threshold assumes a 150×225 ARGB cover.
 
+## P5-14b (card packs, 2026-12-16; reviews 9.2 / 9.2)
+- **Damaged `card-packs/registry.json` stops backups and restores until repaired** (like the story store). Needs storage corruption of an atomic, read-back file. Fix later: keep a last-good copy, or let a restore proceed with the unreadable file set aside. Track in P7-11.
+- Drop pool: a millisecond window between the registry write and the catalog publish (a pull in it uses the older pool; nothing paid twice). (Clock set back and one folded entry: fixed by ChatGPT F07.) Residual: when both the first payment and its Undo were folded out of the ledger (3000+ later entries), a redo draws fresh from today's pool (net zero, never paid twice). A redone pity card shows odds instead of its pity mark (cosmetic; `RewardRound` could set `protectedIds` when `Crafting.markOf` finds a mark).
+- Closeout review B-1 (partly fixed): a phone whose registry names a card without its library row (only by storage damage) can't make a checked backup or safety copy until repaired (orphan rows are removed automatically; the Hobbies Test "new phone" helper keeps pack rows). Fix later: re-register missing pack rows from the registry as files-needed rows. Track in P7-11.
+- ChatGPT F10: the ZIP reader checks each entry's local header name and offset, not that its method, flags, CRC and sizes match the central directory (the bytes are still size-capped and every picture is hashed and decoded). Fix with the next pack format change.
+- Spoilers: an EPIC+ pack spoiler card that drops is celebrated with name and art; "Hide again" only for milestone spoilers; spares list and Hobbies Test picture library show pack spoiler names.
+- Re-import of an installed pack at the same version (to repair a missing picture) is refused; remove + reinstall repairs it. Design §3.4 text to align.
+- Owned pack cards are not listed in the card book when no registry describes them (counts stay; show as "unknown pack card").
+- Removing a pack or adding a card to a completed set takes its cosmetic title away; removed packs count toward the 50-pack cap; no free-space check before staging (copy failure cleans up); 1000 drop steps block remove; "Nothing changed" shown after a test-only commit-point stop.
+- Restoring a v14–25 backup also checks the phone's kept pack picture files: a damaged one rolls that restore back (fails safe).
+- The hero JSON online still carries a worn pack title's id `set:<ns>:<setId>` (namespace and set id; not titles or names).
+- Tests: hostile fixtures assert refusal, not each reason; the case-insensitive duplicate check is unreachable with allowed names (defensive); `cloudTitle` test uses hand-written ids.
+
+## P7-08p (history import preview + export files, 2026-12-16; for the P7-08 save-chain build)
+- A title with a stored value outside the portable limits (e.g. a rating outside 1–5 from an outside edit) makes the portable export refuse whole instead of exporting; decide clamp vs refuse in the import build (review A-F7).
+- The preview's plan build itself is not cancellable (reading is); fine for 10 000 rows; the real page should have a Cancel control (A-F6).
+- A process kill in the middle of copying a verified export to the picked document can leave a partial file there (the temp route only guards up to delivery); the real page could write a `.part` document and rename where the provider allows (A, R2 note).
+- `ImportPlan.norm` turns emoji- or punctuation-only titles into "" so they match each other; use the raw title as a fallback key (B-F5).
+- One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5).
+- `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4).
+
 ## P6-04a save-free (2026-12-16, PR #151)
 | # | Finding | Severity | Where to fix |
 |---|---|---|---|
 | A-L3 / B-F5 | Talk silence covers quiet hours (21:00–04:00) and driving, not an owner bedtime set before 21:00 (same app-wide rule as the game master, `HeroCreator.calm`). | L | Real-app activation of P6-04 (with the memory part) or a shared calm helper |
 | B-F6 | The talk line is recomputed when its LazyColumn item scrolls back into view, so a reaction may turn into a greeting and an open answer closes. Cosmetic, nothing written. | L | P6-04 memory part (hoist the scene to the screen) |
 | B-N2 | Older P6-04p quiet lines (`hero.cheerful/stern/curious.quiet.1`, `cmp.f3.quiet.1`) have two short sentences; STYLE_GUIDE §6 says one. | L | Next bank wording pass (same keys) |
+
+## D540 (emulator update test skips lab builds, 2026-12-16, PR #185)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| A-1 / B-3 | The number gates in `smoke.sh` (`>= 190/228/333`, `< 256`) and `0070-B20.sh` still assume tag numbers form one app line; D540 filters only lab lines that split off before P4-11. A lab branch cut after P4-11 that lacks a later-gated hook would slip through. Use "candidate is an ancestor of integration or contains its merge-base with HEAD", or one anchor commit per highest gate. | L | Next smoke.sh tooling pass |
