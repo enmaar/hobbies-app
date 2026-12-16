@@ -81,11 +81,12 @@ const asRow = (x) => ({ ...x, rev: +x.rev });
 
 /** The web page's profile for `user`: the real web/profile.js with this database behind it. */
 function webPage(user, { headFails = () => false, writeHook = null } = {}) {
+  const hooks = { onHead: null }; // closeout review: runs once, inside the next head question (e.g. a reconnect reload)
   const state = { items: new Map(), logs: new Map(), prefs: null, status: null };
   const toasts = [];
   const counts = { head: 0, write: 0 };
   const rpc = async (name, args) => {
-    if (name === "hobbies_head") { counts.head++; if (headFails()) return { data: null, error: { message: "injected: no answer" } }; }
+    if (name === "hobbies_head") { counts.head++; if (headFails()) return { data: null, error: { message: "injected: no answer" } }; const h = hooks.onHead; hooks.onHead = null; if (h) await h(); }
     if (name === "hobbies_write") { counts.write++; writeHook?.(args); }
     try { return { data: await as(user, (c) => callFn(c, name, args)), error: null }; } catch (e) { return { data: null, error: { message: e.message } }; }
   };
@@ -94,7 +95,7 @@ function webPage(user, { headFails = () => false, writeHook = null } = {}) {
   const one = (kind, id) => as(user, (c) => c.query(`select ${cols} from public.records where user_id = $1 and kind = $2 and id = $3`, [user, kind, id]))
     .then((r) => ({ data: r.rows.map(asRow), error: null }), (e) => ({ data: null, error: { message: e.message } }));
   const p = profileModule.makeProfile({ rpc, page, one, state, toast: (t) => toasts.push(t), source: "web" });
-  return { p, state, toasts, counts };
+  return { p, state, toasts, counts, hooks };
 }
 
 
@@ -118,7 +119,7 @@ async function newSave(w, user, dlg, after) {
   if (ok.refused) return { refused: ok.refused };
   const plan = planEdit({ base: ok.base, before: dlg.before, after, moments: MOMENTS, prefs: w.state.prefs, queueEnd: queueEnd(w) });
   if (plan.refused || !plan.changed) return plan;
-  return { saved: await w.p.save("item", [{ id: plan.item.id, data: plan.item }]) };
+  return { saved: await w.p.save("item", [{ id: plan.item.id, data: plan.item }], { epoch: dlg.opened.epoch }) };
 }
 /** app.js editDialog Save BEFORE this closeout (305453d), for the failing-first checks: fields read from the controls. */
 async function oldSave(w, dlg, after) {
@@ -165,8 +166,9 @@ function webPlus(w, id, now = Date.now()) {
   const plan = planPlus(i, null, now);
   w.state.items.set(key, plan.after);
   const current = w.p.seen.get(`item:${key}`) ?? { data: i, rev: null };
+  const epoch = w.p.epoch; // the profile the +1 was tapped on
   const opCall = async (args) => {
-    const res = await w.p.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message }));
+    const res = await w.p.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash, epoch }).catch((e) => ({ status: "failed", message: e.message }));
     if (!Array.isArray(res?.results)) return res;
     return { ...res, results: res.results.map((r) => (r && r.data && (r.kind === "item" || r.kind === "log") ? { ...r, data: withRowId(r.kind, String(r.id), r.data, r.deleted) } : r)) };
   };
@@ -416,6 +418,36 @@ await check("F05 an unrelated web edit keeps another client's list tags and unkn
   const res = await newSave(w, u, dlg, typed(dlg, { f: { title: "Renamed" } }));
   const d = (await rowOf(u, X)).data;
   ok(res.saved === true && JSON.stringify(d.tags) === '["list","tags"]' && JSON.stringify(d.futureField) === '{"deep":[1,2]}' && d.zzNew === "x" && d.title === "Renamed", JSON.stringify(d));
+});
+
+// ================================================================== review round: the write itself is bound to the history
+for (const kind of ["Save", "Delete", "+1"]) {
+  await check(`F04 a reconnect reload takes the replaced profile over WHILE the old ${kind} waits to be sent: nothing is sent, nothing lands`, async () => {
+    const X = newWebId();
+    const { u, w } = await setup([sparse(X, { title: "Old history", status: "ACTIVE" })]);
+    const dlg = openDialog(w, u, X);
+    const op = kind === "+1" ? webPlus(w, X) : null;
+    // The page asks the head right before sending; the replacement and the page's reload happen just then.
+    w.hooks.onHead = async () => { await replaceProfile(u, [sparse(X, { title: "New history", chapter: 77, status: "ACTIVE" })]); await w.p.loadAll(); };
+    const t0 = async () => (await rowOf(u, X)).t;
+    const writes0 = w.counts.write, logs0 = (await logsOf(u, X)).length;
+    let res;
+    if (kind === "Save") res = await newSave(w, u, dlg, typed(dlg, { f: { rating: "5" } }));
+    else if (kind === "Delete") { ok(!editBase({ opened: dlg.opened, epoch: w.p.epoch, user: u, seen: w.p.seen }).refused, "passes the dialog check before the wait"); res = { saved: await w.p.save("item", [{ id: X, data: dlg.i, deleted: true }], { epoch: dlg.opened.epoch }) }; }
+    else res = await op.finish();
+    const d = (await rowOf(u, X));
+    ok(w.counts.write === writes0 && d.data.title === "New history" && d.data.chapter === 77 && !d.deleted && !("rating" in d.data) && (await logsOf(u, X)).length === logs0, JSON.stringify([kind, res, d.data, w.counts]));
+  });
+}
+await check("F04 a Save while the page reads the profile again is refused as \"still loading\" (not as deleted); nothing is written", async () => {
+  const X = newWebId();
+  const { u, w } = await setup([sparse(X)]);
+  const dlg = openDialog(w, u, X);
+  let during = null;
+  w.hooks.onHead = async () => { during = editBase({ opened: dlg.opened, epoch: w.p.epoch, user: u, seen: w.p.seen, loading: w.p.loading }); };
+  await w.p.loadAll();
+  ok(/still loading/.test(during?.refused ?? ""), JSON.stringify(during));
+  ok(!editBase({ opened: dlg.opened, epoch: w.p.epoch, user: u, seen: w.p.seen, loading: w.p.loading }).refused, "fine once loaded");
 });
 
 await pool.end();

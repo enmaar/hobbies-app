@@ -82,11 +82,14 @@ export function planEdit({ base, before, after, moments, prefs, queueEnd, now = 
 }
 
 /**
- * F04: what a dialog opened at [opened] ({ epoch, user, key }) may still change now. Returns { refused: text } or
+ * F04: what a dialog opened at [opened] ({ epoch, user, key }) may still change now (loading: the page is reading the
+ * profile again, so its confirmed copies are not complete yet). The write itself is also bound to opened.epoch
+ * (profile.js write). Returns { refused: text } or
  * { base }: the title as last confirmed online in the SAME profile (account and save history).
  */
-export function editBase({ opened, epoch, user, seen }) {
+export function editBase({ opened, epoch, user, seen, loading = false }) {
   if (opened.epoch !== epoch || opened.user !== user) return { refused: "Your online profile changed while this was open, so nothing was saved. Open the title again." };
+  if (loading) return { refused: "Your online profile is still loading, so nothing was saved. Try again in a moment." };
   const conf = seen.get(`item:${opened.key}`);
   if (!conf || conf.deleted) return { refused: "That title was deleted on another device, so nothing was saved." };
   return { base: conf.data };

@@ -149,6 +149,7 @@ async function plusOne(id) {
   if (plan.refused === "AT_END") { toast(`${MOMENTS[i.moment].emoji} ${i.title} is already at the end. Mark it finished?`); return; }
   if (plan.refused) return;
   plusBusy.add(key); lastPlusAt.set(key, now);
+  const epoch = profile.epoch; // closeout F04: the +1 belongs to the profile it was tapped on
   let res;
   try {
     state.items.set(key, plan.after); render();
@@ -158,7 +159,7 @@ async function plusOne(id) {
       const logId = newId();
       const opId = newOpId("web:plus");
       return runOperation({
-        call: opCall,
+        call: (args) => opCall(args, epoch),
         opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
         plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after }; },
         source: SOURCE,
@@ -176,8 +177,9 @@ async function plusOne(id) {
 
 // One operation call. P7-05a3 (T23): a newer title the server answers with (a conflict) is planned again by its row
 // number, also when that old row has no `id` field of its own (syncwrite.js matches the title by `data.id`).
-async function opCall(args) {
-  const res = await write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }).catch((e) => ({ status: "failed", message: e.message }));
+// Closeout (F04): bound to the save history the operation was planned on (opCallAt(epoch)).
+async function opCall(args, epoch = profile.epoch) {
+  const res = await write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash, epoch }).catch((e) => ({ status: "failed", message: e.message }));
   if (!Array.isArray(res?.results)) return res;
   return { ...res, results: res.results.map((r) => (r && r.data && (r.kind === "item" || r.kind === "log") ? { ...r, data: withRowId(r.kind, String(r.id), r.data, r.deleted) } : r)) };
 }
@@ -197,7 +199,7 @@ async function makeActive(id) {
 // At Bedtime the next show is not started: it waits first in Up next (as on the phone, nothing starts by itself at night).
 // B17: the same rule on the phone now (D34 revised): the first Up next title becomes the current pick, nothing is opened.
 // Optional rating, note and favourite quote (B17) are saved with it and can be changed later in the title's editor.
-async function finish(id, rating, note, quote) {
+async function finish(id, rating, note, quote, epoch = profile.epoch) {
   const i = state.items.get(String(id)); if (!i) return;
   const now = Date.now();
   const plan = planFinish(i, now);
@@ -205,14 +207,14 @@ async function finish(id, rating, note, quote) {
   const done = { ...plan.after, rating: rating ?? i.rating, note: note ?? i.note, ...memQuote(quote, i) };
   const promote = promotesOnFinish(i.moment);
   // P4-03 closeout F06: a switched-off moment gets no new current pick (nor an Up next suggestion) when a title finishes.
-  const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items(), promote, now);
+  const next = momentOff(state.prefs, i.moment) ? null : nextAfterFinish(i, items().map(confirmedOf), promote, now); // closeout F03: confirmed titles
   // One operation (finished title, next pick, FINISH log); finishing what is already finished online does nothing.
   // P4-06 (D127): a FINISH log number taken online applies nothing; a fresh number and id are tried.
   const res = await withFreshIds(() => {
     const logId = newId();
     const opId = newOpId("web:finish");
     return runOperation({
-      call: opCall,
+      call: (args) => opCall(args, epoch),
       opId, intent: { kind: "FINISH", itemId: i.id }, current: seen.get(`item:${i.id}`) ?? { data: i, rev: null },
       plan: (cur) => {
         const p = planFinish(cur, now); if (p.refused) return { refused: p.refused };
@@ -261,12 +263,12 @@ async function addTitle(title, moment, type, where) {
   toast(`Added ${i.title}. Your phone will fill in the cover.`);
 }
 
-async function removeItem(id) {
+async function removeItem(id, epoch = profile.epoch) {
   const i = state.items.get(String(id)); if (!i) return;
   const logs = [...state.logs.values()].filter((l) => String(l.itemId) === String(i.id));
   state.items.delete(String(id)); logs.forEach((l) => state.logs.delete(String(l.id)));
   render();
-  await save("item", [{ id: i.id, data: i, deleted: true }]); // its sessions are deleted with it, in the same step
+  await save("item", [{ id: i.id, data: i, deleted: true }], { epoch }); // its sessions are deleted with it, in the same step
   logs.forEach((l) => state.logs.delete(String(l.id)));
   toast(`Removed ${i.title}`);
 }
@@ -716,13 +718,13 @@ function editDialog(id) {
     });
     const before = readForm();
     const opened = { epoch: profile.epoch, user: state.session?.user?.id, key: String(i.id) };
-    const now = () => editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen });
+    const now = () => editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen, loading: profile.loading || !state.loaded });
     d.querySelector("#e-del").onclick = async () => {
       if (!confirm(`Delete "${i.title}" and its history for good?`)) return;
       const ok = now();
       d.close();
       if (ok.refused) { toast(ok.refused.replace("saved", "deleted")); return; }
-      await removeItem(i.id);
+      await removeItem(i.id, opened.epoch);
     };
     d.querySelector("#e-save").onclick = async () => {
       const ok = now();
@@ -739,10 +741,10 @@ function editDialog(id) {
       // The screen keeps any +1 still being saved; only the edited fields change there.
       list.forEach((x) => state.items.set(String(x.id), shownAfterEdit(state.items.get(String(x.id)), confirmedOf(x), x)));
       render();
-      const saved = await save("item", list.map((x) => ({ id: x.id, data: x })));
+      const saved = await save("item", list.map((x) => ({ id: x.id, data: x })), { epoch: opened.epoch });
       // B17 closeout F04: the finish only follows when the other changes were saved; otherwise nothing is finished.
       if (plan.finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
-      if (plan.finishing) await finish(u.id, null, null, null); else if (saved) toast("Saved ✓");
+      if (plan.finishing) await finish(u.id, null, null, null, opened.epoch); else if (saved) toast("Saved ✓");
     };
   });
 }
@@ -769,10 +771,15 @@ function finishDialog(id) {
     ${next ? `<p class="small muted">${promotesOnFinish(i.moment) ? "New current pick" : "Waits in Up next"}: <b>${esc(next.title)}</b> (nothing starts by itself)</p>` : `<p class="small muted">Nothing queued for this moment yet.</p>`}
     <div class="dialog-actions"><button class="btn" id="f-cancel">Cancel</button><button class="btn primary" id="f-ok">Finished</button></div>`,
   (d) => {
+    // Closeout (F04): the finish belongs to the profile (account and save history) this dialog was opened on.
+    const opened = { epoch: profile.epoch, user: state.session?.user?.id, key: String(id) };
     d.querySelector("#f-cancel").onclick = () => d.close();
     d.querySelector("#f-ok").onclick = async () => {
       const r = d.querySelector("#f-rating").value; const n = d.querySelector("#f-note").value.trim(); const q = d.querySelector("#f-quote").value.trim();
-      d.close(); await finish(id, r ? Number(r) : null, n || null, q || null);
+      const ok = editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen, loading: profile.loading || !state.loaded });
+      d.close();
+      if (ok.refused) { toast(ok.refused); return; }
+      await finish(id, r ? Number(r) : null, n || null, q || null, opened.epoch);
     };
   });
 }

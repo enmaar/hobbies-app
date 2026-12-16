@@ -576,6 +576,13 @@ check("closeout: a new operation after the replacement works normally", (await g
   r = await call("finish_item", { id: 721 });
   check("F05 finishing it again adds no second FINISH log", r.alreadyFinished === true && (await logsOf(721)).filter((l) => l.kind === "FINISH").length === 1, JSON.stringify(r));
 
+  // Review round: a retried +1 (duplicate) reports the title as read now, not the operation's old answer.
+  await put("item", item({ id: 725, title: "Dup report", status: "UP_NEXT", queueOrder: 40, chapter: 1 }));
+  await call("log_progress", { id: 725, operation_id: "dup-725" });
+  await phonePlus(725); await phonePlus(725);
+  r = await call("log_progress", { id: 725, operation_id: "dup-725" });
+  check("review: a duplicate +1 reports the current progress (chapter 4) and changes nothing", r.duplicate === true && r.item?.progress === "chapter 4" && (await get(725)).chapter === 4 && (await logsOf(725)).length === 1, JSON.stringify([r, await get(725)]));
+
   // F05: two intentional tag edits, the last one wins; list tags and future fields survive unrelated edits.
   await put("item", item({ id: 730, title: "Two edits", status: "UP_NEXT", queueOrder: 31 }));
   await call("update_item", { id: 730, changes: { tags: ["first"] } });

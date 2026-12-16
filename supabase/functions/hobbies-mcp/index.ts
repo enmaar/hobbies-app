@@ -149,7 +149,7 @@ class Store {
    * compared on one version of the title and a phone change that lands between two reads is never sent back as an edit.
    */
   readonly seen = new Map<string, { data: any; rev: number }>();
-  private epochCache: string | null | undefined = undefined;
+  private epochAsk: Promise<string | null> | null = null;
   constructor(user: string) { this.user = user; }
 
   private keep(kind: string, rows: any[]) {
@@ -197,13 +197,10 @@ class Store {
    * (rows, item, one), so every write carries the history its plan was made on: after a replacement from the phone (a
    * new history that may reuse the same numbers for other titles) the database refuses it ("epoch") and nothing lands.
    */
-  async epoch(): Promise<string | null> {
-    if (this.epochCache === undefined) {
-      const head = await this.rpc("hobbies_head", {});
-      this.epochCache = head?.epoch ?? null;
-      this.wireBlock = wireRefusal(head);
-    }
-    return this.epochCache!;
+  epoch(): Promise<string | null> {
+    // Closeout review: one question per request, also when reads start at the same time (the answer is shared).
+    this.epochAsk ??= this.rpc("hobbies_head", {}).then((head) => { this.wireBlock = wireRefusal(head); return head?.epoch ?? null; });
+    return this.epochAsk;
   }
   /** P4-06 (D129): why this connector may not write to the profile (it needs a newer contract version), or null. */
   private wireBlock: string | null = null;
@@ -219,7 +216,8 @@ class Store {
     // the key; a refused row (aside, invalid) keeps its data as it is (rowNumber is null for it) and is refused below.
     for (const r of res?.results ?? res?.result?.results ?? []) {
       if (r?.data && (r.kind === "item" || r.kind === "log")) r.data = withRowId(r.kind, String(r.id), r.data);
-      if (r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+      // Closeout review: a duplicate answer is the operation's OLD result: it is not the title as it is now.
+      if (res?.status !== "duplicate" && r?.rev != null && r.data) this.seen.set(`${r.kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
     }
     return res;
   }

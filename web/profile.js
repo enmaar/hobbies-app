@@ -29,7 +29,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   const seen = new Map();
   // P4-06 closeout (correction 5): wireBlock starts closed. Nothing is written until the head answered and this
   // version may write; every write asks again first (so a minimum that rises while the page is open is seen).
-  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false };
+  const p = { seen, epoch: null, wireBlock: NOT_CHECKED, saveClash: false, loading: false };
 
   /** D129: true when the profile's head answers now and allows this version to write; otherwise p.wireBlock says why. */
   async function wireOk() {
@@ -42,11 +42,15 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   // changes to other fields stay), progress is an operation with an id (applied once, re-planned on the newest title if
   // someone else changed it), deleted titles stay deleted, and nothing is written into a profile that was replaced
   // meanwhile (save history "epoch").
-  async function write(writes, { atomic = false, opId = null, opHash = null } = {}) {
+  // P7-05a3/c closeout (F04): `epoch` is the save history the change was PLANNED on (a dialog's at opening, a +1's at the
+  // tap; by default the one held when write is called). It is sent as is, so the database refuses it after a replacement,
+  // and if the page itself took a newer history over meanwhile (a reconnect reload), nothing is even sent.
+  async function write(writes, { atomic = false, opId = null, opHash = null, epoch = p.epoch } = {}) {
     // P4-06 (D129): a profile that needs a newer contract version gets nothing from this page (reads keep working).
     // Closeout (correction 5): asked right before every write; no answer = nothing is written.
     if (!(await wireOk())) { toast(p.wireBlock); throw new Error("wire"); }
-    const { data, error } = await rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: p.epoch, p_device: source, p_source: source });
+    if (epoch !== p.epoch) { toast("Your online profile was replaced from your phone, so this wasn't saved. Showing it now."); throw new Error("epoch"); }
+    const { data, error } = await rpc("hobbies_write", { p_writes: writes, p_atomic: atomic, p_op_id: opId, p_op_hash: opHash, p_epoch: epoch, p_device: source, p_source: source });
     if (error) { toast("Couldn't save: " + error.message); throw error; }
     if (data.status === "epoch") { toast("Your online profile was replaced from your phone. Showing it now."); await loadAll(); throw new Error("epoch"); }
     await remember(data.results ?? data.result?.results ?? []);
@@ -79,7 +83,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   // creates: ids that are NEW records made here (P4-06 closeout, correction 1): always sent as a create, even when a row
   // with that number was read before (a live title or a tombstone), so a fresh number that happens to be taken is a clash
   // (nothing written) and never an edit of that other row.
-  async function save(kind, list, { atomic = false, clashRetry = false, creates = null } = {}) {
+  async function save(kind, list, { atomic = false, clashRetry = false, creates = null, epoch = p.epoch } = {}) {
     p.saveClash = false;
     if (!list.length) return true;
     let ok = true;
@@ -92,7 +96,7 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     for (let n = 0; n < writes.length; n += 200) {
       let res;
       const chunk = writes.slice(n, n + 200);
-      try { res = await write(chunk, { atomic }); } catch (e) { toast(p.wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
+      try { res = await write(chunk, { atomic, epoch }); } catch (e) { toast(p.wireBlock ?? "Couldn't save; check your connection."); render(); return false; }
       // P4-06 (D127): a new number that is taken online: the caller tries again with a fresh one (nothing overwritten).
       if (createClash(res, chunk)) {
         p.saveClash = true;
@@ -157,6 +161,10 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   }
 
   async function loadAll() {
+    p.loading = true; // closeout review: while reading again, the confirmed copies are incomplete (the editor waits)
+    try { await readAll(); } finally { p.loading = false; }
+  }
+  async function readAll() {
     state.items.clear(); state.logs.clear(); seen.clear();
     const head = await rpc("hobbies_head", {}).catch((e) => ({ error: e }));
     // Closeout (correction 5): no answer = no writes (until a later head answers); the rows are still read.
