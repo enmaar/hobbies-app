@@ -130,6 +130,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B)),
     /** P6-02/P6-03 proof: cinematic scenes, vault reveal and reader layouts (Hobbies Test only). */
     CINEMA("cinema", "Cinematic proof", Icons.Outlined.AutoAwesome, Color(0xFFFFD27A)),
+    /** D375: the paid picture packs, checked and shown read-only (Hobbies Test only). */
+    PAID_PREVIEW("paidpreview", "Paid pictures preview", Icons.Outlined.Palette, Color(0xFFE3A58B)),
     /** P7-02 proof: rituals, gentle nudges and the minimum adventure (Hobbies Test only, never drawn in the real app). */
     RITUALS("rituals", "Rituals (proof)", Icons.Outlined.Schedule, Color(0xFFFFB454));
 
@@ -342,6 +344,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
                             NavRow(SettingsPage.RITUALS.icon, SettingsPage.RITUALS.tint, "Rituals (proof)", "P7-02 gentle reminders you choose, read only (Hobbies Test only)") { onOpen(SettingsPage.RITUALS) }
                             NavRow(SettingsPage.CINEMA.icon, SettingsPage.CINEMA.tint, "Cinematic proof", "P6-02/03 scenes, vault reveal and readers (Hobbies Test only)") { onOpen(SettingsPage.CINEMA) }
+                            NavRow(SettingsPage.PAID_PREVIEW.icon, SettingsPage.PAID_PREVIEW.tint, "Paid pictures preview", "Bosses, companions and wardrobe from a checked pack (Hobbies Test only)") { onOpen(SettingsPage.PAID_PREVIEW) }
                         }
                     }
                 }
@@ -353,6 +356,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
                 SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b test page: never drawn in the real app
                 SettingsPage.CINEMA -> if (BuildConfig.IS_TEST) cinematicProofItems() else Unit  // P6-02/03 proof: never drawn in the real app
+                SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.RITUALS -> if (BuildConfig.IS_TEST) ritualsProofItems() else Unit  // P7-02 proof: never drawn in the real app
             }
