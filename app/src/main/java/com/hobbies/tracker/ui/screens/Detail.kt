@@ -197,7 +197,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 val running = settings.timerItemId == i.id
                 if (i.status != Status.FINISHED && (!i.setAside || running)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!i.setAside) PlusButton(i.type.plusLabel, accent, onLongClick = { state.amountFor = i }) { state.plusOne(i) }
+                        if (!i.setAside) PlusButton(i.type.plusLabel, accent, onLongClick = { state.amountFor = i }, title = i.title) { state.plusOne(i) }
                         OutlinedButton(onClick = {
                             scope.launch {
                                 if (running) { val m = Timer.stop(ctx); state.toast(if (m == null) com.hobbies.tracker.ui.NOT_SAVED else "Saved ${Progress.duration(m)}") } else Timer.start(ctx, i.id)
