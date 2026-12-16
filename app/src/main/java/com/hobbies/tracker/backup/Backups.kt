@@ -93,6 +93,10 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
     // P5-01 (D170): the story canon (a phone that never switched the story on has no story.db, and gets none).
     override suspend fun readStory() = com.hobbies.tracker.story.Story.readForBackup(c)
     override suspend fun replaceStory(s: com.hobbies.tracker.story.StoryState) = com.hobbies.tracker.story.Story.replaceForRestore(c, s)
+
+    // P5-14b (D475): the card pack registry (a phone that never had a pack has no folder, and gets none).
+    override suspend fun readPacks() = com.hobbies.tracker.rpg.CardPackFiles.readForBackup(c)
+    override suspend fun replacePacks(r: com.hobbies.tracker.rpg.CardPacks.Registry) = com.hobbies.tracker.rpg.CardPackFiles.replaceForRestore(c, r)
 }
 
 /** One backup you can go back to, kept on the phone. */

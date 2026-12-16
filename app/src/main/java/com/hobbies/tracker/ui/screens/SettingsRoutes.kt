@@ -35,6 +35,7 @@ object SettingsRoutes {
         "village",
         "regions",
         "sanctuary",
+        "cardpacks",
         "importproof",
     )
     private val testOnly = setOf(

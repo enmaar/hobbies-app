@@ -22,16 +22,34 @@ enum class StickerSet(val label: String, val short: String, val title: String, v
 /**
  * A sticker. [asset] is the path of its picture inside the app's assets (for example "stickers/so3/freya.webp"),
  * or null when there is no picture yet; then [icon] (the kind's emoji) is shown instead.
+ *
+ * P5-14b: a card of an installed card pack ([PackCatalog]) has no built-in [set] (null) but its [pack] namespace and
+ * [packSet]; its picture is the library file [file] (null = missing: the rarity template is shown, ownership unchanged).
  */
 data class Sticker(
     val id: String,
-    val set: StickerSet,
+    val set: StickerSet?,
     val name: String,
     val kind: Kind,
     val rarity: Rarity,
     val icon: String = kind.emoji,
     val asset: String? = null,
-)
+    val pack: String? = null,
+    val packSet: String? = null,
+    val packLabel: String? = null,
+    val file: String? = null,
+    /** Pack cards only: not in the pack's newest version, or the pack was removed (owned copies stay). */
+    val retired: Boolean = false,
+    val spoiler: Boolean = false,
+    val mythic: Boolean = false,
+) {
+    /** The short collection name shown on a card (built-in set short name, or the pack set's title). */
+    val short: String get() = set?.short ?: packLabel ?: pack.orEmpty()
+    /** The card book's collection key: the built-in set's name, or `<namespace>/<set id>` for a pack set. */
+    val collection: String get() = set?.name ?: "$pack/$packSet"
+    /** The tag colour of its collection. */
+    val frame: Long get() = set?.frame ?: PackCatalog.FRAME
+}
 
 @Serializable
 private data class StickerFile(val set: String, val title: String? = null, val stickers: List<StickerEntry> = emptyList())
@@ -55,11 +73,20 @@ object Stickers {
     /** Sets whose list came from a stickers.json (only these are cleaned up by the save migration). */
     @Volatile var fromJson: Set<StickerSet> = emptySet()
         private set
-    @Volatile private var bySet: Map<StickerSet, List<Sticker>> = all.groupBy { it.set }
+    @Volatile private var bySet: Map<StickerSet, List<Sticker>> = all.groupBy { it.set!! }
     @Volatile private var byRarity: Map<Rarity, List<Sticker>> = all.groupBy { it.rarity }
 
     fun inSet(set: StickerSet): List<Sticker> = bySet[set].orEmpty()
     fun ofRarity(r: Rarity): List<Sticker> = byRarity[r].orEmpty()
+
+    /**
+     * P5-14b: any card by id, built-in first, then installed card packs (every card a pack ever had, so an owned retired
+     * card still shows). The built-in lists above ([all], [byId], [ofRarity], [inSet]) never include pack cards (B37-T03).
+     */
+    fun card(id: String): Sticker? = byId[id] ?: PackCatalog.byId[id]
+
+    /** P5-14b: the cards of a card's collection (its built-in set, or its pack set's current cards). */
+    fun inCollection(s: Sticker): List<Sticker> = s.set?.let { inSet(it) } ?: PackCatalog.inSet(s.pack.orEmpty(), s.packSet.orEmpty())
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -98,7 +125,7 @@ object Stickers {
         val list = StickerSet.entries.flatMap { set -> found[set] ?: LegacyStickers.all.filter { it.set == set } }
         all = list
         byId = list.associateBy { it.id }
-        bySet = list.groupBy { it.set }
+        bySet = list.groupBy { it.set!! }
         byRarity = list.groupBy { it.rarity }
         fromJson = found.keys.toSet()
     }
