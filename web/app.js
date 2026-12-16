@@ -20,6 +20,8 @@ import * as Len from "./lengths.js";
 import * as WN from "./whatnow.js";
 import * as Stats from "./stats.js";
 import { outMoments } from "./look.js";
+// P7-05a3/c closeout (F02-F04): the editor saves only what you changed, on the confirmed title, in the same profile.
+import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
 const $app = document.getElementById("app");
@@ -122,9 +124,16 @@ function goLive() {
 
 // ------------------------------------------------------------------ actions (same rules as the phone)
 
+// P7-05a3/c closeout (F03): a title as last confirmed online (the save base), never the screen's copy with a +1 that is
+// still being saved: an edit or a move planned on it can't save that +1 without its session.
+function confirmedOf(x) {
+  const c = seen.get(`item:${x.id}`);
+  return c && !c.deleted ? c.data : x;
+}
+
 function demoteOthers(keep) {
   const front = Math.min(0, ...inMoment(keep.moment, "UP_NEXT").map((x) => x.queueOrder)) - 1;
-  return items().filter((x) => x.moment === keep.moment && x.status === "ACTIVE" && x.id !== keep.id).map((x) => ({ ...x, status: "UP_NEXT", queueOrder: front }));
+  return items().filter((x) => x.moment === keep.moment && x.status === "ACTIVE" && String(x.id) !== String(keep.id)).map((x) => ({ ...confirmedOf(x), status: "UP_NEXT", queueOrder: front }));
 }
 
 // B04a: a second +1 on the same title within 600 ms is a double tap, and a +1 still being saved blocks another one.
@@ -174,11 +183,12 @@ async function opCall(args) {
 }
 
 async function makeActive(id) {
-  const i = state.items.get(String(id));
+  const i = state.items.get(String(id)); if (!i) return;
   // P4-03 (D104): no current pick in a switched-off moment.
   if (refusesPlace(state.prefs, i.moment, "ACTIVE")) { toast(offText(MOMENTS[i.moment].label)); return; }
   // B18 closeout F03: leaving Someday, Paused or Abandoned clears the shelf ("" so it syncs).
-  const u = withPlace({ ...i, startedAt: i.startedAt ?? Date.now(), finishedAt: null }, i, "ACTIVE");
+  const b = confirmedOf(i);
+  const u = withPlace({ ...b, startedAt: b.startedAt ?? Date.now(), finishedAt: null }, b, "ACTIVE");
   await saveItems([u, ...demoteOthers(u)]);
   toast(`${MOMENTS[i.moment].emoji} Now: ${i.title}`);
 }
@@ -229,7 +239,7 @@ async function moveInQueue(id, dir) {
   const to = dir === "top" ? 0 : idx + dir;
   if (to < 0 || to >= q.length || to === idx) return;
   q.splice(to, 0, q.splice(idx, 1)[0]);
-  await saveItems(q.map((x, n) => ({ ...x, queueOrder: n })).filter((x) => state.items.get(String(x.id)).queueOrder !== x.queueOrder));
+  await saveItems(q.map((x, n) => ({ ...confirmedOf(x), queueOrder: n })).filter((x) => state.items.get(String(x.id)).queueOrder !== x.queueOrder));
 }
 
 async function addTitle(title, moment, type, where) {
@@ -252,7 +262,7 @@ async function addTitle(title, moment, type, where) {
 }
 
 async function removeItem(id) {
-  const i = state.items.get(String(id));
+  const i = state.items.get(String(id)); if (!i) return;
   const logs = [...state.logs.values()].filter((l) => String(l.itemId) === String(i.id));
   state.items.delete(String(id)); logs.forEach((l) => state.logs.delete(String(l.id)));
   render();
@@ -529,7 +539,7 @@ function viewSessions() {
 async function backToUpNext(id) {
   const i = state.items.get(String(id)); if (!i) return;
   if (refusesPlace(state.prefs, i.moment, "UP_NEXT")) { toast(offText(MOMENTS[i.moment].label)); return; }
-  const u = Lib.backToUpNext(items(), i);
+  const u = Lib.backToUpNext(items(), confirmedOf(i)); // closeout F03: on the confirmed title
   if (!u) return;
   if (await saveItems([u])) toast(`${MOMENTS[i.moment].emoji} ${i.title} is back in Up next.`);
 }
@@ -698,59 +708,41 @@ function editDialog(id) {
       tagBox.value = (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(", "); tagChips();
     });
     tagBox.oninput = tagChips; tagChips();
+    // P7-05a3/c closeout (F02, F04): what every control holds now (read at open and at Save), and the profile (account
+    // and save history) this dialog was opened on.
+    const readForm = () => ({
+      f: Object.fromEntries([...d.querySelectorAll("[data-f]")].map((el) => [el.dataset.f, el.value.trim()])),
+      fav: d.querySelector("[data-fav]").checked, tags: tagBox.value,
+    });
+    const before = readForm();
+    const opened = { epoch: profile.epoch, user: state.session?.user?.id, key: String(i.id) };
+    const now = () => editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen });
     d.querySelector("#e-del").onclick = async () => {
       if (!confirm(`Delete "${i.title}" and its history for good?`)) return;
-      d.close(); await removeItem(i.id);
+      const ok = now();
+      d.close();
+      if (ok.refused) { toast(ok.refused.replace("saved", "deleted")); return; }
+      await removeItem(i.id);
     };
     d.querySelector("#e-save").onclick = async () => {
-      let u = { ...i };
-      let place = placeOf(i);
-      d.querySelectorAll("[data-f]").forEach((el) => {
-        const k = el.dataset.f; let v = el.value.trim();
-        if (k === "place") { if (v) place = v; return; }
-        if (["title", "moment", "type", "status"].includes(k)) { if (v) u[k] = v; return; }
-        if (k === "quote") { Object.assign(u, memQuote(v, i)); return; }
-        if (["note", "creator", "coverUrl", "seasonEpisodes"].includes(k)) { u[k] = v || null; return; }
-        if (v === "") { u[k] = ["chapter", "percent", "hoursPlayed", "episode"].includes(k) ? 0 : k === "season" ? 1 : null; return; }
-        const n = Number(v); u[k] = k === "hoursPlayed" ? n : Math.round(n);
+      const ok = now();
+      if (ok.refused) { d.close(); toast(ok.refused); return; }
+      const plan = planEdit({
+        base: ok.base, before, after: readForm(), moments: MOMENTS, prefs: state.prefs,
+        queueEnd: (moment, id) => Math.max(0, ...inMoment(moment, "UP_NEXT").filter((x) => String(x.id) !== String(id)).map((x) => x.queueOrder)) + 1,
       });
-      if (!MOMENTS[u.moment].types.includes(u.type)) u.type = MOMENTS[u.moment].types[0];
-      // P4-03 (D104): never a pick or Up next in a switched-off moment, never moved to Archived by hand; a title that
-      // leaves its moment leaves the Archived shelf too (it becomes Paused there, as on the phone).
-      const wanted = place !== placeOf(i) ? place : placeOf(i) === "ARCHIVED" && u.moment !== i.moment ? "PAUSED" : placeOf(i);
-      if ((wanted !== placeOf(i) || u.moment !== i.moment) && refusesPlace(state.prefs, u.moment, wanted)) { toast(offText(MOMENTS[u.moment].label)); return; }
-      if (place !== placeOf(i)) withPlace(u, i, place);
-      else if (u.moment !== i.moment && placeOf(i) === "ARCHIVED") u.shelf = "";
-      // P7-05a3 (T7): tags are written only when they changed, always as the phone's one text ("" clears; a title that
-      // never had tags and gets none stays without the field). Two edits at once: the last one wins, as for any field.
-      // Tags that aren't text (another client's list) are left as they are unless you type new ones.
-      const tagsNow = parseTags(tagBox.value);
-      const tagsWere = parseTags(typeof i.tags === "string" ? i.tags : null);
-      if (tagsNow.join(",") !== tagsWere.join(",")) u.tags = withTags(i, tagsNow).tags;
-      // B18: un-favouriting stores false (not nothing) so the change syncs.
-      const fav = d.querySelector("[data-fav]").checked;
-      if (fav !== (i.favorite === true)) u.favorite = fav;
-      // B18: a title that joins Up next (e.g. from Someday) goes to the end of the queue.
-      if (u.status === "UP_NEXT" && i.status !== "UP_NEXT" && u.moment === i.moment) u.queueOrder = Math.max(0, ...inMoment(u.moment, "UP_NEXT").map((x) => x.queueOrder)) + 1;
-      // B17: choosing "Finished" here goes through the one completion path (FINISH log, next pick, finished once).
-      const finishing = u.status === "FINISHED" && i.status !== "FINISHED";
-      if (finishing) u.status = i.status;
-      if (u.status !== "FINISHED") u.finishedAt = null;
-      if (u.status === "ACTIVE") u.startedAt ??= Date.now();
-      if (u.moment !== i.moment && u.status === "UP_NEXT") u.queueOrder = Math.max(0, ...inMoment(u.moment, "UP_NEXT").map((x) => x.queueOrder)) + 1;
+      if (plan.refused) { toast(plan.refused); return; }
       d.close();
-      // P7-05a3 review: only the fields changed in this dialog are put on the NEWEST title (the phone may have changed
-      // the title while the dialog was open); an untouched field never brings back the value the dialog opened with.
-      const fresh = state.items.get(String(i.id));
-      if (fresh && fresh !== i) {
-        const out = { ...fresh };
-        for (const k of new Set([...Object.keys(u), ...Object.keys(i)])) if (JSON.stringify(u[k]) !== JSON.stringify(i[k])) out[k] = u[k];
-        u = out;
-      }
-      const saved = await saveItems([u, ...(u.status === "ACTIVE" ? demoteOthers(u) : [])]);
+      if (!plan.changed) return;
+      const u = plan.item;
+      const list = [u, ...(plan.becomesActive ? demoteOthers(u) : [])];
+      // The screen keeps any +1 still being saved; only the edited fields change there.
+      list.forEach((x) => state.items.set(String(x.id), shownAfterEdit(state.items.get(String(x.id)), confirmedOf(x), x)));
+      render();
+      const saved = await save("item", list.map((x) => ({ id: x.id, data: x })));
       // B17 closeout F04: the finish only follows when the other changes were saved; otherwise nothing is finished.
-      if (finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
-      if (finishing) await finish(u.id, null, null, null); else if (saved) toast("Saved ✓");
+      if (plan.finishing && !saved) { toast(`Your changes couldn't be saved, so ${u.title} was not marked finished. Nothing else changed.`); return; }
+      if (plan.finishing) await finish(u.id, null, null, null); else if (saved) toast("Saved ✓");
     };
   });
 }
@@ -765,13 +757,7 @@ function historyBlock(i) {
     <td class="small">${esc(sessionText(l))}</td></tr>`).join("")}</table>${list.length > 30 ? `<p class="faint small">and ${list.length - 30} older</p>` : ""}</div>`;
 }
 
-// B17: a quote is only written once set; clearing a set quote stores "" so the removal syncs (blank = no quote).
-function memQuote(quote, cur) {
-  if (quote == null) return {};
-  const q = String(quote).trim().slice(0, 280);
-  if (q) return { quote: q };
-  return cur && cur.quote != null ? { quote: "" } : {};
-}
+// B17: memQuote (a cleared quote stores "" so the removal syncs) lives in edit.js.
 
 function finishDialog(id) {
   const i = state.items.get(String(id));

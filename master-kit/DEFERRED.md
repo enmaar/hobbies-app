@@ -656,8 +656,15 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
   clamps. Check whether a season of 0 can reach the phone (web/Claude edits) and clamp there too.
 
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
-- Phone: `CloudRows.itemOf` / `logOf` can't decode a title with `"id": null` or a session with `"itemId": null`
-  (non-null Long, no coercion); the server and web read such a title by its key. Drop a JSON-null `id` before decoding.
-  A web +1/Finish heals a title (full replace writes `id`); a web edit (merge) doesn't.
-- Claude connector (`supabase/functions/hobbies-mcp`): same row-number fallback for rows without `id` (connector batch).
+- **RELEASE PRECONDITION (ChatGPT closeout F06):** Phone: `CloudRows.itemOf` / `logOf` can't decode a title with
+  `"id": null` or a session with `"itemId": null` (non-null Long, no coercion); the server, web and Claude read such a
+  title by its key. Drop a JSON-null `id` before decoding. A +1/Finish heals a title (full replace writes `id`); an edit
+  (merge) keeps `null` on purpose (stored ids are never rewritten). Must be fixed and checked with the shared row cases
+  (`web-cases-3.json` rows, `P705a3FixtureTest` phoneNull exception removed) BEFORE the web and connector changes are
+  activated in production (P7-13 deploy). Listed in `RELEASE_GATE.md`.
+- Claude connector (`supabase/functions/hobbies-mcp`): same row-number fallback for rows without `id` (done in P7-05c).
+- Closeout: the connector now reads the save history (`hobbies_head`) before any record, also for read-only tools: when
+  that call fails, a read fails too (fail closed; before, reads worked without it). One extra small call per request.
+- Closeout: `webPlus()` in `supabase/tests/p705a3-closeout-db.test.mjs` is a line-for-line copy of `app.js plusOne()`'s
+  operation (app.js needs a browser); a later tidy-up could move that operation into a module both use.
 - Edit window: a 9th tag is dropped silently (as on the phone's toggle); a short hint would help.

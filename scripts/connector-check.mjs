@@ -25,7 +25,23 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.includes("rpc/hobbies_head")) return ok({ epoch: "e1", wireMin: 1 });
   if (u.includes("rpc/hobbies_write")) {
     const b = JSON.parse(init.body); writes.push(b.p_writes);
-    return ok({ status: "applied", results: b.p_writes.map((w) => ({ kind: w.kind, id: w.id, status: "applied", rev: 11, data: w.mode === "merge" ? { ...w.base, ...w.data } : w.data })) });
+    // Closeout F05: a merge puts only the fields that differ from its base onto the row AS STORED now (like
+    // hobbies_write); a replace or create stores its data. The real database runs in supabase/tests/connector-db.test.mjs.
+    const results = b.p_writes.map((w) => {
+      const list = rows[w.kind] ??= []; let r = list.find((x) => x.id === w.id);
+      if (!r) { r = { id: w.id, data: {}, rev: 0 }; list.push(r); }
+      if (w.mode === "merge") {
+        const cur = { ...r.data };
+        for (const k of new Set([...Object.keys(w.base ?? {}), ...Object.keys(w.data)])) {
+          if (JSON.stringify(w.data[k]) === JSON.stringify(w.base?.[k])) continue;
+          if (k in w.data) cur[k] = w.data[k]; else delete cur[k];
+        }
+        r.data = cur;
+      } else if (w.mode !== "delete") r.data = w.data;
+      r.rev = (r.rev ?? 0) + 1;
+      return { kind: w.kind, id: w.id, status: "applied", rev: r.rev, data: structuredClone(r.data) };
+    });
+    return ok({ status: "applied", results });
   }
   const kind = /kind=eq\.(\w+)/.exec(u)?.[1]; const id = /&id=eq\.([^&]+)/.exec(u)?.[1];
   let list = rows[kind] ?? []; if (id) list = list.filter((r) => r.id === id);
@@ -59,9 +75,10 @@ check("shorts setting", writes.at(-1)[0].data.shortsBlock, false);
 check("unclear yes/no refused", await call("update_settings", { changes: { shortsBlock: "on" } }), `"shortsBlock" must be true or false.`);
 await call("log_progress", { id: 3, operation_id: "op-check-1" });
 const w2 = writes.at(-1);
-check("+1 on a title without id: replace with its change number", [w2[0].id, w2[0].mode, w2[0].base_rev, w2[0].data.id, w2[0].data.chapter, w2[1].mode, w2[1].data.itemId], ["3", "replace", 10, 3, 4, "create", 3]);
+check("+1 on a title without id: replace with its change number", [w2[0].id, w2[0].mode, w2[0].base_rev, w2[0].data.id, w2[0].data.chapter, w2[1].mode, w2[1].data.itemId], ["3", "replace", 11, 3, 4, "create", 3]); // rev 11: the tag edit above was stored
 check("set-aside title not found", await call("get_item", { id: 6 }), "No item with id 6. Use list_items to find the right id.");
-check("sessions with a text itemId", (await call("get_item", { id: 3 })).recentSessions.length, 1);
+check("sessions with a text itemId (the stored one and the +1's new one)", (await call("get_item", { id: 3 })).recentSessions.length, 2);
+check("the stored row without id: the tag edit and the +1 are both kept", [rows.item.find((r) => r.id === "3").data.tags, rows.item.find((r) => r.id === "3").data.chapter], ["funny,cozy", 4]);
 globalThis.fetch = realFetch;
 console.log(fail === 0 ? `PASS: ${ran} connector checks (tags, filters, Shorts setting, titles without id)` : `${fail} CONNECTOR FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;

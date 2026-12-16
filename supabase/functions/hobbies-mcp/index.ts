@@ -143,7 +143,11 @@ async function userForSecret(secret: string): Promise<string | null> {
  */
 class Store {
   readonly user: string;
-  /** Each row as read in this request ({ data, rev }): the base for safe writes. */
+  /**
+   * Each row as FIRST read in this request ({ data, rev }): the base for safe writes. P7-05a3/c closeout (F01): a later
+   * read in the same request returns this same copy (until this request writes the row), so an edit is planned and
+   * compared on one version of the title and a phone change that lands between two reads is never sent back as an edit.
+   */
   readonly seen = new Map<string, { data: any; rev: number }>();
   private epochCache: string | null | undefined = undefined;
   constructor(user: string) { this.user = user; }
@@ -151,12 +155,15 @@ class Store {
   private keep(kind: string, rows: any[]) {
     // P7-05a (T23): titles and sessions are read (and later written) by their row number.
     for (const r of rows ?? []) {
+      const key = `${kind}:${r.id}`; const first = this.seen.get(key);
+      if (first) { r.data = structuredClone(first.data); r.rev = first.rev; continue; }
       r.data = withRowId(kind, String(r.id), r.data, textsOf(r));
-      this.seen.set(`${kind}:${r.id}`, { data: structuredClone(r.data), rev: r.rev });
+      this.seen.set(key, { data: structuredClone(r.data), rev: r.rev });
     }
     return rows;
   }
   async rows(kind: string): Promise<{ id: string; data: any; updated_at: string; rev: number }[]> {
+    await this.epoch(); // F04: the save history is fixed before any record is read
     // B05a: every value in a query is encoded, so no text can add filters (the user filter always applies).
     const got = await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=${ROW_SELECT}`);
     // P4-06 (D126): a title or session row without a safe number of its own (an old "007", one too big, an `id` field
@@ -171,18 +178,25 @@ class Store {
   }
   async item(id: number | string): Promise<Item> {
     if (idNumber(typeof id === "string" ? id : Number(id)) == null) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
+    await this.epoch(); // F04
     const got = await db(`records?user_id=eq.${this.user}&kind=eq.item&id=eq.${encodeURIComponent(String(id))}&deleted=is.false&select=${ROW_SELECT}`);
     const rows = this.keep("item", (got ?? []).filter((r: any) => readable("item", r)));
     if (!rows?.length) throw new UserError(`No item with id ${id}. Use list_items to find the right id.`);
     return rows[0].data;
   }
   async one(kind: string, id: string): Promise<any | null> {
+    await this.epoch(); // F04
     const rows = this.keep(kind, await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&id=eq.${encodeURIComponent(id)}&deleted=is.false&select=id,data,rev,updated_at`));
     return rows?.[0] ?? null;
   }
   async rpc(fn: string, args: Record<string, unknown>): Promise<any> {
     return await db(`rpc/${fn}`, { method: "POST", body: JSON.stringify({ ...args, p_user: this.user }) });
   }
+  /**
+   * P7-05a3/c closeout (F04): the profile's save history (epoch), read once per request BEFORE the first record is read
+   * (rows, item, one), so every write carries the history its plan was made on: after a replacement from the phone (a
+   * new history that may reuse the same numbers for other titles) the database refuses it ("epoch") and nothing lands.
+   */
   async epoch(): Promise<string | null> {
     if (this.epochCache === undefined) {
       const head = await this.rpc("hobbies_head", {});
@@ -494,7 +508,7 @@ const tools: Record<string, Tool> = {
         type: { type: "string", enum: TYPES },
         search: { type: "string", description: "Part of a title (case-insensitive)." },
         shelf: { type: "string", enum: ["SOMEDAY", "PAUSED", "ABANDONED", "CAUGHT_UP", "ARCHIVED"], description: "Only ON_HOLD titles on this shelf." },
-        favorite: { type: "boolean", description: "true = only favourites (false or nothing = all titles)." },
+        favorite: { type: "boolean", description: "true = only favourites; false or nothing = all titles (also \"true\"/\"false\" or 1/0)." },
         tag: { type: "string", description: "Only titles with this tag (e.g. cozy)." },
       },
     },
@@ -503,7 +517,8 @@ const tools: Record<string, Tool> = {
       let items = await s.items();
       // P7-05a (T2): the phone Library's shelf, favourite and tag filters.
       if (a.shelf) { const want = check("shelf", a.shelf, ["SOMEDAY", "PAUSED", "ABANDONED", "CAUGHT_UP", "ARCHIVED"]); items = items.filter((i) => brief(i).shelf === want); }
-      if (a.favorite === true || a.favorite === "true") items = items.filter((i) => i.favorite === true);
+      // P7-05a3/c closeout (F07): the same yes/no values as every other yes/no field (true/"true"/1, false/"false"/0).
+      if (a.favorite != null && a.favorite !== "" && coerce({ favorite: "bool" }, "favorite", a.favorite)) items = items.filter((i) => i.favorite === true);
       if (a.tag != null && a.tag !== "") {
         if (typeof a.tag !== "string" || a.tag.includes(",") || !normTag(a.tag)) throw new UserError(`"tag" must be one tag, e.g. "cozy".`);
         const t = normTag(a.tag); items = items.filter((i) => parseTags(typeof i.tags === "string" ? i.tags : null).includes(t)); }
@@ -882,11 +897,11 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
 
-  const store = new Store(user);
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handle(store, m)))).filter(Boolean);
+    // P7-05a3/c closeout (F01): each call of a batch reads and writes with its own Store (its own first reads and history).
+    const out = (await Promise.all(body.map((m) => handle(new Store(user), m)))).filter(Boolean);
     return out.length ? json(out) : new Response(null, { status: 202, headers: CORS });
   }
-  const out = await handle(store, body);
+  const out = await handle(new Store(user), body);
   return out ? json(out) : new Response(null, { status: 202, headers: CORS });
 });
