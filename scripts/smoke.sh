@@ -2744,6 +2744,263 @@ echo "P6-10 device checks failed: $p610_fail"
 crashes=$((crashes + p610_fail))
 
 fi
+if smoke_want "P6-02p"; then
+step "P6-02/03 proof: cinematic scene, vault reveal and readers (Settings > About > Cinematic proof), Hobbies Test only"
+# A made-up scene over the P4-10 lab pictures, in memory only (nothing saved, synced, paid or sent). Checks: the page and
+# its pictures load, car and bedtime never present, the scene plays to its end, Skip and Back end it, still panels when
+# motion is off (no frame loop), the step-up reveal is revealed only when Full shows (D254), Later keeps it ready, a
+# revoked line never opens, locked chapters are only counted, the manga reader shows the missing-art frame, +1 still
+# works. Button presses go through the hooks (tap:...), not screen taps. Recordings for the owner go into the log.
+p602p_fail=0
+p602p() { if [ "$2" = "$3" ]; then echo "P6-02p ok: $1"; else echo "P6-02p FAILED: $1 (got '$2', expected '$3')"; p602p_fail=$((p602p_fail + 1)); fi; }
+cinema_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/cinema > /dev/null; sleep "${1:-5}"; }
+p602p_rec() { # name seconds: records in the background into /sdcard/<name>.mp4; the caller waits on $rec_pid
+  adb shell screenrecord --time-limit "$2" --bit-rate 1800000 "/sdcard/$1.mp4" > /dev/null 2>&1 & rec_pid=$!; }
+p602p_dump() { if adb pull "/sdcard/$1.mp4" "smoke/$1.mp4" > /dev/null 2>&1; then echo "=====MP4 $1"; base64 -w 4000 "smoke/$1.mp4"; echo "=====END $1"; else echo "P6-02p info: no recording for $1"; fi; }
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+hook --es test_ui set: > /dev/null
+cinema_route 6
+r=$(hook --es test_p602p set:situation=DAY,still=0,start=2); echo "$r" | grep -E "^(SHOW|PICTURES|LIST)="
+p602p "the Hobbies Test may show the proof" "$(val "$r" ALLOWED)" "true"
+p602p "daytime, moving: a scene plays in full" "$(val "$r" SHOW)" "FULL"
+p602p "the scene has 8 shots" "$(val "$r" SHOTS)" "8"
+p602p "every proof picture is loaded (sharp)" "$([ "$(val "$r" PICTURES)" -ge 9 ] && echo yes || echo "$(val "$r" PICTURES)")" "yes"
+p602p "no proof picture is missing" "$(val "$r" PICTURES_MISSING)" "0"
+p602p "locked chapters are only counted" "$(val "$r" LIST)" "Chapter 1 · The valley at dawn|Chapter 2 · Rain on the training yard|Chapter 3 · The Lantern Road|2 more chapters to unlock"
+p602p "no locked title anywhere (list, picture text)" "$(val "$r" LEAK)" "false"
+# Car and bedtime: nothing presents (D187/D188); the line stays ready.
+w0=$(val "$r" WAITS)
+r=$(hook --es test_p602p set:situation=CAR); p602p "car: shows nothing" "$(val "$r" SHOW)" "WAIT"
+r=$(hook --es test_p602p play:scene); p602p "car: the scene does not open" "$(val "$r" PLAYED):$(val "$r" OPEN)" "false:none"
+r=$(hook --es test_p602p set:situation=BEDTIME); r=$(hook --es test_p602p play:reveal)
+p602p "bedtime: the reveal does not open, the line stays ready" "$(val "$r" PLAYED):$(val "$r" OPEN):$(val "$r" STATE)" "false:none:ready"
+p602p "both waits were counted" "$(val "$r" WAITS)" "$((w0 + 2))"
+# The scene, recorded in full at a bigger, sharper screen size.
+hook --es test_p602p set:situation=DAY > /dev/null
+adb shell wm size 720x1440; adb shell wm density 300; sleep 3; cinema_route 5
+r=$(hook --es test_p602p get); e0=$(val "$r" ENDS)
+# Emulator finding (first run): the size change recreated the page and the old page wiped the new one's pictures.
+p602p "after the screen-size change the pictures are still loaded" "$([ "$(val "$r" PICTURES)" -ge 9 ] && echo yes || echo "$(val "$r" PICTURES)")" "yes"
+p602p_rec p602p-scene 36; sleep 1
+r=$(hook --es test_p602p play:scene); play_at=$(date +%s); p602p "daytime: the scene opens" "$(val "$r" PLAYED):$(val "$r" OPEN)" "true:scene"
+a=$(hook --es test_p602p get); sleep 3; b=$(hook --es test_p602p get)
+p602p "the scene is drawn frame by frame" "$([ "$(val "$b" FRAMES)" -gt $(( $(val "$a" FRAMES) + 30 )) ] && echo yes || echo "$(val "$a" FRAMES) -> $(val "$b" FRAMES)")" "yes"
+p602p "it is moving, not still" "$(val "$b" LAST_STILL)" "false"
+wait "$rec_pid"
+# Review F7: wait for the scene's own length too (not only the recording), plus a margin.
+left=$(( play_at + $(val "$r" TOTAL_MS) / 1000 + 3 - $(date +%s) )); [ "$left" -gt 0 ] && sleep "$left"
+r=$(hook --es test_p602p get)
+p602p "the scene ran to its end by itself (last shot, end card)" "$(val "$r" ENDS):$(val "$r" SHOT):$(val "$r" OPEN)" "$((e0 + 1)):7:scene"
+p602p "the last shot's picture text is the plain description" "$(val "$r" ALT)" "The hero in shining robes."
+p602p_dump p602p-scene
+# Skip (button) and Back both end it at once.
+s0=$(val "$r" SKIPS)
+hook --es test_p602p tap:again > /dev/null; sleep 2
+r=$(hook --es test_p602p tap:skip); sleep 1; r=$(hook --es test_p602p get)
+p602p "Skip ends the scene at once" "$(val "$r" ENDS):$(val "$r" SKIPS)" "$((e0 + 2)):$((s0 + 1))"
+hook --es test_p602p tap:again > /dev/null; sleep 2
+adb shell input keyevent 4; sleep 2; r=$(hook --es test_p602p get)
+p602p "Back ends it too" "$(val "$r" ENDS):$(val "$r" SKIPS)" "$((e0 + 3)):$((s0 + 2))"
+hook --es test_p602p close > /dev/null
+# Still (as with Remove animations): panels, no frame loop, the next panel on a press.
+hook --es test_p602p set:still=1 > /dev/null
+p602p_rec p602p-still 9; sleep 1
+r=$(hook --es test_p602p play:scene); sleep 2
+a=$(hook --es test_p602p get); sleep 3; b=$(hook --es test_p602p get)
+p602p "still: drawn as a still panel" "$(val "$b" LAST_STILL):$(val "$b" SHOT)" "true:0"
+p602p "still: no frame loop" "$([ "$(val "$b" FRAMES)" -le $(( $(val "$a" FRAMES) + 3 )) ] && echo yes || echo "$(val "$a" FRAMES) -> $(val "$b" FRAMES)")" "yes"
+r=$(hook --es test_p602p tap:next); sleep 1; p602p "still: next panel on a press" "$(val "$(hook --es test_p602p get)" SHOT)" "1"
+wait "$rec_pid"; p602p_dump p602p-still
+hook --es test_p602p close > /dev/null; hook --es test_p602p set:still=0 > /dev/null
+# Android's Remove animations wins even over the proof's daytime choice.
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+p602p "Remove animations: still" "$(val "$(hook --es test_p602p get)" SHOW)" "STILL"
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
+# The vault reveal (D254): starts at Hint, Later keeps it ready, Full reveals it, a revealed line opens at Full.
+hook --es test_p602p reset > /dev/null
+r=$(hook --es test_p602p play:reveal); sleep 4; r=$(hook --es test_p602p get)
+p602p "the reveal opens at its own level (Hint)" "$(val "$r" OPEN):$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "reveal:2:ready"
+l0=$(val "$r" LATERS); r=$(hook --es test_p602p tap:later); sleep 1; r=$(hook --es test_p602p get)
+p602p "Later before Full: closed, still ready, shows again" "$(val "$r" OPEN):$(val "$r" STATE):$(val "$r" LATERS)" "none:ready:$((l0 + 1))"
+f0=$(val "$r" FULL_SHOWN)
+p602p_rec p602p-reveal 16; sleep 1
+hook --es test_p602p play:reveal > /dev/null; sleep 4
+hook --es test_p602p tap:next > /dev/null; sleep 2
+r=$(hook --es test_p602p get); p602p "one level more: Preview, not revealed yet" "$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "3:ready"
+hook --es test_p602p tap:next > /dev/null; sleep 2
+r=$(hook --es test_p602p get); p602p "Full: revealed once" "$(val "$r" LEVEL_SHOWN):$(val "$r" STATE):$(val "$r" FULL_SHOWN)" "4:revealed:$((f0 + 1))"
+wait "$rec_pid"; p602p_dump p602p-reveal
+hook --es test_p602p close > /dev/null
+r=$(hook --es test_p602p play:reveal); p602p "a revealed line opens again" "$(val "$r" PLAYED)" "true"
+sleep 2; r=$(hook --es test_p602p get)
+p602p "a revealed line opens straight at Full and stays revealed" "$(val "$r" OPEN):$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "reveal:4:revealed"
+hook --es test_p602p close > /dev/null
+# Reveal all (the skip) reveals at once; a revoked line never opens.
+hook --es test_p602p set:start=1 > /dev/null
+hook --es test_p602p play:reveal > /dev/null; sleep 4
+r=$(hook --es test_p602p get); p602p "a Secret line opens at Secret" "$(val "$r" OPEN):$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "reveal:1:ready"
+hook --es test_p602p tap:all > /dev/null; sleep 2
+r=$(hook --es test_p602p get); p602p "Reveal all from Secret: revealed" "$(val "$r" LEVEL_SHOWN):$(val "$r" STATE)" "4:revealed"
+hook --es test_p602p close > /dev/null; hook --es test_p602p reset > /dev/null; hook --es test_p602p revoke > /dev/null
+r=$(hook --es test_p602p play:reveal); p602p "a revoked line never opens" "$(val "$r" PLAYED):$(val "$r" OPEN):$(val "$r" STATE)" "false:none:revoked"
+hook --es test_p602p reset > /dev/null
+r=$(hook --es test_p602p tap:next); p602p "a press with no view open is dropped" "$(val "$r" TAPPED)" "false"
+# Review F1: the real buttons work after scrolling the page (found by text in a UI dump, then tapped).
+cinema_route 4
+for i in 1 2 3; do adb shell input swipe 360 1200 360 300 600; sleep 1; done
+timeout 30 adb shell uiautomator dump /sdcard/p602p.xml > /dev/null 2>&1
+xy=$(adb shell cat /sdcard/p602p.xml | tr '>' '\n' | grep 'text="Read as novel"' | grep -o 'bounds="[^"]*"' | head -1 | tr -c '0-9' ' ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
+if [ -n "$xy" ]; then adb shell input tap $xy; sleep 2; else echo "P6-02p info: Read as novel not found in the UI dump"; fi
+r=$(hook --es test_p602p get); p602p "after scrolling, Read as novel opens the reader (real tap)" "$(val "$r" OPEN)" "novel"
+hook --es test_p602p close > /dev/null
+# The readers: vertical manga with the missing-art frame, and the novel page.
+r=$(hook --es test_p602p play:manga); sleep 3
+p602p "the manga reader opens" "$(val "$(hook --es test_p602p get)" OPEN)" "manga"
+p602p_rec p602p-manga 14; sleep 1
+for i in 1 2 3 4 5 6 7; do adb shell input swipe 360 1150 360 350 900; sleep 0.8; done
+wait "$rec_pid"; r=$(hook --es test_p602p get)
+p602p "only the one late picture shows the waiting frame" "$(val "$r" MISSING_SHOWN)" "1"
+p602p "the reader scrolled through the panels" "$([ "$(val "$r" MANGA_PANELS)" -ge 7 ] && echo yes || echo "$(val "$r" MANGA_PANELS)")" "yes"
+p602p "the picture that hasn't arrived shows its calm frame" "$([ "$(val "$r" MISSING_SHOWN)" -ge 1 ] && echo yes || echo no)" "yes"
+p602p_dump p602p-manga
+hook --es test_p602p close > /dev/null
+p602p_rec p602p-novel 7; sleep 1
+r=$(hook --es test_p602p play:novel); sleep 3; adb shell input swipe 360 1150 360 500 900; sleep 2
+wait "$rec_pid"
+p602p "the novel page opens" "$(val "$(hook --es test_p602p get)" OPEN):$([ "$(val "$(hook --es test_p602p get)" NOVEL_SHOWN)" -ge 1 ] && echo yes)" "novel:yes"
+p602p_dump p602p-novel
+hook --es test_p602p close > /dev/null; hook --es test_p602p set:situation=AUTO > /dev/null
+adb shell wm size reset; adb shell wm density reset; sleep 3
+# The real situation (AUTO) with Motion Off in Settings: never the full show.
+hook --es test_ui set:motion=OFF > /dev/null
+p602p "real situation + Motion Off: not the full show" "$([ "$(val "$(hook --es test_p602p get)" SHOW)" != FULL ] && echo yes || echo no)" "yes"
+hook --es test_ui set: > /dev/null
+r=$(hook --es test_plus_one 1)
+p602p "core: +1 after the proof" "$(val "$r" PLUS)" "ok"
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
+check p602p
+echo "P6-02p device checks failed: $p602p_fail"
+crashes=$((crashes + p602p_fail))
+
+fi
+if smoke_want "P6-01p"; then
+step "P6-01 proof: story engine (Settings > About > Story engine proof), Hobbies Test only"
+# A made-up realm in memory (nothing saved, synced, paid or sent). Checks: the page opens, the planner plans every arc,
+# bad mock drafts are refused and nothing refused is kept, a finished title unlocks its chapter, a main beat waits for
+# its side fact, big-achievement scenes unlock (level, 7-day streak), the canon stays valid and nothing locked leaks.
+p601p_fail=0
+p601p() { if [ "$2" = "$3" ]; then echo "P6-01p ok: $1"; else echo "P6-01p FAILED: $1 (got '$2', expected '$3')"; p601p_fail=$((p601p_fail + 1)); fi; }
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/storyengine > /dev/null; sleep 5
+r=$(hook --es test_p601p reset); p601p "the Hobbies Test may show the proof" "$(val "$r" ALLOWED)" "true"
+r=$(hook --es test_p601p plan); p601p "plan: 3 beats per arc (3 side tales + main)" "$(val "$r" PLANNED)" "12"
+r=$(hook --es test_p601p write)
+p601p "write: every planned beat is written" "$(val "$r" PLANNED):$(val "$r" PREPARED)" "0:12"
+p601p "write: the bad drafts were refused (reward field, locked name, past frontier, unknown speaker, malformed)" "$(val "$r" REFUSED)" "5"
+p601p "nothing is readable before a trigger" "$(val "$r" READ):$(val "$r" LEAK)" "0:false"
+r=$(hook --es test_p601p stage); p601p "a boss stage before any side tale is read: owed, not fake" "$(val "$r" READ):$(val "$r" OWED)" "0:1"
+r=$(hook --es test_p601p finish)
+p601p "finishing side tale 1 unlocks its chapter and then the main beat that cites it" "$(val "$r" READ):$(val "$r" OWED)" "2:0"
+p601p "the first readable text is the main beat from the sample (the ford)" "$(val "$r" FIRST)" "The ford was wider than it had any right"
+r=$(hook --es test_p601p level); p601p "level up: one scene" "$(val "$r" SCENES)" "1"
+r=$(hook --es test_p601p week); p601p "a 7-day streak: a second scene" "$(val "$r" SCENES)" "2"
+p601p "the canon is valid and nothing locked leaked" "$(val "$r" VALID):$(val "$r" LEAK)" "ok:false"
+r=$(hook --es test_p601p plan); p601p "plan again: the read side tale gets its next beat" "$(val "$r" VALID):$(val "$r" PLANNED)" "ok:1"
+adb shell input keyevent 4; sleep 2
+check p601p
+echo "P6-01p device checks failed: $p601p_fail"
+crashes=$((crashes + p601p_fail))
+
+fi
+if smoke_want "P6-04p"; then
+step "P6-04 proof: characters talk, questions and memories (Settings > About > Characters proof), Hobbies Test only"
+# Local lines only, over the Story engine proof's made-up story in memory (nothing saved, synced, paid or sent; no live
+# call). Checks: the page opens, hero and companion greet, silent while driving, quiet lines after a car/bedtime event, a
+# question about a locked thing or the future deflects without the name, bubbles answer from what was read, memories:
+# event remembered once, bookmark, delete, restoring an older copy keeps it deleted, a new phone brings it back.
+p604p_fail=0
+p604p() { if [ "$2" = "$3" ]; then echo "P6-04p ok: $1"; else echo "P6-04p FAILED: $1 (got '$2', expected '$3')"; p604p_fail=$((p604p_fail + 1)); fi; }
+hook --es test_p601p reset > /dev/null; hook --es test_p601p plan > /dev/null; hook --es test_p601p write > /dev/null
+hook --es test_p601p stage > /dev/null; hook --es test_p601p finish > /dev/null
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/characters > /dev/null; sleep 5
+hook --es test_p604p reset > /dev/null
+r=$(hook --es test_p604p set:temp=3,role=1,form=2,moment=0); p604p "the Hobbies Test may show the proof" "$(val "$r" ALLOWED)" "true"
+r=$(hook --es test_p604p react:open.day); p604p "open: hero and companion greet" "$(val "$r" LINES)" "2"
+p604p "companion form 2 speaks a form-2 line" "$(val "$r" KEYS | cut -d'|' -f2 | cut -d. -f1-3)" "cmp.f2.open"
+hook --es test_p604p set:moment=2 > /dev/null; r=$(hook --es test_p604p react:finish)
+p604p "driving now: silent, but the finish is still remembered" "$(val "$r" LINES):$(val "$r" MEMORIES)" "0:1"
+hook --es test_p604p set:moment=1 > /dev/null; r=$(hook --es test_p604p react:progress)
+p604p "after a car/bedtime event: quiet lines only" "$(val "$r" KEYS | grep -o 'quiet' | wc -l | tr -d ' ')" "2"
+hook --es test_p604p set:moment=0 > /dev/null
+r=$(hook --es test_p604p inject); p604p "a question about a locked thing deflects" "$(val "$r" KEYS):$(val "$r" LEAK)" "talk.future:false"
+r=$(hook --es test_p604p ask:ask.recap); p604p "what happened last: answered from what was read" "$(val "$r" KEYS):$(val "$r" LEAK)" "ask.recap:false"
+r=$(hook --es test_p604p react:finish); p604p "the same finish is remembered once" "$(val "$r" MEMORIES)" "1"
+r=$(hook --es test_p604p bookmark); p604p "a bookmarked line becomes a memory" "$(val "$r" MEMORIES)" "2"
+hook --es test_p604p copy > /dev/null
+r=$(hook --es test_p604p delete); p604p "delete: gone at once, tombstones for its id and its event ref" "$(val "$r" MEMORIES):$(val "$r" TOMBSTONES)" "1:2"
+r=$(hook --es test_p604p restore); p604p "restoring the older copy on this phone keeps it deleted" "$(val "$r" MEMORIES)" "1"
+r=$(hook --es test_p604p restorenew); p604p "on a new phone the copy brings it back (stated on the G21 card)" "$(val "$r" MEMORIES)" "2"
+p604p "a remembered moment is recalled" "$(val "$r" RECALL)" "true"
+adb shell input keyevent 4; sleep 2
+check p604p
+echo "P6-04p device checks failed: $p604p_fail"
+crashes=$((crashes + p604p_fail))
+
+fi
+if smoke_want "P5-PAID"; then
+step "P5-PAID preview (D375): a checked paid picture pack shown read only (Settings > About > Paid pictures preview), Hobbies Test only"
+# The built-in made-up sample pack (scripts/paid-pack.py --fixture: synthetic shapes, no lab picture) goes through the
+# app's own pack check: 2 bosses x 2 stages, 1 companion (look + 4 piece sheets with 5 pieces each), every picture a
+# cut-out. A changed byte and an opaque (boxed) picture are refused and show nothing. The preview never writes into the
+# picture library or hero packs (nothing kept); only a cache copy, deleted on Clear. Button presses go through the hook.
+p5paid_fail=0
+p5paid() { if [ "$2" = "$3" ]; then echo "P5-PAID ok: $1"; else echo "P5-PAID FAILED: $1 (got '$2', expected '$3')"; p5paid_fail=$((p5paid_fail + 1)); fi; }
+r=$(hook --es test_p5paid clear); kept0=$(val "$r" KEPT_FILES)
+r=$(hook --es test_p5paid sample)
+p5paid "the sample pack is accepted" "$(val "$r" ERROR)" "none"
+p5paid "nine pictures: 2 bosses x 2 stages, 1 companion look + 4 sheets" "$(val "$r" PICTURES)/$(val "$r" BOSSES)/$(val "$r" BOSS_STAGES)/$(val "$r" COMPANIONS)" "9/2/2/1"
+p5paid "four piece sheets with five pieces each" "$(val "$r" PIECE_SHEETS)/$(val "$r" PIECES)" "4/20"
+p5paid "every picture decodes on the phone with see-through corners (D318)" "$(val "$r" CUTOUT)" "true"
+p5paid "only a cache copy is made" "$(val "$r" CACHED)" "true"
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/paidpreview > /dev/null; sleep 5
+r=$(hook --es test_p5paid get)
+p5paid "the page draws the pack's pictures" "$([ "$(val "$r" DRAWN)" -ge 2 ] 2>/dev/null && echo yes || echo "drawn=$(val "$r" DRAWN)")" "yes"
+adb exec-out screencap -p > smoke/p5paid-preview.png; show_png p5paid-preview
+r=$(hook --es test_p5paid tampered)
+p5paid "a changed picture byte is refused" "$(val "$r" ERROR | grep -c "doesn't match")/$(val "$r" PICTURES)/$(val "$r" CACHED)" "1/0/false"
+r=$(hook --es test_p5paid boxed)
+p5paid "an opaque (boxed) picture is refused (D318)" "$(val "$r" ERROR | grep -c "cut out")/$(val "$r" PICTURES)" "1/0"
+r=$(hook --es test_p5paid sample); r=$(hook --es test_p5paid clear)
+p5paid "Clear forgets the pack and deletes the cache copy" "$(val "$r" PICTURES)/$(val "$r" CACHED)" "0/false"
+p5paid "nothing was kept: picture library and hero packs unchanged, no paid file" "$(val "$r" KEPT_FILES)/$(val "$r" PAID_FILES)" "$kept0/0"
+check p5paid
+echo "P5-PAID device checks failed: $p5paid_fail"
+crashes=$((crashes + p5paid_fail))
+
+fi
+if smoke_want "P7-03"; then
+step "P7-03 Open in Mihon (D275 A): exact title or a pasted source link, with fallbacks; Hobbies Test hook"
+# Mihon isn't on the emulator: the hook aims the real intents at this app's own package and records them with a fake
+# starter (nothing starts, nothing is stored or sent). Checks: a clean link goes out as ACTION_SEARCH with the link as
+# query, anything else (here an intent: link) becomes the title search, a pending library-helper request is cancelled
+# first, a link that can't start falls back to the title search, then to the plain app, and a missing Mihon is reported
+# (the Detail screen shows the install card). The fragment rule and every other paste case are unit tests (MihonTargetTest).
+p703_fail=0
+p703() { if [ "$2" = "$3" ]; then echo "P7-03 ok: $1"; else echo "P7-03 FAILED: $1 (got '$2', expected '$3')"; p703_fail=$((p703_fail + 1)); fi; }
+link=https://example.org/manga/42
+r=$(hook --es test_p703 target:$link); p703 "a clean link is used as a link" "$(val "$r" KIND):$(val "$r" QUERY)" "LINK:$link"
+r=$(hook --es test_p703 target:intent://scan/x); p703 "an intent: link falls back to the title" "$(val "$r" KIND):$(val "$r" QUERY)" "TITLE:Test manga title"
+r=$(hook --es test_p703 pendopen:ok:$link)
+p703 "a library-helper request was pending" "$(val "$r" PENDING_BEFORE)" "true"
+p703 "link: Android search with the link, aimed at Mihon's package, new task" "$(val "$r" RESULT):$(val "$r" TRIED):$(val "$r" QUERY):$(val "$r" PKG):$(val "$r" NEWTASK)" "LINK:android.intent.action.SEARCH:$link:target:true"
+p703 "the pending helper request was cancelled first" "$(val "$r" PENDING)" "false"
+r=$(hook --es test_p703 open:ok); p703 "no link: Mihon's title search" "$(val "$r" RESULT):$(val "$r" TRIED):$(val "$r" QUERY)" "TITLE:eu.kanade.tachiyomi.SEARCH:Test manga title"
+r=$(hook --es test_p703 open:failfirst:$link); p703 "link can't start: title search next" "$(val "$r" RESULT):$(val "$r" TRIED)" "TITLE:android.intent.action.SEARCH|eu.kanade.tachiyomi.SEARCH"
+r=$(hook --es test_p703 open:failall); p703 "nothing starts: the plain app was tried last" "$(val "$r" RESULT):$(val "$r" TRIED)" "FAILED:eu.kanade.tachiyomi.SEARCH|android.intent.action.MAIN"
+r=$(hook --es test_p703 open:missing:$link); p703 "Mihon missing: reported, nothing started" "$(val "$r" RESULT):$(val "$r" TRIED)" "MISSING:"
+check p703
+echo "P7-03 device checks failed: $p703_fail"
+crashes=$((crashes + p703_fail))
+fi
 if smoke_want "P4-10"; then
 step "P4-10 Art lab: the AI art test pictures (D148-D151), Hobbies Test only"
 # The page opens from its Hobbies Test-only route, decodes the bundled pictures of both runs, the boss stage follows the
@@ -3361,7 +3618,7 @@ fi
 if smoke_want "P4-14b"; then
 step "P4-14b favourite hobby and Cozy (D157, D158), Hobbies Test only"
 # Through the real store: the update brings no marks; a favourite pick and the Cozy switch each go through one reward
-# round (safety copy first, once); both survive a restart; a backup is format 15 with the marks and an older app refuses it.
+# round (safety copy first, once); both survive a restart; a backup is the current format (15 or later) with the marks and an older app refuses it.
 p414b_fail=0
 p414b() { if [ "$2" = "$3" ]; then echo "P4-14b ok: $1"; else echo "P4-14b FAILED: $1 (got '$2', expected '$3')"; p414b_fail=$((p414b_fail + 1)); fi; }
 # (The update checks run in the update block above, before the older build's hero copy is removed.)
@@ -3394,15 +3651,15 @@ p414b "a class change is a look mark" "$(val "$r" LOOK_RESULT)/$(val "$r" LOOKS)
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -3
 p414bnewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)
 r=$(hook --es test_p414b "backupfile:$p414bnewest"); echo "$r" | grep -E "^(BACKUP_|OLDER_)"
-p414b "the backup is format 15" "$(val "$r" BACKUP_FORMAT)" "15"
+p414b "the backup is the current format ($BACKUP_FORMAT_NOW, 15 or later)" "$(val "$r" BACKUP_FORMAT)" "$BACKUP_FORMAT_NOW"
 p414b "the backup carries the marks exactly" "$(val "$r" BACKUP_HAS_MARKS)/$(val "$r" BACKUP_MARKS_EQUAL)" "true/true"
 p414b "an older app (format 14) refuses it" "$(val "$r" OLDER_APP_REFUSES)" "true"
 r=$(hook --es test_p414b cozy:off)
 p414b "Cozy switched off again" "$(val "$r" COZY_RESULT)/$(val "$r" COZY)/$(val "$r" MODES)" "DONE/false/2"
-# ChatGPT closeout F05: the format-15 backup (all three mark lists) restored through the real restore, compared exactly.
+# ChatGPT closeout F05: the current-format backup (all three mark lists) restored through the real restore, compared exactly.
 r=$(hook --es test_p414b "restorefile:$p414bnewest"); echo "$r" | grep -E "^(RESTORE|RESTORED|FAVS|LOOKS|MODES|COZY|BOOKS)"
-p414b "the restored file is format 15 with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "15/1/1/1"
-p414b "format-15 restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
+p414b "the restored file is the current format with favourite, look and Cozy marks" "$(val "$r" RESTORE_FILE_FORMAT)/$(val "$r" RESTORE_FILE_MARKS)" "$BACKUP_FORMAT_NOW/1/1/1"
+p414b "current-format restore through the real restore" "$(val "$r" RESTORE_RESULT)" "Restored"
 p414b "the restored hero has exactly the file's marks and class" "$(val "$r" RESTORED_MARKS_EXACT)/$(val "$r" RESTORED_CLASS_EXACT)" "true/true"
 p414b "the restored hero is exactly the file's hero" "$(val "$r" RESTORED_HERO_EXACT)" "true"
 p414b "after the restore: Cozy on again, one favourite, one look" "$(val "$r" COZY)/$(val "$r" FAVS)/$(val "$r" LOOKS)/$(val "$r" MODES)" "true/1/1/1"
@@ -3622,7 +3879,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503a "round"); echo "$r" | grep -E "^(ROUND|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "after a restart nothing is paid again" "$(val "$r" FIRSTS_TODAY)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "1/$c0/true"
 r=$(hook --es test_p503a "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503a "backup format 18 (the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+p503a "backup (format 18 or later, the current one) holds the stamp, the day record and the claims; a format-17 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_p503a "touch,restore,round"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|WINS_FROM_SET|FIRSTS_TODAY|CLAIMS|AUDIT)="
 p503a "restore brings the stamp, day record and win claims back exactly and pays nothing again" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" WINS_FROM_SET)/$(val "$r" FIRSTS_TODAY)/$(val "$r" AUDIT)" "Restored/true/true/1/true"
 hook --es test_p503a "off" > /dev/null
@@ -3670,7 +3927,7 @@ adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT 
 r=$(hook --es test_p503b "pause,token"); echo "$r" | grep -E "^(ENTRIES|UNSEEN)="
 p503b "the vault survives a restart (lines kept; the screen may have shown the waiting one)" "$(val "$r" ENTRIES)" "$n"
 r=$(hook --es test_p503b "waitline,backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
-p503b "backup format 19 (the current one) holds the vault; a format-18 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+p503b "backup (format 19 or later, the current one) holds the vault; a format-18 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
 u=$(hook --es test_p503b "token" | grep '^UNSEEN=' | cut -d= -f2)
 r=$(hook --es test_p503b "touch,restore,reveal"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|REVEAL|UNSEEN|AUDIT)="
 p503b "restore brings the vault back exactly; a reveal from before the restore changes nothing" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" REVEAL)/$(val "$r" UNSEEN)/$(val "$r" AUDIT)" "Restored/true/false/$u/true"
@@ -4001,6 +4258,40 @@ for k in animator_duration_scale transition_animation_scale window_animation_sca
 check p508a
 echo "P5-08a device checks failed: $p508a_fail"
 crashes=$((crashes + p508a_fail))
+fi
+if smoke_want "P5-11"; then
+step "P5-11 card migration (D225-D228): rollout after a checked safety copy, every id and count kept, records, format 24, Hobbies Test only"
+# The card book rolls out only after a checked safety copy (fail closed); every sticker id and count stays exactly as it was
+# (golden: the counts at reset), unfolded ledger payments become records and the rest is legacy (date unknown), so
+# legacy + records - used = counts; more rounds change nothing; a real pack purchase gets its records in the same save;
+# milestone cards stay switched off (G05/G19); backup format 24 (a format-23 app refuses it) brings the book back exactly;
+# a pre-P5-11 save restores without a book and rolls out again, paying nothing. Made-up data only.
+p511_fail=0
+p511() { if [ "$2" = "$3" ]; then echo "P5-11 ok: $1"; else echo "P5-11 FAILED: $1 (got '$2', expected '$3')"; p511_fail=$((p511_fail + 1)); fi; }
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p511 "reset,failcopy,round"); echo "$r" | grep -E "^(ROUND|ON|COPY_TAG_FILES|PROBLEM)="
+copies0=$(val "$r" COPY_TAG_FILES)
+p511 "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "false/true"
+r=$(hook --es test_p511 "round"); echo "$r" | grep -E "^(ROUND|ON|COUNTS_SAME|INV|LEGACY|ACQ|USED|MS_OFF|PROBLEM|AUDIT|COPY_TAG_FILES)="
+p511 "rolled out after a checked safety copy: ids and counts kept, invariant, milestones off" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" MS_OFF)/$(val "$r" PROBLEM)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/true/none/copy/true"
+g0=$(val "$r" GOLD); c0=$(val "$r" CLAIMS)
+r=$(hook --es test_p511 "again"); p511 "more rounds change nothing and pay nothing" "$(val "$r" SAME)/$(val "$r" GOLD)/$(val "$r" CLAIMS)" "true/$g0/$c0"
+a0=$(val "$r" ACQ)
+r=$(hook --es test_p511 "pack"); echo "$r" | grep -E "^(PACK|ACQ|INV)="
+p511 "a bought pack gets its records in the same save" "$(val "$r" PACK)/$([ "$(val "$r" ACQ)" -ge $(( ${a0:-0} + 3 )) ] && echo rec || echo "acq=$(val "$r" ACQ)")/$(val "$r" INV)/$(val "$r" AUDIT)" "Ok/rec/true/true"
+r=$(hook --es test_p511 "backup"); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
+p511 "backup format 24 holds the card book; a format-23 app refuses it" "$(val "$r" BACKUP)/$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "ok/$BACKUP_FORMAT_NOW/true/true"
+r=$(hook --es test_p511 "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|ON|INV)="
+p511 "restore brings the card book back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" ON)/$(val "$r" INV)" "Restored/true/true/true"
+r=$(hook --es test_p511 "oldrestore"); echo "$r" | grep -E "^(OLD_RESTORE|ON|COUNTS_SAME)="
+g1=$(val "$r" GOLD); c1=$(val "$r" CLAIMS)
+p511 "a pre-P5-11 save restores without a book, counts kept" "$(val "$r" OLD_RESTORE)/$(val "$r" ON)/$(val "$r" COUNTS_SAME)" "Restored/false/true"
+r=$(hook --es test_p511 "round"); p511 "then the rollout again: same counts, invariant, nothing paid" "$(val "$r" ON)/$(val "$r" COUNTS_SAME)/$(val "$r" INV)/$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "true/true/true/$g1/$c1/true"
+r=$(hook --es test_plus_one 1)
+p511 "core: +1 after the card migration" "$(val "$r" PLUS)" "ok"
+r=$(hook --es test_p511 "round"); p511 "the +1's round keeps the invariant" "$(val "$r" INV)/$(val "$r" PROBLEM)" "true/none"
+echo "P5-11 device checks failed: $p511_fail"
+crashes=$((crashes + p511_fail))
 fi
 if smoke_want "P5-06b"; then
 step "P5-06b boss fights switched on (D209): checked safety copy first (fail closed), a catch-up win pays once, survives backup/restore, Hobbies Test only"

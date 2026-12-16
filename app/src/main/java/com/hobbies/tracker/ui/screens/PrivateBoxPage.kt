@@ -174,7 +174,7 @@ fun LazyListScope.privateBoxItems() {
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     PrimaryButton("Add 5 fake records", { act { addFakeRecords(ctx) } }, Modifier.weight(1f))
-                    SecondaryButton("Back up now", { act { Backups.backupNow(ctx); BoxResult.ok("Backup made.") } }, Modifier.weight(1f))
+                    SecondaryButton("Back up now", { act { Backups.backupNow(ctx).fold({ BoxResult.ok("Backup made.") }, { BoxResult(false, "BOX-E99", "The backup didn't work: ${Backups.friendly(it)}") }) } }, Modifier.weight(1f))
                 }
                 SecondaryButton("Make a new recovery code", {
                     scope.launch {
