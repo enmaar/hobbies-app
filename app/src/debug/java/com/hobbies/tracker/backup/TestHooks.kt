@@ -70,6 +70,7 @@ import java.io.File
  *   P5-02b (D182): test_p502b <commands> (saved quests and raids, switch-over copy, swap/skip, goals, format 17; see P502bHooks)
  *   P5-02a (D178): test_p502a <commands> (the next reward bar on the real hero: home:on|off, pin:<key>, get; see P502aHooks)
  *   P5-04a (D191-D195): test_p504a <commands> (hero creator, identity, anchor, format 20; see P504aHooks)
+ *   P7-07 proof (D282/D283): test_p707 get | setup | cycle:<slot> | reset | wording (lab widgets; see P707Hooks)
  *   P5-05a (D200-D203): test_p505a <commands> (wardrobe, home Undo, evolution looks, format 21; see P505aHooks)
  *   P5-12/13 (D346): test_p512 <commands> (card book cabinet, spoilers, backup round trip; see P512Hooks)
  *   P5-11 (D225-D228): test_p511 <commands> (card migration: rollout with safety copy, records, pack, format 24; see P511Hooks)
@@ -96,6 +97,7 @@ import java.io.File
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
+ *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
@@ -112,6 +114,7 @@ object TestHooks {
         if (!BuildConfig.IS_TEST) return
         // P7-09a: its own entry, kept apart from the shared list below so parallel batches don't collide on it.
         intent.getStringExtra("test_p709")?.let { P709Hooks.run(c, it); return }
+        intent.getStringExtra("test_p611")?.let { P611Hooks.run(c, it); return }
         val backup = intent.getStringExtra("test_backup_now")
         val restore = intent.getStringExtra("test_restore_file")
         val fp = intent.getStringExtra("test_fingerprint")
@@ -154,6 +157,9 @@ object TestHooks {
         val p605p = intent.getStringExtra("test_p605p")
         // Its own small path: the shared handler below is at the JVM method size limit.
         if (p605p != null) { villageHook(c.applicationContext, p605p); return }
+        // P7-07 proof (D282/D283): the widget lab (see P707Hooks); also its own small path.
+        val p707 = intent.getStringExtra("test_p707")
+        if (p707 != null) { widgetLabHook(c.applicationContext, p707); return }
         // P6-10 proof: the year in review page, read only (see P610Hooks).
         val p610 = intent.getStringExtra("test_p610")
         // P7-02 proof: the Rituals page's controller (see P702Hooks).
@@ -221,6 +227,21 @@ object TestHooks {
         val p512 = intent.getStringExtra("test_p512")
         // P4-02 (D98): the save after a restore settles the way the screen settles it, checked strictly (see P402Hooks).
         val restoreSettled = intent.getStringExtra("test_restore_settled")
+        // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks). Handled on its own
+        // (same start-up wait and result file as below) so it stays out of the shared guard line.
+        val p701 = intent.getStringExtra("test_p701")
+        if (p701 != null) {
+            val app = c.applicationContext
+            app.appScope.launch {
+                val out = StringBuilder()
+                kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                    ?: out.append("STARTUP=still running\n")
+                runCatching { P701Hooks.step(app, p701, out) }
+                    .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+                File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+            }
+            return
+        }
         // P4-02 (AM-07): the direct Room v2 -> v7 migration of a synthetic production-schema database (see P402Hooks).
         val legacyRoom = intent.getStringExtra("test_legacy_room")
         // P4-02 closeout F02: settle, read the source save, back up, decode the file: source == file, strictly.
@@ -456,6 +477,18 @@ object TestHooks {
             kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
                 ?: out.append("STARTUP=still running\n")
             runCatching { P607pHooks.step(app, arg, out) }
+                .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
+            File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
+        }
+    }
+
+    /** P7-07 proof: the widget lab hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
+    private fun widgetLabHook(app: Context, arg: String) {
+        app.appScope.launch {
+            val out = StringBuilder()
+            kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
+                ?: out.append("STARTUP=still running\n")
+            runCatching { P707Hooks.step(app, arg, out) }
                 .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
         }
