@@ -250,8 +250,7 @@ object CardArt {
     private val loaded = AtomicBoolean(false)
 
     /**
-     * Reads the kept list once (undoing a killed import first, and dropping a staged pack a killed import left in the
-     * cache). Read and publish happen under the same lock as [commit], so an older list never overwrites a newer one.
+     * Reads the kept list once (undoing a killed import first). Read and publish happen under the same lock as [commit], so an older list never overwrites a newer one.
      * Call off the main thread.
      */
     fun load(c: Context, force: Boolean = false) {
@@ -260,7 +259,6 @@ object CardArt {
         val base = app.filesDir
         runCatching { synchronized(this) { rollback(base); shown.value = available(base) } }
             .onFailure { loaded.set(false); CrashLog.error(c, "card art load", it) }
-        if (!importing.get()) app.cacheDir.listFiles()?.filter { it.name.startsWith("card-pack-") && it.name.endsWith(".zip") }?.forEach { it.delete() }
     }
 
     /**
@@ -280,6 +278,8 @@ object CardArt {
     fun import(c: Context, open: () -> java.io.InputStream): Result {
         if (!importing.compareAndSet(false, true)) return Result(false, "Card pictures are already being imported.")
         val app = c.applicationContext
+        // A staged pack a killed import left in the cache goes first (only here, under the import guard: no race).
+        app.cacheDir.listFiles()?.filter { it.name.startsWith("card-pack-") && it.name.endsWith(".zip") }?.forEach { it.delete() }
         val staged = try { File.createTempFile("card-pack-", ".zip", app.cacheDir) } catch (e: Exception) { importing.set(false); return Result(false, "This card pack couldn't be read.") }
         try {
             val pack = try {

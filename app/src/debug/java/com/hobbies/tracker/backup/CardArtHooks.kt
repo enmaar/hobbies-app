@@ -72,7 +72,7 @@ object CardArtHooks {
                 CardArt.Source("synthetic", "0", "k-$n", "", "%064x".format(n + 1)))
         }
         val m = CardArt.Manifest(CardArt.FORMAT, CardArt.KIND, CardArt.SYNTHETIC, "", cards)
-        val f = File(app.cacheDir, "card-pack-test.zip")
+        val f = File(app.cacheDir, "cardart-hook-pack.zip")
         ZipOutputStream(f.outputStream()).use { z ->
             z.putNextEntry(ZipEntry("manifest.json")); z.write(json.encodeToString(CardArt.Manifest.serializer(), m).toByteArray()); z.closeEntry()
             for ((n, b) in files) { z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() }

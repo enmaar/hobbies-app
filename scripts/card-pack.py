@@ -46,11 +46,14 @@ GOLDEN = {"format": 1, "kind": KIND, "route": ROUTE, "nonce": "%064x" % 7, "card
      "width": 768, "height": 1152, "mime": "image/webp", "source": {"variant": "v", "run": "1", "key": "k-a", "logicalKey": "", "sha256": "%064x" % 3}},
 ]}
 
+GOLDEN_DIGEST = "cad47743642c802e47950f0529df40d415fb3f08ecca48924f4aea0d08e76712"
+
 
 def main():
     if sys.argv[1:] == ["--self-test"]:
-        print(sha(canonical(GOLDEN).encode("utf-8")))
-        return
+        got = sha(canonical(GOLDEN).encode("utf-8"))
+        print(got)
+        sys.exit(0 if got == GOLDEN_DIGEST else "canonical text changed: the app's CardArtTest expects " + GOLDEN_DIGEST)
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", required=True)
     ap.add_argument("--jobs", required=True)
