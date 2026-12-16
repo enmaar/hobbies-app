@@ -230,7 +230,9 @@ class Prefs(private val context: Context) {
         anilistUser = this[K.anilist] ?: "",
         steamId = this[K.steamId] ?: "",
         listenSync = this[K.listenSync] ?: true,
-        syncInfo = asMap().entries.filter { it.key.name.startsWith("sync_") }.associate { it.key.name.removePrefix("sync_") to it.value.toString() },
+        // P7-09c F03: hidden and cut at the one read boundary, so Settings, the status upload and every other reader get safe
+        // text, also for lines saved before redaction-on-write (P7-09a). The stored lines are not rewritten.
+        syncInfo = com.hobbies.tracker.system.Redact.lines(asMap().entries.filter { it.key.name.startsWith("sync_") }.associate { it.key.name.removePrefix("sync_") to it.value.toString() }),
         lastAutoSync = this[K.lastAutoSync] ?: 0,
         widgetTick = this[K.widgetTick] ?: 0,
         ui = UiPrefs.decode(this[K.ui]),
