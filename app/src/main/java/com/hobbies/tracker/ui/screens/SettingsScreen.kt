@@ -129,7 +129,9 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     /** P4-15 (D161): private habits (prayer), kept only in the private box. */
     HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B)),
     /** P6-05p (D255/D256): the walkable village proof, Hobbies Test only. */
-    VILLAGE("village", "Village test", Icons.Outlined.Landscape, Color(0xFFE3C58B));
+    VILLAGE("village", "Village test", Icons.Outlined.Landscape, Color(0xFFE3C58B)),
+    /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
+    SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -339,6 +341,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.PICTURES.icon, SettingsPage.PICTURES.tint, "Picture library", "P4-11 permanent offline pictures (Hobbies Test only)") { onOpen(SettingsPage.PICTURES) }
                             NavRow(SettingsPage.GEN_QUEUE.icon, SettingsPage.GEN_QUEUE.tint, "Generation queue", "P4-13 picture jobs on the free mock (Hobbies Test only)") { onOpen(SettingsPage.GEN_QUEUE) }
                             NavRow(SettingsPage.VILLAGE.icon, SettingsPage.VILLAGE.tint, "Village test", "P6-05p walkable village look (Hobbies Test only)") { onOpen(SettingsPage.VILLAGE) }
+                            NavRow(SettingsPage.SANCTUARY.icon, SettingsPage.SANCTUARY.tint, "Sanctuary test", "P6-07p sanctuary, memorial and expedition grounds (Hobbies Test only)") { onOpen(SettingsPage.SANCTUARY) }
                         }
                     }
                 }
@@ -350,6 +353,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.WORKSHOP -> aiWorkshopItems()  // P4-13b: draws nothing where the queue doesn't exist
                 SettingsPage.PRIVATE_BOX -> if (BuildConfig.IS_TEST) privateBoxItems() else Unit  // P4-12b test page: never drawn in the real app
                 SettingsPage.VILLAGE -> if (BuildConfig.IS_TEST) villageProofItems() else Unit  // P6-05p: never drawn in the real app
+                SettingsPage.SANCTUARY -> if (BuildConfig.IS_TEST) sanctuaryProofItems() else Unit  // P6-07p: never drawn in the real app
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
             }
         }
