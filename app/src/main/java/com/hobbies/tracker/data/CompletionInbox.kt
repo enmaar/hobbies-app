@@ -15,6 +15,7 @@ import java.time.ZoneId
  * notes and quotes live on the title and travel with backups and sync.
  */
 class CompletionInbox(context: Context) {
+    private val app = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val file = File(context.filesDir, "completions.json")
     private val lock = Mutex()
@@ -26,9 +27,10 @@ class CompletionInbox(context: Context) {
     private fun load(): InboxState = runCatching { json.decodeFromString(InboxState.serializer(), file.readText()) }.getOrDefault(InboxState())
 
     private fun save(s: InboxState) {
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.encodeToString(InboxState.serializer(), s))
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        // D380: the same durable write as the hero file (synced temp, read back, atomic rename; the old file never deleted
+        // first). A failed write keeps the old file and is logged; the in-memory state still moves on, as before.
+        runCatching { com.hobbies.tracker.rpg.HeroFile.write(file, json.encodeToString(InboxState.serializer(), s)) }
+            .onFailure { com.hobbies.tracker.system.CrashLog.error(app, "completions save", it) }
         _state.value = s
     }
 

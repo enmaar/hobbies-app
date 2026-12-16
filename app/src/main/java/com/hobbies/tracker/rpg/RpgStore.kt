@@ -390,7 +390,8 @@ class RpgStore(private val context: Context) {
         loot?.let { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         surpriseBanners.take(3).forEach { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         // (B17: boss rewards kept for a recap are not in [notify]: the recap is that completion's one celebration.)
-        notify.forEach { m -> runCatching { Notifier.milestone(context, if (m.kind == "level") "⬆️" else if (m.kind == "kill") "💀" else "🌟", m.title, Moment.DECK, m.text) } }
+        // D380: in the car (or at night) the vault keeps these moments; no sound (rule 10). [calm] is this round's own check.
+        if (!calm) notify.forEach { m -> runCatching { Notifier.milestone(context, if (m.kind == "level") "⬆️" else if (m.kind == "kill") "💀" else "🌟", m.title, Moment.DECK, m.text) } }
         WidgetUpdater.update(context)
         return true
     }
