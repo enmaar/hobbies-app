@@ -27,15 +27,17 @@ class SanctuaryLayoutTest {
     @Test fun lifecyclePlacementFollowsP509() {
         for (d in SanctuaryLayout.demo(600, today)) {
             when (d.state) {
-                State.FINISHED -> { assertEquals(Where.SANCTUARY, d.where); assertEquals(3, d.form); assertFalse(d.remembered) }
+                State.FINISHED -> { assertEquals(Where.SANCTUARY, d.where); assertEquals(3, d.form); assertEquals(d.remembered, d.cameBack) }
                 State.FALLEN -> { assertEquals(Where.MEMORIAL, d.where); assertTrue(d.remembered); assertEquals(null, d.backAt) }
                 State.REVIVED -> {
                     // Came back: with the hero again, and its stone stays (D218: the memorial is permanent).
                     assertEquals(Where.HERO, d.where); assertTrue(d.remembered)
                     assertTrue(d.backAt!! > d.fellAt!!); assertTrue(d.backAt!! <= today)
                 }
-                else -> { assertEquals(Where.HERO, d.where); assertFalse(d.remembered) }
+                else -> { assertEquals(Where.HERO, d.where); assertEquals(d.remembered, d.cameBack); assertTrue(d.form < 3) }
             }
+            // The final form only at a true finish (D222).
+            assertTrue(d.state == State.FINISHED || d.form < 3)
             assertTrue(d.form in 0..3)
             d.fellAt?.let { assertTrue(it < today) }
         }
@@ -86,7 +88,15 @@ class SanctuaryLayoutTest {
     @Test fun memorialKeepsEveryFallNewestFirst() {
         val all = SanctuaryLayout.demo(600, today)
         val m = SanctuaryLayout.memorial(all)
-        assertEquals(all.count { it.state == State.FALLEN || it.state == State.REVIVED }, m.size)
+        assertEquals(all.count { it.fellAt != null }, m.size)
+        // Falls stay after the companion came back, whatever its state now (D218: permanent).
+        assertTrue(m.any { it.cameBack && it.state == State.FINISHED })
+        assertTrue(m.any { it.cameBack && it.state != State.FINISHED && it.state != State.REVIVED })
+        val snap = SanctuaryLayout.Snapshot(all, emptyList())
+        assertEquals(m, snap.memorial)
+        assertEquals(m.take(SanctuaryLayout.STONES), snap.stones)
+        assertEquals(m.indices.toList(), m.map { snap.memorialIndex.getValue(it.id) })
+        assertEquals(all.count { it.where == Where.SANCTUARY }, snap.residents.values.sumOf { it.size })
         assertTrue(m.zipWithNext().all { (a, b) -> a.fellAt!! >= b.fellAt!! })
         assertTrue(m.all { it.remembered })
         // The stones in the picture are within the strip; older ones stay in the list.
@@ -110,7 +120,8 @@ class SanctuaryLayoutTest {
         assertTrue(p[2].startsWith("Resume"))
         val back = all.first { it.state == State.REVIVED }
         assertTrue(SanctuaryLayout.panel(back)[2].contains("came back"))
-        assertTrue(SanctuaryLayout.panel(all.first { it.state == State.FINISHED }).isEmpty())
+        assertTrue(SanctuaryLayout.panel(all.first { it.state == State.FINISHED && !it.remembered }).isEmpty())
+        assertTrue(SanctuaryLayout.panel(all.first { it.state == State.FINISHED && it.cameBack })[2].contains("came back"))
     }
 
     @Test fun tripsAreHistoryOfCompanionsWithTheHero() {

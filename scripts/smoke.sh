@@ -4111,14 +4111,17 @@ p607p() { if [ "$2" = "$3" ]; then echo "P6-07p ok: $1"; else echo "P6-07p FAILE
 sanctuary_route() { timeout 60 adb shell am start -W -n $ACT --es open_route settings/sanctuary > /dev/null; sleep "${1:-6}"; }
 for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
 hook --es test_ui set: > /dev/null
-sha0=$(val "$(hook --es test_p607p get)" SAVE_SHA)
-hook --es test_p607p set:view=SANCTUARY,sky=default,size=600,painted=1,tour=0,style=CINEMATIC,query=,family=all,state=all > /dev/null
-# Restart so the app reads the animation setting switched on above.
+# p607p_built <view> <sky> <size>: waits (max ~30 s) until the last successful build is exactly that one; prints the answer.
+p607p_built() { local r i; for i in $(seq 1 10); do r=$(hook --es test_p607p get); [ "$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)/$(val "$r" BUILT_SIZE)" = "$1/$2/$3" ] && break; sleep 1; done; echo "$r"; }
+# Restart so the app reads the animation setting switched on above (the proof's settings live in memory, so set them after).
 adb shell am force-stop $PKG
 sanctuary_route 8
-r=$(hook --es test_p607p get); echo "$r" | grep -E "^(SHOWN|ERROR|BUILDS|SIZE|IN_SANCTUARY|WITH_HERO|REMEMBERED|FALLEN|REVIVED|TRIPS|PAINTED_READY)="
+hook --es test_p607p set:view=SANCTUARY,sky=default,size=600,painted=1,tour=0,style=CINEMATIC,query=,family=all,state=all > /dev/null
+# The hero file after start-up has settled: viewing every place below must leave it byte-identical.
+sleep 4; sha0=$(val "$(hook --es test_p607p get)" SAVE_SHA)
+r=$(p607p_built SANCTUARY dusk 600); echo "$r" | grep -E "^(SHOWN|ERROR|BUILDS|SIZE|IN_SANCTUARY|WITH_HERO|REMEMBERED|FALLEN|REVIVED|TRIPS|PAINTED_READY)="
 p607p "the Hobbies Test may show the sanctuary" "$(val "$r" ALLOWED)" "true"
-p607p "the sanctuary is built without an error" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)" "none/SANCTUARY"
+p607p "the sanctuary is built without an error" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SIZE)" "none/SANCTUARY/600"
 p607p "the painted puppet pieces are loaded" "$(val "$r" PAINTED_READY)" "true"
 p607p "600 synthetic companions" "$(val "$r" SIZE)" "600"
 p607p "every lifecycle state is placed right (finished/fallen/revived/others)" "$(val "$r" STATES_OK)" "true"
@@ -4138,18 +4141,18 @@ hook --es test_p607p set:query= > /dev/null
 r=$(hook --es test_p607p walk:1500); p607p "a tap sets where the hero walks" "$(val "$r" TARGET)" "1500.0"
 r=$(hook --es test_p607p probe); p607p "the hero is walking 1.5 s later (moved $(val "$r" MOVED_BY))" "$(awk -v m="$(val "$r" MOVED_BY)" 'BEGIN{print (m + 0 > 50) ? "yes" : "no"}')" "yes"
 # The memorial: remembered falls (fallen + revived) are listed, a stone tap opens its panel.
-r=$(hook --es test_p607p set:view=MEMORIAL); sleep 5; r=$(hook --es test_p607p get)
-p607p "the memorial is built and shown" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" SKY)" "none/MEMORIAL/night"
+hook --es test_p607p set:view=MEMORIAL > /dev/null; r=$(p607p_built MEMORIAL night 600)
+p607p "the memorial is built and shown" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/MEMORIAL/night"
 p607p "every remembered fall is a row" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "$(val "$r" REMEMBERED)/true"
 r=$(hook --es test_p607p tap:262); p607p "a stone tap opens its memorial panel" "$([ "$(val "$r" SELECTED)" != none ] && echo "$(val "$r" PANEL)")" "3"
 # The expedition grounds: read-only history, walkers drawn.
-hook --es test_p607p set:view=GROUNDS > /dev/null; sleep 5; r=$(hook --es test_p607p get)
-p607p "the expedition grounds are built and shown" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)" "none/GROUNDS"
+hook --es test_p607p set:view=GROUNDS > /dev/null; r=$(p607p_built GROUNDS day 600)
+p607p "the expedition grounds are built and shown" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/GROUNDS/day"
 p607p "every expedition is a history row" "$(val "$r" ROWS)/$(val "$r" ALL_LISTED)" "40/true"
 # Every sky builds in every place.
 for v in SANCTUARY MEMORIAL GROUNDS; do for sk in dawn day dusk night; do
-  hook --es test_p607p set:view=$v,sky=$sk > /dev/null; sleep 3; r=$(hook --es test_p607p get)
-  p607p "$v at $sk is built and drawn" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" SKY)" "none/$v/$sk"
+  hook --es test_p607p set:view=$v,sky=$sk > /dev/null; r=$(p607p_built "$v" "$sk" 600)
+  p607p "$v at $sk is built" "$(val "$r" ERROR)/$(val "$r" SHOWN_VIEW)/$(val "$r" BUILT_SKY)" "none/$v/$sk"
 done; done
 hook --es test_p607p set:sky=default,size=120 > /dev/null
 # Demo recordings (bigger, sharper screen; reset afterwards).

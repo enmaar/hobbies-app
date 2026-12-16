@@ -630,3 +630,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P5-07a (boss on Home, overview, gallery), 2026-12-15
 - AC 7: Home +1 latency with the boss card was not measured on the emulator (code only: hero + pick off the main thread, draw-phase motion). Measure on compact, normal and large in the P5-15 phase-end benchmark.
 - The hit effect is one generic shake, not "damage by media category" (design §3); a +1 recomputes the hero twice off the main thread (snapshot, then hero state); gallery has no reach dates (P5-07b keeps them). Mock lab boss pictures are full card art, not cut-outs (rule 30 applies to the real P5-07b figures).
+
+## P6-07p sanctuary proof, review lows, 2026-12-16 (for the P6-06+07 product build)
+- No draw-time budget: the 600-companion frame time is printed as info only; the product sets a limit (AC 1 style).
+- Up to ~30 `saveLayer` calls a frame for hue-turned painted pieces; the product should bake a tinted piece set per companion instead.
+- Painted pieces keep their painted light; emblems, shrines, steles and camp are code-drawn placeholders (paid art only under a G07 envelope).
+- Synthetic expeditions: random companion/region; the product reads the frozen `exp:` ledger outcome (D219).
+- `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.

@@ -36,13 +36,14 @@ object SanctuaryScene {
 
     private val GROUND = VillageScene.GROUND_TOP
 
-    fun build(ctx: Context, wPx: Int, view: View, sky: String, style: SceneStyle, all: List<Demo>, trips: List<SanctuaryLayout.Trip>): VillageScene.Layers {
+    fun build(ctx: Context, wPx: Int, view: View, sky: String, style: SceneStyle, snap: SanctuaryLayout.Snapshot): VillageScene.Layers {
+        val all = snap.all
         val strip = when (view) {
             View.SANCTUARY -> VillageScene.Strip({ c, s, _ -> sanctuary(c, s, all) }, Family.entries.flatMap { f ->
                 val x = SanctuaryLayout.areaX(f); listOf(floatArrayOf(x - 95f, GROUND - 74f, 46f), floatArrayOf(x + 95f, GROUND - 74f, 46f))
             })
             View.MEMORIAL -> {
-                val stones = SanctuaryLayout.memorial(all).take(SanctuaryLayout.STONES)
+                val stones = snap.stones
                 VillageScene.Strip({ c, s, _ -> memorial(c, s, stones) }, stones.indices.map { floatArrayOf(SanctuaryLayout.stoneX(it) + 18f, GROUND + 14f, 30f) })
             }
             View.GROUNDS -> {
@@ -102,7 +103,7 @@ object SanctuaryScene {
                 c.drawOval(RectF(x + dx - 26f, y - 5f, x + dx + 26f, y + 5f), p)
             }
             // An empty area still looks cared for: a small offering bowl instead of companions.
-            if (SanctuaryLayout.residents(all, f).isEmpty()) {
+            if (all.none { it.family == f && it.where == SanctuaryLayout.Where.SANCTUARY }) {
                 p.color = 0xFF6E5A45.toInt(); c.drawOval(RectF(x - 14f, GROUND + 8f, x + 14f, GROUND + 16f), p)
             }
         }
@@ -165,9 +166,9 @@ object SanctuaryScene {
             p.color = hue(d.family, 0.4f, if (night) 0.5f else 0.62f); c.drawCircle(x, top + 38f, 3.4f, p)
             // Candle: lit warm for a companion that came back, pale for one that fell.
             p.color = 0xFFEDE3CF.toInt(); c.drawRect(x + 15f, GROUND + 6f, x + 21f, GROUND + 18f, p)
-            p.color = if (d.state == SanctuaryLayout.State.REVIVED) 0xFFFFC266.toInt() else 0xFFFFE9B8.toInt()
+            p.color = if (d.cameBack) 0xFFFFC266.toInt() else 0xFFFFE9B8.toInt()
             c.drawOval(RectF(x + 15.5f, GROUND - 1f, x + 20.5f, GROUND + 7f), p)
-            if (d.state == SanctuaryLayout.State.REVIVED) {
+            if (d.cameBack) {
                 // A flower at the stone: it came back (the stone stays, nothing is removed).
                 p.color = 0xFF3E6B3A.toInt(); c.drawRect(x - 12.6f, GROUND + 4f, x - 11.4f, GROUND + 18f, p)
                 p.color = 0xFFF6C7DA.toInt(); for (k in 0 until 5) { val a = k * 72.0 * Math.PI / 180; c.drawCircle(x - 12f + (cos(a) * 3.2f).toFloat(), GROUND + 3f + (sin(a) * 3.2f).toFloat(), 2.4f, p) }
@@ -307,7 +308,7 @@ object SanctuaryScene {
     }
 
     /** The figures of [view] for frame [f]: companions, the hero, flames; counts drawn and culled. */
-    fun actors(view: View, L: VillageScene.Layers, f: VillageScene.Frame, all: List<Demo>, trips: List<SanctuaryLayout.Trip>, painted: Boolean, still: Boolean): (Canvas) -> Unit = { c ->
+    fun actors(view: View, L: VillageScene.Layers, f: VillageScene.Frame, snap: SanctuaryLayout.Snapshot, painted: Boolean, still: Boolean): (Canvas) -> Unit = { c ->
         val figs = ArrayList<Fig>()
         var drawn = 0; var culled = 0
         val cam = f.cam; val t = f.t
@@ -318,7 +319,7 @@ object SanctuaryScene {
         }
         when (view) {
             View.SANCTUARY -> for (fam in Family.entries) {
-                val res = SanctuaryLayout.residents(all, fam)
+                val res = snap.residents.getValue(fam)
                 val show = SanctuaryLayout.rotation(res.size, if (still) 0f else t)
                 culled += res.size - show.count()
                 for ((slot, i) in show.withIndex()) {
@@ -335,8 +336,8 @@ object SanctuaryScene {
                 }
             }
             View.MEMORIAL -> {
-                val stones = SanctuaryLayout.memorial(all).take(SanctuaryLayout.STONES)
-                culled += SanctuaryLayout.memorial(all).size - stones.size
+                val stones = snap.stones
+                culled += snap.memorial.size - stones.size
                 for ((i, d) in stones.withIndex()) {
                     // A fallen companion rests, dimmed and still, before its stone; one that came back is with the hero (its stone stays).
                     if (d.state != SanctuaryLayout.State.FALLEN) continue
@@ -345,7 +346,7 @@ object SanctuaryScene {
                 }
             }
             View.GROUNDS -> {
-                val walking = trips.filter { !it.undone }.take(SanctuaryLayout.WALKING)
+                val walking = snap.trips.filter { !it.undone }.take(SanctuaryLayout.WALKING)
                 for ((i, tr) in walking.withIndex()) {
                     val leg = SanctuaryLayout.leg(i, if (still) i * 4f else t)
                     if (!leg.shown) { culled++; continue }
@@ -385,22 +386,22 @@ object SanctuaryScene {
     }
 
     /** Name plates: area names (sanctuary), the stone nearest the hero (memorial), camp and gate (grounds). */
-    fun overlay(view: View, L: VillageScene.Layers, f: VillageScene.Frame, all: List<Demo>): (Canvas) -> Unit = { c ->
+    fun overlay(view: View, L: VillageScene.Layers, f: VillageScene.Frame, snap: SanctuaryLayout.Snapshot): (Canvas) -> Unit = { c ->
         val k = L.k; val cam = f.cam
         fun near(x: Float, reach: Float = 160f) = (1f - (kotlin.math.abs(x - f.hero.x) - reach) / 100f).coerceIn(0f, 1f)
         when (view) {
             View.SANCTUARY -> for (fam in Family.entries) {
                 val x = SanctuaryLayout.areaX(fam)
                 if (!VillageMotion.visible(x, 90f, cam)) continue
-                val n = SanctuaryLayout.residents(all, fam).size
+                val n = snap.residents.getValue(fam).size
                 platePaint(c, L, if (n > SanctuaryLayout.ON_SCREEN) "${fam.label} · $n" else fam.label, (x - cam) * k, (GROUND - 152f) * k, 1f)
             }
             View.MEMORIAL -> {
-                val stones = SanctuaryLayout.memorial(all).take(SanctuaryLayout.STONES)
+                val stones = snap.stones
                 val i = SanctuaryLayout.stoneAt(f.hero.x, stones.size)
                 if (i >= 0) {
                     val d = stones[i]
-                    val label = if (d.state == SanctuaryLayout.State.REVIVED) "${d.name} · came back" else d.name
+                    val label = if (d.cameBack) "${d.name} · came back" else d.name
                     platePaint(c, L, label, (SanctuaryLayout.stoneX(i) - cam) * k, (GROUND - 80f) * k, 1f)
                 }
             }

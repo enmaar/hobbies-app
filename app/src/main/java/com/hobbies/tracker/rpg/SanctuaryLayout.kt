@@ -44,6 +44,8 @@ object SanctuaryLayout {
         }
         /** In the memorial: every fall that stands, also after a revival (D218: permanent, never removed). */
         val remembered: Boolean get() = fellAt != null
+        /** It fell and came back (now revived, or later finished, paused, ...): the stone stays, with a flower. */
+        val cameBack: Boolean get() = fellAt != null && backAt != null
     }
 
     private val NAMES = listOf(
@@ -72,9 +74,12 @@ object SanctuaryLayout {
         val family = Family.entries[r.nextInt(Family.entries.size)]
         val plan = if (r.nextBoolean()) BodyPlan.QUAD else BodyPlan.BIRD
         val cseed = r.nextLong()
-        val form = when (state) { State.FINISHED -> 3; State.CAUGHT_UP -> 2 + r.nextInt(2); else -> r.nextInt(3) }
-        val fell = if (state == State.FALLEN || state == State.REVIVED) today - 1 - r.nextInt(400) else null
-        val back = if (state == State.REVIVED && fell != null) fell + 1 + r.nextInt((today - fell).toInt().coerceAtLeast(1)) else null
+        // The final form only at a true finish (D222); caught up stays one form short.
+        val form = when (state) { State.FINISHED -> 3; State.CAUGHT_UP -> 2; else -> r.nextInt(3) }
+        // About one in ten companions that are alive now fell once earlier and came back (D218: its stone stays forever).
+        val earlier = state != State.FALLEN && state != State.REVIVED && r.nextInt(10) == 0
+        val fell = if (state == State.FALLEN || state == State.REVIVED || earlier) today - 2 - r.nextInt(400) else null
+        val back = if (state != State.FALLEN && fell != null) fell + 1 + r.nextInt((today - fell).toInt().coerceAtLeast(1)) else null
         Demo("cmp:demo${i + 1}", NAMES[Math.floorMod(cseed, NAMES.size.toLong()).toInt()] + " ${i + 1}", "${family.label} title ${i + 1}",
             family, plan, cseed, form, state, fell, back?.coerceAtMost(today))
     }
@@ -152,7 +157,7 @@ object SanctuaryLayout {
         add("${d.name} fell when ${d.title} was set aside (${date(fell)}).")
         add("Its form and its story stay here. Nothing it earned is taken.")
         val back = d.backAt
-        if (d.state == State.REVIVED && back != null) add("It came back with you when ${d.title} resumed (${date(back)}).")
+        if (back != null) add("It came back with you when ${d.title} resumed (${date(back)}).")
         else add("Resume ${d.title} to bring the same companion back.")
     }
 
@@ -177,6 +182,17 @@ object SanctuaryLayout {
             Trip("exp:demo${i + 1}", walkers[r.nextInt(walkers.size)], Family.entries[r.nextInt(Family.entries.size)],
                 GIFTS[r.nextInt(GIFTS.size)], today - i / 2, undone = r.nextInt(12) == 0)
         }
+    }
+
+    /**
+     * The derived lists the picture and the list read every frame, worked out once per demo size (not per frame):
+     * the residents of each area and the memorial order with each entry's position.
+     */
+    class Snapshot(val all: List<Demo>, val trips: List<Trip>) {
+        val residents: Map<Family, List<Demo>> = Family.entries.associateWith { residents(all, it) }
+        val memorial: List<Demo> = memorial(all)
+        val memorialIndex: Map<String, Int> = memorial.withIndex().associate { (i, d) -> d.id to i }
+        val stones: List<Demo> = memorial.take(STONES)
     }
 
     /** Where the camp is (west) and where the region gate stands (east), in world units. */

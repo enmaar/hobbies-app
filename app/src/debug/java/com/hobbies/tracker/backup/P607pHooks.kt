@@ -12,7 +12,7 @@ import java.security.MessageDigest
 
 /**
  * P6-07p sanctuary proof, Hobbies Test only. KEY=value lines; everything is in memory (nothing saved).
- *   test_p607p get    : ALLOWED, VIEW, SHOWN, SHOWN_VIEW, ERROR, BUILDS, FRAMES, SKY, SIZE, IN_SANCTUARY, WITH_HERO, REMEMBERED,
+ *   test_p607p get    : ALLOWED, VIEW, SHOWN, SHOWN_VIEW (= last built view), BUILT_SKY, BUILT_SIZE, ERROR, BUILDS, FRAMES, SKY, SIZE, IN_SANCTUARY, WITH_HERO, REMEMBERED,
  *                       FALLEN, REVIVED, TRIPS, ROWS, ALL_LISTED, STATES_OK, DRAWN, CULLED, HERO_X, TARGET, CAM, WALKING,
  *                       STILL, AVG_MS, P95_MS, MAX_MS, STAT_FRAMES, PAINTED, PAINTED_READY, SELECTED, PANEL, SAVE_SHA
  *   test_p607p set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=dusk|default,size=24|120|300|600,painted=1|0,tour=1|0,
@@ -56,7 +56,9 @@ object P607pHooks {
         line("ALLOWED", SanctuaryProof.allowed)
         line("VIEW", SanctuaryProof.view)
         line("SHOWN", if (L == null) "none" else "${L.wPx}x${L.hPx}")
-        line("SHOWN_VIEW", SanctuaryProof.shownView ?: "none")
+        line("SHOWN_VIEW", SanctuaryProof.builtView ?: "none")
+        line("BUILT_SKY", SanctuaryProof.builtSky ?: "none")
+        line("BUILT_SIZE", SanctuaryProof.builtSize)
         line("ERROR", SanctuaryProof.lastError ?: "none")
         line("BUILDS", SanctuaryProof.builds)
         line("FRAMES", SanctuaryProof.frames)
@@ -81,10 +83,10 @@ object P607pHooks {
         // still remembered (the stone stays), every other state with the hero.
         line("STATES_OK", all.all { d ->
             when (d.state) {
-                SanctuaryLayout.State.FINISHED -> d.where == W.SANCTUARY && !d.remembered
-                SanctuaryLayout.State.FALLEN -> d.where == W.MEMORIAL && d.remembered
-                SanctuaryLayout.State.REVIVED -> d.where == W.HERO && d.remembered && (d.backAt ?: 0) >= (d.fellAt ?: Long.MAX_VALUE)
-                else -> d.where == W.HERO && !d.remembered
+                SanctuaryLayout.State.FINISHED -> d.where == W.SANCTUARY && d.form == 3 && (!d.remembered || d.cameBack)
+                SanctuaryLayout.State.FALLEN -> d.where == W.MEMORIAL && d.remembered && !d.cameBack
+                SanctuaryLayout.State.REVIVED -> d.where == W.HERO && d.cameBack && d.backAt!! > d.fellAt!!
+                else -> d.where == W.HERO && d.form < 3 && (!d.remembered || d.cameBack)
             }
         })
         line("DRAWN", SanctuaryScene.lastDrawn)

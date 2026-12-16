@@ -89,11 +89,19 @@ object SanctuaryProof {
     /** The demo day (fixed per app run so the list never shifts under the reader). */
     val today: Long = java.time.LocalDate.now().toEpochDay()
     private var cacheKey = -1
-    private var cache: List<Demo> = emptyList()
-    private var cacheTrips: List<SanctuaryLayout.Trip> = emptyList()
-    /** The synthetic companions for the current size (same size = same list). */
-    fun all(): List<Demo> { if (cacheKey != size) { cache = SanctuaryLayout.demo(size, today); cacheTrips = SanctuaryLayout.trips(cache, 40, today); cacheKey = size }; return cache }
-    fun trips(): List<SanctuaryLayout.Trip> { all(); return cacheTrips }
+    private var cache: SanctuaryLayout.Snapshot? = null
+    /**
+     * The synthetic companions, their expeditions and the derived lists for [n] companions (same size = the same
+     * snapshot). Read from the main thread and the build thread, hence the lock.
+     */
+    @Synchronized fun snapshot(n: Int = size): SanctuaryLayout.Snapshot {
+        val c = cache
+        if (c != null && cacheKey == n) return c
+        val all = SanctuaryLayout.demo(n, today)
+        return SanctuaryLayout.Snapshot(all, SanctuaryLayout.trips(all, 40, today)).also { cache = it; cacheKey = n }
+    }
+    fun all(): List<Demo> = snapshot().all
+    fun trips(): List<SanctuaryLayout.Trip> = snapshot().trips
 
     fun skyNow(): String = sky ?: when (view) { View.SANCTUARY -> "dusk"; View.GROUNDS -> "day"; View.MEMORIAL -> "night" }
 
@@ -107,6 +115,10 @@ object SanctuaryProof {
     @Volatile var frames: Long = 0; internal set
     @Volatile var shown: VillageScene.Layers? = null; internal set
     @Volatile var shownView: View? = null; internal set
+    /** What the last successful build was made for (view, sky, size): the hook reads these, not the chosen settings. */
+    @Volatile var builtView: View? = null; internal set
+    @Volatile var builtSky: String? = null; internal set
+    @Volatile var builtSize: Int = -1; internal set
     @Volatile var lastError: String? = null; internal set
     @Volatile var builds: Int = 0; internal set
     @Volatile var motionT: Float = 0f; internal set
@@ -120,7 +132,7 @@ object SanctuaryProof {
     fun tap(x: Float) {
         walkTo(x)
         if (view == View.MEMORIAL) {
-            val stones = SanctuaryLayout.memorial(all()).take(SanctuaryLayout.STONES)
+            val stones = snapshot().stones
             val i = SanctuaryLayout.stoneAt(x, stones.size)
             if (i >= 0) selected = stones[i].id
         }
@@ -139,6 +151,8 @@ object SanctuaryProof {
     /** Switching places puts the hero at that place's start (the camp, the newest stone, or the Manga area). */
     fun open(v: View) {
         view = v; selected = null; note = null
+        // A status filter that the new place can't show is cleared (else a hidden filter could empty its list).
+        if (v == View.GROUNDS || (v == View.MEMORIAL && state != State.FALLEN && state != State.REVIVED)) state = null
         val x = when (v) { View.SANCTUARY -> SanctuaryLayout.areaX(Family.MANGA); View.GROUNDS -> SanctuaryLayout.CAMP_X + 40f; View.MEMORIAL -> SanctuaryLayout.stoneX(1) }
         hero = VillageMotion.Walker(x, x, 1f, 0f); cam = VillageMotion.cameraFor(x); tick++
     }
@@ -147,7 +161,8 @@ object SanctuaryProof {
     data class Row(val id: String, val title: String, val detail: String, val x: Float?, val why: String?)
 
     fun rows(): List<Row> {
-        val all = all()
+        val snap = snapshot()
+        val all = snap.all
         return when (view) {
             View.SANCTUARY -> SanctuaryLayout.filter(all, query, family, state).map { d ->
                 val where = when (d.where) {
@@ -159,13 +174,13 @@ object SanctuaryProof {
                     if (d.where == SanctuaryLayout.Where.SANCTUARY) SanctuaryLayout.areaX(d.family) else null,
                     if (d.where == SanctuaryLayout.Where.HERO) "${d.name} is with your hero in the village, not here." else "${d.name} rests in the memorial.")
             }
-            View.MEMORIAL -> SanctuaryLayout.filter(SanctuaryLayout.memorial(all), query, family, state).map { d ->
-                val i = SanctuaryLayout.memorial(all).indexOf(d)
-                Row(d.id, if (d.state == State.REVIVED) "${d.name} (came back)" else d.name,
+            View.MEMORIAL -> SanctuaryLayout.filter(snap.memorial, query, family, state).map { d ->
+                val i = snap.memorialIndex.getValue(d.id)
+                Row(d.id, if (d.cameBack) "${d.name} (came back, ${d.state.label.lowercase()})" else d.name,
                     "${d.family.label} · fell ${SanctuaryLayout.date(d.fellAt ?: 0)}" + (d.backAt?.let { " · back ${SanctuaryLayout.date(it)}" } ?: ""),
                     if (i < SanctuaryLayout.STONES) SanctuaryLayout.stoneX(i) else null, "An older stone: kept in this list (the picture shows the newest ${SanctuaryLayout.STONES}).")
             }
-            View.GROUNDS -> trips().filter { tr ->
+            View.GROUNDS -> snap.trips.filter { tr ->
                 val q = query.trim().lowercase()
                 (family == null || tr.region == family) && (q.isEmpty() || q in tr.companion.name.lowercase() || q in tr.region.label.lowercase() || q in tr.gift)
             }.map { tr ->
@@ -193,8 +208,8 @@ private fun SanctuaryPicture() {
         val layers by produceState<VillageScene.Layers?>(null, view, sky, count, style, wPx) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 CompanionArt.load(ctx)
-                runCatching { SanctuaryScene.build(ctx, wPx, view, sky, style, SanctuaryProof.all(), SanctuaryProof.trips()) }
-                    .onSuccess { SanctuaryProof.builds++; SanctuaryProof.lastError = null }
+                runCatching { SanctuaryScene.build(ctx, wPx, view, sky, style, SanctuaryProof.snapshot(count)) }
+                    .onSuccess { SanctuaryProof.builtView = view; SanctuaryProof.builtSky = sky; SanctuaryProof.builtSize = count; SanctuaryProof.builds++; SanctuaryProof.lastError = null }
                     .onFailure { SanctuaryProof.lastError = it.toString().take(300); android.util.Log.w("Sanctuary", "not built", it) }
                     .getOrNull()
             }
@@ -225,12 +240,12 @@ private fun SanctuaryPicture() {
                 detectTapGestures { o -> SanctuaryProof.tap(SanctuaryProof.cam + o.x / size.width * VillageMotion.VIEW_W) }
             }) {
                 @Suppress("UNUSED_VARIABLE") val redraw = SanctuaryProof.tick
-                val all = SanctuaryProof.all()
+                val snap = SanctuaryProof.snapshot()
                 val base = VillageScene.Frame(t, SanctuaryProof.cam, SanctuaryProof.hero, emptyList(), 0,
                     VillageMotion.Weather.CLEAR, tun, companions = false, form = 3)
                 val frame = VillageScene.Frame(base.t, base.cam, base.hero, base.followers, 0, base.weather, tun, false, 3,
-                    actors = SanctuaryScene.actors(view, L, base, all, SanctuaryProof.trips(), SanctuaryProof.painted, still),
-                    overlay = SanctuaryScene.overlay(view, L, base, all))
+                    actors = SanctuaryScene.actors(view, L, base, snap, SanctuaryProof.painted, still),
+                    overlay = SanctuaryScene.overlay(view, L, base, snap))
                 drawIntoCanvas { c ->
                     val n = c.nativeCanvas
                     val start = System.nanoTime()

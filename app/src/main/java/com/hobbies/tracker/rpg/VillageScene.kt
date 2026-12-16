@@ -467,8 +467,8 @@ object VillageScene {
         for (v in back) villager(c, L, v, cam, dark)
         val actors = f.actors
         if (actors != null) actors(c) else {
-        if (f.companions) companions(c, L, f)
-        hero(c, L, f)
+            if (f.companions) companions(c, L, f)
+            hero(c, L, f)
         }
         drawn++
         for (v in front) villager(c, L, v, cam, dark)
