@@ -283,7 +283,7 @@ dormant filter + golden check → commit/undo → exports → asset pack → for
 | D352 | Import strictness (R4) | Shared `StrictRead`: whole-file refusal for structure/limits/our own formats; row-level "Skipped" only for outside formats, shown in the preview; nothing written before commit. | small (D198) |
 | D353 | Commit, crash safety and undo | Plan hash over titles + logs, safety copy, `EditGate` hold + epoch bump, one Room transaction for commit and for undo; undo removes only untouched dormant titles. Refines D284. | small (D198) |
 | D354 | Export formats | `hobbies-portable` v1 zip (JSON + CSV, no hero/secrets/finance/box) and `hobbies-assets` v1 zip (content-addressed, verify-all-then-add, never replaces, no sensitive looks); B-L2b folder pick by hashes. | small (D198) |
-| D355 | What the readable export may contain about private things | **A (recommended):** never the private box (prayer, fitness, private records) or the money journal; notes and quotes included. **B:** also a separate *encrypted* private file, opened only with the recovery code. **C:** like A, and notes/quotes left out too (titles, dates, progress, ratings only). Replaces the privacy half of the early D285. | **OWNER CARD: privacy** |
+| D355 | What the readable export may contain about private things | **A (recommended):** never the private box (prayer, fitness, private records) or the money journal; notes and quotes included. **B:** also a separate *encrypted* private file, opened only with the recovery code. **C:** like A, and notes/quotes left out too (titles, dates, progress, ratings only). Replaces the privacy half of the early D285. | **OWNER CARD: privacy — answered A (owner card 2026-12-16 00:16 UTC)** |
 
 ## 7. Traceability
 | Prompt clause / case | Section |
