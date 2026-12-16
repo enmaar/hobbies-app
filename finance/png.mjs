@@ -11,6 +11,9 @@ const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const KNOWN_CRITICAL = new Set(["IHDR", "PLTE", "IDAT", "IEND"]);
 const CHANNELS = { 0: 1, 2: 3, 4: 2, 6: 4 };   // grey, RGB, grey + alpha, RGBA (8-bit only; palette pictures refused)
 export const MAX_SIDE = 4096;
+// A pixel counts as solid (part of a figure) from alpha 250 up: OpenAI's real cut-outs top out at 254, never 255
+// (P5-PICb1 rehearsal, 2026-12-16: two clean chests had 0 pixels at 255 and ~290,000 at 250-254).
+export const SOLID_ALPHA = 250;
 
 const CRC = (() => {
   const t = new Uint32Array(256);
@@ -20,8 +23,8 @@ const CRC = (() => {
 function crc32(b) { let c = 0xffffffff; for (let k = 0; k < b.length; k++) c = CRC[(c ^ b[k]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 
 /**
- * Decodes [bytes] fully. Returns { width, height, colorType, hasAlpha, cornersClear, opaquePixels, clearPixels } or
- * null for anything that is not a complete, valid, 8-bit, non-interlaced PNG. Never throws.
+ * Decodes [bytes] fully. Returns { width, height, colorType, hasAlpha, cornersClear, opaquePixels (alpha >= SOLID_ALPHA),
+ * clearPixels (alpha 0) } or null for anything that is not a complete, valid, 8-bit, non-interlaced PNG. Never throws.
  */
 export function decodePng(bytes) {
   try {
@@ -78,7 +81,7 @@ export function decodePng(bytes) {
         line[x] = (v + add) & 255;
       }
       if (hasAlpha) {
-        for (let x = ch - 1; x < stride; x += ch) { const al = line[x]; if (al === 255) opaquePixels++; else if (al === 0) clearPixels++; }
+        for (let x = ch - 1; x < stride; x += ch) { const al = line[x]; if (al >= SOLID_ALPHA) opaquePixels++; else if (al === 0) clearPixels++; }
         if (y === 0 || y === h - 1) {
           corner.push(line[ch - 1], line[stride - 1]);
           for (let x = ch - 1; x < stride; x += ch) borderMax = Math.max(borderMax, line[x]);
@@ -93,8 +96,8 @@ export function decodePng(bytes) {
 
 /**
  * D318 cut-out check on a decoded picture: an alpha channel, all four corners fully transparent, the whole one-pixel
- * border (almost) clear (alpha below 16: the background is really gone, not just rounded corners), and some fully
- * opaque pixels (there is a figure). Returns the problem or null.
+ * border (almost) clear (alpha below 16: the background is really gone, not just rounded corners), and some solid
+ * pixels (alpha >= SOLID_ALPHA: there is a figure). Returns the problem or null.
  */
 export function cutoutProblem(info) {
   if (!info) return "not a valid picture";
