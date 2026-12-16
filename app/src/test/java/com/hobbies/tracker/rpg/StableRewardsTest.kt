@@ -1193,5 +1193,24 @@ class StableRewardsTest {
         assertEquals(drops(together, 4).toSet().size, drops(together, 4).size)
     }
 
+    @Test fun d338_aShorterLengthGrantsNoMilestoneCard_realChaptersStillDo() {
+        // DEFERRED P5-11 prerequisite (design §3.3/AC3): a metadata change moves no milestone. The boss run anchors the
+        // damage when the denominator changes (B20), and milestone cards judge that damage.
+        val s = fresh(listOf(manga(ch = 0, total = 100)))
+        repeat(20) { s.plus(1) }
+        val cards = Cards.activateMilestones(Cards.activate(s.st, s.now), s.hero().bosses, s.items, s.now, from = s.now)
+        val before = boss(s, 1)
+        // The total is corrected from 100 to 40 chapters: 20/40 would read 50 %, but no chapter was read.
+        s.set(s.item(1).copy(totalChapters = 40)); s.process()
+        val after = boss(s, 1)
+        assertTrue("${before.fraction} -> ${after.fraction}", kotlin.math.abs(before.fraction - after.fraction) < 0.02f)
+        val none = Cards.milestones(cards, s.hero().bosses, s.items, s.now + 1, approved = true)
+        assertTrue(none.cards.ents.isEmpty())
+        // Real chapters after that still cross 25 % (one card, not the 50 % the new total alone would suggest).
+        repeat(2) { s.plus(1) }
+        val one = Cards.milestones(none, s.hero().bosses, s.items, s.now + 2, approved = true)
+        assertEquals(listOf("q25"), one.cards.ents.values.map { it.kind })
+    }
+
     private fun fixture(name: String) = listOf(java.io.File("../test-fixtures/$name"), java.io.File("test-fixtures/$name")).first { it.exists() }.readText()
 }

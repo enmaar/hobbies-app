@@ -260,11 +260,17 @@ class P511Test {
         val ent = CardEnt(e, "q50", 4, 1, 50, Cards.cardOf(e), "RARE", t0)
         assertTrue("ents while switched off", refused(st.copy(cards = st.cards.copy(ents = mapOf(e to ent)))))
         assertTrue("wrong card for its id", refused(st.copy(cards = st.cards.copy(msFrom = t0, ents = mapOf(e to ent.copy(card = Cards.cardOf("x")))))))
-        val withCat = st.cards.copy(msFrom = t0, ents = mapOf(e to ent), cat = mapOf(ent.card to CardCat("q50", "RARE", 4, "Made-up")))
-        // ChatGPT F03: while milestone grants aren't approved, any milestone state (an imported msFrom too) is refused.
-        assertTrue(refused(st.copy(cards = withCat)))
-        assertTrue(refused(st.copy(cards = st.cards.copy(msFrom = t0))))
-        // With approval (a later batch), a consistent entitlement passes; an inconsistent one doesn't.
+        val withCat = st.cards.copy(msFrom = Cards.MS_FROM, ents = mapOf(e to ent), cat = mapOf(ent.card to CardCat("q50", "RARE", 4, "Made-up")))
+        // ChatGPT F03: an app with milestone grants off refuses any milestone state (an imported msFrom too).
+        assertNotNull(Cards.problem(withCat, approved = false))
+        assertNotNull(Cards.problem(st.cards.copy(msFrom = Cards.MS_FROM), approved = false))
+        // D338: on, only the owner's fixed start is supported, and the rarity is the Rule A rarity of its kind.
+        assertTrue("a hand-made start", refused(st.copy(cards = st.cards.copy(msFrom = t0))))
+        assertNotNull(Cards.problem(withCat.copy(msFrom = Cards.MS_FROM + 1)))
+        val epic = ent.copy(rarity = "EPIC")
+        assertNotNull("an upgraded rarity", Cards.problem(withCat.copy(ents = mapOf(e to epic), cat = mapOf(ent.card to CardCat("q50", "EPIC", 4, "Made-up")))))
+        // A consistent entitlement passes; an inconsistent one doesn't.
+        assertNull(Cards.problem(withCat))
         assertNull(Cards.problem(withCat, approved = true))
         assertNotNull(Cards.problem(withCat.copy(cat = emptyMap()), approved = true))
         assertNotNull(Cards.problem(withCat.copy(cat = mapOf(ent.card to CardCat("q75", "RARE", 4, "Made-up"))), approved = true))
@@ -297,8 +303,9 @@ class P511Test {
         assertEquals(CardBook(), Cards.forReplace(CardBook(), cloud.copy(fav = List(12) { "x$it" })))
     }
 
-    // ------------------------------------------------------------------ milestone cards (D227; switched off)
+    // ------------------------------------------------------------------ milestone cards (D227; on since D338)
 
+    private val tm = Cards.MS_FROM
     private fun item(id: Long, title: String = "Made-up $id") = Item(id = id, title = title, type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 10, totalChapters = 100)
     private fun boss(i: Item, pct: Int, dead: Boolean = false, run: Int = 1) = Boss(i, 1000, 1000 - pct * 10, pct / 100f, 2, pct / 10, dead, run)
 
@@ -306,20 +313,23 @@ class P511Test {
         val st = Cards.activate(hero(), t0)
         val i = item(5)
         assertEquals(st, Cards.milestones(st, listOf(boss(i, 90, dead = true)), listOf(i), t0 + min, approved = true))
-        // ChatGPT F03: production stays off even with msFrom stamped (an imported or saved stamp never switches it on).
-        val stamped = Cards.activateMilestones(st, listOf(boss(i, 10)), listOf(i), t0)
-        assertFalse(Cards.MILESTONES_APPROVED)
-        assertEquals(stamped, Cards.milestones(stamped, listOf(boss(i, 90, dead = true)), listOf(i), t0 + min))
+        // ChatGPT F03: with the switch off, a stamped msFrom never grants. D338: the switch is on, from the fixed start.
+        val stamped = Cards.activateMilestones(st, listOf(boss(i, 10)), listOf(i), tm)
+        assertTrue(Cards.MILESTONES_APPROVED)
+        assertEquals(Cards.MS_FROM, stamped.cards.msFrom)
+        assertEquals(stamped, Cards.milestones(stamped, listOf(boss(i, 90, dead = true)), listOf(i), tm + min, approved = false))
+        // Before the fixed start (a clock set back) nothing is granted either.
+        assertEquals(stamped, Cards.milestones(stamped, listOf(boss(i, 90, dead = true)), listOf(i), tm - min))
     }
 
     @Test fun milestones_afterActivation_onlyCrossingsAfterTheBaseline_overlapping_once() {
         val i = item(5)
-        var st = Cards.activate(hero(), t0)
-        st = Cards.activateMilestones(st, listOf(boss(i, 30)), listOf(i), t0)
+        var st = Cards.activate(hero(), tm)
+        st = Cards.activateMilestones(st, listOf(boss(i, 30)), listOf(i), tm)
         assertEquals(30, st.cards.msBase["5"])
         // 30 % -> finished in one log: 50, 75 and the finish = three entitlements (25 % was before the baseline).
-        st = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), t0 + min, "2026-11-30", approved = true)
-        st = Cards.note(st, t0 + min)
+        st = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), tm + min, "2026-11-30", approved = true)
+        st = Cards.note(st, tm + min)
         val ids = st.cards.ents.keys
         assertEquals(setOf(Cards.entId("q50", 5, 1, 50), Cards.entId("q75", 5, 1, 75), Cards.entId("finish", 5, 1, 1)), ids)
         assertTrue(st.claimed.containsAll(ids))
@@ -329,41 +339,41 @@ class P511Test {
         assertTrue(st.cards.acq.takeLast(3).all { it.src == "milestone" })
         assertTrue(Cards.invariant(st) && st.ledger.issues.isEmpty())
         // A retry / second round pays nothing again.
-        val again = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), t0 + 2 * min, approved = true)
+        val again = Cards.milestones(st, listOf(boss(i, 100, dead = true)), listOf(i), tm + 2 * min, approved = true)
         assertEquals(st, again)
         assertNull(Cards.problem(st, approved = true))
     }
 
     @Test fun milestones_titleSeenFirstAfterActivation_paysNothingForThePast() {
         val i = item(6)
-        var st = Cards.activateMilestones(Cards.activate(hero(), t0), emptyList(), emptyList(), t0)
-        st = Cards.milestones(st, listOf(boss(i, 60)), listOf(i), t0 + min, approved = true)
+        var st = Cards.activateMilestones(Cards.activate(hero(), tm), emptyList(), emptyList(), tm)
+        st = Cards.milestones(st, listOf(boss(i, 60)), listOf(i), tm + min, approved = true)
         assertTrue(st.cards.ents.isEmpty())
         assertEquals(60, st.cards.msBase["6"])
-        st = Cards.milestones(st, listOf(boss(i, 76)), listOf(i), t0 + 2 * min, approved = true)
+        st = Cards.milestones(st, listOf(boss(i, 76)), listOf(i), tm + 2 * min, approved = true)
         assertEquals(setOf(Cards.entId("q75", 6, 1, 75)), st.cards.ents.keys)
     }
 
     @Test fun milestones_undoInsideTheWindowRevokes_redoSameCard_afterTheWindowKept() {
         val i = item(7)
-        var st = Cards.activateMilestones(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), t0)
-        st = Cards.note(Cards.milestones(st, listOf(boss(i, 26)), listOf(i), t0 + min, approved = true), t0 + min)
+        var st = Cards.activateMilestones(Cards.activate(hero(), tm), listOf(boss(i, 20)), listOf(i), tm)
+        st = Cards.note(Cards.milestones(st, listOf(boss(i, 26)), listOf(i), tm + min, approved = true), tm + min)
         val id = Cards.entId("q25", 7, 1, 25)
         val card = Cards.cardOf(id)
         assertEquals(1, st.stickers[card])
         // Undo: back under 25 % within the window.
-        st = Cards.note(Cards.milestones(st, listOf(boss(i, 24)), listOf(i), t0 + 2 * min, approved = true), t0 + 2 * min)
+        st = Cards.note(Cards.milestones(st, listOf(boss(i, 24)), listOf(i), tm + 2 * min, approved = true), tm + 2 * min)
         assertNull(st.stickers[card])
         assertFalse(id in st.claimed)
         assertTrue(st.cards.ents[id]!!.revoked)
         assertTrue(Cards.invariant(st) && st.ledger.issues.isEmpty())
         // Redo: the same id, card and rarity, paid once.
-        st = Cards.note(Cards.milestones(st, listOf(boss(i, 25)), listOf(i), t0 + 3 * min, approved = true), t0 + 3 * min)
+        st = Cards.note(Cards.milestones(st, listOf(boss(i, 25)), listOf(i), tm + 3 * min, approved = true), tm + 3 * min)
         assertEquals(1, st.stickers[card])
         assertEquals(card, st.cards.ents[id]!!.card)
         assertFalse(st.cards.ents[id]!!.revoked)
         // After the Undo window it stays, whatever the progress does.
-        val later = t0 + 3 * min + Surprises.UNDO_WINDOW_MS
+        val later = tm + 3 * min + Surprises.UNDO_WINDOW_MS
         st = Cards.milestones(st, listOf(boss(i, 5)), listOf(i), later, approved = true)
         assertEquals(1, st.stickers[card])
         assertTrue(Cards.invariant(Cards.note(st, later)))
@@ -371,9 +381,9 @@ class P511Test {
 
     @Test fun milestones_seasonEnds() {
         val s = Item(id = 8, title = "Made-up Series", type = MediaType.SERIES, moment = Moment.BEDTIME, status = Status.ACTIVE, season = 2, episode = 1, seasonEpisodes = "10,10,10")
-        var st = Cards.activateMilestones(Cards.activate(hero(), t0), emptyList(), listOf(s), t0)
+        var st = Cards.activateMilestones(Cards.activate(hero(), tm), emptyList(), listOf(s), tm)
         assertEquals(2, st.cards.msBase["s:8"])
-        st = Cards.milestones(st, emptyList(), listOf(s.copy(season = 3)), t0 + min, approved = true)
+        st = Cards.milestones(st, emptyList(), listOf(s.copy(season = 3)), tm + min, approved = true)
         assertEquals(setOf(Cards.entId("season", 8, 1, 2)), st.cards.ents.keys)
     }
 
@@ -384,20 +394,85 @@ class P511Test {
 
     @Test fun luckIsClamped_soABackupIsNeverRefusedForIt() {
         // Review F1: a Lucky Star rank above today's max (an old online row) never makes a record the backup check refuses.
-        var st = Cards.activate(hero(), t0).copy(perks = mapOf(Perk.LUCKY.name to 7))
-        st = RewardRound.pay(st, listOf(RpgEvent("chest:5", "chest", 0, 0, "daily", "c")), t0 + min, false) { _, _ -> stk("FF9:alpha") }.state
+        var st = Cards.activate(hero(), tm).copy(perks = mapOf(Perk.LUCKY.name to 7))
+        st = RewardRound.pay(st, listOf(RpgEvent("chest:5", "chest", 0, 0, "daily", "c")), tm + min, false) { _, _ -> stk("FF9:alpha") }.state
         assertEquals(Perk.LUCKY.max, st.cards.acq.last().luck)
         assertNull(Cards.problem(st, approved = true))
     }
 
     @Test fun milestones_aTitleLeavingTheRoundInsideTheWindowKeepsItsCard() {
         val i = item(9)
-        var st = Cards.activateMilestones(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), t0)
-        st = Cards.milestones(st, listOf(boss(i, 30)), listOf(i), t0 + min, approved = true)
+        var st = Cards.activateMilestones(Cards.activate(hero(), tm), listOf(boss(i, 20)), listOf(i), tm)
+        st = Cards.milestones(st, listOf(boss(i, 30)), listOf(i), tm + min, approved = true)
         val card = Cards.cardOf(Cards.entId("q25", 9, 1, 25))
         assertEquals(1, st.stickers[card])
-        st = Cards.milestones(st, emptyList(), emptyList(), t0 + 2 * min, approved = true) // switched off / archived: not judged
+        st = Cards.milestones(st, emptyList(), emptyList(), tm + 2 * min, approved = true) // switched off / archived: not judged
         assertEquals(1, st.stickers[card])
+    }
+
+    // ------------------------------------------------------------------ D338: switched on (owner card Rule A)
+
+    @Test fun d338_round_startsOnlyWithTheCopy_atTheFixedTime_payingNothingForThePast() {
+        val i = item(5)
+        val st = Cards.activate(hero(), t0)
+        val bosses = listOf(boss(i, 40))
+        assertEquals("no checked copy: nothing starts", st, Cards.round(st, bosses, listOf(i), tm, null, calm = false, startOk = false))
+        val on = Cards.round(st, bosses, listOf(i), tm, null, calm = false, startOk = true)
+        assertEquals(Cards.MS_FROM, on.cards.msFrom)
+        assertEquals(listOf(40), on.cards.msBase.values.toList())
+        assertTrue("no retroactive flood", on.cards.ents.isEmpty())
+        assertEquals(st.vault, on.vault)
+        assertEquals(st.stickers, on.stickers)
+        assertNull(Cards.problem(on))
+        assertFalse(Cards.needsStart(on))
+        // A book that isn't rolled out yet never starts milestones.
+        assertEquals(hero(), Cards.round(hero(), bosses, listOf(i), tm, null, calm = false, startOk = true))
+    }
+
+    @Test fun d338_grantsRuleARarities_withAVaultLine_calmWaits_undoRevokesTheLine_redoBringsItBack() {
+        val i = item(5)
+        var st = Cards.round(Cards.activate(hero(), t0), listOf(boss(i, 20)), listOf(i), tm, null, calm = false, startOk = true)
+        st = Cards.round(st, listOf(boss(i, 30)), listOf(i), tm + min, "2026-12-16", calm = true, startOk = true)
+        val e = Cards.entId("q25", 5, 1, 25)
+        assertEquals("COMMON", st.cards.ents[e]!!.rarity)
+        val line = st.vault.entries.single { it.reward == e }
+        assertEquals("waits in the car / at night", Vault.WAITING, line.state)
+        assertTrue(line.big)
+        assertEquals(Cards.CARD_MOMENT, line.cls)
+        assertEquals("COMMON", line.rarity)
+        assertEquals("Milestone card", Vault.kindName(line.cls))
+        // Undo inside the window (progress back below 25 %): the card goes back and its line turns revoked.
+        st = Cards.round(st, listOf(boss(i, 20)), listOf(i), tm + 2 * min, null, calm = false, startOk = true)
+        assertNull(st.stickers[Cards.cardOf(e)])
+        assertEquals(Vault.REVOKED, st.vault.entries.single { it.reward == e }.state)
+        // Redo: the same card and the same line, ready to play now.
+        st = Cards.round(st, listOf(boss(i, 30)), listOf(i), tm + 3 * min, null, calm = false, startOk = true)
+        assertEquals(1, st.stickers[Cards.cardOf(e)])
+        assertEquals(Vault.READY, st.vault.entries.single { it.reward == e }.state)
+        // Halfway Rare, 75 % Very rare, the true finish Epic (Rule A); never Legendary or Deity.
+        st = Cards.round(st, listOf(boss(i, 100, dead = true)), listOf(i), tm + 4 * min, null, calm = false, startOk = true)
+        assertEquals(mapOf("q25" to "COMMON", "q50" to "RARE", "q75" to "VERY_RARE", "finish" to "EPIC"), st.cards.ents.values.associate { it.kind to it.rarity })
+        assertEquals(4, st.vault.entries.count { it.cls == Cards.CARD_MOMENT && it.state != Vault.REVOKED })
+        // More rounds grant nothing again.
+        assertEquals(st, Cards.round(st, listOf(boss(i, 100, dead = true)), listOf(i), tm + 5 * min, null, calm = false, startOk = true))
+        // The whole hero stays consistent and backs up.
+        val noted = Cards.note(st, tm + 5 * min)
+        assertTrue(Cards.invariant(noted))
+        assertNull(Cards.problem(noted))
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), noted, PortableSettings(), true, "test", tm + 5 * min))
+        val back = BackupFormat.decodeHero((BackupCheck.inspect(text, true) as Inspection.Ok).data.rpg!!)
+        assertEquals(noted.cards, back.cards)
+    }
+
+    @Test fun d338_anOlderBookRestored_restartsAtTheSameFixedTime_fromTodaysProgress() {
+        val i = item(5)
+        // A file from before the start (rolled out, msFrom 0) restored when the title is already at 60 %.
+        val older = Cards.activate(hero(), t0)
+        val on = Cards.round(older, listOf(boss(i, 60)), listOf(i), tm + 3 * Surprises.UNDO_WINDOW_MS, null, calm = false, startOk = true)
+        assertEquals("never moved or switched off by a restore", Cards.MS_FROM, on.cards.msFrom)
+        assertTrue(on.cards.ents.isEmpty())
+        val next = Cards.round(on, listOf(boss(i, 70)), listOf(i), tm + 4 * Surprises.UNDO_WINDOW_MS, null, calm = false, startOk = true)
+        assertTrue("70 % crosses nothing above a 60 % baseline", next.cards.ents.isEmpty())
     }
 
     // ------------------------------------------------------------------ through the real HeroBook (review F3)
