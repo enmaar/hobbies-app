@@ -47,7 +47,8 @@ object Story {
         val gen = guard.generation
         if (guard.active) return@fixedCodes emptyList()
         val now = System.currentTimeMillis()
-        val inputs = if (engineAllowed) StoryInputs.gather(c, now) else null
+        // Review A F5: the engine's inputs (a whole library snapshot) are gathered only when its clock is set.
+        val inputs = if (engineAllowed && lock.withLock { store(c).read() }.scenesFrom > 0) StoryInputs.gather(c, now) else null
         val hero = c.rpgStore.state.value
         val seen = c.repo.allItemsOnce().mapNotNull { i ->
             StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) }
@@ -86,6 +87,8 @@ object Story {
      */
     private suspend fun upgradeIfNeeded(c: Context) {
         if (lock.withLock { store(c).storedVersion() } != 1) return
+        // Review B F3a: no copy of a half-restored phone.
+        if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
         copyFirst(c)
         lock.withLock {
             if (com.hobbies.tracker.backup.RestoreGuard.active) throw StoryError("restore-active")
@@ -104,14 +107,16 @@ object Story {
     /**
      * P6-01a turn 2 (Hobbies Test only, D401 pattern): switches the stored engine on: `scenesFrom` (D243) is stamped once,
      * after a checked safety copy (fail closed: no copy, no switch). [scenesFromOverride] lets a device check count earlier
-     * achievements. Returns false when not allowed or the copy failed; true when on (also when it already was).
+     * achievements. Returns false when not allowed (real app, restore running); true when on (also when it already was).
+     * A failed safety copy throws [StoryError] "upgrade:no-copy" and nothing is switched on. A phone without a story.db
+     * has no story to protect: the switch-on then creates the story without a copy (D448).
      */
     suspend fun engineOn(c: Context, now: Long = System.currentTimeMillis(), scenesFromOverride: Long? = null): Boolean {
         if (!engineAllowed || com.hobbies.tracker.backup.RestoreGuard.active) return false
         return fixedCodes {
             if (exists(c)) upgradeIfNeeded(c)
             if (readForBackup(c).scenesFrom > 0) return@fixedCodes true
-            if (exists(c)) copyFirst(c)
+            if (exists(c)) { if (com.hobbies.tracker.backup.RestoreGuard.active) return@fixedCodes false; copyFirst(c) }
             update(c) { s -> if (s.scenesFrom > 0) s else StoryEngine.switchOn(s, (scenesFromOverride ?: now).coerceAtMost(now)) }
             true
         }
@@ -128,12 +133,12 @@ object Story {
     }
 
     /** P6-01a turn 2: numbers only about the stored canon, for the Hobbies Test device check (never a text or an id). */
-    data class EngineReport(
+    internal data class EngineReport(
         val on: Boolean, val stored: Int, val planned: Int, val prepared: Int, val read: Int, val owed: Int, val scenes: Int,
         val tickets: Int, val openTickets: Int, val withSrc: Int, val refused: Int, val valid: String, val leak: Boolean,
     )
 
-    suspend fun engineReport(c: Context): EngineReport = fixedCodes {
+    internal suspend fun engineReport(c: Context): EngineReport = fixedCodes {
         val v = if (exists(c)) lock.withLock { store(c).storedVersion() } else 0
         val s = readForBackup(c)
         val view = StoryRules.view(s)

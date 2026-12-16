@@ -18,6 +18,9 @@ check() {
     # Hobbies Test's own story hook may drive the rules (debug build only, never in the real app).
     case "$f" in */src/debug/*/P501Hooks.kt) continue ;; esac
     if grep -nE "$pattern" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)'; then echo "  -> $f reads the story past the spoiler wall"; bad=1; fi
+    # P6-01a turn 2: the stored engine's counts (prepared/planned) only for Hobbies Test's own engine hook.
+    case "$f" in */src/debug/*/P601aHooks.kt) ;; *)
+      if grep -nE '\bStory\.engineReport\b' "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)'; then echo "  -> $f reads the engine's locked counts"; bad=1; fi ;; esac
     case "$f" in */com/hobbies/tracker/backup/BackupFormat.kt|*/com/hobbies/tracker/backup/RestoreEngine.kt|*/com/hobbies/tracker/backup/Backups.kt) continue ;; esac
     if grep -nE "$canon" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)'; then echo "  -> $f reads the whole canon outside the backup"; bad=1; fi
   done < <(find "$root" -name '*.kt' -path '*/src/main/*' -o -name '*.kt' -path '*/src/debug/*' -o -name '*.kt' -path '*/src/release/*')

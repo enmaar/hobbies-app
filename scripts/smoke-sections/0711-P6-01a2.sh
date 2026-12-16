@@ -19,9 +19,13 @@ if [ "$seeded" = "true" ]; then
   r=$(hook --es test_p601a store:run)
   p6012 "with a good copy the database is rewritten as version 2, still valid" "$(val "$r" S_ERROR):$(val "$r" S_VERSION):$(val "$r" S_VALID):$((copies0 + 1))" "none:2:ok:$(val "$r" COPIES)"
 else
-  echo "P6-01a2: a story.db already exists here (another section made it), so the version-1 upgrade checks are skipped"
+  # Review A F3: a skipped upgrade check is a failure (the only device evidence of the version-1 rewrite).
+  p6012 "a fresh phone without a story.db for the version-1 upgrade checks" "$seeded" "true"
 fi
 copies1=$(val "$(hook --es test_p601a store:get)" COPIES)
+hook --es test_p601a store:failcopy > /dev/null
+r=$(hook --es test_p601a store:on:all)
+p6012 "switch-on with a failing safety copy: nothing switched on" "$(val "$r" S_ON):$(val "$r" S_ERROR):$(val "$r" COPIES)" "false:upgrade:no-copy:$copies1"
 r=$(hook --es test_p601a store:on:all)
 p6012 "switched on after a safety copy" "$(val "$r" S_ON):$(val "$r" S_ERROR):$(val "$r" COPIES)" "true:none:$((copies1 + 1))"
 r=$(hook --es test_p601a store:on); p6012 "switching on again changes nothing (no new copy)" "$(val "$r" S_ON):$(val "$r" COPIES)" "true:$((copies1 + 1))"

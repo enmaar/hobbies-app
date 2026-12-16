@@ -38,10 +38,12 @@ so it gets the two internal reviewers plus one external ChatGPT review (rule 19)
   `P6-01a2` (`scripts/smoke-sections/0711-P6-01a2.sh`, shard 6).
 
 ## Evidence
-- Executed locally: full unit suite 2,260 tests, 0 failures, 10 skipped (as before). New `StorySaveV2Test` (9 tests): stored pass + provenance + settle, engine off/on and the scene clock,
+- Executed locally: full unit suite 2,260 tests, 0 failures, 10 skipped (as before). New `StorySaveV2Test` (10 tests after the review fixes): stored pass + provenance + settle, engine off/on and the scene clock,
   tries/stored jobs/duplicates across a restart (rows round trip), branch cancel on a stored canon (AC2), invalid D241
   fields and tickets, story.db rows v2 round trip and v1 upgrade/refusals, format 27 round trip + older app refuses,
-  every format 16–26 story section restores into version 2 and mixed/altered sections are refused (AC4).
+  every format 16–26 story section restores into version 2 and mixed/altered sections are refused (AC4), golden files
+  written by the pre-batch code (commit 3474456, pinned by SHA-256 in `app/src/test/resources/p601a/`) read back as
+  version 2 from a backup section of every format 16–26 and from story.db rows, and an owner revision clears `src`.
 - Static checks: `check-story-wall.sh` (+ self-test), `ids-check.mjs`, `check-test-hooks.sh`, `smoke-select.sh --self-test`.
 - CI build + targeted emulator run `[smoke-only:P6-01a,P6-01a2]` on the head commit: see the PR (evidence of record).
 
@@ -52,6 +54,18 @@ checked copy; a crash before it leaves the v1 rows readable · R3 paid twice: no
 and stored job ids across restarts and restores, duplicates are no-ops · R4 loose import: strict exact-spelling decode
 per format, unknown row kinds/versions refused · R5 ID stability: no new ID kind; existing ids unchanged; `job_`/`ast_`
 minted · R6 privacy: synthetic fixtures; no text leaves the phone; the hook prints numbers only.
+
+## Review (rule 19, RISKY: 2 internal + ChatGPT)
+Two fresh-context reviewers (high effort), D319 R1–R6 answered: **A 9.2 / B 9.2**, both ACCEPT WITH MINOR FOLLOW-UP, no
+data-loss, corruption, update, restore, signing, privacy or money finding. Fix list applied:
+- A F1 / B F1: golden files from the old code (above) instead of only self-made version-1 sections.
+- B F2: `revise` clears `src`. Test.
+- A F2 / B F3b: switch-on fail-closed checked on the device (`store:failcopy` → `store:on:all` = off, no copy); KDoc and D448
+  wording (copy when a story.db exists). B F3a: no safety copy while a restore runs.
+- A F3: the device section fails instead of skipping the version-1 upgrade checks.
+- A F4: `Story.engineReport` is `internal` and named in `check-story-wall.sh` (only the engine hook may use it).
+- A F5: the engine's inputs are gathered only when its clock is set.
+- A F6/B F4/B F5/B F3c: DEFERRED "P6-01a turn 2". A F8: test count corrected.
 
 ## Residual risks / deferred
 - The stored engine feeds no reveal yet (`StoryShadow.scenes` stays the P6-03 hook in Hobbies Test); wire the stored

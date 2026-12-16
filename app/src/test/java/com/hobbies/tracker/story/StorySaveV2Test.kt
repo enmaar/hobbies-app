@@ -270,4 +270,50 @@ class StorySaveV2Test {
             try { StoryBackup.decode(sec, format); fail("decoded") } catch (e: StoryError) { assertTrue(e.code.startsWith("backup:")) }
         }
     }
+
+    // ------------------------------------------------------------------------------------------ golden files from P5-01 code
+
+    /** Written once by the code before this batch (commit 3474456, P5-01's encoder) and never regenerated: pinned by hash. */
+    private fun golden(name: String): String {
+        val bytes = javaClass.classLoader!!.getResource("p601a/$name")!!.readBytes()
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        assertEquals("$name was changed", PINNED.getValue(name), sha)
+        return String(bytes, Charsets.UTF_8)
+    }
+    private val PINNED = mapOf(
+        "story-v1-section.json" to "baa7ba1ca7a5c369aa1be5ce3ce8813773087d79853d96d5a98cd2487f1abd86",
+        "story-v1-rows.tsv" to "4ad3a1d569acff4242c09e68bed788b1b51e41a73fc5bb6b737b591ed6d22ef5",
+        "story-v1-meta.tsv" to "6e60a5809e34112eb749c48a11cc35abc35e5bc90468f8ddf5ace7be940cd5e0",
+    )
+
+    @Test fun `a story section and story db written by the old code read back as version 2 (review A F1, B F1)`() = runBlocking {
+        val section = kotlinx.serialization.json.Json.parseToJsonElement(golden("story-v1-section.json"))
+        val rows = golden("story-v1-rows.tsv").lines().filter { it.isNotBlank() }.map { l -> l.split('\t', limit = 3).let { StoryRow(it[0], it[1], it[2]) } }
+        val meta = golden("story-v1-meta.tsv").lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { StoryMetaRow(it[0], it[1]) } }
+        val fromRows = StoryRows.read(rows, meta)
+        assertEquals(1, StoryRows.storedVersion(meta)); assertEquals(2, fromRows.version)
+        assertNull(StoryRules.problem(fromRows))
+        val base = RestoreEngine(Phone(), tmp(), true, "t").snapshot()
+        for (format in 16..26) {
+            assertEquals("format $format", fromRows, StoryBackup.decode(section, format))
+            val d = BackupFormat.seal(base.copy(version = format, checksum = null, extras = base.extras + (BackupFormat.EXTRA_STORY to section)))
+            val ok = BackupCheck.inspect(BackupFormat.encode(d), true) as? Inspection.Ok ?: fail("format $format refused") as Nothing
+            val phone = Phone()
+            assertTrue(RestoreEngine(phone, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
+            assertEquals("format $format", fromRows, phone.story)
+        }
+        // The same old section in a format-27 file is refused; the rewrite as version 2 passes the write rules.
+        try { StoryBackup.decode(section, 27); fail("decoded") } catch (e: StoryError) { assertEquals("backup:version", e.code) }
+        assertNull(StoryRules.transitionProblem(fromRows, fromRows))
+        val (r2, m2) = StoryRows.of(fromRows)
+        assertEquals(2, StoryRows.storedVersion(m2)); assertEquals(fromRows, StoryRows.read(r2, m2))
+    }
+
+    @Test fun `an owner revision clears the writer provenance (review B F2)`() {
+        var s = stored()
+        val read = s.nodes.first { StoryRules.unlocked(it) && it.src != null }
+        s = StoryRules.revise(s, read.id, "A synthetic fix.", emptyList(), "typo", true, t0 + 20 * day)
+        assertNull(s.node(read.id)!!.src)
+        assertNull(StoryRules.problem(s))
+    }
 }

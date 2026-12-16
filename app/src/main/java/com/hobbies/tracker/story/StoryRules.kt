@@ -298,7 +298,9 @@ object StoryRules {
         val n = s.node(nodeId) ?: throw StoryError("revise:no-node")
         if (!unlocked(n)) throw StoryError("revise:locked-node")
         if (note.isBlank()) throw StoryError("revise:note")
-        val r = n.copy(state = REVISED, text = text, assets = assets, version = n.version + 1,
+        // D241 (review B F2): the owner's rewrite is not the writer job's text, so its provenance goes (the old text and its
+        // version stay in the revision list).
+        val r = n.copy(state = REVISED, text = text, assets = assets, version = n.version + 1, src = null,
             revisions = n.revisions + Revision(n.version, n.text, n.assets, note, now))
         return s.copy(nodes = s.nodes.map { if (it.id == nodeId) r else it })
     }
