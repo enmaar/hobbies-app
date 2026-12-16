@@ -48,6 +48,7 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
     val revision by PaidImport.revision.collectAsState()
     val pending by PaidImport.pending.collectAsState()
     val counts by produceState(emptyMap<String, Int>(), revision) { value = withContext(Dispatchers.IO) { PaidImport.counts(ctx) } }
@@ -90,6 +91,11 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
         if (!readOnly && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) Row(modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton(if (busy) "Importing…" else "Import card pictures", { if (!busy) cardImporter.launch(arrayOf("application/zip", "application/octet-stream")) })
         }
+        // D569: Hobbies Test only, a look at every imported card picture (owned or not); changes nothing.
+        if (com.hobbies.tracker.BuildConfig.IS_TEST && cardArts.isNotEmpty() && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) Row(modifier = Modifier.padding(top = 8.dp)) {
+            SecondaryButton("Preview all painted cards", { preview = true })
+        }
+        if (preview) CardArtPreview(cardArts) { preview = false }
         if (HeroCreator.calm(prefs) || readOnly) return@Section
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton(if (busy) "Importing…" else "Import a picture pack", { if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream")) })
