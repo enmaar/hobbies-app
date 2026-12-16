@@ -85,7 +85,23 @@ if [ "$SMOKE_MODE" = full ] && [ "$SMOKE_SHARD" = "$SMOKE_BASELINE_SHARD" ]; the
   prev_tag=$SMOKE_BASELINE_TAG; baseline_run=yes
   echo "Update test starts from the Phase 3 build $prev_tag (D164, shard $SMOKE_SHARD)"
 fi
-[ -z "$prev_tag" ] && prev_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\")][0].tag_name" 2>/dev/null)
+# D540: the newest Hobbies Test release built on the app's own line. The paid-art lab branches split off at
+# P4-10 (2026-12-11) and still carry that old app, without the P4-11+ test hooks; their releases used to be picked
+# here (newest tag) and broke the core-set update step (the number gates below assume one app line). A candidate
+# must contain the P4-11 commit that added the picture library and its hooks: GitHub's compare says "ahead" or
+# "identical" for that. "behind"/"diverged" = lab line, skipped. If the API can't answer, keep the old behaviour.
+P411_COMMIT=33aabfe51fc277cd5f14fd51b67ce91563957e20
+if [ -z "$prev_tag" ]; then
+  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
+  while read -r cand_tag cand_sha; do
+    [ -z "$cand_tag" ] && continue
+    cand_rel=$(gh api "repos/$GITHUB_REPOSITORY/compare/$P411_COMMIT...$cand_sha?per_page=1" --jq .status 2>/dev/null < /dev/null)
+    case "$cand_rel" in
+      behind|diverged) echo "Update test skips $cand_tag: built from a lab branch (an older app line, D540)" ;;
+      *) prev_tag=$cand_tag; break ;;
+    esac
+  done <<< "$prev_cands"
+fi
 if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir smoke/prev 2>/dev/null; then
   echo "Update test: from $prev_tag to this build"
   adb install smoke/prev/Hobbies-Test.apk
