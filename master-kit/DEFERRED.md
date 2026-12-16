@@ -633,3 +633,10 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 ## P7-03 research (Mihon), 2026-12-15
 - Read Mihon's own automatic backup (`.tachibk`, gzip protobuf; owner-picked folder, read-only, local) to learn library membership and last chapter read offline, without AniList. New data source + parser for a format Mihon does not promise to keep; not in P7-03 (`reports/P7-03_research.md` §3.6). Proposed home: rethink / after P7-05.
 - Mihon has no intent that opens the library filtered to one title (`SHOW_LIBRARY` carries no query). Without a source link (a resolvable link does reach the owner's library entry), `MihonOpener` (accessibility) stays the only way to land on the owner's own copy. If Mihon ever adds such an intent, replace the helper with it. Also re-check link resolution after Mihon's tachiyomix 1.7 source API change (`f8d0357`, 2026-12-11) ships in a release. Proposed home: P7-09 hardening (re-check the Mihon release then).
+
+## P7-02p (rituals proof), review lows, 2026-12-16 (for the real P7-02 build)
+- The pretend clock's DST fix (`RitualsProof.now()`, wall-clock time) has no unit test (proof only; the real build uses the real clock and `DayRules`).
+- Process death: proof rituals live in memory; the real build keeps rituals and "already nudged" in `files/rituals.json` (D271) and must prove the same suggestion after process death (AC8) and C09 (reboot, Doze, duplicate job, permission revoke) in the physical test window.
+- Ritual keys in the proof come from SHA-256 of a seed; the real build mints `rit_<32 hex>` from SecureRandom.
+- The fortnight re-checks every 30 min in a window; the real build arms the window start plus a drive retry (like B25), not a 30-min poll.
+- D274 (nudge defaults, owner taste card) is still open: ask before the build.

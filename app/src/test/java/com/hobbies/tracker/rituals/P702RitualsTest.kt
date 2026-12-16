@@ -194,6 +194,15 @@ class P702RitualsTest {
         assertEquals("rituals", com.hobbies.tracker.ui.screens.SettingsRoutes.pageKey("rituals", isTest = true, workshopOn = false))
     }
 
+    @Test fun `a later window of another ritual is shown before the first ritual's already done`() {
+        val deck = Item(id = 2, title = "G", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE)
+        val r2 = Rituals.Ritual(Rituals.keyFor("t3"), Moment.DECK, weekdays, 20 * 60, 20 * 60 + 45, "later")
+        val w = world(at(monday, 19, 5), listOf(log(at(monday, 12))), items = listOf(manga, deck))
+        val d = Rituals.decide(Rituals.State(listOf(rit, r2)), w) as Rituals.Decision.Quiet
+        assertEquals(Rituals.Hold.BEFORE_WINDOW, d.hold)
+        assertEquals(Moment.DECK, d.ritual?.moment)
+    }
+
     @Test fun `notifications off turns the nudge into an in-app card only`() {
         val d = Rituals.decide(Rituals.State(listOf(rit)), world(at(monday, 19, 5), canNotify = false)) as Rituals.Decision.Nudge
         assertTrue(d.inAppOnly)

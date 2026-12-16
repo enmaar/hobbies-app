@@ -142,7 +142,7 @@ object RitualsProof {
         lastRefusal = no
         if (no != null) return no
         if (state.rituals.any { it.moment == moment && it.days == days && it.startMin == start }) return null
-        val r = Rituals.Ritual(Rituals.keyFor("proof:${moment.name}:${days.sorted()}:$start:$end:${state.rituals.size}"), moment, days, start, end, label)
+        val r = Rituals.Ritual(Rituals.keyFor("proof:${moment.name}:${days.sorted()}:$start:$end:${System.nanoTime()}"), moment, days, start, end, label)
         state = state.copy(rituals = state.rituals + r)
         return null
     }
