@@ -293,6 +293,7 @@ object TestHooks {
                 if (scene != null) P410mHooks.step(scene, out)
                 if (p508p != null) P508pHooks.step(p508p, out)
                 if (p702 != null) P702Hooks.step(app, p702, out)
+                if (p605p != null) P605pHooks.step(p605p, out)
                 if (p602p != null) P602pHooks.step(app, p602p, out)
                 if (p601p != null) P601pHooks.step(p601p, out)
                 if (p604p != null) P604pHooks.step(p604p, out)
