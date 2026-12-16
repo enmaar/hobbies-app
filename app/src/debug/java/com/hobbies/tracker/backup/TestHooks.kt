@@ -462,7 +462,6 @@ object TestHooks {
         }
     }
 
-    /** P6-05p: the village proof hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
     /** P6-05: the village hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
     private fun worldHook(app: Context, arg: String) {
         app.appScope.launch {
@@ -475,6 +474,7 @@ object TestHooks {
         }
     }
 
+    /** P6-05p: the village proof hook, outside [handle] (whose coroutine body is at the JVM method size limit). */
     private fun villageHook(app: Context, arg: String) {
         app.appScope.launch {
             val out = StringBuilder()

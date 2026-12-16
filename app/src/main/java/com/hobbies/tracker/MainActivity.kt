@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
         if (id > 0) pendingItem = id
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            it == "week" || it == "library" || it == "releases" || it == "habits" || (it == "yearproof" && BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            it == "week" || it == "library" || it == "releases" || it == "habits" || (it == "yearproof" && BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the

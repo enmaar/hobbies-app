@@ -663,7 +663,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Layer builds are not cancellable: a fast run of chip changes builds each one (only the last is shown).
 - Frame-time numbers skew during the crossfade after a rebuild (two pictures drawn); the numbers are draw-call record time, not GPU time (gfxinfo printed as info).
 - A gate plate can show the old locked/open state for one crossfade.
-- ~~The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.~~ P6-05 (D396): they are static place ids, never record ids, so they stay out of the D128 record registry; `WorldTest.worldKindsNeverCollideWithRecordKinds` pins that no record kind takes those names.
+- ~~The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.~~ P6-05 (D410): they are static place ids, never record ids, so they stay out of the D128 record registry; `WorldTest.worldKindsNeverCollideWithRecordKinds` pins that no record kind takes those names.
 ## Sign-in link check (D340), 2026-12-15 (for P7-09)
 - Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link.
 - Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
@@ -774,3 +774,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P6-05 (living world, Hobbies Test only), 2026-12-16
+- The picture draws at most 3 companions (the map has 3 spots; the strip followers too); all are rows in "Who is here". Let the strip followers take every companion, or rotate them.
+- The Home preview keeps the full map layers (about 20 MB on a 1080 px phone) for one still frame while Home is shown: render it once into one view-sized bitmap and drop the layers before the real app switches it on.
+- The story chapter count is re-read when the hero or the achievements change, not on a story-only change (a chapter unlocked alone shows on the next reopen; nothing is lost, the world is derived).
+- `worldKindsNeverCollideWithRecordKinds` checks `Ids.KINDS` only, not `web/ids.js` (the two lists agree today).

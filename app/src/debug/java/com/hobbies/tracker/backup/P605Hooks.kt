@@ -14,7 +14,7 @@ import com.hobbies.tracker.world.World
  * and list rows; made-up facts stay in memory (never written). Reading the save is read only.
  *   test_p605 get   : LIVE, MODE, SHOWN, ERROR, CATALOG_ERROR, BUILDS, PREVIEW_BUILDS, PREVIEW, FRAMES, LOOP_TICKS, STILL,
  *                     FACTS (save|test), HOME_TIER, SAVE_HOME, KILLS, CHAPTERS_OK, OPEN, LOCKED, LOCKED_NAMED, LOCKED_ENTRY,
- *                     WORLD_IDS, MANIFEST, CREW, ENTITIES, LISTED, ALL_REACHABLE, DRAWN, CULLED, SELECTED, SELECTED_ROW,
+ *                     WORLD_IDS, MANIFEST, CREW, ENTITIES, LISTED, DRAWN_IDS, ALL_REACHABLE, DRAWN, CULLED, SELECTED, SELECTED_ROW,
  *                     MAP_ZOOM, HERO_X, TARGET, CAM, WALKING, AVG_MS, P95_MS, MAX_MS, STAT_FRAMES, FILTERED
  *   test_p605 set:mode=MAP|STRIP,crowd=0..500,motion=FULL|REDUCED|OFF|auto,sky=dusk|now,query=Text_with_underscores,
  *                 stats=reset,preview=1|0,facts=save,ach=finish1+hours10,kills=N,story=N,tier=0..9
@@ -96,7 +96,14 @@ object P605Hooks {
             line("CREW", v?.crew?.joinToString("|") { it.id }?.ifEmpty { "none" } ?: "none")
             line("ENTITIES", WorldLive.entityCount())
             line("LISTED", rows.size)
-            line("ALL_REACHABLE", rows.size == WorldLive.entityCount() && rows.map { it.id }.toSet().size == rows.size)
+            // C06: everything the renderer actually drew (places, companions) and every entity of the view has its own row.
+            val rowIds = rows.map { it.id }.toSet()
+            val drawnPlaces = WorldLive.shownMap?.mapPlaces?.map { it.id } ?: WorldLive.shown?.places?.map { it.id } ?: emptyList()
+            val drawnCrew = v?.let { WorldLive.crew(it).map { c -> c.id } }.orEmpty()
+            val viewIds = v?.let { it.shown.map { p -> p.id } + it.crew.map { c -> c.id } }.orEmpty()
+            line("DRAWN_IDS", (drawnPlaces + drawnCrew).size)
+            line("ALL_REACHABLE", v != null && (WorldLive.shown != null || WorldLive.shownMap != null) && rowIds.size == rows.size &&
+                rowIds.containsAll(drawnPlaces) && rowIds.containsAll(drawnCrew) && rowIds.containsAll(viewIds) && rows.size == WorldLive.entityCount())
             line("DRAWN", if (WorldLive.mode == WorldLive.Mode.MAP) com.hobbies.tracker.rpg.VillageMapScene.lastDrawn else com.hobbies.tracker.rpg.VillageScene.lastDrawn)
             line("CULLED", if (WorldLive.mode == WorldLive.Mode.MAP) com.hobbies.tracker.rpg.VillageMapScene.lastCulled else com.hobbies.tracker.rpg.VillageScene.lastCulled)
             line("SELECTED", WorldLive.selected ?: "none")
@@ -112,7 +119,8 @@ object P605Hooks {
             line("MAX_MS", String.format(f, "%.2f", s.max()))
             line("STAT_FRAMES", s.count())
             val hits = World.search(rows, WorldLive.query)
-            line("FILTERED", if (hits.size > 6) "${hits.size} rows" else hits.joinToString("|") { it.label }.ifEmpty { "none" })
+            // Ids only (never a companion's name in the public CI log).
+            line("FILTERED", if (hits.size > 6) "${hits.size} rows" else hits.joinToString("|") { it.id }.ifEmpty { "none" })
         }
     }
 }

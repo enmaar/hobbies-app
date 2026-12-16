@@ -4731,7 +4731,9 @@ for k in animator_duration_scale transition_animation_scale window_animation_sca
 hook --es test_ui set: > /dev/null
 adb shell am force-stop $PKG
 world_route 8
-hook --es test_p605 set:mode=MAP,crowd=0,motion=FULL,sky=dusk,facts=save,query=,preview=0 > /dev/null; sleep 5
+# Read before anything is set: a fresh Hobbies Test has the Home preview off (D257).
+r=$(hook --es test_p605 get); p605 "the Home preview is off by default" "$(val "$r" PREVIEW)" "false"
+hook --es test_p605 set:mode=MAP,crowd=0,motion=FULL,sky=dusk,facts=save,query= > /dev/null; sleep 5
 r=$(hook --es test_p605 get); echo "$r" | grep -E "^(LIVE|MODE|SHOWN|ERROR|CATALOG_ERROR|FACTS|HOME_TIER|SAVE_HOME|KILLS|OPEN|CREW|MANIFEST)="
 p605 "the Hobbies Test shows the village" "$(val "$r" LIVE)" "true"
 p605 "the map opens first, built without an error" "$(val "$r" MODE)/$(val "$r" ERROR)/$(val "$r" CATALOG_ERROR)" "MAP/none/none"
@@ -4761,7 +4763,7 @@ hook --es test_p605 select:none > /dev/null
 # 500 synthetic spirits: every entity a row, the search finds one.
 r=$(hook --es test_p605 set:crowd=500,query=Lantern_spirit_500); sleep 3; r=$(hook --es test_p605 get)
 p605 "500 spirits: every entity is a row" "$(val "$r" ALL_REACHABLE)/$([ "$(val "$r" LISTED)" = "$(val "$r" ENTITIES)" ] && echo same)" "true/same"
-p605 "the search finds exactly that spirit" "$(val "$r" FILTERED)" "Lantern spirit 500"
+p605 "the search finds exactly that spirit" "$(val "$r" FILTERED)" "spirit:500"
 # The walking village: tap to walk, the camera follows, spirits off screen are skipped.
 hook --es test_p605 set:mode=STRIP,query=,stats=reset > /dev/null; sleep 6
 r=$(hook --es test_p605 get); p605 "the walking village is built and on screen" "$(val "$r" MODE)/$(val "$r" ERROR)/$([ "$(val "$r" SHOWN)" != none ] && echo shown)" "STRIP/none/shown"
@@ -4802,12 +4804,12 @@ timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; s
 r=$(hook --es test_p605 get); a=$(val "$r" FRAMES); t1=$(val "$r" LOOP_TICKS); sleep 3
 r=$(hook --es test_p605 get); b=$(val "$r" FRAMES); t2=$(val "$r" LOOP_TICKS)
 p605 "off screen: no village frames and the loop is stopped" "$([ "$b" -le $(( a + 1 )) ] && [ "$t2" -le $(( t1 + 1 )) ] && echo yes || echo "$a -> $b, $t1 -> $t2")" "yes"
-# The Home preview: off by default; switched on it shows one still picture on Home.
-r=$(hook --es test_p605 get); p605 "the Home preview is off by default" "$(val "$r" PREVIEW)" "false"
-pb=$(val "$r" PREVIEW_BUILDS)
+# The Home preview (off by default, checked above): switched on it shows one still picture on Home. A fresh start opens
+# on the Home tab (`open_route home` is not a route); the counter starts again at 0 with the new process.
 hook --es test_p605 set:preview=1 > /dev/null
-timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 6
-r=$(hook --es test_p605 get); p605 "switched on, Home shows the small village (built without an error)" "$([ "$(val "$r" PREVIEW_BUILDS)" -gt "$pb" ] && echo yes || echo "$pb -> $(val "$r" PREVIEW_BUILDS)")/$(val "$r" ERROR)" "yes/none"
+adb shell am force-stop $PKG
+timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
+r=$(hook --es test_p605 get); p605 "switched on, Home shows the small village (built without an error)" "$([ "$(val "$r" PREVIEW_BUILDS)" -ge 1 ] && echo yes || echo "$(val "$r" PREVIEW_BUILDS)")/$(val "$r" PREVIEW)/$(val "$r" ERROR)" "yes/true/none"
 check p605-home-preview
 hook --es test_p605 set:preview=0,motion=auto > /dev/null
 r=$(hook --es test_plus_one 1); p605 "core: +1 after the village" "$(val "$r" PLUS)" "ok"

@@ -122,7 +122,6 @@ object WorldLive {
     @Volatile var builds: Int = 0; internal set
     @Volatile var motionT: Float = 0f; internal set
     @Volatile var previewBuilds: Int = 0; internal set
-    @Volatile var lastOpened: String? = null; internal set
 
     fun skyNow(): String = forceSky ?: HeroArt.currentSky()
     fun weatherNow(): VillageMotion.Weather = VillageMotion.weatherFor(java.time.LocalDate.now().toEpochDay())
@@ -215,7 +214,6 @@ object WorldLive {
     /** Entities that exist right now: the list must have exactly this many rows. */
     fun entityCount(): Int = view?.let { 1 + it.crew.size + it.shown.size + crowd } ?: 0
 
-    fun reset() { selected = null; query = ""; stats.reset() }
 }
 
 /**
@@ -261,18 +259,23 @@ private fun DeriveWorld() {
     val ctx = LocalContext.current.applicationContext
     val st by ctx.rpgStore.state.collectAsState()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
-    val prefs by ctx.repo.prefs.flow.collectAsState(initial = Settings())
+    val prefs by ctx.repo.prefs.flow.collectAsState<Settings, Settings?>(initial = null)
     // Validated story chapters past the spoiler wall (0 when the story is off: no story.db is ever created here).
-    val chapters by produceState(0, st) {
+    // Keyed on the hero and the achievements too, so a chapter unlocked right after them is read again.
+    val chapters by produceState<Int?>(null, st, prefs?.unlocked) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.hobbies.tracker.story.Story.visibleStory(ctx).nodes.size }.getOrDefault(0)
         }
     }
     val catalog = remember { CatalogCache.get(ctx) ?: HOME_ONLY }
     val test = WorldLive.testFacts
-    val items = snap?.items.orEmpty()
-    val v = remember(catalog, st, items, prefs.unlocked, chapters, test) {
-        World.derive(catalog, test ?: WorldFacts.of(st, items, prefs.unlocked, chapters))
+    // Derive only once the save, the settings and the story have been read: never a first "everything locked" picture.
+    val s = snap; val p = prefs; val ch = chapters
+    if (test == null && (s == null || p == null || ch == null)) return
+    val items = s?.items.orEmpty()
+    val unlocked = p?.unlocked.orEmpty()
+    val v = remember(catalog, st, items, unlocked, ch, test) {
+        World.derive(catalog, test ?: WorldFacts.of(st, items, unlocked, ch ?: 0))
     }
     androidx.compose.runtime.SideEffect { if (WorldLive.view != v) WorldLive.view = v; WorldLive.syncFollowers(WorldLive.crew(v).size) }
 }
@@ -294,7 +297,7 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
     val map = remember(v) { WorldLive.mapPlaces(v) }
     val crew = remember(v) { WorldLive.crew(v) }
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(VillageMotion.VIEW_W / VillageMotion.VIEW_H).clip(RoundedCornerShape(12.dp))
-        .semantics { contentDescription = if (mode == WorldLive.Mode.MAP) "Village map. Every place is also in the list below." else "Village. Tap to walk there. Every place is also in the list below." }) {
+        .semantics { contentDescription = if (preview) "Small village picture. Opens the village." else if (mode == WorldLive.Mode.MAP) "Village map. Every place is also in the list below." else "Village. Tap to walk there. Every place is also in the list below." }) {
         // Sized to the view (DEFERRED P6-05p: smaller layers than the proof's fixed 1080 px).
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(240, 1080)
         val layers by produceState<Any?>(null, mode, sky, map, strip, wPx) {
@@ -375,7 +378,7 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val ctx = LocalContext.current.applicationContext
     remember { WorldPrefs.load(ctx); true }
     DeriveWorld()
-    fun open(route: String) { WorldLive.lastOpened = route; onOpen(route) }
+    fun open(route: String) = onOpen(route)
     PageScaffold("Village", onBack) {
         if (!WorldLive.live) { item { Note("The village is not switched on yet.") }; return@PageScaffold }
         item(key = "picture") {
@@ -452,22 +455,6 @@ fun routeLabel(route: String): String = when (route) {
     "stats" -> "Stats"
     "hero" -> "the Hero page"
     else -> HeroSection.of(route.substringAfter(':', ""))?.let { "Hero › ${it.label}" } ?: "the Hero page"
-}
-
-/** The Hero page's way into the village (Hobbies Test only while G06/G22 are open). */
-@Composable
-internal fun WorldTile(onOpen: () -> Unit) {
-    if (!WorldLive.live) return
-    HCard(Modifier.clickable(onClickLabel = "Open the village") { onOpen() }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Village", color = C.Text, fontSize = 15.sp)
-                Note("Your home, companions and the places your progress opened.")
-            }
-            Spacer(Modifier.width(Space.xs))
-            TextAction("Open", onOpen, description = "Open the village")
-        }
-    }
 }
 
 /**
