@@ -186,17 +186,35 @@ async function approveRehearsal() {
   } finally { await c.end(); }
 }
 
-/** Logs only the SHAPE and token counts of each answer's usage (no text, no picture): checks DEFERRED P5-PICb1 (1). */
-function usageLoggingFetch(log) {
-  return async (url, init) => {
-    const res = await fetch(url, init);
+/**
+ * Logs only the SHAPE and token counts of each answer's usage (no text, no picture): checks DEFERRED P5-PICb1 (1).
+ * It also keeps every request in flight (`pending`), so a late answer after the Gateway's timeout is still waited for
+ * (lab PR review B F1): its picture reaches the output folder and the journal records it before the run ends.
+ */
+export function usageLoggingFetch(log, fetchImpl = globalThis.fetch) {
+  const pending = new Set();
+  let sent = 0;
+  const f = async (url, init) => {
+    sent++;
+    let done;
+    const tracked = new Promise((r) => { done = r; });
+    pending.add(tracked);
     try {
-      const u = (await res.clone().json())?.usage;
-      const counts = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "object" ? counts(v) : (typeof v === "number" ? v : typeof v)])) : typeof o);
-      log(`answer status ${res.status}; usage shape ${JSON.stringify(counts(u))}`);
-    } catch { log(`answer status ${res.status}; usage not readable`); }
-    return res;
+      const res = await fetchImpl(url, init);
+      try {
+        const u = (await res.clone().json())?.usage;
+        const counts = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "object" ? counts(v) : (typeof v === "number" ? v : typeof v)])) : typeof o);
+        log(`answer status ${res.status}; usage shape ${JSON.stringify(counts(u))}`);
+      } catch { log(`answer status ${res.status}; usage not readable`); }
+      return res;
+    } finally {
+      // The adapter stores the picture and the Gateway records the (late) answer right after this resolves.
+      setTimeout(() => { pending.delete(tracked); done(); }, 15_000);
+    }
   };
+  f.pending = pending;
+  f.sent = () => sent;
+  return f;
 }
 
 async function generateRehearsal() {
@@ -204,13 +222,24 @@ async function generateRehearsal() {
   const outDir = need("LAB_OUT_DIR");
   mkdirSync(outDir, { recursive: true });
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
+  const fetchImpl = usageLoggingFetch(say);
   let out;
   try {
-    out = await rehearsal.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl: usageLoggingFetch(say), fx, env: process.env, log: say,
+    out = await rehearsal.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl, fx, env: process.env, log: say,
       keep: async (sha, b) => writeFileSync(`${outDir}/r-${sha.slice(0, 12)}.png`, b) });
-  } finally { await c.end(); }
+  } finally {
+    // A request still in flight (an answer after the timeout) is waited for, bounded, before the connection closes.
+    if (fetchImpl.pending.size) {
+      say(`waiting for ${fetchImpl.pending.size} late answer(s)`);
+      let t;
+      await Promise.race([Promise.allSettled([...fetchImpl.pending]), new Promise((r) => { t = setTimeout(r, 400_000); })]);
+      clearTimeout(t);
+    }
+    await c.end();
+  }
   for (const r of out.results) say(`picture ${r.n} try ${r.attempt}: ${r.answer}${r.charged ? " (billed)" : ""}`);
-  say(`clean pictures: ${out.pictures.length} of ${rehearsal.PICTURES}`);
+  say(`clean pictures: ${out.pictures.length} of ${rehearsal.PICTURES}; requests sent this run: ${fetchImpl.sent()}`);
+  if (fetchImpl.sent() === 0) throw new Error("nothing was sent this run: the rehearsal already ran (each picture is bought once). Tell Claude.");
   if (out.pictures.length !== rehearsal.PICTURES) throw new Error("the rehearsal stopped early (see the lines above); nothing after that point was sent. Tell Claude.");
 }
 
