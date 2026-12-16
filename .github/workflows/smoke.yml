@@ -138,7 +138,7 @@ jobs:
   full-run:
     name: Full run result (all shards)
     needs: [plan, smoke]
-    if: always() && needs.smoke.result != 'skipped' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[smoke-only:'))
+    if: always() && needs.plan.result != 'skipped' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[smoke-only:'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -10,7 +10,7 @@
 # The full run stays mandatory at each phase end and in the Ultimate Bug Check (RELEASE_GATE.md).
 #
 # D164 (owner 2026-12-13; six since D435): a FULL run is split into shards that run side by side on the same commit (smoke.yml
-# starts one emulator job per shard with SMOKE_SHARD=1, 2 or 3). Each shard runs the core set plus its own sections, in
+# starts one emulator job per shard with SMOKE_SHARD=1 .. SMOKE_SHARDS). Each shard runs the core set plus its own sections, in
 # the usual order. A section not named in any list below runs in the LAST shard, so every section runs exactly once
 # (the self-test proves it). SMOKE_SHARD empty or 0 = not sharded (a targeted run, or the whole suite in one job).
 # Shard 1 starts its update test from Hobbies Test 228, the Phase 3 build (D164: proves the direct Phase 3 -> 4 update).
@@ -66,7 +66,7 @@ smoke_select() {
   local msg=$1 list name known
   SMOKE_MODE=full; SMOKE_ONLY=
   SMOKE_SHARD=${SMOKE_SHARD:-0}
-  case "$SMOKE_SHARD" in 0) ;; [1-9]) [ "$SMOKE_SHARD" -le "$SMOKE_SHARDS" ] || { echo "SMOKE SELECT ERROR: shard $SMOKE_SHARD of $SMOKE_SHARDS"; return 2; } ;;
+  case "$SMOKE_SHARD" in 0) ;; [1-9]|[1-9][0-9]) [ "$SMOKE_SHARD" -le "$SMOKE_SHARDS" ] || { echo "SMOKE SELECT ERROR: shard $SMOKE_SHARD of $SMOKE_SHARDS"; return 2; } ;;
     *) echo "SMOKE SELECT ERROR: bad shard '$SMOKE_SHARD'"; return 2 ;; esac
   if [ "$SMOKE_SHARD" != 0 ]; then smoke_shard_check || return 2; fi
   list=$(printf '%s' "$msg" | grep -o '\[smoke-only:[^]]*\]' | head -1 | sed 's/^\[smoke-only://; s/\]$//' | tr -d ' ')
@@ -105,7 +105,7 @@ smoke_shard_sections() { local s; for s in $(smoke_sections); do smoke_runs "$s"
 smoke_self_test() {
   local fails=0
   t() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAILED self-test: $1 (got '$2', expected '$3')"; fails=$((fails + 1)); fi; }
-  # The checks below set their own shard; the job's SMOKE_SHARD (CI sets 1..3) is put back at the end.
+  # The checks below set their own shard; the job's SMOKE_SHARD (CI sets 1..SMOKE_SHARDS) is put back at the end.
   local job_shard=${SMOKE_SHARD:-0}; SMOKE_SHARD=0
   t "smoke.sh has selectable sections" "$([ "$(smoke_sections | wc -l)" -ge 20 ] && echo yes)" "yes"
   t "the core sections are never selectable" "$(smoke_sections | grep -c -E '^(Hero|No|First|B02b)$')" "0"
@@ -125,7 +125,7 @@ smoke_self_test() {
   for sec in $(smoke_sections); do
     hits=0
     for n in $(seq 1 "$SMOKE_SHARDS"); do
-      SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null
+      SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null || missing="$missing shard-$n-refused"
       smoke_runs "$sec" && { hits=$((hits + 1)); union="$union$sec "; }
     done
     [ "$hits" = 0 ] && missing="$missing $sec"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure each smoke section's time from recent green CI emulator runs and show the shard loads (D435).
 
-Usage (repo root, with `gh` signed in): python3 -I scripts/smoke-times.py [RUNS]   # default: newest 250 green runs
+Usage (from the repo root only, with `gh` signed in): python3 -I scripts/smoke-times.py [RUNS]   # default: newest 250 green runs
 Reads job logs through `gh api` (no artifact download), takes each section's newest measurement (its "===== [time]"
 header to the next header or the end of the script), and prints the minutes per shard of scripts/smoke-select.sh.
 A section with no measurement is counted as 1.5 minutes and marked "?". Paper only: changes nothing.
@@ -17,7 +17,10 @@ ALIAS = {"P4-12a": "P4-12", "P4-13a": "P4-13", "P4": "P4-SAFE", "P4-17a": "P4-17
 
 
 def gh(path):
-    return subprocess.run(["gh", "api", path], capture_output=True, text=True).stdout
+    r = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"gh api {path} failed (signed in? network?): {r.stderr.strip()[:200]}")
+    return r.stdout
 
 
 def sh(cmd):
@@ -58,6 +61,8 @@ def main():
             for (t1, a), (t2, _) in zip(hdr, hdr[1:]):
                 key = a.split()[0]
                 key = ALIAS.get(key, key)
+                if a.startswith("P5-02b numbers"):   # section P5-02n's step title starts with "P5-02b"
+                    key = "P5-02n"
                 if key not in CORE and key not in best:
                     best[key] = (t2 - t1).total_seconds() / 60
     sections = sh("source scripts/smoke-select.sh; smoke_sections").split()
@@ -72,6 +77,9 @@ def main():
         total += mins
         names = " ".join(f"{s}({best[s]:.1f})" if s in best else f"{s}(?)" for s in load.get(n, []))
         print(f"shard {n}: {mins:5.1f} min sections (+ about 7.5 min core set): {names}")
+    unmeasured = [s for s in sections if s not in best]
+    if unmeasured:
+        print(f"WARNING: {len(unmeasured)} sections have no measurement (counted as 1.5 min): {' '.join(unmeasured)}")
     print(f"total {total:.1f} min of sections over {shards} shards; the script limit is 33 min per shard")
 
 
