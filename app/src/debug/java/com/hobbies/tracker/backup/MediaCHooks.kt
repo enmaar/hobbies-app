@@ -39,7 +39,7 @@ object MediaCHooks {
     private fun made(c: Context): Set<Long> = runCatching { idsFile(c).readLines().mapNotNull { it.trim().toLongOrNull() }.toSet() }.getOrDefault(emptySet())
     private fun remember(c: Context, ids: Set<Long>) { idsFile(c).writeText(ids.sorted().joinToString("\n")) }
 
-    /** 14 made-up cards: 4 Deity (one too many) and 4 Legendary (one too many once a Deity steps down), over the whole story. */
+    /** 14 made-up cards: 4 Deity (one too many) and 4 Legendary (cards 6, 8, 9, 10: one too many once a Deity steps down). */
     private fun draft(): List<MediaLists.Entry> = (1..14).map { k ->
         val tier = when { k >= 11 -> Rarity.DEITY; k >= 6 && k % 2 == 0 -> Rarity.LEGENDARY; k % 3 == 0 -> Rarity.RARE; else -> Rarity.COMMON }
         MediaLists.Entry("MCC card $k", tier, ((k - 1) * 100) / 13, k == 12, "made-up reason $k", listOf("https://example.org/mcc/$k"))
@@ -151,6 +151,7 @@ object MediaCHooks {
         line("OTHER_ASKABLE", q.jobs().count { it.history == h && it.state.askable })
         val first = MediaJobs.owned(app.rpgStore.state.value).firstOrNull { it.first in ids } ?: run { line("R1_REFUSED", "none-owned"); return }
         if (MediaJobs.due(q.jobs(), first.first, first.second, h) != 1) { line("R1_REFUSED", "already-planned"); return }
+        mock.clearScript() // steps another hook left unused must not answer this card's tries
         mock.script("free_refusal", "free_refusal")
         q.plan(MediaJobs.request(first.first, first.second, 1)!!)
         repeat(3) { q.runOnce() }
