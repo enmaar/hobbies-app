@@ -119,14 +119,21 @@ Rules for every section:
    commit; the default is HIDDEN. It is a separate file from `rpg/HeroSections.kt`.
 
 ### 3.3 Today's numbers: a second display row `rpg/hero_today` (D606)
-Some wanted values need titles, sessions and today's game day as well as the hero: level and XP right now, hp, missed
-days, rank, streak tier (`DayWins.tier`), first win and combo of the day, quest/raid/goal **progress**, the next-reward
+Some wanted values need titles, sessions and today's game day as well as the hero: level and XP right now, hp, the
+six stats, missed days, rank, streak tier (`DayWins.tier`), first win and combo of the day, quest/raid/goal **progress**, the next-reward
 bar and the game master line. They cannot go in `hero_view` without breaking its "built from the hero row as online"
 rule, so they get their own small row, written only by the phone, display only:
 `{ v, heroGen, epoch, heroRev, day, sec: { numbers, streak, progress, next, gm } }`.
 - **Built from one local read.** `RpgStore.cloudExact` is extended to return the hero row, its fingerprint and the
-  today row from **one** state and **one** repository snapshot, using the functions the phone's own screens use
-  (`Rpg.hero`, `NextReward`, `QuestBook`, `GoalBook`, `DayWins`, `GameMaster`), all pure and callable off the main thread.
+  today row from **one** hero state and **one** repository snapshot taken together (through the hero book's ordered
+  read, so no round can run between them), using the functions the phone's own screens use (`Rpg.hero`, `NextReward`,
+  `QuestBook`, `GoalBook`, `DayWins`, `GameMaster`). They are called with **one** `now` and **one** time zone passed in
+  (never their `System.currentTimeMillis()` / system-zone defaults), and no value derived from `now` other than the
+  game day is on the row's allow-list (for example not `Hero.asOf`).
+- **Cheap when nothing changed.** Before any snapshot, the sync compares a small key (hero fingerprint, game day, the
+  title/session change counter the repository already keeps or a count + newest id, the pinned pick) with the key of
+  the last acknowledged today row; equal → nothing is computed or sent, as today's early return. Only a changed key
+  costs one snapshot and one hero computation.
 - **When it is sent.** (a) With the hero and the view in the same atomic call when the hero changed (hero, view,
   today, in that order). (b) Alone, when its content fingerprint differs from the last acknowledged one **and** the
   local hero fingerprint equals the acknowledged one **and** the online hero's `rev` equals the one this phone
@@ -134,19 +141,25 @@ rule, so they get their own small row, written only by the phone, display only:
 - **No write loop.** The row holds no clock value except `day` (the game day it was computed for); its recorded
   fingerprint is that of exactly the content sent (without `heroRev`). Same inputs → same content → no write.
   Acceptance: two syncs with nothing changed send nothing.
-- **Never ahead of the rewards.** If sessions were pulled or logged that the reward round has not processed yet, the
-  today row is not built this sync (it would mix new progress with old rewards); it goes out with the next sync after
-  the round. Acceptance case included (R7).
+- **Never ahead of the rewards.** The row is built only if a dry run of the reward round's event derivation on that
+  same snapshot finds nothing left to pay (no unclaimed event). There is no such signal today (a pulled session's
+  round result is discarded and a local log starts its round asynchronously), so C1 adds this check; if it finds
+  unpaid events, no today row is built this sync (it would mix new progress with old rewards) and it goes out with
+  the next sync after the round. Acceptance case included (R7).
+- **A refused row is not retried forever.** If the server refuses or tombstones the today row, the phone remembers
+  that content fingerprint and tries again only when the content or the hero changes.
 - **Never while blocked.** Like the view: nothing while another device writes the hero, while `heroNewer` is set, the
   hero row is set aside, or there is no class. A refused today row never holds the hero or the view back.
-- **Reader freshness.** Shown as today's numbers only if `heroGen` and `epoch` equal the head's, it describes the
-  reader's hero row or a later one (`today.rev > hero.rev`, or `today.heroRev == hero.rev`), **and** `day` is today's
-  game day (the web has the day rules, `web/dayrules.js`). Wrong day → greyed, "from <day>; open Hobbies on your phone
+- **Reader freshness.** Exactly the view's rule (`HeroView.shown`) plus the day: `heroGen` and `epoch` equal the
+  head's; a row **sent alone** (it names `heroRev`) counts only if `heroRev == hero.rev`; a row **sent with its hero**
+  (`heroRev` null) counts if `today.rev > hero.rev`; **and** `day` is today's game day (the web has the day rules, `web/dayrules.js`). Wrong day → greyed, "from <day>; open Hobbies on your phone
   to refresh". Anything else → not shown; the page falls back to the view's summary labelled "as of the last hero
   save", and to the hero-row fallback labelled "updating from your phone" when the view isn't fresh either.
 - **Game master line.** Computed with "calm" off and without story input, so the row says nothing about quiet hours,
   bedtime or driving and carries no story id or text; only the line. When all quests are done it is the phone's
   "all done" line. (The phone's own screen keeps its calm rules.)
+- **A new game day before the round assigned its quests.** Progress entries name the quest ids they belong to; a
+  reader shows progress only for a quest that the view's `quests` section lists for the same day.
 - **Next-reward bar.** The bar the phone shows (its pinned pick if the owner pinned one, else the default).
 - **Restore, "Replace my online profile".** A new epoch makes both display rows "not shown" until the phone writes
   them again with the hero (same as the view today; DEFERRED P7-04a-2 notes the old rows stay until then).
@@ -174,8 +187,9 @@ tabs. `profile.js` `applyRow` keeps `rpg/hero_view` and `rpg/hero_today` beside 
 - No hero action and no generate button anywhere (AM-02, rule 14).
 
 **Claude connector (C4).** `get_hero` reads the display rows through the same reader (shared TS port, golden cases)
-and keeps returning perks and `lastUpdated`; when the rows aren't fresh it returns the fallback summary with
-`"state": "updating"`. New read-only tools `get_quests` (quests, raid, goals, next reward, game master line),
+and keeps returning perks, the stats and `lastUpdated`. It has the web's states: fresh; view fresh but today row from
+another day → the view's values plus the today values marked `"asOf": "<day>"`; view not fresh → the fallback summary
+with `"state": "updating"`. New read-only tools `get_quests` (quests, raid, goals, next reward, game master line),
 `get_collection` (cards, companions, fights) and `get_title_history` (runs). Each tool has a written output allow-list.
 Never returned to Claude under any card option: look ids, `zones` (used internally for the day rules, as today),
 custom goal names, and the `events` lines (opaque text that can't be vetted field by field). What else Claude gets is
@@ -230,8 +244,11 @@ Story text is not online. Putting it online means: the phone uploads each *unloc
 (no schema change), with a size cap, the same freshness idea, and removal when the owner clears story data on the
 phone; the web gets a reader page with the P5-01 spoiler rules; the story upload gets the ChatGPT review (rule 19).
 **Recommendation: not in the first release.** The story writer is still the mock one (the real writer waits for
-P6-01b), the text is long, and nothing else depends on it. The web lists the unlocked chapter *names* with "read it in
-Hobbies on your phone". If the owner wants the reader, it is build C5 and can be added later without redoing C1–C4.
+P6-01b), the text is long, and nothing else depends on it. Without C5 **nothing of the story goes online, not even
+chapter names** (the hero row holds none); the web shows one line, "Your story is in Hobbies on your phone". If the
+owner wants the reader, it is build C5, which first gets its own short design and card (what is uploaded, stale story
+rows after a restore, removal when the phone can't delete; DEFERRED P7-04a-2/-4) and can be added later without
+redoing C1–C4.
 Character memories never go online in either case (P6-04a keeps them on the phone, with "forget").
 
 ### 3.7 Pictures (F3, F16; D279 = A stands)
@@ -264,8 +281,9 @@ Conflicts (rules 18, 29):
 
 **Risk label (D609).** `EXECUTION_ORDER.md` still shows P7-06 as RISKY (copied from the v1.1 index). Under the owner's
 D144 definition (RISKY = new backup format, data migration, signing or release) none of C1–C6 is RISKY, and the
-owner-merged plan `ROADMAP_PLAN_P5-07_to_P7-13.md` already lists "P7-06 web fantasy: LOW, 2 + ChatGPT". This plan
-applies that existing classification (as D342 did for P7-05); it is not a new reclassification. If a build turns out
+roadmap plan `ROADMAP_PLAN_P5-07_to_P7-13.md` already lists "P7-06 web fantasy: LOW, 2 + ChatGPT". This plan
+applies the owner's D144 definition (as D342 did for P7-05) and corrects the register column; the sync builds keep
+their ChatGPT review. It is stated on the owner's list in §7 so the owner sees it. If a build turns out
 to need a backup format or migration, it is reclassified at once and goes to the owner (rule 19).
 
 ## 5. Acceptance criteria
@@ -273,12 +291,15 @@ to need a backup format or migration, it is reclassified at once and goes to the
 Test has no online profile); the emulator hook builds the rows without a network.
 1. **R1** P7-04a's view and database tests pass with v2; a stale view or today row never shows as fresh; 20
    interleavings incl. a today-only write, a view-only write, a hero write racing them, a lost answer and a retry
-   converge. **Two syncs with nothing changed send no row.**
+   converge. **Two syncs with nothing changed send no row**, also with the clock advanced inside one game day; a
+   time-zone change or a new game day sends exactly one today row. A permanently refused today row is not resent
+   until its content or the hero changes. A today-only write applied late, after a newer hero write, is not shown as
+   fresh.
 2. **R2** A kill between snapshot and write, a refused view or today row, a conflict on any of the three rows: the
    hero is sent, the display rows converge; the hero is never held back by a display row.
 3. **R3/R7** Nothing reads a display row into the hero or the ledger (static check); a row built before an Undo or
-   restore changes no reward when written after it; sessions pulled before the reward round ran → no today row this
-   sync, one after the round.
+   restore changes no reward when written after it; sessions pulled or logged whose round has not paid yet (incl. a
+   round that failed) → no today row this sync, one after the round.
 4. **R4** Strict readers: unknown version, missing/extra top-level key, wrong type, big number as a number → refused
    whole; unknown section → not shown; known section with another version or a failed check → that section hidden,
    the others shown. String-exact read-back of all three rows over 20 chunk patterns.
@@ -296,7 +317,8 @@ Test has no online profile); the emulator hook builds the rows without a network
 
 **C2/C3 (web)**
 11. The JS reader gives the same verdict and shown values as the phone on every golden case (fresh, as of last save,
-    other day, updating, older app, none, refused whole, section hidden), run by `web-parity-check.mjs` in CI.
+    other day, a new day whose quests are not assigned yet, updating, older app, none, refused whole, section hidden,
+    a today row sent alone for an older hero row), run by `web-parity-check.mjs` in CI.
 12. No write of kind `rpg` from the web (static check extended to the new files); no reward value computed in JS; the
     trophy list equals the phone's Hall of fame on the golden titles.
 13. Browser test (Playwright, stubbed backend): every state of §3.4, keyboard-only walk through both tabs, widths
@@ -323,23 +345,28 @@ Test has no online profile); the emulator hook builds the rows without a network
 | D605 | Who computes what the web and Claude show | The phone computes everything about the hero; readers only show the display rows. No reward rule in JS/TS, no hero write off the phone. Trophies are a plain list from title rows | small (D198) |
 | D606 | How the display data grows | `hero_view` v2 (still a pure function of the hero row): core + `sec` sections with own versions, allow-list at both ends, unlocked and switched-on things only, own classification table + guard (default HIDDEN). New phone-written row `rpg/hero_today` for values that need titles, sessions and the day: one local read, sent alone only while the online hero is this phone's confirmed one, day-stamped, no clock value, never ahead of the reward round | small (D198) |
 | D607 | May the web and Claude show the hobby-only hero and collections (G09 re-approval for readers)? | **A (recommended): web and Claude; story text stays on the phone.** B: web only (Claude keeps today's hero numbers and words). C: as A plus the story reader on the web. D: not now | **OWNER CARD: privacy** |
-| D608 | Story text online (F15) | Recommended: not in the first release; chapter names only; C5 later if wanted. Decided by the D607 card (option C = yes) | owner (same card) |
+| D608 | Story text online (F15) | Recommended: not in the first release; nothing of the story online (one line pointing to the phone); C5 later if wanted, with its own design and card. Decided by the D607 card (option C = yes) | owner (same card) |
 | D609 | Split, labels, small picks | Builds C1–C6 as §4; LOW-RISK by the existing D144 classification; never to Claude under any option: custom goal names, event lines, `zones`, look ids; one ChatGPT pack for C1+C2+C4; readers don't wait for the one-read function; pictures last with their own storage card; v2 lists the hero's words (changes the D534 small pick) | small (D198) |
 
 ## 7. Owner stops
 1. **Now: the D607 card** (privacy), one question, four options:
-   - **A (recommended) Web and Claude, no story text.** The web shows the hero, quests, fights, companions, cards and
-     trophies. Claude can read the same, incl. the hero's words and companion names, but never custom goal names,
-     event lines, time zones or look ids. Story text stays on the phone.
-   - **B Web only.** As A on the web. Claude keeps only today's hero numbers and words.
+   - **A (recommended) Web and Claude, no story.** The web shows the hero, quests, fights, companions, cards and
+     trophies. Claude can read the same. New for Claude compared with today: quests and raid, personal goals (amounts
+     and target dates, not custom names), the next-reward bar and game master line, fights, title history, cards, and
+     companions with their names and life events. Never to Claude: custom goal names, event lines, time zones, look
+     ids. Nothing of the story goes online.
+   - **B Web only.** As A on the web. Claude keeps only today's hero numbers and words (pick this to keep companion
+     names and the rest of the list above away from Claude).
    - **C A plus the story reader.** Unlocked story text is also uploaded for a web story page (one more build).
    - **D Not now.** Nothing new is shown; Wave C stops.
    Why A: it is all hobby data the owner's login already holds online, nothing private is in it, Claude already reads
    titles, sessions and the hero's words, and story text adds a build for little gain now and can be added later.
-2. At C2: the web page mock (taste, G06).
-3. Merges: C1, C2 and C4 are owner-merged by their files (one tap each); the ChatGPT pack for C1+C2+C4.
-4. Only if wanted: C5 story (D607 = C), C6 pictures (storage card; waits for the staging slot).
-5. Going live: the P7-13 deploy cards (rule 8), unchanged.
+2. For information: Wave C runs as LOW-RISK under the owner's D144 definition (no backup format, migration, signing
+   or release); its sync builds keep the ChatGPT review.
+3. At C2: the web page mock (taste, G06).
+4. Merges: C1, C2 and C4 are owner-merged by their files (one tap each); the ChatGPT pack for C1+C2+C4.
+5. Only if wanted: C5 story (D607 = C), C6 pictures (storage card; waits for the staging slot).
+6. Going live: the P7-13 deploy cards (rule 8), unchanged.
 
 ## 8. Traceability
 | Source | Where here |
@@ -390,3 +417,11 @@ risk in the repository (nothing is built), 13 + 11 findings, all taken in this t
   renamed (no clash with the core boss count), pinned next-reward pick, perks and `lastUpdated` kept for Claude.
 - Process: merge routes by files (C1, C2, C4 owner-merged); the risk label cites the existing D144 classification;
   D534's "no hero words in the view" change stated; runtime size rule; where each sync proof runs.
+
+Corrective round (fresh reviewers on `c3bfab13`): **9.0 and 8.8**; every round-1 finding fixed or partly fixed; nine
+further text-level findings, all taken: the today row's reader rule is now exactly the view's rule (a row sent alone
+counts only for the hero row it names); the "reward round has paid" check is named as a dry run C1 adds; one `now` and
+zone for every computation, no clock-derived field; a cheap change key so an unchanged sync computes nothing; a
+refused row is not retried forever; quest progress matched to the listed quests by day; without C5 nothing of the
+story goes online (no chapter names); the stats and three reader states for Claude; the card names what is new for
+Claude; C5 needs its own design and card; the register's risk column corrected and shown to the owner.
