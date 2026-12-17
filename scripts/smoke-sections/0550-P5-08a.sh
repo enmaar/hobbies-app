@@ -53,21 +53,20 @@ r=$(hook --es test_p508a get)
 if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r" MINE | cut -d: -f2)" "1"; hook --es test_p508a "shown" > /dev/null
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
-# Leftovers pass 5: every earlier passing run was by day; at night (real clock) the rename below never took. Rename isn't
-# a night feature, so at night pin the Hobbies Test clock to midday and open the list afresh (the clip is already shown).
-if [ "$night" = true ]; then hook --es test_p603 clock:12:00 > /dev/null; hero_route8a 3 hero/overview; hero_route8a 8 hero/companions; fi
 # ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
 # (P5-09+10 added lines to each row: scroll a little when the first row's buttons are below the fold.)
-# (Leftovers pass 5: screen-sized swipes; the old fixed 540/1500 swipe was off the 320x640 emulator, and with more
-# companions in the list, e.g. after P4-13, the first row's buttons sit below the fold.)
-if tap_text "Rename" > /dev/null || { swipe_down_once; sleep 2; tap_text "Rename" > /dev/null; } || { swipe_down_once; sleep 2; tap_text "Rename" > /dev/null; }; then
+# (Leftovers pass 5: screen-sized swipes; the old fixed 540/1500 swipe was off the 320x640 emulator.)
+# At bedtime (real clock; every earlier passing run was by day) the "Continue · Bedtime" bar sits over the bottom of
+# the screen and eats a swipe that starts there, so this swipe starts mid-screen at the list's right edge.
+p508a_up() { local sz W H; sz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${sz%x*}; H=${sz#*x}; [ -z "$W" ] && { W=320; H=640; }
+  adb shell input swipe $((W * 97 / 100)) $((H * 60 / 100)) $((W * 97 / 100)) $((H * 20 / 100)) 500; }
+if tap_text "Rename" > /dev/null || { p508a_up; sleep 2; tap_text "Rename" > /dev/null; } || { p508a_up; sleep 2; tap_text "Rename" > /dev/null; }; then
   sleep 1; adb shell input keyevent KEYCODE_MOVE_END
   for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input keyevent KEYCODE_DEL; done
   adb shell input text "Pip"; sleep 1
   tap_text "Save" > /dev/null; sleep 3
 fi
 p508a "F07: renamed through the dialog (name length 3)" "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" "3"
-[ "$night" = true ] && hook --es test_p603 clock:real > /dev/null
 # For a failure above: the texts on the last screen read (Hobbies Test, made-up words only), to see what covered the list.
 if [ "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" != 3 ]; then timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/tap.xml 2>/dev/null; grep -o 'text="[^"]\{1,40\}' smoke/tap.xml 2>/dev/null | head -40 | tr '\n' ' '; echo; fi
 # Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
