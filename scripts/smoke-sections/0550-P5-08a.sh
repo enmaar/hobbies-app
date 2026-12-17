@@ -29,6 +29,9 @@ r=$(hook --es test_p508a get); gold0=$(val "$r" GOLD); claims0=$(val "$r" CLAIMS
 r=$(hook --es test_p508a "rename:Biscuit,again"); p508a "rename through the store" "$(val "$r" RENAME)/$(val "$r" MINE | cut -d: -f3)" "SAVED/7"
 p508a "companion writes and rounds pay nothing (gold, claims, ledger)" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$gold0/$claims0/true"
 # The living scene: the real companions are drawn around the hero and move (sleep at night, D188).
+# D437 (P5-15 full run): since P6-03 (#148) the Hero screen first plays unseen big moments (the 50 % form above made one),
+# which covers the scene; mark them shown so the scene itself is what opens.
+hook --es test_p603 settle > /dev/null
 adb shell am force-stop $PKG
 hero_route8a 7
 a=$(hook --es test_p508a get); sleep 3; b=$(hook --es test_p508a get)

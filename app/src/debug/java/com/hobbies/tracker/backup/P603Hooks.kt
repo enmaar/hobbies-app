@@ -25,6 +25,7 @@ import java.time.LocalTime
  *   tap:next|all|later|done   a button of the open reveal (Reveal, Reveal all, Later, Done)
  *   revoke              TEST ONLY: Undo takes LINE back (its state becomes revoked)
  *   settle              TEST ONLY: marks unseen big moments left by earlier sections shown (the next played is the test's)
+ *   settleall           TEST ONLY: reveals every unseen line (waiting/ready, big or small) left by earlier sections
  *   slow:<1..20>        TEST ONLY: stretches the big moments' build-up (so the real Back key can land inside it)
  *   clean               TEST ONLY: removes every smoke603 line; clock real, drive cleared, hand-over resumed
  *   get                 nothing
@@ -92,6 +93,12 @@ object P603Hooks {
             cmd == "settle" -> {
                 // TEST ONLY: unseen big moments left by earlier sections are marked shown, so the next one played is ours.
                 store.updateForTest { st -> st.copy(vault = Vault.reveal(st.vault, st.vault.entries.filter { it.big && Vault.unseen(it) }.map { it.id }.toSet())) }
+                line("SETTLED", true)
+            }
+            cmd == "settleall" -> {
+                // TEST ONLY (P5-15 full run): every line earlier sections left unseen (waiting, ready; big or small) is
+                // revealed, so no screen hand-over (wake, banner, big moment) changes the vault during a later section.
+                store.updateForTest { st -> st.copy(vault = Vault.reveal(st.vault)) }
                 line("SETTLED", true)
             }
             cmd == "get" -> Unit

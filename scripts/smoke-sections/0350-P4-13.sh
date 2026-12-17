@@ -13,7 +13,13 @@ p413() { if [ "$2" = "$3" ]; then echo "P4-13 ok: $1"; else echo "P4-13 FAILED: 
 # fixture), so make sure a hero exists, like "Begin the adventure" does.
 r=$(hook --es test_p413 get)
 if [ "$(val "$r" HISTORY_SET)" != "true" ]; then hook --es test_create_hero MONK | head -3; fi
+# P5-15 (D437): in a full-run shard, earlier sections leave their own mock jobs (hero creator, wardrobe looks). Deliver
+# them first (the hook counts only this section's lab.* jobs and pictures, and the sends below are counted from here),
+# then put the month's cap back, so they never run in the middle of these checks.
+r=$(hook --es test_p413 get); p413cap=$(val "$r" CEILING)
+r=$(hook --es test_p413 "ceiling:2000,run,run,run,ceiling:${p413cap:-2000}"); echo "$r" | grep -E "^(OTHER_JOBS|JOBS|SENDS|CEILING)="
 r=$(hook --es test_p413 plan_private); echo "$r" | grep -E "^(PRIVATE|PRIVATE_WRITTEN|HISTORY_SET|LIB_DB_VERSION)="
+p413s0=$(val "$r" SENDS); p413s0=${p413s0:-0}
 p413 "the save has a history (hero), so jobs can be planned" "$(val "$r" HISTORY_SET)" "true"
 p413 "a private picture is refused and nothing is written" "$(val "$r" PRIVATE)/$(val "$r" PRIVATE_WRITTEN)" "REFUSED/0"
 p413 "library.db is at version 2" "$(val "$r" LIB_DB_VERSION)" "2"
@@ -30,11 +36,11 @@ p413 "all three delivered, checked and ready in the library" "$(val "$r" RUN_REA
 p413 "hero first, then the boss victory, then the companion" "$(val "$r" SEND_ORDER)" "hero>boss>companion"
 p413 "each picture owned by its entitlement and its job" "$(val "$r" LIB_GEN_OWNED)" "3"
 r=$(hook --es test_p413 run)
-p413 "asking again sends nothing" "$(val "$r" SENDS)/$(val "$r" STATE_READY)" "3/3"
+p413 "asking again sends nothing" "$(val "$r" SENDS)/$(val "$r" STATE_READY)" "$((p413s0 + 3))/3"
 r=$(hook --es test_p413 "plan:hero:2,script:bad_output,run")
 p413 "a damaged picture: billed, retried once under its own key" "$(val "$r" RUN_RETRY)/$(val "$r" STATE_RETRYABLE_FAILURE)" "1/1"
 r=$(hook --es test_p413 run)
-p413 "the second try delivers" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/5"
+p413 "the second try delivers" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/$((p413s0 + 5))"
 # External review F08: the exact booking of both tries (mock route: 4 cents billed per picture, worst case 5).
 r=$(hook --es test_p413 cost:lab.p4-13.hero-2); echo "$r" | grep -E "^COST_"
 p413 "the damaged try booked exactly 4 cents (billed, nothing held)" "$(val "$r" COST_T1)" "4/0/failed_charged"
@@ -44,13 +50,13 @@ p413 "gateway unreachable: the job stays asked (recorded before sending)" "$(val
 adb shell am force-stop $PKG; sleep 2
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p413 "offline:off,run")
-p413 "after the app was killed: asked again, delivered once" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/6"
+p413 "after the app was killed: asked again, delivered once" "$(val "$r" RUN_READY)/$(val "$r" SENDS)" "1/$((p413s0 + 6))"
 r=$(hook --es test_p413 "ceiling:100,plan:companion:2,run")
-p413 "a full month: the job waits, nothing sent" "$(val "$r" RUN_DEFERRED)/$(val "$r" STATE_DEFERRED_BUDGET)/$(val "$r" SENDS)" "1/1/6"
+p413 "a full month: the job waits, nothing sent" "$(val "$r" RUN_DEFERRED)/$(val "$r" STATE_DEFERRED_BUDGET)/$(val "$r" SENDS)" "1/1/$((p413s0 + 6))"
 r=$(hook --es test_p413 "ceiling:1000,run")
 p413 "budget back: the waiting job is delivered" "$(val "$r" RUN_READY)/$(val "$r" STATE_DEFERRED_BUDGET)" "1/0"
 r=$(hook --es test_p413 "plan:hero:3,script:timeout,run,run")
-p413 "no answer: held, asked again without resending" "$(val "$r" STATE_NEEDS_REVIEW)/$(val "$r" SENDS)" "1/8"
+p413 "no answer: held, asked again without resending" "$(val "$r" STATE_NEEDS_REVIEW)/$(val "$r" SENDS)" "1/$((p413s0 + 8))"
 r=$(hook --es test_p413 "cancel:lab.p4-13.hero-3,requeue:lab.p4-13.hero-3,run")
 p413 "cancel keeps the held try; the owner's re-queue (#2) delivers" "$(val "$r" CANCEL)/$(val "$r" REQUEUE)/$(val "$r" RUN_READY)/$(val "$r" STATE_CANCELLED_UNRELEASED)" "CANCELLED_SENT/2/1/1"
 r=$(hook --es test_p413 "down:mock-provider,plan:hero:4,plan:boss:4,run")

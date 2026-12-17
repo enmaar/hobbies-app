@@ -12,8 +12,13 @@ step "P7-01: Discover (Library › Discover), new titles from free sources ranke
 p701_fail=0
 p701() { if [ "$2" = "$3" ]; then echo "P7-01 ok: $1"; else echo "P7-01 FAILED: $1 (got '$2', expected '$3')"; p701_fail=$((p701_fail + 1)); fi; }
 discover_route() { timeout 60 adb shell am start -W -n $ACT --es open_route discover > /dev/null; sleep "${1:-6}"; }
+# D437 (P5-15 full run): earlier sections in the same shard can leave big moments / vault lines that the open screen
+# takes a moment later (a hero write that is not this section's). Open the app and wait until the hero is quiet first.
+# D437: reveal every vault line earlier sections left unseen (a later screen would hand it over mid-section).
+hook --es test_p603 settleall > /dev/null
+hero_quiet test_p701
 r=$(hook --es test_p701 "reset,load,get"); echo "$r" | grep -E "^(TOP|CATS|TRACE|FILE|LIB)="
-lib0=$(val "$r" LIB); hero0=$(val "$r" HERO)
+lib0=$(val "$r" LIB); hero0=$(val "$r" HERO_FIELDS); herof0=$(val "$r" HERO)
 p701 "default list size is 10 (D273)" "$(val "$r" TOP)" "10"
 p701 "the daily refresh is on by default but waits until Discover was used" "$(val "$r" DAILY)/$(val "$r" BG_ALLOWED)" "true/false"
 # The real page opens from a link (review F1: the route must be allowed, and the screen itself must be drawn).
@@ -103,7 +108,9 @@ else
 fi
 r=$(hook --es test_p701 "get")
 p701 "the owner's titles and logs are untouched after clean-up" "$(val "$r" LIB)" "$lib0"
-p701 "the hero's save is untouched" "$(val "$r" HERO)" "$hero0"
+# D437: the saved hero (per-field hashes) is what must stay untouched; the in-memory hash is printed for information.
+[ "$(val "$r" HERO)" = "$herof0" ] || echo "P7-01 info: in-memory hero hash moved ($herof0 -> $(val "$r" HERO)); saved fields compared below"
+p701 "the hero's save is untouched" "$(val "$r" HERO_FIELDS)" "$hero0"
 r=$(hook --es test_p701 "reset,get"); p701 "cleaned up for later sections" "$(val "$r" FILE)" "false"
 check p701
 echo "P7-01 device checks failed: $p701_fail"
