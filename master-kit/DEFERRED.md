@@ -1071,3 +1071,5 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A-2: the shop row buys at once (like the other shop rows); a confirm sheet with the card's tier and name could follow with the C pictures.
 - A-3: `MediaShelf.sets` is fed after each reward round and buy (not observable); the shelf can lag one round behind a progress change.
 - A-4: a title deleted inside the Undo window keeps what its last step granted (like milestone cards, review F2/F5).
+- A-5: a Deity on a step passed before the title was first judged can't be had (never earned there, never sold); also an Undo never lowers a baseline (a mistaken first "finished" makes the earned cards shop-only), like milestone baselines.
+- A-6: no confirm before a media shop purchase (crafting has one); final purchase up to 3000 gold. Taste: owner card with part C.

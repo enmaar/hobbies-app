@@ -2,13 +2,15 @@
 # Sourced by scripts/smoke.sh in file-name order (see scripts/smoke-sections/README.md).
 if smoke_want "MEDIA-A"; then
 step "MEDIA-A media cards saved (D630-D634, format 30): start, steps, random drops, Undo, shop, backup and restore, Hobbies Test only"
-# Made-up titles and cards only (MediaAHooks); names never printed. Switched off in the app; `on` is TEST ONLY and `reset`
-# switches off and removes the block again at the end, so the hero stays valid for later sections.
+# Made-up titles and cards only (MediaAHooks); names never printed. Off in the real app, on in Hobbies Test (only this hook
+# installs lists); `reset` removes the block again at the end. Review B-L5: a hero with a rolled-out card book first.
 ma_fail=0
 ma() { if [ "$2" = "$3" ]; then echo "MEDIA-A ok: $1"; else echo "MEDIA-A FAILED: $1 (got '$2', expected '$3')"; ma_fail=$((ma_fail + 1)); fi; }
 ma_ok() { ma "$1: valid, counts explained, ledger clean, never online" "$(val "$2" PROBLEM)/$(val "$2" INVARIANT)/$(val "$2" AUDIT)/$(val "$2" CLOUD_CLEAN)" "none/true/true/true"; }
-r=$(hook --es test_mediaa "reset"); ma "switched off in the app" "$(val "$r" ON)/$(val "$r" SETS)" "false/0"
-r=$(hook --es test_mediaa "on,add"); ma "two made-up lists installed" "$(val "$r" ON)/$(val "$r" SETS)" "true/2"
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+r=$(hook --es test_p511 "round")
+r=$(hook --es test_mediaa "reset"); ma "on in Hobbies Test, nothing saved yet" "$(val "$r" ON)/$(val "$r" SETS)" "true/0"
+r=$(hook --es test_mediaa "add"); ma "two made-up lists installed" "$(val "$r" SETS)" "2"
 r=$(hook --es test_mediaa "start"); ma "start: 2 earned each, one random drop each" "$(val "$r" EARNED)/$(val "$r" DROPS)" "4/2"; ma_ok "start" "$r"
 ma "the card book shelves come from the save" "$(val "$r" SHELF)" "2"
 r=$(hook --es test_mediaa "step"); ma "20 % and 40 %: 4 more earned, one more drop" "$(val "$r" EARNED)/$(val "$r" DROPS)" "8/3"; ma_ok "step" "$r"
@@ -22,7 +24,7 @@ r=$(hook --es test_mediaa "restore"); ma "restore brings the block back exactly"
 # The Hero screen (card book and shop) opens with the saved shelves: the app must still be running.
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
 ma "app still running with the saved shelves" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
-r=$(hook --es test_mediaa "reset"); ma "switched off and removed again" "$(val "$r" ON)/$(val "$r" SETS)/$(val "$r" PROBLEM)" "false/0/none"
+r=$(hook --es test_mediaa "reset"); ma "removed again, hero valid" "$(val "$r" SETS)/$(val "$r" PROBLEM)" "0/none"
 check media-a
 echo "MEDIA-A device checks failed: $ma_fail"
 crashes=$((crashes + ma_fail))

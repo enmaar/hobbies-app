@@ -19,10 +19,9 @@ import java.io.File
 /**
  * Media cards A (D630–D634, backup format 30), Hobbies Test only: the media block on the real hero, store and backup.
  * KEY=value lines; made-up titles ("MCA Saga", "MCA Tale") and cards ("MCA card n") only, never real media; never prints
- * names. Grants are switched off in the app (D634); `on` switches them on for this process only (TEST ONLY), and `reset`
- * switches them off again and removes the block, so the hero stays valid for the next section. Commands, in order:
- *   reset    removes the made-up titles, the media block and its claims, switches off
- *   on       switches media grants on (TEST ONLY)
+ * names. Grants are switched off in the real app (D634) and on in Hobbies Test, where only this hook installs lists;
+ * `reset` removes the made-up titles and the block again. Commands, in order:
+ *   reset    removes the made-up titles and the media block (the ledger guard keeps claims it still shows paid; harmless)
  *   add      adds the two made-up manga (100 chapters, not started) and installs a 30-card list for each: SETS
  *   start    Saga at chapter 1, Tale at chapter 25 (both started), then one reward round
  *   step     Saga at chapter 41, then one round
@@ -67,10 +66,8 @@ object MediaAHooks {
             "reset" -> {
                 mine().forEach { repo.delete(it.id) }
                 store.updateForTest { st -> st.copy(claimed = st.claimed.filterNot { it.startsWith("ent:card:media") }.toSet(), cards = st.cards.copy(media = MediaBook())) }
-                MediaCards.testOn = false
                 MediaShelf.sets = emptyList()
             }
-            "on" -> MediaCards.testOn = true
             "add" -> {
                 for (n in listOf("Saga", "Tale")) if (mine().none { it.title == PREFIX + n }) {
                     val id = repo.add(PREFIX + n, MediaType.MANGA, Moment.QUICK, someday = true)

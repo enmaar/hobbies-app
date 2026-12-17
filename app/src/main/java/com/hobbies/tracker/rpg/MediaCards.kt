@@ -1,5 +1,6 @@
 package com.hobbies.tracker.rpg
 
+import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Ids
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.Progress
@@ -71,15 +72,15 @@ data class MediaBook(
  * - SHOP cards of reached steps (and EARNED cards of steps passed before the title was first judged) sell one at a time
  *   for the craft gold of their tier (D632); a purchase is final.
  * - Undo inside [Surprises.UNDO_WINDOW_MS]: a step no longer reached takes back what it granted; a redo gives the same.
- * - Ships switched off (D634): [APPROVED] false = nothing granted and a book holding grants is refused; Hobbies Test
- *   switches it on with [testOn] (debug hook only).
+ * - Ships switched off (D634): [APPROVED] false = nothing granted and a book holding grants is refused. Hobbies Test (the
+ *   debug build, its own app and data) always has it on (review A-M1: a switch kept only in memory would make a saved
+ *   block invalid after a restart and block its backups); without a list (only its test hook installs made-up ones)
+ *   nothing happens there either.
  */
 object MediaCards {
     /** D634: media grants are off in the app until part C supplies real lists (owner card). */
     const val APPROVED = false
-    /** Hobbies Test only (debug hook `test_mediacards on`): switches grants on for made-up titles. Never set by release code. */
-    @Volatile var testOn: Boolean = false
-    val approved: Boolean get() = APPROVED || testOn
+    val approved: Boolean get() = APPROVED || BuildConfig.IS_TEST
 
     const val EARNED = "EARNED"
     const val SHOP = "SHOP"
@@ -137,10 +138,14 @@ object MediaCards {
      */
     fun install(st: RpgState, item: Long, cards: List<MediaCard>, now: Long, approved: Boolean = this.approved): RpgState? {
         if (!approved || !Cards.active(st.cards) || item <= 0) return null
+        // Review A-L3: checked before routing (an unknown tier must refuse, never throw).
+        if (cards.any { c -> Rarity.entries.none { it.name == c.rarity } }) return null
         val set = MediaSet(item, now, routed(cards.sortedWith(compareBy({ it.step }, { it.ord }))))
         if (setProblem(item, set) != null) return null
         val m = st.cards.media
-        if (m.ents.values.any { it.item == item && !it.revoked }) return null
+        // Review A-M2/B-M2: a list is never replaced once any card of it was granted, also a taken-back one (its frozen
+        // entitlement points at the old list) or a drop of it on another title's step.
+        if (m.ents.values.any { it.item == item || it.ev == item }) return null
         if (m.sets.size >= MAX_TITLES && item !in m.sets) return null
         val from = if (m.from > 0) m.from else now
         return st.copy(cards = st.cards.copy(media = m.copy(from = from, sets = (m.sets + (item to set)).toSortedMap())))
@@ -208,7 +213,9 @@ object MediaCards {
             val did = dropId(item, step)
             if (did !in s.claimed) {
                 val old = s.cards.media.ents[did]
-                val ent = old?.copy(revoked = false, at = now, day = day) ?: draw(s, steps, item, step, now, day)
+                // Review A-L6: a redo lands on the same card unless it is now owned or held another way (then a fresh draw).
+                val keep = old?.takeIf { o -> (s.stickers[o.card] ?: 0) <= 0 && s.cards.media.ents.values.none { it.id != o.id && !it.revoked && it.card == o.card } }
+                val ent = keep?.copy(revoked = false, at = now, day = day) ?: draw(s, steps, item, step, now, day)
                 if (ent != null) { s = grant(s, ent, now, day); fresh += ent }
             }
         }
@@ -294,6 +301,8 @@ object MediaCards {
     /** The purchase, on the hero under the store lock. [shown] = the offer the user confirmed; anything different refuses. */
     fun buy(st: RpgState, shown: Offer, step: Int?, now: Long, approved: Boolean = this.approved): Result {
         if (!approved || st.cards.media.from <= 0) return Result.No("Media cards aren't switched on yet.")
+        // Review A-M3/B-L1: a clock set back before the start can't write a purchase the backup check would refuse.
+        if (now < st.cards.media.from) return Result.No("Your phone's clock looks wrong. Check the date and try again.")
         val q = offer(st, shown.item, step) ?: return Result.No("Nothing waits in this pack now.")
         if (q != shown) return Result.No("Something changed. Look at the price again.")
         if (st.gold < q.gold) return Result.No("You need ${q.gold} gold.")
@@ -322,7 +331,15 @@ object MediaCards {
         val buys = m.ents.values.filter { it.how == "buy" && it.id !in st.claimed }.map { it.id }.toSet()
         if (flip.isEmpty() && buys.isEmpty()) return st
         val ents = (m.ents + flip.associate { it.id to it.copy(revoked = !it.revoked) }) - buys
-        val v = Vault.revoke(st.vault, flip.filter { !it.revoked }.map { it.id }.toSet())
+        var v = Vault.revoke(st.vault, flip.filter { !it.revoked }.map { it.id }.toSet())
+        // Review A-L7: a card the online copy holds again gets its own line back, already seen (like Cards.alignEnts).
+        for (e in flip.filter { it.revoked }.sortedBy { it.id }) {
+            val id = Vault.idOf(e.id)
+            val line = v.entries.firstOrNull { it.id == id }
+            if (line != null && line.state != Vault.REVOKED) continue
+            val mo = moment(e, m)
+            v = Vault.put(v, VaultEntry(id, e.id, mo.kind, e.at, Vault.REVEALED, Vault.levelFor(mo.kind), mo.title, mo.text, mo.rarity, mo.sticker, big = true))
+        }
         return st.copy(cards = st.cards.copy(media = m.copy(ents = ents)), vault = v)
     }
 
@@ -337,7 +354,8 @@ object MediaCards {
             val base = m.base[set.item] ?: -1
             MediaShelf.Title("t${set.item}", i.title, step ?: -1, set.cards.map { c ->
                 val route = when {
-                    c.route == EARNED && c.step in 1..base -> MediaShelf.Route.SHOP
+                    // Review A-L2: a Deity is never sold, so a passed one stays "earned" (out of reach, DEFERRED A-5).
+                    c.route == EARNED && c.step in 1..base && c.rarity != Rarity.DEITY.name -> MediaShelf.Route.SHOP
                     else -> MediaShelf.Route.valueOf(c.route)
                 }
                 MediaShelf.Card(cardOf(set.item, c.ord), c.name, Rarity.valueOf(c.rarity), c.step, route, c.spoiler)
@@ -384,7 +402,7 @@ object MediaCards {
         for ((k, s) in m.sets) setProblem(k, s)?.let { return it }
         if (m.base.any { (k, v) -> k <= 0 || v !in STEPS || k !in m.sets }) return "an invalid media card baseline"
         for ((id, e) in m.ents) {
-            if (e.id != id || e.how !in HOWS || e.at < m.from || e.gold < 0) return "a media card whose id doesn't match it"
+            if (e.id != id || e.how !in HOWS || e.at < m.from || e.gold < 0 || (e.day?.length ?: 0) > 16) return "a media card whose id doesn't match it"
             val set = m.sets[e.item] ?: return "a media card without its list"
             val c = set.cards.firstOrNull { it.ord == e.ord } ?: return "a media card without its list"
             if (e.card != cardOf(e.item, e.ord)) return "a media card whose id doesn't match it"

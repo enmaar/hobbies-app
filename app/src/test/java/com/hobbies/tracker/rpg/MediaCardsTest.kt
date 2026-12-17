@@ -11,7 +11,6 @@ import com.hobbies.tracker.data.Status
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,8 +27,7 @@ class MediaCardsTest {
     private val t0 = 1_797_480_000_000L
     private val min = 60_000L
 
-    @Before fun on() { MediaCards.testOn = true }
-    @After fun off() { MediaCards.testOn = false }
+    @Before fun on() { assertTrue("unit tests run the Hobbies Test build (switched on there)", MediaCards.approved) }
 
     private fun hero(gold: Int = 10_000): RpgState {
         var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000 * min, seed = 4242L, gold = gold)
@@ -264,10 +262,59 @@ class MediaCardsTest {
         assertTrue(refused(with(m.copy(ents = m.ents + (b.id to b.copy(revoked = true))))))
         assertTrue("claim doesn't match", refused(st.copy(claimed = st.claimed - e.id)))
         assertTrue("before the start", refused(with(m.copy(ents = m.ents + (e.id to e.copy(at = m.from - 1))))))
-        // Switched off (production): any media block is refused as from a newer version.
-        MediaCards.testOn = false
-        assertTrue(refused(st))
-        MediaCards.testOn = true
+        // Switched off (production): any media block is refused as from a newer version; an empty one is fine.
+        assertNotNull(MediaCards.problem(st.cards, approved = false))
+        assertNull(MediaCards.problem(st.cards.copy(media = MediaBook()), approved = false))
+    }
+
+    // ------------------------------------------------------------------ review fixes (A-M2, A-M3, A-L3, A-L6, L8)
+
+    @Test fun install_neverReplacesAListWithAGrant_alsoATakenBackOne() {
+        var st = installed(hero(), 1, 2)
+        assertNotNull("replace before any grant is allowed", MediaCards.install(st, 1, list().reversed(), t0))
+        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 1)), t0 + min, null, false)
+        st = MediaCards.round(st, listOf(manga(1, 0, started = false), manga(2, 1)), t0 + 2 * min, null, false) // Undo the start
+        assertTrue(st.cards.media.ents.values.any { it.item == 1L && it.revoked })
+        val other = list().map { if (it.ord == 3) it.copy(rarity = "LEGENDARY") else it }
+        assertNull(MediaCards.install(st, 1, other, t0 + 3 * min))
+        assertNull(Cards.problem(noted(st, t0 + 3 * min)))
+        assertNull("an unknown tier refuses, never throws", MediaCards.install(hero(), 5, list().map { if (it.ord == 1) it.copy(rarity = "MYTHIC") else it }, t0))
+        assertNull("name too long", MediaCards.install(hero(), 5, list().map { if (it.ord == 1) it.copy(name = "x".repeat(61)) else it }, t0))
+        assertNull("a 5th Legendary", MediaCards.install(hero(), 5, list().map { if (it.ord in 1..5) it.copy(rarity = "LEGENDARY") else it }, t0))
+    }
+
+    @Test fun buy_withTheClockBeforeTheStart_isRefused() {
+        var st = installed(hero(), 1)
+        st = MediaCards.round(st, listOf(manga(1, 1)), t0 + min, null, false)
+        val o = MediaCards.offer(st, 1, 0)!!
+        assertTrue(MediaCards.buy(st, o, 0, t0 - 1) is MediaCards.Result.No)
+    }
+
+    @Test fun start_readyCards_twoShopOneRandomWaiting() {
+        var st = installed(hero(), 1)
+        st = MediaCards.round(st, listOf(manga(1, 1)), t0 + min, null, false)
+        assertEquals(2, MediaCards.waiting(st, 1, 0).size)
+        val t = MediaCards.titles(st, listOf(manga(1, 1))).single()
+        val ready = MediaShelf.slots(t, st.stickers).filter { it.state == MediaShelf.State.READY }
+        assertEquals(listOf(MediaShelf.Route.SHOP, MediaShelf.Route.SHOP, MediaShelf.Route.RANDOM), ready.map { it.card.route }.sorted())
+    }
+
+    @Test fun redoOfADrop_whoseCardWasTakenMeanwhile_drawsAgain() {
+        var st = installed(hero(), 1, 2, 3)
+        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 0, started = false), manga(3, 0, started = false)), t0 + min, null, false)
+        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 1), manga(3, 0, started = false)), t0 + 2 * min, null, false)
+        val d2 = st.cards.media.ents[MediaCards.dropId(2, 0)]!! // title 2's start drew title 1's start random card
+        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 0, started = false), manga(3, 0, started = false)), t0 + 3 * min, null, false)
+        assertTrue(st.cards.media.ents[d2.id]!!.revoked)
+        // Title 3 starts: its drop takes the freed card.
+        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 0, started = false), manga(3, 1)), t0 + 4 * min, null, false)
+        val d3 = st.cards.media.ents[MediaCards.dropId(3, 0)]
+        // Title 2 starts again: no second copy of a held card.
+        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 1), manga(3, 1)), t0 + 5 * min, null, false)
+        val again = st.cards.media.ents[d2.id]
+        if (d3 != null && d3.card == d2.card) assertTrue(again == null || again.revoked || again.card != d2.card)
+        assertTrue(st.stickers.values.all { it <= 1 })
+        assertNull(Cards.problem(noted(st, t0 + 5 * min)))
     }
 
     @Test fun ids_stableAndDistinct() {
