@@ -31,7 +31,7 @@ class StoryCloseoutTest {
             listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day)), 0, titles.map { Frontier(it, 1, 1000.0) }, titles, "Ilse", "Cinder",
             companionOf = { null }, titleName = { "Made-up Tale $it" }, now = now)
 
-    private fun stored(): StoryState = StoryEngine.passStored(StoryEngine.switchOn(StoryState(), t0), inputs(), StoryEngine.MockStoryWriter, ::mint).state
+    private fun stored(): StoryState = StoryEngine.passStored(StoryEngine.switchOn(StoryState(), t0), inputs(), StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint).state
     private fun v1(): StoryState = SyntheticWorld.build(StoryState(), t0, listOf(9001L, 9002L, 9003L)).copy(version = 1)
 
     private val V1_NODE_ONLY = setOf("lang", "src", "panels")

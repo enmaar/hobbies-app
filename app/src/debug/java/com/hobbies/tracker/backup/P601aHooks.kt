@@ -24,9 +24,13 @@ import com.hobbies.tracker.story.StoryShadow
  *   test_p601a store:failcopy : the next story safety copy fails (fail-closed check)
  *   test_p601a store:v1       : only without a story.db: writes one as P5-01 did (version 1, switched on, the synthetic
  *                               world on the first three titles); SEEDED=true|false
+ *   test_p601a store:orphan   : D597: a planned beat with an OPEN request no job answers (as an older backup brings
+ *                               back), written straight to story.db; ORPHAN=true|false. The next store:run closes it.
  *   test_p601a store:get      : the stored report
  * Stored report: S_ON, S_VERSION (story.db rows' version, 0 = none), S_PLANNED, S_PREPARED, S_READ, S_OWED, S_SCENES,
- * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies).
+ * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies),
+ * S_CANCELLED (cancelled requests), TRY_LINES / TRY_MAX (D596: this phone's try list outside every backup: lines, most
+ * tries of one beat).
  */
 object P601aHooks {
     /** story.db as it was right before and right after the hook's own last step (the real Story.reconcile may change it
@@ -65,6 +69,7 @@ object P601aHooks {
                 "on:all" -> if (!Story.engineOn(c, scenesFromOverride = 1L)) error = "refused"
                 "run" -> Story.reconcile(c)
                 "failcopy" -> Story.failNextCopyForTest = true
+                "orphan" -> line("ORPHAN", Story.seedOrphanForTest(c))
                 "v1" -> {
                     val app = c.applicationContext
                     val ids = app.repo.allItemsOnce().map { it.id }.sorted()
@@ -82,6 +87,7 @@ object P601aHooks {
         line("S_READ", r.read); line("S_OWED", r.owed); line("S_SCENES", r.scenes); line("S_TICKETS", r.tickets)
         line("S_OPEN", r.openTickets); line("S_SRC", r.withSrc); line("S_REFUSED", r.refused); line("S_VALID", r.valid)
         line("S_LEAK", r.leak); line("S_ERROR", error); line("STORY_DB", Story.exists(c))
+        line("S_CANCELLED", r.cancelled); line("TRY_LINES", r.tryLines); line("TRY_MAX", r.tryMax)
         line("COPIES", Backups.dir(c).listFiles().orEmpty().count { it.name.startsWith("before-${Story.SAFETY_TAG}-") })
     }
 
