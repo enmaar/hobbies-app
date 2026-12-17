@@ -1,6 +1,6 @@
 # Media cards A: saving the cards (RISKY design, save format 30)
 
-Status: **design for owner approval** (D630). Picks D631–D634 under D198. Build after approval.
+Status: **design APPROVED** (D630, owner card 2026-12-17 08:15 UTC). Picks D631–D634 under D198. Build after approval.
 Base: the approved media cards design (`MEDIA_CARDS_design.md`, D535–D549) and part B (screens, D570–D574, PR #209).
 Coordinator 2026-12-17 00:52 UTC: start A now, backup format 30, D-block D630–D634.
 
@@ -9,7 +9,7 @@ A makes media cards **real and saved**. Each title has a frozen card list. Progr
 - **A ships switched off** (`MediaCards.APPROVED = false`, like milestone cards before D338). With the switch off, the real app grants nothing and a backup with a media block in it is refused. Hobbies Test (its own app and data) has it on, and only its test hook installs (made-up) lists, so the emulator can prove it.
 - Lists are filled by part C (the AI list route, money) later. Until then, only the Hobbies Test hook writes lists, with made-up titles.
 
-## 2. Change from the approved design (D630, owner card)
+## 2. Change from the approved design (D630, owner card 2026-12-17 08:15 UTC: approved)
 §1 of the approved design said "reuse the pack registry". A keeps the lists **in the card book instead** (a new phone-only `media` block):
 - The pack registry needs a picture for every card, and media cards must exist before their picture is painted (design rule 7).
 - The registry is shared with installable packs. Its rules (refuse on damage, picture rows) would make one bad media list block every pack.

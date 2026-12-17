@@ -1,6 +1,6 @@
 # Media cards A: saving the cards (RISKY, backup format 30, HERO_FORMAT 3)
 
-Status: **READY FOR REVIEW** (internal reviewers done; ChatGPT review next, owner card D630 pending).
+Status: **READY FOR REVIEW** (internal reviewers done; ChatGPT review next, owner approved D630 at 08:15 UTC).
 Design: [MEDIA_CARDS_A_design.md](MEDIA_CARDS_A_design.md). Decisions D630 (owner card, built on the recommended option) and D631–D634 (picked under D198). Stacked on media cards B (PR #209).
 
 ## What changed
