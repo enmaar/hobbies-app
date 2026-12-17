@@ -3,7 +3,6 @@ package com.hobbies.tracker.ui.screens
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,6 +93,7 @@ import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.ui.components.Cover
 import com.hobbies.tracker.ui.components.GlowBar
+import com.hobbies.tracker.ui.components.SwitchRow
 import com.hobbies.tracker.ui.fx.motionItem
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.accent
@@ -517,15 +516,8 @@ private fun FiltersSheet(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LibraryQuery.platforms(all).forEach { p -> Chip(p, p in platforms, accent) { onPlatforms(if (p in platforms) platforms - p else platforms + p) } }
         }
-        // P7-09e (A11Y-6): one switch for TalkBack (read once, with its role and state), 48 dp tall; the Switch only shows it.
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                .toggleable(value = favorites, role = Role.Switch, onValueChange = onFavorites).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("★ Favourites only", color = C.Text, modifier = Modifier.weight(1f))
-            Switch(checked = favorites, onCheckedChange = null)
-        }
+        // P7-09e (A11Y-6): the shared switch row: read once by TalkBack with its role and state, 48 dp tall.
+        SwitchRow("★ Favourites only", checked = favorites, onChange = onFavorites)
         // B22 (D74): mood / tag filter (any chosen tag). Only tags that are in use are offered.
         Text("MOOD / TAGS", style = MaterialTheme.typography.labelSmall, color = C.Faint)
         val inUse = com.hobbies.tracker.data.Tags.inUse(all)

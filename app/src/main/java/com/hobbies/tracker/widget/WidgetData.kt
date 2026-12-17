@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,6 +47,8 @@ data class WidgetState(
     val covers: Map<Long, Bitmap?>,
     val blurred: Map<Long, Bitmap?>,
     val now: LocalDateTime,
+    /** P7-09e: when this state was built (monotonic, so a clock or time-zone change can't reorder it). */
+    val builtAt: Long = System.nanoTime(),
 ) {
     /** P4-03 closeout F04: never a pick of a switched-off moment, also while the switch settles (no +1 on it). */
     fun item(m: Moment) = if (m in settings.ui.offMoments) null else active.firstOrNull { it.moment == m && !it.setAside }
@@ -86,6 +89,14 @@ object WidgetData {
     }
 
     @Volatile private var shared: Flow<WidgetState>? = null
+
+    /**
+     * The shared copy for a widget that starts with [initial]: a replayed state built before [initial] is skipped, so a
+     * newly started widget never steps back to older data (P7-09e review).
+     */
+    fun flow(c: Context, initial: WidgetState): Flow<WidgetState> = flow(c).filter { newerOrSame(it, initial) }
+
+    internal fun newerOrSame(s: WidgetState, initial: WidgetState): Boolean = s.builtAt - initial.builtAt >= 0
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun sharedFlow(c: Context, scope: CoroutineScope): Flow<WidgetState> =

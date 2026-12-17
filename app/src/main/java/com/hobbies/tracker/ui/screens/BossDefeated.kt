@@ -335,7 +335,7 @@ fun MemoriesFields(
                     if (n <= stars) "★" else "☆",
                     color = if (n <= stars) C.Amber else C.Faint, fontSize = 34.sp,
                     modifier = Modifier.clip(RoundedCornerShape(50))
-                        .semantics { contentDescription = "$n star${if (n == 1) "" else "s"}"; stateDescription = starState(n, stars) }
+                        .semantics { contentDescription = "$n star${if (n == 1) "" else "s"}"; starState(n, stars)?.let { stateDescription = it } }
                         .selectable(selected = stars == n, role = Role.RadioButton) { onStars(if (stars == n) 0 else n) }.padding(4.dp),
                 )
             }
@@ -371,9 +371,12 @@ fun MemoriesDialog(item: Item, onDismiss: () -> Unit) {
 private fun finishedText(t: Long): String =
     DateTimeFormatter.ofPattern("EEE d MMM, HH:mm").format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
 
-/** P7-09e (A11Y-5): what TalkBack says about star [n] when the rating is [stars] (0 = not rated). */
-internal fun starState(n: Int, stars: Int): String = when {
+/**
+ * P7-09e (A11Y-5): the extra state TalkBack says for star [n] when the rating is [stars] (0 = not rated): only the chosen
+ * star names the rating; the others keep the plain "not selected" (or "Not rated" while nothing is chosen).
+ */
+internal fun starState(n: Int, stars: Int): String? = when {
     stars == 0 -> "Not rated"
     stars == n -> "Rated $stars of 5, tap again to clear"
-    else -> "Rated $stars of 5"
+    else -> null
 }

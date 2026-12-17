@@ -3,6 +3,8 @@ package com.hobbies.tracker.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -117,13 +119,13 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
             // B22 (D75): "How much time?" and "What's your mood?" (optional, one tap; tap again to clear). Not for the car.
             if (smart && picked != null && chosen != Moment.CAR) {
                 Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     WhatNow.Time.entries.forEach { t ->
                         AskChip("⏱ ${t.label}", ask.time == t, accent) { manual = null; ask = ask.copy(time = if (ask.time == t) null else t) }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     WhatNow.Mood.entries.forEach { m ->
                         AskChip("${m.emoji} ${m.label}", ask.mood == m, accent) { manual = null; ask = ask.copy(mood = if (ask.mood == m) null else m) }
                     }
@@ -193,7 +195,7 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
             Spacer(Modifier.height(6.dp))
             Text("Something else?", color = C.Faint, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     Moment.CAR to "Driving",
                     Moment.QUICK to "Just a few minutes",
@@ -203,7 +205,8 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
                     Moment.BEDTIME to "In bed",
                 ).filter { (m, _) -> m !in settings.ui.offMoments }.forEach { (m, label) ->
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (m == picked) m.accent.copy(alpha = 0.25f) else C.Surface2)
+                        // P7-09e: 48 dp touch area around the unchanged chip.
+                        Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(if (m == picked) m.accent.copy(alpha = 0.25f) else C.Surface2)
                             // P7-09e (A11Y-5): one of a set (radio button) that says which moment is chosen.
                             .selectable(selected = m == picked, role = Role.RadioButton) { manual = m }.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) { Text("${m.emoji} $label", color = if (m == picked) m.accent else C.Muted, fontSize = 13.sp) }
@@ -217,7 +220,7 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
 @Composable
 private fun AskChip(label: String, selected: Boolean, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(50)).background(if (selected) accent.copy(alpha = 0.25f) else C.Surface2)
+        Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(if (selected) accent.copy(alpha = 0.25f) else C.Surface2)
             // P7-09e (A11Y-5): TalkBack hears the role and whether it is chosen (tapping a chosen one clears it).
             .semantics { this.selected = selected }
             .clickable(role = Role.RadioButton, onClickLabel = if (selected) "Clear" else "Choose") { onClick() }
@@ -254,7 +257,7 @@ fun AmountSheet(state: AppState) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 options.forEach { (label, amount) ->
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.18f))
+                        Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.18f))
                             // P7-09e (A11Y-5): a button that names the title it adds to.
                             .clickable(role = Role.Button, onClickLabel = "Add to ${item.title}") { state.amountFor = null; state.addAmount(item, amount) }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
