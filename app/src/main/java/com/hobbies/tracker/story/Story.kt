@@ -12,7 +12,8 @@ import kotlinx.coroutines.sync.withLock
  * package reads story content (reader, dialogue, previews, Home, widgets, notifications, Workshop labels, accessibility
  * text, recap, journal, export). Only the Hobbies backup reads the whole canon ([readForBackup]).
  *
- * Off by default: a phone that never switched the story on has no story.db at all, and nothing here creates one. In
+ * Off by default: a phone that never switched the story on has no story.db at all, and nothing here creates one (P6-04a:
+ * except the owner's own first kept memory, a talk answer or a bookmark in Hobbies Test, D403). In
  * P5-01 only Hobbies Test can switch it on (test hooks; no screen yet, C06: producer with pending consumers).
  */
 object Story {
@@ -20,6 +21,8 @@ object Story {
     private val lock = Mutex()
 
     fun exists(c: Context) = c.applicationContext.getDatabasePath(StoryDatabase.NAME).exists()
+    /** P6-04a: the file name of the memories text export (cache/shared; deleted again when a memory is forgotten). */
+    const val EXPORT_NAME = "hobbies-memories.txt"
 
     private fun store(c: Context): StoryStore = store ?: synchronized(this) {
         store ?: RoomStoryStore(StoryDatabase.build(c.applicationContext)).also { store = it }
@@ -146,6 +149,167 @@ object Story {
     suspend fun lockedPhrases(c: Context): List<String> = if (!exists(c)) emptyList()
         else fixedCodes { DraftCheck.lockedPhrases(lock.withLock { store(c).read() }) }
 
+    // ------------------------------------------------------------------ P6-04a save part: memories (D244, D247, D403)
+
+    /** This phone's deleted-memory tombstones (ids and event refs; never a text), for the restore engine. */
+    fun memoryTombstones(c: Context): Set<String> = fixedCodes { MemoryTombstones.read(c) }
+
+    /**
+     * The restore generation now: a memory action shown on screen carries the one it was read in (ChatGPT F02). While a
+     * restore runs there is none (-1, never a real generation): data read then may still be the save before it, so any
+     * memory action from it is refused (fix check: the generation goes up when a restore starts).
+     */
+    fun generation(): Long = com.hobbies.tracker.backup.RestoreGuard.epoch.current() ?: -1L
+
+    /** The active memories, newest first (summaries are local templates of things already seen; never a locked text). */
+    suspend fun memories(c: Context): List<StoryMemory> = Memories.active(readForBackup(c)).sortedWith(compareByDescending<StoryMemory> { it.at }.thenBy { it.id })
+
+    /** The plain-text export of the active memories (the owner shares it; nothing is sent by the app). */
+    suspend fun exportMemories(c: Context): String = Memories.export(readForBackup(c), java.time.ZoneId.systemDefault())
+
+    private val exportLock = Any()
+    /** Goes up with every forget: an export read before it is never written after it (ChatGPT F05). */
+    @Volatile private var exportEpoch = 0L
+
+    private fun exportFile(c: Context) = java.io.File(java.io.File(c.applicationContext.cacheDir, "shared"), EXPORT_NAME)
+
+    /**
+     * Writes the text export to the share cache and returns the file, or null when a memory was forgotten while it was
+     * being made (a stale export is never written; the owner taps Share again).
+     */
+    suspend fun exportMemoriesFile(c: Context): java.io.File? {
+        val epoch = exportEpoch
+        val text = exportMemories(c)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            synchronized(exportLock) {
+                if (exportEpoch != epoch) return@synchronized null
+                val f = exportFile(c).also { it.parentFile?.mkdirs() }
+                try { com.hobbies.tracker.backup.LocalFiles.writeAtomic(f, text) } catch (e: Exception) { throw StoryError("export:io") }
+                f
+            }
+        }
+    }
+
+    /** After a forget: no export written before it may stay or appear later. A file that can't be removed fails loudly. */
+    private fun dropExport(c: Context) = synchronized(exportLock) {
+        exportEpoch++
+        val f = exportFile(c)
+        if (f.exists() && !f.delete()) {
+            runCatching { f.writeText("") }
+            if (f.exists() && f.length() > 0L) throw StoryError("export:stale")
+        }
+    }
+
+    /** P6-04a: numbers only about the memory book, for the Hobbies Test device check (never a text or an id). */
+    internal data class MemoryReport(val stored: Int, val clock: Boolean, val deleted: Int, val valid: String)
+
+    internal suspend fun memoryReport(c: Context): MemoryReport = fixedCodes {
+        val v = if (exists(c)) lock.withLock { store(c).storedVersion() } else 0
+        val s = readForBackup(c)
+        MemoryReport(v, s.memoriesFrom > 0, s.memories.count { it.state == StoryRules.MEM_DELETED }, StoryRules.problem(s) ?: "ok")
+    }
+
+    /** A recall line for [character] from the memories (null: none). */
+    suspend fun recall(c: Context, character: String, seed: String): String? = if (!exists(c)) null else Memories.recall(readForBackup(c), character, seed)
+
+    /**
+     * Remembers the significant events of this hero, titles, logs and story at or after the memory clock. Called where the
+     * talk is on (Hobbies Test, D401). A screen visit never creates story.db, never upgrades it and never starts the clock
+     * (D403: the clock starts with the first kept memory, a talk answer or a bookmark): without a running clock it does
+     * nothing. Only [start] (the Hobbies Test device check) starts the clock, once, at [clockAt] (a little earlier there).
+     * The inputs are read before the lock and the write is dropped when a restore ran meanwhile (the same generation rule
+     * as [reconcile]), so a restored story never gets events of the save before it.
+     */
+    suspend fun rememberEvents(c: Context, now: Long = System.currentTimeMillis(), clockAt: Long = now, start: Boolean = false): Boolean {
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        if (guard.active) return false
+        if (!start && (!exists(c) || readForBackup(c).memoriesFrom <= 0L)) return false
+        val gen = guard.generation
+        if (guard.active) return false
+        val hero = c.rpgStore.state.value
+        val items = c.repo.allItemsOnce()
+        val logs = c.repo.allLogsOnce()
+        return changeMemories(c, gen) { s, tombs ->
+            val st = if (start) Memories.start(s, clockAt.coerceAtMost(now)) else s
+            Memories.remember(st, Memories.events(hero, items, logs, st), tombs) { Ids.minted(StoryRules.MEM) }
+        }
+    }
+
+    /**
+     * D247 C: the automatic summary of a question asked today ([values] fill the summary template). [gen] = the restore
+     * generation the conversation was shown in: after a restore the answer belongs to the save before it and is dropped.
+     */
+    suspend fun rememberTalk(c: Context, gen: Long, character: String, bubble: String, values: Map<String, String>, now: Long = System.currentTimeMillis()): Boolean =
+        changeMemories(c, gen) { s, tombs -> Memories.talked(s, Ids.minted(StoryRules.MEM), character, bubble, com.hobbies.tracker.data.DayRules.gameDay(now, java.time.ZoneId.systemDefault()).toString(), now, values, tombs) }
+
+    /**
+     * Bookmarks one shown line, word for word (the only way a line is kept). [shownAt] = when this line was put on screen
+     * (one stable occurrence: tapping it again, also after an edit or a forget, never keeps a second copy); [gen] as above.
+     */
+    suspend fun bookmark(c: Context, gen: Long, character: String, speakerName: String, said: Talk.Said, shownAt: Long, now: Long = System.currentTimeMillis()): Boolean =
+        changeMemories(c, gen) { s, tombs -> Memories.bookmark(s, Ids.minted(StoryRules.MEM), character, speakerName, said, shownAt, now, tombs) }
+
+    /** Edits an active memory's summary; [gen] = the generation the memory list was read in. */
+    suspend fun editMemory(c: Context, gen: Long, id: String, summary: String): Boolean = changeMemories(c, gen) { s, _ -> Memories.edit(s, id, summary) }
+
+    /**
+     * Deletes a memory at once (its text is gone; D247). Under the story lock, in this order: the restore checks, the
+     * tombstone on this phone's list (durable), then the canon. A crash after the tombstone leaves the memory hidden
+     * everywhere it is read ([readForBackup] applies the list) and the next memory write stores the delete (ChatGPT F01).
+     * A full tombstone list refuses the forget (nothing changes; F06). Afterwards no text export may hold it (F05).
+     */
+    suspend fun deleteMemory(c: Context, gen: Long, id: String): Boolean {
+        val done = changeMemories(c, gen, before = { s ->
+            val m = s.memories.firstOrNull { it.id == id && it.state == StoryRules.MEM_ACTIVE }
+            if (m != null) MemoryTombstones.add(c, Memories.tombstonesOf(m))
+        }) { s, _ -> Memories.delete(s, id) }
+        if (done) fixedCodes { dropExport(c) }
+        return done
+    }
+
+    /**
+     * One checked memory change (the canon's normal write, [StoryRules.transitionProblem]). Nothing is written (and no
+     * story.db is created) when nothing changes. [gen] = the restore generation the inputs were read in: a change is
+     * dropped when a restore runs or ran since. The tombstone list is read inside the story lock and applied to every
+     * write, so a delete a crash interrupted is stored with the next change. [before] runs inside the lock, after the
+     * checks, with the stored canon (a delete writes its tombstone there).
+     */
+    private suspend fun changeMemories(c: Context, gen: Long?, before: (StoryState) -> Unit = {}, f: (StoryState, Set<String>) -> StoryState): Boolean = fixedCodes {
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        if (exists(c)) upgradeIfNeeded(c)
+        lock.withLock {
+            if (!commitAllowed(guard.active, gen, guard.generation)) return@withLock false
+            val old = if (exists(c)) store(c).read() else StoryState()
+            before(old)
+            val tombs = MemoryTombstones.read(c)
+            val new = Memories.applyTombstones(f(old, tombs), tombs).sorted()
+            if (new == old) return@withLock false
+            store(c).write(new)
+            true
+        }
+    }
+
+    /** ChatGPT F02: a memory change commits only with no restore running and none since its inputs were read ([gen]). */
+    internal fun commitAllowed(restoring: Boolean, gen: Long?, now: Long) = !restoring && (gen == null || gen == now)
+
+    /**
+     * Hobbies Test only (D403 device check): story.db as P6-01a turn 2 would have left it (story version 2, no memories):
+     * the phone's current canon (or, without one, a story switched on now) rewritten in version-2 rows. Refused in the real
+     * app and when memories exist. The database file is closed and replaced under the story lock.
+     */
+    internal suspend fun reseedV2ForTest(c: Context, seed: (StoryState) -> StoryState): Boolean {
+        if (!engineAllowed) return false
+        return fixedCodes { lock.withLock {
+            val now = if (exists(c)) store(c).read() else StoryState()
+            if (now.memories.isNotEmpty() || now.memoriesFrom != 0L) return@withLock false
+            (store as? RoomStoryStore)?.close()
+            store = null
+            c.applicationContext.deleteDatabase(StoryDatabase.NAME)
+            (store(c) as RoomStoryStore).putV2ForTest(seed(now).sorted())
+            true
+        } }
+    }
+
     /** Errors leave the story package as fixed codes only (a database or decoder message could quote story text). */
     private inline fun <T> fixedCodes(block: () -> T): T = try { block() } catch (e: StoryError) { throw e }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { throw StoryError("io") }
@@ -160,11 +324,22 @@ object Story {
     } }
 
     /** The Hobbies backup's copy of the whole canon (locked parts too: the backup is the owner's own exact save). */
-    suspend fun readForBackup(c: Context): StoryState = fixedCodes { if (exists(c)) lock.withLock { store(c).read() } else StoryState() }
+    /**
+     * The canon as backups and every memory reader see it: story.db with this phone's deleted memories applied (read in the
+     * same lock), so a forget that a crash cut short is never visible, exported or backed up (ChatGPT F01).
+     */
+    suspend fun readForBackup(c: Context): StoryState = fixedCodes {
+        if (!exists(c)) StoryState() else lock.withLock {
+            val s = store(c).read()
+            if (s.memories.isEmpty()) s else Memories.applyTombstones(s, MemoryTombstones.read(c))
+        }
+    }
 
     /** An exact restore. A phone without a story and an empty canon to restore: nothing is created. */
     suspend fun replaceForRestore(c: Context, s: StoryState) {
         if (s.isEmpty && !exists(c)) return
-        fixedCodes { lock.withLock { store(c).replaceForRestore(s) } }
+        // P6-04a (ChatGPT F01): this phone's deleted memories are applied again with the list read inside the story lock,
+        // so a forget that finished just before the restore can't be undone by the restore engine's earlier read of it.
+        fixedCodes { lock.withLock { store(c).replaceForRestore(Memories.applyTombstones(s, MemoryTombstones.read(c))) } }
     }
 }

@@ -39,10 +39,15 @@ r=$(hook --es test_p412 "free:1000,restore_folder,free:off")
 p412 "restore with a full disk is refused, nothing changed" "$(val "$r" RESTORE)/$(val "$r" ROWS)/$(val "$r" FINGERPRINT)" "NotStarted/0/$FP0"
 # Closeout F07: the phone's save is made different from the backup's first (a +1), so "old" and "new" can't look alike.
 hook --es test_plus_one 1 > /dev/null
+# D437 (P5-15 full run): the +1's big moments and vault lines are taken by the open screen a moment later (a hero write
+# that is part of the phone's own save before the restore starts). Read the save only once it is quiet (two equal reads).
 r=$(hook --es test_p412 get); FPX=$(val "$r" FINGERPRINT)
+for i in $(seq 1 8); do sleep 2; r=$(hook --es test_p412 get); [ "$(val "$r" FINGERPRINT)" = "$FPX" ] && break; FPX=$(val "$r" FINGERPRINT); done
+PARTSX=$(val "$r" PARTS)
 p412 "the phone's save now differs from the backup's" "$([ -n "$FPX" ] && [ "$FPX" != "$FP0" ] && echo yes || echo "$FPX")" "yes"
 p412_kill stores-written
 r=$(hook --es test_p412 get)
+[ "$(val "$r" FINGERPRINT)" = "$FPX" ] || echo "P4-12 info: parts before the kill [$PARTSX], after [$(val "$r" PARTS)]"
 p412 "killed before the commit: the phone's own (different) save is put back at start, no pictures" "$(val "$r" RESTORE_PENDING)/$(val "$r" ROWS)/$(val "$r" FINGERPRINT)/$(val "$r" GUARD)" "false/0/$FPX/false"
 p412_kill committed
 r=$(hook --es test_p412 save_is_backup)

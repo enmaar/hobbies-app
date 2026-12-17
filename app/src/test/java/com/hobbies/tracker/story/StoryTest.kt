@@ -279,7 +279,7 @@ class StoryTest {
             w.M1, "Synthetic revised.", emptyList(), "typo", true, t0 + 4)
         val a = Phone(s)
         val backup = RestoreEngine(a, tmp(), true, "t").snapshot()
-        assertEquals(27, backup.version) // P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
+        assertEquals(29, backup.version) // P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
         val text = BackupFormat.encode(backup)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         assertEquals(2, ok.preview.storyUnlocked); assertEquals(0, ok.preview.storyOwed)

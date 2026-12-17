@@ -39,7 +39,8 @@ import kotlinx.coroutines.withContext
 /**
  * P5-05b / P5-07b / P5-08b (D385–D387): Hero › Overview › "Painted pictures". The owner opens a paid picture pack file
  * (wardrobe looks, boss stages, companion pieces); nothing is downloaded or paid on the phone. Same gate as the hero
- * creator (C06: Hobbies Test now, the real app at release) and hidden in the car, at bedtime and in quiet hours.
+ * creator (C06: Hobbies Test now, the real app at release); the picture pack import is hidden in the car, at bedtime and
+ * in quiet hours, the card picture import (D565, D568) only while driving.
  */
 @Composable
 internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, readOnly: Boolean) {
@@ -47,6 +48,7 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
     val revision by PaidImport.revision.collectAsState()
     val pending by PaidImport.pending.collectAsState()
     val counts by produceState(emptyMap<String, Int>(), revision) { value = withContext(Dispatchers.IO) { PaidImport.counts(ctx) } }
@@ -84,12 +86,19 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
         Text(if (cardArts.isEmpty()) "Painted sticker cards: none yet. Import the card pack to see your cards painted in the card book."
             else "Painted sticker cards kept on this phone: ${cardArts.size}. Your owned cards show them in the card book.",
             color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        // D568: importing card pictures is a quiet, owner-started file pick that shows nothing big: it stays available in
+        // quiet hours and at bedtime; only while driving (and on a read-only hero) it is hidden.
+        if (!readOnly && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) Row(modifier = Modifier.padding(top = 8.dp)) {
+            SecondaryButton(if (busy) "Importing…" else "Import card pictures", { if (!busy) cardImporter.launch(arrayOf("application/zip", "application/octet-stream")) })
+        }
+        // D569: Hobbies Test only, a look at every imported card picture (owned or not); changes nothing.
+        if (com.hobbies.tracker.BuildConfig.IS_TEST && cardArts.isNotEmpty() && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) Row(modifier = Modifier.padding(top = 8.dp)) {
+            SecondaryButton("Preview all painted cards", { preview = true })
+        }
+        if (preview && !com.hobbies.tracker.ui.fx.Motion.driving(prefs)) CardArtPreview(cardArts) { preview = false }
         if (HeroCreator.calm(prefs) || readOnly) return@Section
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             SecondaryButton(if (busy) "Importing…" else "Import a picture pack", { if (!busy) importer.launch(arrayOf("application/zip", "application/octet-stream")) })
-        }
-        Row(modifier = Modifier.padding(top = 8.dp)) {
-            SecondaryButton(if (busy) "Importing…" else "Import card pictures", { if (!busy) cardImporter.launch(arrayOf("application/zip", "application/octet-stream")) })
         }
     }
 }

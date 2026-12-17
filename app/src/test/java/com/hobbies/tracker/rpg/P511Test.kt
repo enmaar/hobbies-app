@@ -234,7 +234,7 @@ class P511Test {
         val st = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), seen = listOf("FFX:beta"), spoil = mapOf("FF9" to "hide"))) }
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(27, ok.data.version) // P6-01a turn 2: 27 (story version 2)
+        assertEquals(29, ok.data.version) // P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-23 app refuses it", BackupCheck.inspect(text, true, current = 23) is Inspection.Ok)
         // An empty book is not written (older heroes stay byte-identical).
@@ -280,7 +280,7 @@ class P511Test {
         assertFalse("an older file without cards", refused(st.copy(cards = CardBook()), version = 23))
     }
 
-    @Test fun onlineRow_carriesOnlyTheShownParts_mergeAndReplaceKeepThePhonesBook() {
+    @Test fun onlineRow_carriesOnlyTheShownParts_replaceKeepsThePhonesBook() {
         val local = Cards.activate(hero(), t0).let { it.copy(cards = it.cards.copy(fav = listOf("FF9:alpha"), seen = listOf("FFX:beta"))) }
         val cloud = Ledger.forCloud(local).cards
         assertTrue(cloud.acq.isEmpty() && cloud.legacy.isEmpty() && cloud.ents.isEmpty() && cloud.used.isEmpty() && cloud.from == 0L)
@@ -290,7 +290,8 @@ class P511Test {
         // The online copy (with one more catalog line and other counts) over the rolled-out phone: the phone's book stays.
         val extra = Cards.cardOf("b") to CardCat("q50", "RARE", 2, "Other")
         val remote = Ledger.forCloud(local).let { it.copy(stickers = it.stickers + ("FFX:beta" to 5), cards = it.cards.copy(cat = it.cards.cat + extra)) }
-        val merged = RewardRound.mergeRemote(local, remote)
+        // P7-04a (D532): through the contract's replace, the only way an online hero arrives.
+        val merged = TestReplace.pure(local, remote)
         assertEquals(local.cards.acq, merged.cards.acq)
         assertEquals(local.cards.legacy, merged.cards.legacy)
         // D336 + D338 review F2: a catalog line only the online copy has is taken (display only, Rule A rarity).
@@ -532,8 +533,21 @@ class P511Test {
         assertNull(Cards.problem(again))
     }
 
-    /** One ordinary sync pull as the phone does it: merge inside HeroBook.update (Ledger.guard, then the card records). */
-    private fun pull(local: RpgState, online: RpgState, now: Long) = Cards.note(Ledger.guard(local, RewardRound.mergeRemote(local, online), now), now)
+    /**
+     * One ordinary sync pull on the writer phone, through the REAL sync engine and database functions (P7-04a ChatGPT
+     * closeout F06; a throwaway database, skipped only where none is set up, never in CI): the phone's hero is [local],
+     * the online hero row is [online] (stale), and the engine must leave the phone's hero exactly as it was (P7-04a,
+     * D532: the writer never takes or merges the online row). Then HeroBook.update's steps (Ledger.guard, the card
+     * records) run on what the engine left, as on the phone.
+     */
+    private fun pull(local: RpgState, online: RpgState, now: Long): RpgState {
+        val engineJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val mine = engineJson.encodeToJsonElement(RpgState.serializer(), local) as JsonObject
+        val after = com.hobbies.tracker.cloud.WriterSync.pull(mine, engineJson.encodeToJsonElement(RpgState.serializer(), online) as JsonObject)
+        assertEquals("the writer phone's hero is untouched by the stale online row", mine, after)
+        val back = engineJson.decodeFromJsonElement(RpgState.serializer(), after)
+        return Cards.note(Ledger.guard(local, back, now), now)
+    }
 
     private fun exact(st: RpgState, card: String, held: Boolean, e: String) {
         assertEquals(if (held) 1 else null, st.stickers[card])

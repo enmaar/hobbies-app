@@ -15,9 +15,22 @@ timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep
 # The painted hero card fills a small emulator screen: one slow swipe brings the tiles into view.
 adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 30 / 100)) 1200; sleep 2
 dump_ui b15-hero > /dev/null
-b15 "B15: all six Hero parts are tiles on screen" "$(tiles_found b15-hero)" "6"
-b15 "B15: the tiles stay inside the screen" "$(tiles_inside b15-hero)" "yes"
-b15 "B15: the sticker book tile shows its count" "$(grep -c 'content-desc="Sticker book, [0-9]* of [0-9]*' smoke/b15-hero-ui.xml)" "1"
+# P5-15: since P5-05a/P5-08a there are eight tiles (four rows of two on the emulator) and more lines above them
+# (companions, talk), so the last rows can sit below the fold after one swipe. A second slow swipe dumps the rest;
+# the tiles of both dumps count (each tile found, never guessed), and both must stay inside the screen width.
+cp smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml
+if [ "$(tiles_found b15-hero)" -lt 6 ]; then
+  adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 40 / 100)) 1500; sleep 2
+  dump_ui b15-hero-more > /dev/null
+fi
+b15_seen=0
+for t in "Overview" "Bosses" "Quests" "Sticker book" "Skills" "Shop"; do
+  cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -q "content-desc=\"$t, " && b15_seen=$((b15_seen + 1))
+done
+b15_inside=$(tiles_inside b15-hero); [ "$(tiles_inside b15-hero-more)" = no ] && b15_inside=no
+b15 "B15: all six Hero parts are tiles on screen" "$b15_seen" "6"
+b15 "B15: the tiles stay inside the screen" "$b15_inside" "yes"
+b15 "B15: the sticker book tile shows its count" "$(cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -o 'content-desc="Sticker book, [0-9]* of [0-9]*' | sort -u | grep -c .)" "1"
 b15 "B15: the overview is open first" "$(grep -c 'content-desc="Overview, Stats &amp; titles, showing"' smoke/b15-hero-ui.xml)" "1"
 adb exec-out screencap -p > smoke/b15-hero.png
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6

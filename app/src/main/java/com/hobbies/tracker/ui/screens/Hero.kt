@@ -100,7 +100,7 @@ import com.hobbies.tracker.ui.theme.accent
 import kotlinx.coroutines.launch
 
 @Composable
-fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}) {
+fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}, onMuseum: () -> Unit = {}) {
     val ctx = LocalContext.current
     // P4-15 (D161 option R): private habit XP is SHOWN on this screen only; the saved and synced hero never contains it.
     val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
@@ -239,6 +239,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         }
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
+        // P6-08: the museum's entry from Hero (only where the museum is switched on).
+        if (com.hobbies.tracker.museum.Museum.enabled) item(key = "hero-museum") { MuseumHeroTile(onMuseum) }
         when (tab) {
             HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {

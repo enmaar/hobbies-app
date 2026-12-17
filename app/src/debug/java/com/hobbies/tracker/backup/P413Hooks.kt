@@ -58,6 +58,9 @@ object P413Hooks {
         MessageDigest.getInstance("SHA-256").digest((versions + "--refs--" + refs).joinToString("\n").toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
+    /** P5-15 (D437): this hook's own lab targets (lab.p4-13.*, plus the P4-13b / P5-PIC lab targets). */
+    private fun lab(target: String) = target.startsWith("lab.")
+
     private suspend fun newest(q: GenQueue, target: String) = q.jobs().filter { it.targetAsset == target }.maxByOrNull { it.ordinal * 10 + it.attempt }
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
@@ -175,8 +178,12 @@ object P413Hooks {
             }
         }
         // ---- counts ----
-        val jobs = q.jobs()
-        line("JOBS", jobs.size)
+        // P5-15 (D437): only this hook's own lab jobs and pictures (targets `lab.…`) are counted, so jobs other sections
+        // left in the same full-run shard (hero creator, wardrobe looks: `hero.…`, `evo.…`) can't shift the numbers.
+        // SENDS / COMMITTED / CEILING stay the mock month's totals (sections compare them against their own start).
+        val all = q.jobs()
+        val jobs = all.filter { lab(it.targetAsset) }
+        line("JOBS", jobs.size); line("OTHER_JOBS", all.size - jobs.size)
         for (s in listOf(GenState.PLANNED, GenState.DISPATCHED, GenState.READY, GenState.STORED, GenState.DEFERRED_BUDGET, GenState.OFFLINE_WAIT,
             GenState.NEEDS_REVIEW, GenState.RETRYABLE_FAILURE, GenState.PERMANENT_FAILURE, GenState.CANCELLED_UNRELEASED, GenState.STALE_DEPENDENCY)) {
             line("STATE_" + s.name, jobs.count { it.state == s })
@@ -184,10 +191,10 @@ object P413Hooks {
         val st = mock.state
         line("SENDS", st.sends); line("COMMITTED", mock.committedNow()); line("CEILING", mock.ceilingNow())
         // The order the mock booked its tries in (the queue's priority order shows here), by category.
-        line("SEND_ORDER", st.records.entries.sortedBy { it.value.seq }.joinToString(">") { it.key.split(':')[1] })
+        line("SEND_ORDER", st.records.entries.filter { lab(it.key.split(':')[2]) }.sortedBy { it.value.seq }.joinToString(">") { it.key.split(':')[1] })
         val lib = Libraries.get(app)
         val rows = lib.rows()
-        val gen = rows.filter { it.source.startsWith("gen:") }
+        val gen = rows.filter { it.source.startsWith("gen:") && lab(it.assetId) }
         line("LIB_ROWS", rows.size); line("LIB_GEN", gen.size); line("LIB_GEN_READY", gen.count { it.state == DownloadState.READY })
         line("LIB_GEN_FILES_OK", gen.count { v -> v.state == DownloadState.READY && lib.blobFile(v.sha256).let { f -> f.isFile && PictureLibrary.sha256(f) == v.sha256 } })
         line("LIB_GEN_OWNED", gen.count { v -> jobs.any { it.jobId in v.refs && it.entitlementRef in v.refs } })

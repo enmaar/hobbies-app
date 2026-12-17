@@ -330,17 +330,21 @@ class P414bTest {
         val before = s.xpOf(1); s.plus(1); assertEquals("manga at x1.0", before + 6.0, s.xpOf(1), 1e-9)
     }
 
-    @Test fun ac8_sync_theHeroRowCarriesTheMarks_andAMergeKeepsTheLocalOnes() {
+    @Test fun ac8_sync_theHeroRowCarriesTheMarks_andAReplaceKeepsTheLocalOnesInTheKeptCopy() {
         val s = fresh("MONK")
         s.favourite(Moment.DECK); s.cozy(true)
         // The online hero row is the hero JSON without the ledger (RpgStore.cloudJson -> Ledger.forCloud).
         val row = json.encodeToString(RpgState.serializer(), Ledger.forCloud(s.st))
         val back = json.decodeFromString(RpgState.serializer(), row)
         assertEquals(s.st.stable.favs, back.stable.favs); assertEquals(s.st.stable.modes, back.stable.modes)
-        // An older own upload (no marks) arriving later never wipes the phone's marks.
+        // P7-04a (D532): an older own upload arriving later is only noted on the writer phone (SyncEngine); the merge path is
+        // retired. Taken over through the contract (handover), the online marks come as one set with the claims, and the
+        // phone's marks are in the checked kept copy first (never lost).
         val older = s.st.copy(stable = s.st.stable.copy(favs = emptyList(), modes = emptyList()))
-        val merged = RewardRound.mergeRemote(s.st, older)
-        assertEquals(s.st.stable.favs, merged.stable.favs); assertEquals(s.st.stable.modes, merged.stable.modes)
+        val d = TestReplace.book(s.st, older)
+        assertTrue(d.ok)
+        assertEquals(older.stable.favs, d.state.stable.favs); assertEquals(older.stable.modes, d.state.stable.modes)
+        assertEquals(s.st.stable.favs, d.kept!!.stable.favs); assertEquals(s.st.stable.modes, d.kept!!.stable.modes)
         // Recovering an older online hero (no marks) on a phone: Adventure and the class rule, as before.
         val rec = json.decodeFromString(RpgState.serializer(), json.encodeToString(RpgState.serializer(), older))
         assertFalse(Stable.cozyNow(rec)); assertNull(Stable.favourite(rec))
@@ -352,7 +356,7 @@ class P414bTest {
         val s = fresh("MONK")
         s.favourite(Moment.DECK); s.cozy(true); s.mark { st, t -> Stable.withLook(st, HeroClass.MAGE, t) }
         val d = BackupFormat.make(s.items, s.logs, s.st, PortableSettings(), true, "p414b", t0)
-        assertEquals(27, d.version) // P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
+        assertEquals(29, d.version) // P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
         val text = BackupFormat.encode(d)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         val back = BackupFormat.decodeHero(ok.data.rpg!!)

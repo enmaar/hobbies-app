@@ -62,8 +62,20 @@ class HeroBook(
     private val ticks = java.util.concurrent.atomic.AtomicLong()
     private val paidTick = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** Taken by a reward round BEFORE it reads the history: every round gets its own, increasing number. */
+    /** A new, increasing read-order number. A reward round takes it only through [readOrdered] (inside its read transaction). */
     fun readTick(): Long = ticks.incrementAndGet()
+
+    /**
+     * P5-15 ChatGPT F01-R: a history read with its read tick bound to the snapshot. [read] gets a callback to run as the
+     * first step INSIDE its snapshot transaction (where no write can land); the tick is taken there, so a round with a
+     * higher tick never holds an older snapshot. On a repeated read (the Kobo switch moved), the last read's tick counts.
+     */
+    suspend fun <T> readOrdered(read: suspend (inTransaction: () -> Unit) -> T): Pair<Long, T> {
+        var tick = 0L
+        val v = read { tick = readTick() }
+        check(tick > 0L) { "the history read did not take its tick inside its transaction" }
+        return tick to v
+    }
 
     // P5-09+10 ChatGPT F03: when the last companion fall was written, on the same counter (under the lock, inside [update]).
     // A round whose [readTick] is older read the titles before that fall and leaves it to a later round.
@@ -88,6 +100,27 @@ class HeroBook(
 
     /** The surprises paid by a round that read its history after [tick]: a round that read at [tick] keeps them. */
     fun paidAfter(tick: Long): Set<String> = paidTick.filterValues { it > tick }.keys.toSet()
+
+    // P5-15 ChatGPT F01 (D319 R7): the newest read tick of a round that judged the milestone cards. Every such round
+    // judges ALL cards on its own read of the history, so a round that read BEFORE it has nothing right to add: it skips
+    // the card step entirely (no grant, no take-back, no give-back, no vault line, no baseline). That rules out stale
+    // take-backs and stale regrants in every order, also when the newer round changed nothing, after the Undo window and
+    // for any number of cards. A round that reads later always judges (each change to the history starts one). Not saved:
+    // after a restart no older round still runs. Set before the save is known to succeed (like [notePaid]): a failed save
+    // only makes an older round wait for the next one.
+    private val cardJudge = java.util.concurrent.atomic.AtomicLong(0)
+
+    /**
+     * One milestone-card step of a reward round that read its history at [readTick], under the lock (inside [update]):
+     * [round] runs only when no round that read later has judged the cards; otherwise [st] comes back unchanged.
+     */
+    fun cardRound(readTick: Long, st: RpgState, round: () -> RpgState): RpgState {
+        if (cardJudge.get() > readTick) return st
+        return round().also { cardJudge.accumulateAndGet(readTick) { a, b -> maxOf(a, b) } }
+    }
+
+    /** True when a round that read at [tick] may still judge the milestone cards (for tests and checks). */
+    fun cardsJudgeable(tick: Long): Boolean = cardJudge.get() <= tick
 
     fun encode(s: RpgState): String = json.encodeToString(RpgState.serializer(), s)
     fun decode(text: String): RpgState = json.decodeFromString(RpgState.serializer(), text)
@@ -248,13 +281,11 @@ class HeroBook(
                 return@withLock false
             }
         }
-        // P5-05a: the local wardrobe looks are never lost (append-only); the online pointers and higher peak are taken.
-        // P5-08a ChatGPT F02: online companions only when they pass the backup check; the phone's own stay (Companions.forReplace).
-        // P5-11 (D336): the phone's card book stays (the online row has no provenance); counts are reconciled on the next write.
-        // P5-11 ChatGPT F02: the count difference is reconciled HERE, in the same protected write (before it is published).
-        // D338 review F1: the phone's milestone entitlements follow the online claims (Cards.alignEnts), in this write
-        // (the explicit D45 replacement: the online copy wins; an ordinary merge keeps the phone's decisions, F01).
-        val composed = Cards.alignEnts(s.copy(vault = cur.vault, identity = kept, cards = Cards.forReplace(cur.cards, s.cards), stable = Companions.forReplace(cur.stable, s.stable, sameHero = s.identity.empty || kept.id == s.identity.id), wardrobe = Wardrobe.forReplace(cur.wardrobe, s.wardrobe, sameHero = s.identity.empty || kept.id == s.identity.id)))
+        // P7-04a (D530): the section contract decides every field (HeroSections, golden-equal to the rules before it):
+        // P5-05a the local wardrobe looks are never lost; P5-08a ChatGPT F02 online companions only when they pass the
+        // backup check; P5-11 (D336) the phone's card book stays and the count difference is reconciled HERE, in the same
+        // protected write; D338 review F1 the milestone entitlements follow the online claims (Cards.alignEnts).
+        val composed = HeroSections.compose(cur, s, kept)
         val noted = Cards.note(composed, clock())
         Cards.reconciled(composed.cards, noted.cards).takeIf { it > 0L }?.let { report("card records", IllegalStateException("reconciled on replace: $it")) }
         try { replaceLocked(noted, "recovery", imported = true) } catch (e: Exception) {

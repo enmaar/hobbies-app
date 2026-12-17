@@ -166,9 +166,25 @@ import java.security.MessageDigest
  *   format-26 app would refuse the new fields only by luck of its strict decoder and could not tell the versions apart, so
  *   the version goes up and those apps refuse the file. v16–v26 story sections (version 1) still restore exactly: read
  *   with P5-01's exact spelling and upgraded in memory (defaults: `lang` en, no `src`, no panels, engine off, no tickets).
+ * - v28 (P6-04a save part, D244, D247, D403; save chain after P6-01a turn 2): the same layout; `extras.story` is story
+ *   version 3: the canon may carry `memoriesFrom` (the memory clock) and `memories` (what the characters remember: minted
+ *   `mem_` ids, character, source, event ref, time, a short summary, scope and state; a deleted memory keeps only its id,
+ *   source and ref). A format-27 app would refuse the new fields only by luck of its strict decoder, so the version goes
+ *   up and those apps refuse the file. v27 story sections (version 2) are read with P6-01a turn 2's exact spelling and
+ *   v16–v26 ones (version 1) with P5-01's, then upgraded in memory (no memories, clock off). After a restore this phone's
+ *   deleted-memory list (kept outside the save) deletes those memories again.
+ * - v29 (P6-08+09 save part, D263, D430, D443; save chain after P6-04a): the same layout; the hero's `stable` may carry
+ *   `collectionsFrom` (the collection reward clock, stamped once when the museum switches on), `colDone` (one mark per
+ *   completed collection set: slug, the time it was first seen complete and whether its completion gold was paid) and
+ *   `collectionsOff` (the player's opt-out). Collection rewards themselves are ordinary claimed ids (`col:<set>:<n>`) and
+ *   ledger lines of class `collection`. A format-28 app would drop the new fields when it rewrites the hero (its
+ *   decoder skips unknown keys), so a later redo could pay a set twice; the version goes up and those apps refuse the
+ *   file. v1–v28 files still restore exactly: they carry none of the fields, so the clock is off until this phone stamps
+ *   it again after the restore (only completions after that new stamp pay). A collection field in a file older than 29 is
+ *   refused, like cards before 24.
  */
 object BackupFormat {
-    const val CURRENT = 27
+    const val CURRENT = 29
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -331,7 +347,7 @@ object BackupFormat {
     fun storyOf(d: BackupData): com.hobbies.tracker.story.StoryState? {
         if (d.version < STORY_SINCE) return null
         val e = d.extras[EXTRA_STORY] ?: return com.hobbies.tracker.story.StoryState()
-        // P6-01a turn 2 (D448): formats 16–26 hold story version 1 (P5-01's spelling, upgraded on read); 27+ version 2.
+        // P6-01a turn 2 (D448): formats 16–26 hold story version 1 (P5-01's spelling, upgraded on read); 27 version 2; 28+ version 3 (P6-04a save part, D403: memories).
         return com.hobbies.tracker.story.StoryBackup.decode(e, d.version)
     }
 
@@ -580,6 +596,14 @@ object BackupCheck {
             return Inspection.Problem("The cards in this backup are damaged: $it.")
         }
         if (hero != null && !hero.cards.empty && data.version < 24) return Inspection.Problem("The cards in this backup are damaged: cards in a format ${data.version} file.")
+        // P6-08+09 save part (D430): the collection marks must be valid, and only a format-29 (or newer) file can carry them.
+        hero?.let { com.hobbies.tracker.rpg.CollectionBook.problem(it) }?.let {
+            return Inspection.Problem("The collections in this backup are damaged: $it.")
+        }
+        // ChatGPT F06: by the saved keys, not their values (a format 1-28 file never wrote any of them, not even a default).
+        val stableKeys = ((data.rpg as? kotlinx.serialization.json.JsonObject)?.get("stable") as? kotlinx.serialization.json.JsonObject)?.keys.orEmpty()
+        if (hero != null && data.version < 29 && (com.hobbies.tracker.rpg.CollectionBook.present(hero.stable) || stableKeys.any { it in com.hobbies.tracker.rpg.CollectionBook.FIELDS }))
+            return Inspection.Problem("The collections in this backup are damaged: collection marks in a format ${data.version} file.")
         // D385: a look key appears only in format 25+; a malformed key is refused (never "fixed" into a new name).
         if (hero != null && hero.wardrobe.key.isNotEmpty() && (data.version < 25 || !com.hobbies.tracker.rpg.Wardrobe.KEY.matches(hero.wardrobe.key)))
             return Inspection.Problem("The hero looks in this backup are damaged: a wrong look key.")

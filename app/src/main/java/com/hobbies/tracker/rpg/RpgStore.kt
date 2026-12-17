@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -47,6 +48,8 @@ class RpgStore(private val context: Context) {
         const val CARDS_TAG = "p511"
         /** P5-06b: the safety copy before boss fights are switched on (`encountersFrom` stamped once, D209). */
         const val ENCOUNTERS_TAG = "p506b"
+        /** P6-09: the safety copy before collection rewards are switched on (`collectionsFrom` stamped once, D262). */
+        const val COLLECTIONS_TAG = "p609"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -242,13 +245,13 @@ class RpgStore(private val context: Context) {
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
-        // P4-07 closeout (finding 1, final verification 1): where this round starts reading the history, in the order of
-        // payments (not the wall clock): a surprise another round pays after it is never taken back by this older copy.
-        val readTick = book.readTick()
         // P4-03 closeout F05: the history as the Kobo switch says it is (a pick still settling never counts as going).
         // Final F05-R: the switch used is the one in force during the whole history read (a toggle landing between the two
         // reads makes it read again; no lock is taken). If the switch keeps flipping, this round is skipped: nothing is lost.
-        val (off, raw) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { repo.snapshotNow() }) ?: return false
+        // P4-07 closeout (finding 1, final verification 1) + P5-15 ChatGPT F01-R: the round's read tick (the order of reads,
+        // never the wall clock) is taken INSIDE the snapshot's transaction, so tick order = snapshot order (also on a re-read).
+        val (off, read) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { book.readOrdered { inTx -> repo.snapshotNow(inTx) } }) ?: return false
+        val (readTick, raw) = read
         val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off)
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
@@ -300,6 +303,13 @@ class RpgStore(private val context: Context) {
             if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
             com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
         }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
+        // P6-09 (D262): before collection rewards are switched on (`collectionsFrom` stamped once), one checked safety copy
+        // (fail closed: without it nothing is stamped and nothing pays). Bound to the save it was made of.
+        val colSave = markGuard.current()
+        val colOk = colSave != null && colSave.restore == restoreGen && (colCopyFor == colSave || (CollectionBook.needsStart(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failCollectionsCopyForTest) error("safety copy refused (Hobbies Test fault)")
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, COLLECTIONS_TAG)
+        }.onFailure { CrashLog.error(context, "P6-09 safety copy", it) }.isSuccess).also { if (it) colCopyFor = colSave })
         // P5-11 (rule 21): before the card migration (the book's rollout) and before milestone cards start (D338), one
         // checked safety copy (fail closed: without it nothing changes and everything works as before). Bound to its save.
         val cardSave = markGuard.current()
@@ -339,8 +349,22 @@ class RpgStore(private val context: Context) {
             fun ward1(x: RpgState): RpgState = Companions.round(ward0(x), snap.items, now, compOk && markGuard.still(compSave!!), settle = book.lifeReadAfter(readTick))
             // P5-11 + D338: milestone cards start (with this save's copy) and are granted, each with its vault line (played
             // now, or waiting in the car / at night), in this same save. HeroBook books every sticker change as a card record.
-            fun ward(x0: RpgState): RpgState = Cards.round(ward1(x0), hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
-                startOk = cardOk && markGuard.still(cardSave!!))
+            // P5-15 ChatGPT F01 (D319 R7): like surprises and companion falls, a round that read the history before a
+            // newer round judged the milestone cards leaves them as they are (no stale take-back, no stale regrant).
+            fun ward2(x0: RpgState): RpgState = ward1(x0).let { inp ->
+                book.cardRound(readTick, inp) {
+                    Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
+                        startOk = cardOk && markGuard.still(cardSave!!))
+                }
+            }
+            // P6-09: collection rewards switch on (with this save's copy); then (ChatGPT F01) the milestones are paid and the
+            // completed sets get their marks on the SETTLED hero, after the companions and cards, so a card or final form
+            // this round brought counts, and a mark says "paid" only with its claim. All in this same save.
+            fun ward(x0: RpgState): RpgState {
+                val sets = com.hobbies.tracker.museum.Collections.shipped
+                val x = CollectionBook.switchOn(ward2(x0), now, if (colOk) colSave else null, markGuard)
+                return CollectionBook.settle(x, snap.items, sets, now, firstTime)
+            }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
                 // P5-14b (D238, D478 amended by ChatGPT F07): a redo gives the card its first payment gave (from the ledger);
@@ -593,6 +617,8 @@ class RpgStore(private val context: Context) {
     /** Hobbies Test only (P506aHooks `failcopy` / `okcopy`): boss-fight safety copies fail until cleared (fail closed). */
     @Volatile internal var failEncounterCopyForTest = false
     @Volatile internal var encCopyFor: MarkGuard.Token? = null
+    @Volatile internal var failCollectionsCopyForTest = false
+    @Volatile internal var colCopyFor: MarkGuard.Token? = null
 
     /** Design §3.4: the home bought in the last 2 minutes goes back (gold back, linked ledger CORRECTION). */
     suspend fun undoHome(): Buy {
@@ -840,6 +866,9 @@ class RpgStore(private val context: Context) {
     }
 
     suspend fun setTitle(id: String?) { update { it.copy(title = id) }; WidgetUpdater.update(context) }
+    /** P6-09 (D265): the collections opt-out (pauses claims and marks; earned ones stay). Never while read-only. */
+    suspend fun setCollectionsOff(off: Boolean) { update { CollectionBook.setOff(it, off) } }
+
     suspend fun rename(name: String) { update { it.copy(name = name.trim().ifBlank { "Hero" }) }; WidgetUpdater.update(context) }
     /**
      * A new look (class). P4-14b: on a set-up hero it is recorded in the class history and goes through [mark] (the class
@@ -921,7 +950,8 @@ class RpgStore(private val context: Context) {
     /** The saved state plus a short summary that the web version and Claude can read. */
     suspend fun cloudJson(st: RpgState = _state.value): JsonElement {
         // P4-07 (D141): the ledger is phone only; the online hero row never carries it.
-        val base = json.encodeToJsonElement(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList())) as JsonObject
+        // P7-04a (D530): what goes online is decided by the section contract; the envelope carries the hero's format.
+        val base = JsonObject((json.encodeToJsonElement(RpgState.serializer(), HeroSections.forCloud(st)) as JsonObject) + (HeroSections.FORMAT_KEY to JsonPrimitive(HeroSections.HERO_FORMAT)))
         if (st.cls == null) return base
         val h = hero(st)
         return JsonObject(base + ("summary" to buildJsonObject {
@@ -946,17 +976,6 @@ class RpgStore(private val context: Context) {
         }))
     }
 
-    /** A change made online (web version, Claude). The summary is ignored; the saved fields replace what's here. */
-    suspend fun applyRemote(e: JsonElement) {
-        val o = e as? JsonObject ?: return
-        val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return
-        // An old backup or an older device may still hold removed stickers: clean them up the same way.
-        val remote = runCatching { StickerMigration.migrate(decoded).state }.getOrDefault(decoded)
-        // Phone-only bookkeeping (surprises, the B03a stable reward data) stays as it is here; see RewardRound.mergeRemote.
-        update { local -> RewardRound.mergeRemote(local, remote) }
-        WidgetUpdater.update(context)
-    }
-
     /**
      * B04b: the hero exactly as it is online (when another device is its writer, or when recovering the profile).
      * Never merged. False when the online hero can't be read (nothing changes then).
@@ -965,6 +984,9 @@ class RpgStore(private val context: Context) {
 
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
+        // P7-04a (D531): a hero written by a newer app (or with a malformed format) never replaces this one (the sync engine
+        // checks first; this is the second line).
+        if (HeroSections.newerThanMe(o)) return false
         val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
         // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
@@ -974,7 +996,7 @@ class RpgStore(private val context: Context) {
         return ok
     }
 
-    /** B02b exact restore: the saved hero becomes exactly [s]. Nothing is merged (unlike [applyRemote]). */
+    /** B02b exact restore: the saved hero becomes exactly [s]. Nothing is merged. */
     suspend fun replaceExact(s: RpgState, why: String = "restore", imported: Boolean = true) {
         // P4-07 (D142): written exactly (the restore check compares it). Closeout (finding 6): only an imported hero gets
         // the mark (written first, bound to this hero's hash); the phone's own hero put back gets none ([HeroBook]).
@@ -995,7 +1017,7 @@ class RpgStore(private val context: Context) {
     /** The full saved state for a backup file (pending celebrations included). */
     fun backupJson(): JsonElement = json.encodeToJsonElement(RpgState.serializer(), _state.value)
 
-    fun fingerprintSource(st: RpgState = _state.value): String = json.encodeToString(RpgState.serializer(), Ledger.forCloud(st).copy(pending = emptyList()))
+    fun fingerprintSource(st: RpgState = _state.value): String = json.encodeToString(RpgState.serializer(), HeroSections.forCloud(st))
 
     /** P4-14b re-review F03-R: the hero row and its fingerprint from ONE read of the hero (what is sent = what is acknowledged). */
     suspend fun cloudExact(): Pair<JsonElement, Int> { val st = _state.value; return cloudJson(st) to fingerprintSource(st).hashCode() }

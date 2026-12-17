@@ -184,7 +184,7 @@ class StorySaveV2Test {
         val s = stored()
         val (rows, meta) = StoryRows.of(s)
         assertEquals(s, StoryRows.read(rows, meta))
-        assertEquals(2, StoryRows.storedVersion(meta))
+        assertEquals(StoryState.VERSION, StoryRows.storedVersion(meta))  // P6-04a: rows are written as version 3 now
         // A P5-01 database: version 1, rows without the new fields. Read as version 2 with defaults.
         val old = v1()
         val (r1, m1) = StoryRows.of(old)
@@ -192,13 +192,13 @@ class StorySaveV2Test {
         assertTrue(stripped.filter { it.kind == "node" }.none { it.json.contains("\"lang\"") })
         assertEquals(1, StoryRows.storedVersion(m1))
         val up = StoryRows.read(stripped, m1)
-        assertEquals(2, up.version); assertEquals(old.copy(version = 2), up)
+        assertEquals(StoryState.VERSION, up.version); assertEquals(old.copy(version = StoryState.VERSION), up)
         assertNull(StoryRules.problem(up))
         // A version-1 database never has tickets or a scene clock; an unknown row kind or a future version is refused.
         val ticket = StoryRows.of(stored()).first.first { it.kind == "ticket" }
         for ((r, m) in listOf(
             (stripped + ticket) to m1, stripped to (m1 + StoryMetaRow("scenesFrom", "5")),
-            (stripped + StoryRow("mystery", "x", "{}")) to m1, stripped to m1.map { if (it.key == "version") it.copy(value = "3") else it },
+            (stripped + StoryRow("mystery", "x", "{}")) to m1, stripped to m1.map { if (it.key == "version") it.copy(value = "4") else it },
         )) try { StoryRows.read(r, m); fail("refused") } catch (e: StoryError) { assertTrue(e.code.startsWith("db:")) }
     }
 
@@ -227,7 +227,7 @@ class StorySaveV2Test {
         }
         assertNull(StoryRules.problem(s))
         val backup = RestoreEngine(Phone(s), tmp(), true, "t").snapshot()
-        assertEquals(BackupFormat.CURRENT, backup.version); assertEquals(27, BackupFormat.CURRENT)
+        assertEquals(BackupFormat.CURRENT, backup.version); assertEquals(29, BackupFormat.CURRENT)  // P6-09: 29 (collections); P6-04a: 28 (story version 3)
         val text = BackupFormat.encode(backup)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         val b = Phone()
@@ -239,6 +239,9 @@ class StorySaveV2Test {
         // A version-2 section relabelled as format 26 is refused (an older format holds version 1 only).
         val as26 = BackupFormat.encode(BackupFormat.seal(backup.copy(version = 26, checksum = null)))
         assertTrue(BackupCheck.inspect(as26, true) is Inspection.Problem)
+        // P6-04a: today's section (story version 3) relabelled as format 27 is refused too (27 holds version 2 only).
+        val as27 = BackupFormat.encode(BackupFormat.seal(backup.copy(version = 27, checksum = null)))
+        assertTrue(BackupCheck.inspect(as27, true) is Inspection.Problem)
     }
 
     @Test fun `every older story format restores into version 2 exactly, and a mixed or altered section is refused`() = runBlocking {
@@ -252,7 +255,7 @@ class StorySaveV2Test {
             val ok = BackupCheck.inspect(BackupFormat.encode(d), true) as? Inspection.Ok ?: fail("format $format refused") as Nothing
             val phone = Phone()
             assertTrue("format $format", RestoreEngine(phone, tmp(), true, "t").restore(ok.data) is RestoreResult.Restored)
-            assertEquals("format $format", old.copy(version = 2), phone.story)
+            assertEquals("format $format", old.copy(version = StoryState.VERSION), phone.story)
         }
         // The same version-1 section in a format-27 file is refused, and so is a version-1 section that carries a new field.
         val o = section.jsonObject
@@ -291,7 +294,7 @@ class StorySaveV2Test {
         val rows = golden("story-v1-rows.tsv").lines().filter { it.isNotBlank() }.map { l -> l.split('\t', limit = 3).let { StoryRow(it[0], it[1], it[2]) } }
         val meta = golden("story-v1-meta.tsv").lines().filter { it.isNotBlank() }.map { l -> l.split('\t').let { StoryMetaRow(it[0], it[1]) } }
         val fromRows = StoryRows.read(rows, meta)
-        assertEquals(1, StoryRows.storedVersion(meta)); assertEquals(2, fromRows.version)
+        assertEquals(1, StoryRows.storedVersion(meta)); assertEquals(StoryState.VERSION, fromRows.version)
         assertNull(StoryRules.problem(fromRows))
         val base = RestoreEngine(Phone(), tmp(), true, "t").snapshot()
         for (format in 16..26) {
@@ -306,7 +309,7 @@ class StorySaveV2Test {
         try { StoryBackup.decode(section, 27); fail("decoded") } catch (e: StoryError) { assertEquals("backup:version", e.code) }
         assertNull(StoryRules.transitionProblem(fromRows, fromRows))
         val (r2, m2) = StoryRows.of(fromRows)
-        assertEquals(2, StoryRows.storedVersion(m2)); assertEquals(fromRows, StoryRows.read(r2, m2))
+        assertEquals(StoryState.VERSION, StoryRows.storedVersion(m2)); assertEquals(fromRows, StoryRows.read(r2, m2))
     }
 
     @Test fun `an owner revision clears the writer provenance (review B F2)`() {
