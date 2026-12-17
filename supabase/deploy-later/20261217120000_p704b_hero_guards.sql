@@ -49,9 +49,12 @@ $$;
 
 -- ---------------------------------------------------------------- D600: the hero is never deleted online
 
--- Every path (hobbies_write, a direct write by an old client, the service role): an `rpg` row never becomes deleted.
--- Named so it runs after records_check_ids and before records_rev (triggers of one event run in name order).
--- An undelete of an old deleted hero (hobbies_undelete) stays possible.
+-- hobbies_write, a direct UPDATE/INSERT by an old client, the service role: an `rpg` row never becomes deleted and
+-- never changes its kind. Named so it runs after records_check_ids and before records_rev (triggers of one event run in
+-- name order). A plain SQL DELETE is NOT guarded here (an account removal cascades through it); no client sends one,
+-- and the B04b strict step revokes direct writes. An old deleted hero can still come back through a profile
+-- replacement (hobbies_restore_commit; hobbies_undelete takes titles and sessions only).
+-- Deploy note: the owner's manual SQL repair of a hero row must set hobbies.rpc = on (or it is silently ignored).
 -- Review round 1 (F3): like B04b's records_rev, a direct write that isn't allowed is IGNORED (no error), so an old
 -- client's statement that also touches titles still writes those. Inside the hobbies_* functions (which check first)
 -- it would be a bug: raised. A direct write also never lowers the hero's format or makes it unreadable (D602 backstop).
@@ -60,6 +63,10 @@ language plpgsql set search_path = '' as $$
 declare
   rpc boolean := coalesce(current_setting('hobbies.rpc', true), '') = 'on';
 begin
+  if tg_op = 'UPDATE' and old.kind = 'rpg' and new.kind is distinct from 'rpg' then
+    if rpc then raise exception 'A hero row keeps its kind (%).', left(old.id, 40) using errcode = '42501'; end if;
+    return null;
+  end if;
   if new.kind <> 'rpg' then return new; end if;
   if new.deleted and (tg_op = 'INSERT' or not old.deleted) then
     if rpc then raise exception 'The hero is never deleted online (%).', left(new.id, 40) using errcode = '42501'; end if;
@@ -509,7 +516,7 @@ language sql immutable set search_path = '' as $$
     when jsonb_typeof(v) = 'string' then v
     when jsonb_typeof(v) <> 'number' then null
     when abs((v #>> '{}')::numeric) <= 9007199254740991 then v
-    when (v #>> '{}')::numeric = trunc((v #>> '{}')::numeric) and abs((v #>> '{}')::numeric) <= 9223372036854775807
+    when (v #>> '{}') ~ '^-?[0-9]+$' and abs((v #>> '{}')::numeric) <= 9223372036854775807
       then to_jsonb(trunc((v #>> '{}')::numeric)::text)
     else null
   end
@@ -544,7 +551,7 @@ language sql immutable set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object('from', z -> 'from', 'zone', z -> 'zone') order by o), '[]'::jsonb)
   from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality x(z, o)
   where jsonb_typeof(z) = 'object' and jsonb_typeof(z -> 'from') = 'number' and jsonb_typeof(z -> 'zone') = 'string'
-    and (z ->> 'from')::numeric = trunc((z ->> 'from')::numeric) and (z ->> 'from')::numeric between 0 and 9007199254740991
+    and (z ->> 'zone') <> '' and (z ->> 'from') ~ '^[0-9]{1,16}$' and (z ->> 'from')::numeric <= 9007199254740991
 $$;
 
 -- The profile head as in P4-06, with the hero narrowed to hobbies_hero_public (design 4.3: an allow-list instead of

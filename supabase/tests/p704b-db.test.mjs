@@ -123,15 +123,19 @@ await check("D600 hobbies_write non-atomic: the rpg delete is refused per row, t
   eq((await row(u, "rpg", "hero")).deleted, false);
 });
 
-await check("D600 trigger: a direct delete (signed-in user, service role, a deleted insert) is ignored, the B04b way; the rest of the statement still writes", async () => {
-  const u = await withHero(1);
-  await phone(u, "phoneA", [{ kind: "item", id: "12", mode: "create", data: item(12) }]);
+await check("D600 trigger: a direct delete or kind change of the hero (signed-in user, service role, a deleted insert) is ignored, the B04b way; the rest of the statement still writes", async () => {
+  // A profile WITHOUT a hero writer (records_rev's writer check doesn't apply), so only records_keep_rpg protects it.
+  const u = await newUser();
+  await su("insert into public.records(user_id,kind,id,data) values ($1,'rpg','hero',$2::jsonb)", [u, JSON.stringify(hero(1, { heroFormat: 1 }))]);
+  await phone(u, "web", [{ kind: "item", id: "12", mode: "create", data: item(12) }]);
+  eq((await head(u)).heroWriter, null);
   // An old client's "delete everything" in one direct statement: the title goes, the hero stays, no error.
   await as(u, (c) => c.query("update public.records set deleted = true where user_id = $1", [u]));
   eq([(await row(u, "item", "12")).deleted, (await row(u, "rpg", "hero")).deleted], [true, false]);
   await asService((c) => c.query("update public.records set deleted = true where user_id = $1 and kind = 'rpg' and id = 'hero'", [u]));
+  await as(u, (c) => c.query("update public.records set kind = 'prefs' where user_id = $1 and kind = 'rpg' and id = 'hero'", [u]));
   await su("insert into public.records(user_id,kind,id,data,deleted) values ($1,'rpg','hero_view','{}',true)", [u]);
-  eq([(await row(u, "rpg", "hero")).deleted, await row(u, "rpg", "hero_view")], [false, null]);
+  eq([(await row(u, "rpg", "hero"))?.deleted, await row(u, "rpg", "hero_view"), await row(u, "prefs", "hero")], [false, null, null]);
   const r = await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), await heroRev(u))]);
   eq(r.status, "applied", JSON.stringify(r));
 });
@@ -418,6 +422,12 @@ await check("D604 public part: text-only name and class, numbers beyond 2^53 as 
   // 2^60 as sent in JSON text ("1152921504606847000"): a whole number beyond 2^53 - 1 becomes digits; 1.5e300 doesn't fit a Long: left out.
   eq(canon(h), canon({ gold: "1152921504606847000", heroFormat: 1, summary: { gold: 3, level: "1152921504606847000", title: "T" } }));
   eq((await call(u, "hobbies_hero_read")).hero.zones, [{ from: 5, zone: "UTC" }]);
+  const v = await withHero(1, { stable: { zones: [{ from: 5.5, zone: "A" }, { from: 6, zone: "" }, { from: 7, zone: "B" }] } });
+  eq((await call(v, "hobbies_hero_read")).hero.zones, [{ from: 7, zone: "B" }], "fractions and empty zones left out");
+  // JSON text, so the exact numbers reach the database (JavaScript would round them).
+  const safe = async (j) => (await su("select public.hobbies_hero_safe($1::jsonb)::text t", [j])).rows[0].t;
+  eq([await safe("9007199254740992.5"), await safe("9007199254740993"), await safe("1e400"), await safe("-9007199254740993"), await safe("true")],
+     [null, '"9007199254740993"', null, '"-9007199254740993"', null]);
 });
 
 /** An open transaction as [user] (for the two-connection race tests). */

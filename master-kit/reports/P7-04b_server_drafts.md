@@ -48,7 +48,7 @@ users (the `disposable-db.mjs` positive check: opt-in, local host, superuser, no
 
 ## Evidence (local throwaway PostgreSQL 16, 2026-12-17)
 
-- `HOBBIES_DISPOSABLE_DB=1 node supabase/tests/p704b-db.test.mjs` → **26 passed, 0 failed** (21 before review round 1) (CI step added; CI on the
+- `HOBBIES_DISPOSABLE_DB=1 node supabase/tests/p704b-db.test.mjs` → **26 passed, 0 failed** on the final code (21 before review round 1) (CI step added; CI on the
   PR head is the evidence of record).
 - Existing suites with the drafts copied into `migrations/` (local only, not committed): `p705a3-closeout-db` 64/0,
   `p705b-db` 39/0, `p406-closeout-db` 16/0, `connector-db` PASS (199 calls), `hero-readback` PASS 20 (re-run on the final code). `sync-db` loads its own fixed
@@ -65,7 +65,7 @@ users (the `disposable-db.mjs` positive check: opt-in, local host, superuser, no
   deletes ignored instead of raising (B04b way), direct format-lowering backstop, `p_hero_rev` 0 = no live hero row,
   stricter public hero part, view data only when fresh, ASCII-only trim, helper grants, rollback notes, race tests.
   Phone-side and deploy-time items went to DEFERRED (P7-04b review r1 rows).
-- Round 2 (fix check): see the PR.
+- Round 2 (fix check, fresh reviewer): **9.3 ACCEPT**; every round-1 finding fixed or deferred. Its lows applied without another round (LOW-RISK, D199): the D600 test now uses a profile without a writer (it failed with the trigger off before), a kind change of an `rpg` row is ignored too, a plain SQL `DELETE` is documented as left to the strict step (an account removal cascades through it), zones/number parity with the phone, comment fixes.
 
 ## Not in this batch
 - Staging project, staging app variant, C10 old/new matrix on staging, B45-T03 on staging (AC13-AC15; D280).
