@@ -4,15 +4,14 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.system.MidnightReceiver
 import com.hobbies.tracker.system.Notifier
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -34,8 +33,18 @@ import java.time.ZoneId
  * Nothing here writes a title, a log, the hero or a reward (AC9): the minimum adventure counts only when really logged.
  */
 object RitualEngine {
-    /** The screens' copy of the saved state (read on the main thread). */
-    var state by mutableStateOf(Rituals.State())
+    /**
+     * The screens' copy of the saved state. D580 (P5-15 DEFERRED, the QuietHours start-up crash class, D437): a plain
+     * [StateFlow], never a Compose state in this lazily created object, which the real app first touches on a background
+     * coroutine at start-up (`HobbiesApp`). A Compose state made there and then read by a composition whose snapshot was
+     * taken earlier crashes ("Reading a state that was created after the snapshot was taken"). Screens observe
+     * [stateFlow] with collectAsState.
+     */
+    private val flow = MutableStateFlow(Rituals.State())
+    val stateFlow: StateFlow<Rituals.State> get() = flow
+    var state: Rituals.State
+        get() = flow.value
+        set(value) { flow.value = value }
     @Volatile var posted = 0
     private val lock = Mutex()
     const val ACTION_FIRE = "com.hobbies.tracker.RITUAL_FIRE"

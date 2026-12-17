@@ -1,9 +1,6 @@
 package com.hobbies.tracker.discovery
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.DupHit
 import com.hobbies.tracker.data.Item
@@ -18,6 +15,9 @@ import com.hobbies.tracker.repo
 import com.hobbies.tracker.ui.components.Status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -31,22 +31,46 @@ import java.io.File
  * "Add to Someday", through the normal Quick Add save ([Repository.quickAdd]): never Up next, never a current pick.
  */
 object Discover {
-    var state by mutableStateOf(DiscoveryState())
-    var library by mutableStateOf<List<Item>>(emptyList())
-    var koboOn by mutableStateOf(false)
-    var category by mutableStateOf(MediaType.ANIME)
-    var busy by mutableStateOf(false)
-    /** The candidate whose "Not for me" reasons are open. */
-    var askingFor by mutableStateOf<String?>(null)
-    /** The candidate whose "Add to Someday" preview is open. */
-    var adding by mutableStateOf<Candidate?>(null)
-    /** AI answers shown on this run, by candidate key (memory only; asked again only by a new tap). */
-    var aiAnswers by mutableStateOf<Map<String, AiAnswer>>(emptyMap())
-    var aiBusy by mutableStateOf<String?>(null)
-    /** The last Someday add's message, shown once. */
-    var message by mutableStateOf<String?>(null)
-    /** An "Add to Someday" is being saved: the preview's button waits (review F2: one save per tap). */
-    var addBusy by mutableStateOf(false)
+    /**
+     * Everything the Discover page shows, as one value. D580 (P5-15 DEFERRED, the QuietHours start-up crash class, D437):
+     * a plain [StateFlow], never a Compose state in this lazily created object. This object is first touched by
+     * [DiscoverWorker] off the main thread in the real app; a Compose state made there and then read by a composition
+     * whose snapshot was taken earlier crashes ("Reading a state that was created after the snapshot was taken").
+     * Screens observe [ui] with collectAsState; the properties below read and write it.
+     */
+    data class Ui(
+        val state: DiscoveryState = DiscoveryState(),
+        val library: List<Item> = emptyList(),
+        val koboOn: Boolean = false,
+        val category: MediaType = MediaType.ANIME,
+        val busy: Boolean = false,
+        /** The candidate whose "Not for me" reasons are open. */
+        val askingFor: String? = null,
+        /** The candidate whose "Add to Someday" preview is open. */
+        val adding: Candidate? = null,
+        /** AI answers shown on this run, by candidate key (memory only; asked again only by a new tap). */
+        val aiAnswers: Map<String, AiAnswer> = emptyMap(),
+        val aiBusy: String? = null,
+        /** The last Someday add's message, shown once. */
+        val message: String? = null,
+        /** An "Add to Someday" is being saved: the preview's button waits (review F2: one save per tap). */
+        val addBusy: Boolean = false,
+    )
+
+    private val uiFlow = MutableStateFlow(Ui())
+    val ui: StateFlow<Ui> get() = uiFlow
+
+    var state: DiscoveryState get() = uiFlow.value.state; set(v) { uiFlow.update { it.copy(state = v) } }
+    var library: List<Item> get() = uiFlow.value.library; set(v) { uiFlow.update { it.copy(library = v) } }
+    var koboOn: Boolean get() = uiFlow.value.koboOn; set(v) { uiFlow.update { it.copy(koboOn = v) } }
+    var category: MediaType get() = uiFlow.value.category; set(v) { uiFlow.update { it.copy(category = v) } }
+    var busy: Boolean get() = uiFlow.value.busy; set(v) { uiFlow.update { it.copy(busy = v) } }
+    var askingFor: String? get() = uiFlow.value.askingFor; set(v) { uiFlow.update { it.copy(askingFor = v) } }
+    var adding: Candidate? get() = uiFlow.value.adding; set(v) { uiFlow.update { it.copy(adding = v) } }
+    var aiAnswers: Map<String, AiAnswer> get() = uiFlow.value.aiAnswers; set(v) { uiFlow.update { it.copy(aiAnswers = v) } }
+    var aiBusy: String? get() = uiFlow.value.aiBusy; set(v) { uiFlow.update { it.copy(aiBusy = v) } }
+    var message: String? get() = uiFlow.value.message; set(v) { uiFlow.update { it.copy(message = v) } }
+    var addBusy: Boolean get() = uiFlow.value.addBusy; set(v) { uiFlow.update { it.copy(addBusy = v) } }
     @Volatile var loads = 0
     @Volatile var refreshes = 0
     @Volatile var aiTaps = 0
@@ -61,8 +85,7 @@ object Discover {
         val items = app.repo.allItemsOnce()
         val kobo = app.repo.prefs.get().ui.kobo
         withContext(Dispatchers.Main) {
-            state = s; library = items; koboOn = kobo
-            if (category !in Discovery.categories(kobo)) category = MediaType.ANIME
+            uiFlow.update { u -> u.copy(state = s, library = items, koboOn = kobo, category = if (u.category in Discovery.categories(kobo)) u.category else MediaType.ANIME) }
         }
         loads++
     }
@@ -137,7 +160,7 @@ object Discover {
         val app = ctx.applicationContext
         val next = withContext(Dispatchers.IO) { store(app).read() }.withFeedback(c, verdict, reason, System.currentTimeMillis())
         save(app, next)
-        withContext(Dispatchers.Main) { state = next; askingFor = null }
+        withContext(Dispatchers.Main) { uiFlow.update { it.copy(state = next, askingFor = null) } }
     }
 
     suspend fun clearFeedback(ctx: Context) = lock.withLock {
@@ -158,8 +181,9 @@ object Discover {
         withContext(Dispatchers.Main) { state = next }
     }
 
-    fun ranked(): Map<MediaType, List<Ranked>> =
-        Discovery.rank(state.allCandidates(), library, state.libraryTags, state.feedback, koboOn, state.top)
+    /** [u]: the screen's collected value (so it recomposes); the current value elsewhere. */
+    fun ranked(u: Ui = ui.value): Map<MediaType, List<Ranked>> =
+        Discovery.rank(u.state.allCandidates(), u.library, u.state.libraryTags, u.state.feedback, u.koboOn, u.state.top)
 
     // ---------- Add to Someday (AC5) ----------
 
@@ -192,7 +216,9 @@ object Discover {
         // The check-and-set and the save run in one non-cancellable block (fix check N1): leaving the page at the wrong
         // moment can never leave the button stuck on "Adding…".
         return withContext(NonCancellable) {
-            val mine = withContext(Dispatchers.Main) { if (addBusy) false else { addBusy = true; true } }
+            // One atomic check-and-set (D580: the flow's update, so two taps can never both see "free").
+            var mine = false
+            uiFlow.update { u -> mine = !u.addBusy; if (mine) u.copy(addBusy = true) else u }
             if (!mine) return@withContext null
             try {
                 val r = app.repo.quickAdd(listOf(somedaySave(c, ackedDuplicates)))
@@ -202,7 +228,7 @@ object Discover {
                     Repository.QuickResult.Busy -> "Not added: a backup is being restored. Try again in a moment."
                 }
                 runCatching { load(app) }
-                withContext(Dispatchers.Main) { message = line; adding = null }
+                withContext(Dispatchers.Main) { uiFlow.update { it.copy(message = line, adding = null) } }
                 line
             } finally {
                 withContext(Dispatchers.Main) { addBusy = false }
@@ -218,7 +244,7 @@ object Discover {
         aiTaps++
         return try {
             val a = runCatching { ai.explain(DiscoverAi.payload(c, state.feedback)) }.getOrElse { AiAnswer.Unavailable("The AI helper didn't answer. Nothing was added to your list.") }
-            withContext(Dispatchers.Main) { aiAnswers = aiAnswers + (c.key to a) }
+            withContext(Dispatchers.Main) { uiFlow.update { it.copy(aiAnswers = it.aiAnswers + (c.key to a)) } }
             a
         } finally {
             withContext(NonCancellable + Dispatchers.Main) { aiBusy = null }
@@ -231,8 +257,8 @@ object Discover {
     }
 
     /** The honest status line of one category (AC3): fresh, offline with the last result, or nothing yet. */
-    fun statusLine(t: MediaType): Pair<String, Status> {
-        val c = state.categories[t] ?: return "Not fetched yet · tap Refresh" to Status.OFF
+    fun statusLine(t: MediaType, s: DiscoveryState = state): Pair<String, Status> {
+        val c = s.categories[t] ?: return "Not fetched yet · tap Refresh" to Status.OFF
         return when {
             c.lastError != null && c.fetchedAt > 0 -> "Offline · showing the result of ${whenText(c.fetchedAt)}" to Status.WARN
             c.lastError != null -> "Source didn't answer · nothing to show" to Status.WARN
@@ -255,7 +281,7 @@ object Discover {
 
     /** Test hooks: forget the screen's memory (the file is handled by the caller). */
     fun resetMemory() {
-        state = DiscoveryState(); askingFor = null; adding = null; aiAnswers = emptyMap(); message = null; category = MediaType.ANIME; addBusy = false
+        uiFlow.update { it.copy(state = DiscoveryState(), askingFor = null, adding = null, aiAnswers = emptyMap(), message = null, category = MediaType.ANIME, addBusy = false) }
     }
 
     val isTest: Boolean get() = BuildConfig.IS_TEST
