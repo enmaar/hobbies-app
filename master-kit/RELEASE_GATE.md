@@ -330,7 +330,31 @@ the tap-by-tap steps are in the report section named. Later batches add their ow
 - [ ] **P5-07a**: boss on Home, overview, stage gallery; spoiler-locked stages (reports/P5-07a.md).
 - [ ] **P5-08p / P5-08a** (format 23): companions, forms, scene; calm motion (reports/P5-08a.md).
 - [ ] **P5-PICa**: in-app picture route stays mock/off until P5-PICb; no paid dispatch (reports/P5-PICa.md).
-- [ ] Each newer backup format (14 … 23, and later) restores exactly on the candidate; the previous app refuses it.
+- [ ] Each newer backup format (14 … 28, and later) restores exactly on the candidate; the previous app refuses it.
+Lines added 2026-12-17 (D621, P7-11 refresh after the Phase 5 sign-off); same rule: each report's steps are binding.
+- [ ] **P5-09+10** (format 23 kept): companion lifecycle, memorial, expeditions; gifts paid once (reports/P5-09-10.md, owner steps).
+- [ ] **P5-11 + D338** (format 24): card migration from stickers, milestone cards on; old history pays nothing again (reports/P5-11.md).
+- [ ] **P5-12+13**: card book, gold frames, cabinet, spoiler covers, card history (reports/P5-12-13.md).
+- [ ] **P5-14**: crafting and duplicate protection pay once per ref; restore keeps them (reports/P5-14.md).
+- [ ] **P5-14b** (format 26): card pack file import refuses bad packs (G20 rules), own sets show (reports/P5-14b.md).
+- [ ] **Paid picture import** (format 25) **+ sticker card pictures** (D565–D569): packs import, cut-outs only (D318), cards show in the book (reports/P5-PAID_import.md, CARDART.md).
+- [ ] **P5-PICb1**: in-app picture buying stays switched off on the candidate unless the owner switched it on (D528); no paid dispatch otherwise (reports/P5-PICb1.md).
+- [ ] **Season-0 fix** (D520–D522): a title with season 0 no longer stops every reward round; the connector refuses seasons < 1 or > 1000 (reports/SEASON0_fix.md).
+- [ ] **P5-15**: start-up without crash after an update (QuietHours, D438); the same check for `RitualEngine`/`Discover` once fixed (DEFERRED "P5-15").
+- [ ] **P6-01a turn 1 + 2** (format 27): story engine stays off in the real app until its switch-on; story save restores exactly (reports/P6-01a.md, P6-01a_turn2.md).
+- [ ] **P6-02b + P6-03**: story readers and the celebration reveal; calm in car and at bedtime (reports/P6-02b.md, P6-03.md).
+- [ ] **P6-04a talk + memories** (format 28): Hobbies Test only until G21; the real app shows none of it (reports/P6-04a_talk.md, P6-04a_memories.md).
+- [ ] **P6-08 save-free museum**: behind its switch; nothing pays out (reports/P6-08.md).
+- [ ] **P6-10**: Year in review, yearly goals, share card, Welcome back (reports/P6-10.md).
+- [ ] **P6-11a**: ranks display stays off until P6-11b (reports/P6-11a_report.md).
+- [ ] **P7-01 + P7-02**: Discover and rituals; the physical window below (reports/P7-01.md, P7-02.md).
+- [ ] **P7-03**: Open in Mihon with the real Mihon app (reports/P7-03.md owner step).
+- [ ] **P7-04a**: hero sync contract, format gate, WIRE 2: a phone never replaces, claims or uploads over a newer cloud hero format; `hero_view` has no reader until G09 (reports/P7-04a.md).
+- [ ] **P7-05 Waves A + B**: web and Claude connector parity on the candidate server (reports/P7-05a1/a2/a3/c, P7-05a3_F06, P7-05b).
+- [ ] **P7-07**: widget looks per widget, hero scene widget; real launcher checks (reports/P7-07.md; DEFERRED "P7-07").
+- [ ] **P7-08p**: import preview and export files stay Hobbies Test only until the P7-08 save-chain build (reports/P7-08p.md).
+- [ ] **P7-09a–d**: battery, privacy (no screenshots of private Habits screens, no keys in sync/crash texts), a11y and speed fixes (reports/P7-09a.md … P7-09d.md).
+- [ ] **Bug Check dry run** (D380–D382): the fixes from #132/#133 hold on the candidate (reports/BUGCHECK_dryrun_2026-12-16.md).
 
 ## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)
 - At the gym, on the release-candidate test build: Settings › Habits › Fitness › Save this spot (I'm at the gym now); Automatic check on, location "Allow all the time"; train 30+ minutes without opening the app; the Gym card shows "Visit counted automatically" and the Hero XP bar rose by the visit XP (gold and gear unchanged). Remind the owner at release.
