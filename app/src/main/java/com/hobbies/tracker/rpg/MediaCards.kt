@@ -59,6 +59,10 @@ data class MediaBook(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val sets: Map<Long, MediaSet> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val base: Map<Long, Int> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) val ents: Map<String, MediaEnt> = emptyMap(),
+    /** ChatGPT F04: the step each title had reached when the last round judged it (what the shop sells from, under the lock). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reached: Map<Long, Int> = emptyMap(),
+    /** ChatGPT F05: drop ids whose draw found nothing (judged once: an old step never draws from a later, bigger pool). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val dry: List<String> = emptyList(),
 ) {
     val empty: Boolean get() = this == MediaBook()
 }
@@ -89,7 +93,15 @@ object MediaCards {
     val HOWS = setOf("earn", "drop", "buy")
     val STEPS = listOf(0, 20, 40, 60, 80, 100)
     const val MAX_CARDS = 30
-    const val MAX_TITLES = 2000
+    /**
+     * ChatGPT F03: at most 300 titles = 9 000 media cards and at most 10 800 entitlements, far below the card book's own
+     * bounds ([Cards.MAX_FOLDED] 20 000 for entitlements, folds, revealed cards) with room for every other card, and a few
+     * MB of backup at most (the 50 MB file bound is never near).
+     */
+    const val MAX_TITLES = 300
+    /** ChatGPT F06: no media start (or grant) can be older than this build (2026-12-01 00:00 UTC). */
+    const val EARLIEST = 1_796_083_200_000L
+    private const val MAX_DAY = 16
     const val MAX_NAME = 60
     const val MAX_DEITY = 3
     const val MAX_LEGENDARY = 4
@@ -106,6 +118,8 @@ object MediaCards {
 
     fun isMediaRef(ref: String): Boolean = ref.startsWith("ent:card:media:") || ref.startsWith("ent:card:media-drop:")
     fun isBuyRef(ref: String): Boolean = ref.startsWith("ent:card:media-buy:")
+    /** Any claimed id this block owns (earn, drop or buy). */
+    fun isAnyRef(ref: String): Boolean = isMediaRef(ref) || isBuyRef(ref)
 
     // ------------------------------------------------------------------ lists
 
@@ -137,7 +151,7 @@ object MediaCards {
      * title's current list is already owned (a list never changes after that). Routes are set here ([routed]).
      */
     fun install(st: RpgState, item: Long, cards: List<MediaCard>, now: Long, approved: Boolean = this.approved): RpgState? {
-        if (!approved || !Cards.active(st.cards) || item <= 0) return null
+        if (!approved || !Cards.active(st.cards) || item <= 0 || now < EARLIEST) return null
         // Review A-L3: checked before routing (an unknown tier must refuse, never throw).
         if (cards.any { c -> Rarity.entries.none { it.name == c.rarity } }) return null
         val set = MediaSet(item, now, routed(cards.sortedWith(compareBy({ it.step }, { it.ord }))))
@@ -147,8 +161,12 @@ object MediaCards {
         // entitlement points at the old list) or a drop of it on another title's step.
         if (m.ents.values.any { it.item == item || it.ev == item }) return null
         if (m.sets.size >= MAX_TITLES && item !in m.sets) return null
+        if (m.dry.any { dropOf(it)?.first == item }) return null
         val from = if (m.from > 0) m.from else now
-        return st.copy(cards = st.cards.copy(media = m.copy(from = from, sets = (m.sets + (item to set)).toSortedMap())))
+        if (now < from) return null
+        val out = st.copy(cards = st.cards.copy(media = m.copy(from = from, sets = (m.sets + (item to set)).toSortedMap())))
+        // ChatGPT F03: the result must still be a hero its own backup check accepts (else nothing is written).
+        return out.takeIf { candidateOk(st, it, now) }
     }
 
     // ------------------------------------------------------------------ steps
@@ -178,23 +196,29 @@ object MediaCards {
         items.filter { it.id in m.sets }.mapNotNull { i -> stepOf(i)?.let { i.id to it } }.toMap()
 
     /**
-     * One round (every hero save, after milestone cards; pure, same save): baselines for titles first seen, take-backs inside
-     * the Undo window, then each due step grants its EARNED cards and one RANDOM drop, each with its vault line.
+     * One round (every hero save, after milestone cards; pure, same save): baselines for titles first seen, the reached
+     * step of every judged title (ChatGPT F04: what the shop sells from), take-backs inside the Undo window, then each due
+     * step grants its EARNED cards and one RANDOM drop, each with its vault line. ChatGPT F03: the result must be a hero its
+     * own backup check accepts, else nothing of this round is written (no partial reward).
      */
     fun round(st: RpgState, items: List<Item>, now: Long, day: String?, calm: Boolean, approved: Boolean = this.approved): RpgState {
         val m0 = st.cards.media
         if (!approved || !Cards.active(st.cards) || m0.from <= 0 || now < m0.from || m0.sets.isEmpty()) return st
         val steps = liveSteps(m0, items)
+        val judged = items.filter { it.id in m0.sets }.map { it.id }.toSet()
         // Baselines: a title judged for the first time keeps what it already reached (nothing before pays, but its start).
         val add = steps.filterKeys { it !in m0.base }
-        val m1 = if (add.isEmpty()) m0 else m0.copy(base = (m0.base + add).toSortedMap())
-        var s = if (m1 === m0) st else st.copy(cards = st.cards.copy(media = m1))
+        val reached = (m0.reached.filterKeys { it !in judged } + steps).toSortedMap()
+        val m1 = m0.copy(base = if (add.isEmpty()) m0.base else (m0.base + add).toSortedMap(), reached = if (reached == m0.reached) m0.reached else reached)
+        var s = if (m1 == m0) st else st.copy(cards = st.cards.copy(media = m1))
         val dueSteps = due(m1, steps).toSet()
-        val judged = items.filter { it.id in m1.sets }.map { it.id }.toSet()
-        // Take-backs: a step granted inside the Undo window that is no longer reached (only titles still judged).
+        // Take-backs: a step granted inside the Undo window that is no longer reached (only titles still judged). ChatGPT
+        // F06: a grant from the future (the clock was set back) is never taken back; the window ends exactly at its length.
         val gone = HashSet<String>()
         for (e in m1.ents.values.sortedBy { it.id }) {
-            if (e.revoked || e.how == "buy" || now - e.at >= Surprises.UNDO_WINDOW_MS) continue
+            if (e.revoked || e.how == "buy") continue
+            val age = now - e.at
+            if (age < 0 || age >= Surprises.UNDO_WINDOW_MS) continue
             if (e.ev !in judged || (e.ev to e.evStep) in dueSteps) continue
             s = revoke(s, e, now)
             gone += e.id
@@ -211,24 +235,49 @@ object MediaCards {
                 fresh += ent
             }
             val did = dropId(item, step)
-            if (did !in s.claimed) {
-                val old = s.cards.media.ents[did]
-                // Review A-L6: a redo lands on the same card unless it is now owned or held another way (then a fresh draw).
-                val keep = old?.takeIf { o -> (s.stickers[o.card] ?: 0) <= 0 && s.cards.media.ents.values.none { it.id != o.id && !it.revoked && it.card == o.card } }
-                val ent = keep?.copy(revoked = false, at = now, day = day) ?: draw(s, steps, item, step, now, day)
-                if (ent != null) { s = grant(s, ent, now, day); fresh += ent }
+            // ChatGPT F05: a step whose draw found nothing was judged once; it never draws later (from a bigger pool).
+            if (did in s.claimed || did in s.cards.media.dry) continue
+            val old = s.cards.media.ents[did]
+            if (old != null) {
+                // ChatGPT F01: a drop is bound to its first card for good. A redo gives that card back only while nothing
+                // else holds it; otherwise the drop stays taken back (it never turns into another card, so an online copy
+                // that still holds the first card always means the same thing).
+                if (free(s, old.card)) {
+                    val ent = old.copy(revoked = false, at = now, day = day)
+                    s = grant(s, ent, now, day); fresh += ent
+                }
+                continue
             }
+            val ent = draw(s, steps, item, step, now, day)
+            if (ent != null) { s = grant(s, ent, now, day); fresh += ent }
+            else s = s.copy(cards = s.cards.copy(media = s.cards.media.let { it.copy(dry = (it.dry + did).sorted()) }))
         }
-        if (fresh.isEmpty() && gone.isEmpty()) return s
-        var v = Vault.revoke(s.vault, gone)
-        for (e in fresh) v = Vault.big(v, Vault.idOf(e.id), e.id, moment(e, s.cards.media), calm, now)
-        return s.copy(vault = v)
+        val out = if (fresh.isEmpty() && gone.isEmpty()) s else {
+            var v = Vault.revoke(s.vault, gone)
+            for (e in fresh) v = Vault.big(v, Vault.idOf(e.id), e.id, moment(e, s.cards.media), calm, now)
+            s.copy(vault = v)
+        }
+        if (out == st) return st
+        return if (candidateOk(st, out, now)) out else st
     }
+
+    /**
+     * ChatGPT F07: a round may judge media cards only on the save and online hero it read: [save] was taken before the
+     * round read the history (every round, with or without a mark), on the restore generation [restoreGen], and still
+     * holds under the lock (no restore and no online replacement since). Otherwise the round leaves them (the next judges).
+     */
+    fun mayJudge(save: MarkGuard.Token?, restoreGen: Long, guard: MarkGuard): Boolean =
+        save != null && save.restore == restoreGen && guard.still(save)
+
+    /** Nothing holds [card] now: no copy and no live media card on it. */
+    private fun free(st: RpgState, card: String): Boolean =
+        (st.stickers[card] ?: 0) <= 0 && st.cards.media.ents.values.none { !it.revoked && it.card == card }
 
     /** D631: one RANDOM card of another title that is unlocked and not owned or held yet; fixed by the step id and seed. */
     private fun draw(st: RpgState, steps: Map<Long, Int>, item: Long, step: Int, now: Long, day: String?): MediaEnt? {
         val m = st.cards.media
-        val held = m.ents.values.filter { !it.revoked }.map { it.card }.toSet()
+        // ChatGPT F01: a card a taken-back drop is bound to stays that drop's (its redo may still give it back).
+        val held = m.ents.values.filter { !it.revoked || it.how == "drop" }.map { it.card }.toSet()
         val pool = m.sets.values.filter { it.item != item }.flatMap { set ->
             val at = steps[set.item] ?: return@flatMap emptyList()
             set.cards.filter { it.route == RANDOM && it.step <= at }.map { set.item to it }
@@ -239,6 +288,18 @@ object MediaCards {
         val pick = pool[java.util.Random(st.seed xor Ledger.sha256(id).take(15).toLong(16)).nextInt(pool.size)]
         return MediaEnt(id, "drop", pick.first, pick.second.ord, cardOf(pick.first, pick.second.ord), now, item, step, day = day)
     }
+
+    /**
+     * ChatGPT F03: [after] (a media write on [before]) as the store would save it (ledger guard, card records, folds) must
+     * pass the hero's own backup check; else the write is refused whole. Tests can replace the check ([checkForTest]).
+     */
+    fun candidateOk(before: RpgState, after: RpgState, now: Long): Boolean {
+        val n = runCatching { Cards.note(Ledger.guard(before, after, now), now) }.getOrNull() ?: return false
+        val check = checkForTest ?: { x: RpgState -> Cards.problem(x) }
+        return runCatching { check(n) }.getOrDefault("check failed") == null
+    }
+
+    @Volatile internal var checkForTest: ((RpgState) -> String?)? = null
 
     private fun grant(st: RpgState, ent: MediaEnt, now: Long, day: String?): RpgState {
         val before = Ledger.ensure(st, now, "update")
@@ -275,23 +336,25 @@ object MediaCards {
 
     /**
      * What a title's pack sells (in story order): unowned SHOP cards of reached steps, and EARNED cards of steps the title
-     * passed before it was first judged (they can't be earned any more, design §4 rule 2). Never a Deity.
+     * passed before it was first judged (they can't be earned any more, design §4 rule 2). Never a Deity. ChatGPT F04: the
+     * step sold from is the lower of [live] (the title as the caller read it) and the step the last round saved
+     * ([MediaBook.reached], read under the store lock by [buy]), so an Undo judged after the caller's read always counts.
      */
-    fun waiting(st: RpgState, item: Long, step: Int?): List<Offer> {
+    fun waiting(st: RpgState, item: Long, live: Int?): List<Offer> {
         val m = st.cards.media
         val set = m.sets[item] ?: return emptyList()
-        val at = step ?: return emptyList()
+        val at = minOf(live ?: return emptyList(), m.reached[item] ?: return emptyList())
         val base = m.base[item] ?: return emptyList()
         return set.cards.filter { c ->
             c.step <= at && (c.route == SHOP || (c.route == EARNED && c.step in 1..base)) &&
-                (st.stickers[cardOf(item, c.ord)] ?: 0) <= 0 && buyId(item, c.ord) !in st.claimed
+                free(st, cardOf(item, c.ord)) && buyId(item, c.ord) !in st.claimed && buyId(item, c.ord) !in m.ents
         }.mapNotNull { c ->
             val r = Rarity.valueOf(c.rarity)
             price(r)?.let { Offer(item, c.ord, cardOf(item, c.ord), r, it, c.name, c.spoiler) }
         }
     }
 
-    fun offer(st: RpgState, item: Long, step: Int?): Offer? = waiting(st, item, step).firstOrNull()
+    fun offer(st: RpgState, item: Long, live: Int?): Offer? = waiting(st, item, live).firstOrNull()
 
     sealed interface Result {
         data class Ok(val st: RpgState, val text: String) : Result
@@ -299,11 +362,11 @@ object MediaCards {
     }
 
     /** The purchase, on the hero under the store lock. [shown] = the offer the user confirmed; anything different refuses. */
-    fun buy(st: RpgState, shown: Offer, step: Int?, now: Long, approved: Boolean = this.approved): Result {
-        if (!approved || st.cards.media.from <= 0) return Result.No("Media cards aren't switched on yet.")
-        // Review A-M3/B-L1: a clock set back before the start can't write a purchase the backup check would refuse.
-        if (now < st.cards.media.from) return Result.No("Your phone's clock looks wrong. Check the date and try again.")
-        val q = offer(st, shown.item, step) ?: return Result.No("Nothing waits in this pack now.")
+    fun buy(st: RpgState, shown: Offer, live: Int?, now: Long, approved: Boolean = this.approved): Result {
+        if (!approved || st.cards.media.from <= 0 || !Cards.active(st.cards)) return Result.No("Media cards aren't switched on yet.")
+        // Review A-M3/B-L1 + ChatGPT F06: a clock set back before the start can't write a purchase the backup check refuses.
+        if (now < st.cards.media.from || now < EARLIEST) return Result.No("Your phone's clock looks wrong. Check the date and try again.")
+        val q = offer(st, shown.item, live) ?: return Result.No("Nothing waits in this pack now.")
         if (q != shown) return Result.No("Something changed. Look at the price again.")
         if (st.gold < q.gold) return Result.No("You need ${q.gold} gold.")
         val id = buyId(q.item, q.ord)
@@ -316,32 +379,116 @@ object MediaCards {
             claimed = before.claimed + id,
             cards = before.cards.copy(media = before.cards.media.copy(ents = before.cards.media.ents + (id to ent))),
         )
-        return Result.Ok(Ledger.record(before, after, id, Ledger.SPEND, now), if (q.spoiler) "You got a spoiler card." else "You got ${q.name}.")
+        val out = Ledger.record(before, after, id, Ledger.SPEND, now)
+        // ChatGPT F03: never a purchase the hero's own backup check would refuse (nothing is spent then).
+        if (!candidateOk(st, out, now)) return Result.No("Your card book is full. Nothing was spent.")
+        return Result.Ok(out, if (q.spoiler) "You got a spoiler card." else "You got ${q.name}.")
     }
 
     // ------------------------------------------------------------------ online copy, display
 
-    /** After the online copy replaced the hero: each earn/drop follows the claims (held when claimed, revoked when not). */
+    /**
+     * After the online copy replaced the hero (its claims and counts; the phone keeps its own lists). ChatGPT F01/F02, the
+     * cloud-recovery rule: the phone's media records decide, each matched to the copy's claims, so the result always
+     * passes [problem]:
+     * 1. an earn or drop follows the claims (held when claimed, taken back when not); a drop keeps its one card (F01);
+     * 2. a buy the copy doesn't claim never happened there (its gold comes from that copy too): it goes;
+     * 3. a claim the phone has no record of is rebuilt when the phone's list proves it (an earn of a step that can pay, a
+     *    buy at its price; then held, without a celebration), else it is released (a drop can't be rebuilt: its card is
+     *    unknown; a later round judges that step again, once);
+     * 4. never two live records on one card (the oldest stays; the others are taken back with their claims);
+     * 5. each media card's count is its live records (0 or 1); the store's card records explain any change.
+     * Nothing is paid; vault lines follow (a re-held card's line comes back as seen).
+     */
     fun align(st: RpgState): RpgState {
         val m = st.cards.media
-        if (m.ents.isEmpty()) return st
-        val flip = m.ents.values.filter { it.how != "buy" && it.revoked == (it.id in st.claimed) }
-        // A buy the online copy doesn't know never happened there (its gold and card come from that copy too): it goes,
-        // so the card can be bought again with that copy's gold. Never paid twice: the claim and the copy go together.
-        val buys = m.ents.values.filter { it.how == "buy" && it.id !in st.claimed }.map { it.id }.toSet()
-        if (flip.isEmpty() && buys.isEmpty()) return st
-        val ents = (m.ents + flip.associate { it.id to it.copy(revoked = !it.revoked) }) - buys
-        var v = Vault.revoke(st.vault, flip.filter { !it.revoked }.map { it.id }.toSet())
+        val refs = st.claimed.filter { isAnyRef(it) }
+        if (m.ents.isEmpty() && refs.isEmpty()) return st
+        var ents = m.ents.toMutableMap()
+        var claimed = st.claimed
+        // 1 + 2
+        for (e in m.ents.values) when {
+            e.how == "buy" && e.id !in claimed -> ents.remove(e.id)
+            e.how != "buy" && e.revoked == (e.id in claimed) -> ents[e.id] = e.copy(revoked = !e.revoked)
+        }
+        // 3
+        for (id in refs.sorted()) {
+            val e = ents[id]
+            if (e != null && !e.revoked) continue
+            val rebuilt = if (e == null) rebuild(m, id) else null
+            if (rebuilt != null) ents[id] = rebuilt else claimed = claimed - id
+        }
+        // 4
+        ents.values.filter { !it.revoked }.groupBy { it.card }.values.filter { it.size > 1 }.forEach { g ->
+            g.sortedWith(compareBy({ it.at }, { it.id })).drop(1).forEach { x ->
+                claimed = claimed - x.id
+                if (x.how == "buy") ents.remove(x.id) else ents[x.id] = x.copy(revoked = true)
+            }
+        }
+        // 5
+        val live = ents.values.filter { !it.revoked }.groupingBy { it.card }.eachCount()
+        val stickers = st.stickers.toMutableMap()
+        for (set in m.sets.values) for (c in set.cards) {
+            val k = cardOf(set.item, c.ord)
+            val n = live[k] ?: 0
+            if (n > 0) stickers[k] = n else stickers.remove(k)
+        }
+        val newEnts = ents.toSortedMap()
+        if (newEnts == m.ents && claimed == st.claimed && stickers == st.stickers) return st
+        val was = m.ents.values.filter { !it.revoked }.map { it.id }.toSet()
+        val now = newEnts.values.filter { !it.revoked }.map { it.id }.toSet()
+        var v = Vault.revoke(st.vault, was - now)
         // Review A-L7: a card the online copy holds again gets its own line back, already seen (like Cards.alignEnts).
-        for (e in flip.filter { it.revoked }.sortedBy { it.id }) {
+        for (id0 in (now - was).sorted()) {
+            val e = newEnts.getValue(id0)
             val id = Vault.idOf(e.id)
             val line = v.entries.firstOrNull { it.id == id }
             if (line != null && line.state != Vault.REVOKED) continue
             val mo = moment(e, m)
             v = Vault.put(v, VaultEntry(id, e.id, mo.kind, e.at, Vault.REVEALED, Vault.levelFor(mo.kind), mo.title, mo.text, mo.rarity, mo.sticker, big = true))
         }
-        return st.copy(cards = st.cards.copy(media = m.copy(ents = ents)), vault = v)
+        return st.copy(stickers = stickers, claimed = claimed, cards = st.cards.copy(media = m.copy(ents = newEnts)), vault = v)
     }
+
+    /** Rule 3 of [align]: the record a claimed earn or buy id stands for, when the phone's list proves it; else null. */
+    private fun rebuild(m: MediaBook, id: String): MediaEnt? {
+        earnOf(id)?.let { (item, ord) ->
+            val set = m.sets[item] ?: return null
+            val c = set.cards.firstOrNull { it.ord == ord && it.route == EARNED } ?: return null
+            val base = m.base[item] ?: return null
+            if (c.step != 0 && c.step <= base) return null
+            return MediaEnt(id, "earn", item, ord, cardOf(item, ord), maxOf(set.at, m.from), item, c.step)
+        }
+        buyOf(id)?.let { (item, ord) ->
+            val set = m.sets[item] ?: return null
+            val c = set.cards.firstOrNull { it.ord == ord } ?: return null
+            if (!buyable(m, item, c)) return null
+            val gold = price(Rarity.valueOf(c.rarity)) ?: return null
+            return MediaEnt(id, "buy", item, ord, cardOf(item, ord), maxOf(set.at, m.from), gold = gold)
+        }
+        return null
+    }
+
+    /** A card the title's pack can sell: SHOP, or EARNED of a step passed before the first judgement (never a Deity). */
+    private fun buyable(m: MediaBook, item: Long, c: MediaCard): Boolean {
+        val base = m.base[item] ?: return false
+        return c.rarity != Rarity.DEITY.name && (c.route == SHOP || (c.route == EARNED && c.step in 1..base))
+    }
+
+    private fun pair(id: String, prefix: String): Pair<Long, String>? {
+        if (!id.startsWith(prefix)) return null
+        val p = id.removePrefix(prefix).split(':')
+        if (p.size != 2) return null
+        val a = p[0].toLongOrNull()?.takeIf { it > 0 && it.toString() == p[0] } ?: return null
+        return a to p[1]
+    }
+
+    /** (title, ord) of an earn id; null for anything else. */
+    fun earnOf(id: String): Pair<Long, Int>? = pair(id, "ent:card:media:")?.let { (i, o) -> o.toIntOrNull()?.takeIf { it in 1..MAX_CARDS && earnId(i, it) == id }?.let { i to it } }
+    /** (title, ord) of a buy id; null for anything else. */
+    fun buyOf(id: String): Pair<Long, Int>? = pair(id, "ent:card:media-buy:")?.let { (i, o) -> o.toIntOrNull()?.takeIf { it in 1..MAX_CARDS && buyId(i, it) == id }?.let { i to it } }
+    /** (title, step) of a drop id; null for anything else. */
+    fun dropOf(id: String): Pair<Long, Int>? = pair(id, "ent:card:media-drop:")?.let { (i, sx) -> sx.removePrefix("s").toIntOrNull()?.takeIf { it in STEPS && dropId(i, it) == id }?.let { i to it } }
 
     /** Part B's shelf, fed from the save: each title with a list, its reached step and routes (passed EARNED = shop). */
     fun titles(st: RpgState, items: List<Item>): List<MediaShelf.Title> {
@@ -365,7 +512,9 @@ object MediaCards {
 
     /** Feeds part B's shelf from the saved lists (only while switched on and something is saved; display only). */
     fun publish(st: RpgState, items: List<Item>) {
-        if (approved && st.cards.media.sets.isNotEmpty()) MediaShelf.sets = titles(st, items)
+        // ChatGPT F09: a save without lists (an empty restore, a replaced hero) clears the shelves an earlier save published;
+        // only Hobbies Test's made-up part B shelves (not `t<id>`) stay.
+        MediaShelf.sets = if (approved && st.cards.media.sets.isNotEmpty()) titles(st, items) else MediaShelf.sets.filter { itemOf(it.key) == null }
     }
 
     /** The item id of a shelf title key (`t<id>`, [titles]); null for anything else (Hobbies Test's made-up B shelves). */
@@ -391,38 +540,98 @@ object MediaCards {
         return null
     }
 
-    /** Whether a saved media block is valid (null) or what is wrong with it; a damaged block refuses the whole backup. */
+    /** ChatGPT F02: the most records a valid block can hold (every card earned or bought once, one drop per step). */
+    const val MAX_ENTS = MAX_TITLES * (2 * MAX_CARDS + 6)
+
+    /**
+     * Whether a saved media block is valid (null) or what is wrong with it; a damaged block refuses the whole backup.
+     * ChatGPT F02: besides shape, every record must be one the rules can make: an earn of a step that can pay, a drop of a
+     * judged step that can pay, a buy of a card the pack sells at its price, at most one live record per card, lists in
+     * story order, baselines / reached steps / judged-empty steps only for titles with a list.
+     */
     fun problem(c: CardBook, approved: Boolean = this.approved): String? {
         val m = c.media
         if (m.empty) return null
         if (!approved) return "media cards from a newer version of Hobbies"
         if (!Cards.active(c)) return "media cards without a card book"
         if (m.from <= 0) return "media cards without a start"
-        if (m.sets.size > MAX_TITLES || m.base.size > MAX_TITLES || m.ents.size > MAX_TITLES * MAX_CARDS * 3) return "a media card book that is too large"
-        for ((k, s) in m.sets) setProblem(k, s)?.let { return it }
+        if (m.from < EARLIEST) return "media cards from before they existed"
+        if (m.sets.size > MAX_TITLES || m.base.size > MAX_TITLES || m.reached.size > MAX_TITLES || m.ents.size > MAX_ENTS ||
+            m.dry.size > MAX_TITLES * STEPS.size) return "a media card book that is too large"
+        for ((k, s) in m.sets) {
+            setProblem(k, s)?.let { return it }
+            if (s.at < m.from) return "a media card list from before media cards started"
+            if (s.cards != s.cards.sortedWith(compareBy({ it.step }, { it.ord }))) return "a media card list out of story order"
+        }
         if (m.base.any { (k, v) -> k <= 0 || v !in STEPS || k !in m.sets }) return "an invalid media card baseline"
+        if (m.reached.any { (k, v) -> k <= 0 || v !in STEPS || k !in m.sets || k !in m.base }) return "an invalid media card step"
+        if (m.dry != m.dry.distinct().sorted()) return "an invalid list of judged media steps"
+        for (d in m.dry) {
+            val (ev, step) = dropOf(d) ?: return "an invalid list of judged media steps"
+            if (!paysAt(m, ev, step) || d in m.ents) return "an invalid list of judged media steps"
+        }
         for ((id, e) in m.ents) {
-            if (e.id != id || e.how !in HOWS || e.at < m.from || e.gold < 0 || (e.day?.length ?: 0) > 16) return "a media card whose id doesn't match it"
+            if (e.id != id || e.how !in HOWS || e.at < m.from || e.gold < 0 || (e.day?.length ?: 0) > MAX_DAY) return "a media card whose id doesn't match it"
             val set = m.sets[e.item] ?: return "a media card without its list"
-            val c = set.cards.firstOrNull { it.ord == e.ord } ?: return "a media card without its list"
+            val cd = set.cards.firstOrNull { it.ord == e.ord } ?: return "a media card without its list"
             if (e.card != cardOf(e.item, e.ord)) return "a media card whose id doesn't match it"
             when (e.how) {
-                "earn" -> if (id != earnId(e.item, e.ord) || c.route != EARNED || e.ev != e.item || e.evStep != c.step || e.gold != 0) return "a media card that doesn't match its list"
-                "drop" -> if (id != dropId(e.ev, e.evStep) || c.route != RANDOM || e.ev == e.item || e.ev !in m.sets || e.evStep !in STEPS || e.gold != 0) return "a media card that doesn't match its list"
+                "earn" -> if (id != earnId(e.item, e.ord) || cd.route != EARNED || e.ev != e.item || e.evStep != cd.step || e.gold != 0 ||
+                    !paysAt(m, e.item, cd.step)) return "a media card that doesn't match its list"
+                "drop" -> if (id != dropId(e.ev, e.evStep) || cd.route != RANDOM || e.ev == e.item || e.ev !in m.sets || e.evStep !in STEPS || e.gold != 0 ||
+                    !paysAt(m, e.ev, e.evStep)) return "a media card that doesn't match its list"
                 "buy" -> {
                     if (id != buyId(e.item, e.ord) || e.revoked || e.ev != 0L || e.evStep != 0) return "a media card that doesn't match its list"
-                    val r = Rarity.valueOf(c.rarity)
-                    if (!(c.route == SHOP || c.route == EARNED) || e.gold != price(r)) return "a bought media card at the wrong price"
+                    if (!buyable(m, e.item, cd) || e.gold != price(Rarity.valueOf(cd.rarity))) return "a bought media card at the wrong price"
                 }
             }
+        }
+        if (m.ents.values.filter { !it.revoked }.groupBy { it.card }.any { it.value.size > 1 }) return "a media card held twice"
+        return null
+    }
+
+    /** A step of [item] that pays: judged ([MediaBook.base] known) and the start or past the baseline (rule 5). */
+    private fun paysAt(m: MediaBook, item: Long, step: Int): Boolean {
+        val base = m.base[item] ?: return false
+        return step in STEPS && (step == 0 || step > base)
+    }
+
+    /**
+     * Hero-level check (ChatGPT F02): every record's claim matches it, every media claim has its live record (both
+     * directions; [align] is the recovery rule for an online copy), and every card of a list has exactly as many copies as
+     * live records (nothing else gives or spends a media card: crafting only uses sticker cards).
+     */
+    fun problem(st: RpgState, approved: Boolean = this.approved): String? {
+        problem(st.cards, approved)?.let { return it }
+        val m = st.cards.media
+        for (e in m.ents.values) if ((e.id in st.claimed) == e.revoked) return "a media card whose claim doesn't match it"
+        for (id in st.claimed) if (isAnyRef(id) && m.ents[id]?.revoked != false) return "a media card claim without its card"
+        val live = m.ents.values.filter { !it.revoked }.groupingBy { it.card }.eachCount()
+        for (set in m.sets.values) for (c in set.cards) {
+            val k = cardOf(set.item, c.ord)
+            if ((st.stickers[k] ?: 0) != (live[k] ?: 0)) return "a media card count that doesn't match its records"
         }
         return null
     }
 
-    /** Hero-level check: every earn/drop/buy's claim matches it. */
-    fun problem(st: RpgState, approved: Boolean = this.approved): String? {
-        problem(st.cards, approved)?.let { return it }
-        for (e in st.cards.media.ents.values) if ((e.id in st.claimed) == e.revoked) return "a media card whose claim doesn't match it"
-        return null
+    /**
+     * Hobbies Test only (ChatGPT F10): takes back every live media card of the titles [only] (all when null) with its claim,
+     * copy and a ledger correction, then removes those titles' lists and records. Never used by the app.
+     */
+    internal fun wipe(st: RpgState, now: Long, only: Set<Long>? = null): RpgState {
+        val m = st.cards.media
+        if (m.empty && st.claimed.none { isAnyRef(it) }) return st
+        fun hit(i: Long) = only == null || i in only
+        var s = Ledger.ensure(st, now, "update")
+        val gone = HashSet<String>()
+        for (e in m.ents.values.sortedBy { it.id }) if (!e.revoked && (hit(e.item) || hit(e.ev))) { s = revoke(s, e, now); gone += e.id }
+        val mm = s.cards.media
+        val sets = mm.sets.filterKeys { !hit(it) }
+        val left = if (sets.isEmpty()) MediaBook() else mm.copy(
+            sets = sets.toSortedMap(), base = mm.base.filterKeys { !hit(it) }.toSortedMap(), reached = mm.reached.filterKeys { !hit(it) }.toSortedMap(),
+            ents = mm.ents.filterValues { !hit(it.item) && !hit(it.ev) }.toSortedMap(), dry = mm.dry.filter { d -> dropOf(d)?.first?.let { !hit(it) } ?: false },
+        )
+        val claimed = if (left.empty) s.claimed.filterNot { isAnyRef(it) }.toSet() else s.claimed
+        return s.copy(claimed = claimed, cards = s.cards.copy(media = left), vault = Vault.revoke(s.vault, gone))
     }
 }

@@ -1088,4 +1088,5 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A-4: a title deleted inside the Undo window keeps what its last step granted (like milestone cards, review F2/F5).
 - A-5: a Deity on a step passed before the title was first judged can't be had (never earned there, never sold); also an Undo never lowers a baseline (a mistaken first "finished" makes the earned cards shop-only), like milestone baselines.
 - A-6: no confirm before a media shop purchase (crafting has one); final purchase up to 3000 gold. Taste: owner card with part C.
-- A-7 (fix check note): a drop re-drawn after an Undo (A-L6) and a later online replace could point the phone's grant and the online counts at different cards; re-check when part C switches media cards on.
+- A-7: FIXED by the ChatGPT closeout F01 (2026-12-17): a drop never re-draws; the online replace follows the claims with the cloud-recovery rule.
+- A-8 (closeout F01): a card bound to a taken-back drop stays reserved for that drop (other drops skip it), so a title whose step is undone and never redone keeps that random card out of the pool; revisit with part C if pools turn out small.

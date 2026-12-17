@@ -146,7 +146,10 @@ class MediaCardsTest {
         assertEquals(got.map { it.id to it.card }.toSet(), redo.cards.media.ents.values.filter { it.ev == 1L && it.evStep == 20 && !it.revoked }.map { it.id to it.card }.toSet())
         // After the window nothing is taken back.
         val late = MediaCards.round(redo, listOf(manga(1, 15), manga(2, 1)), t0 + 5 * min + Surprises.UNDO_WINDOW_MS, null, false)
-        assertEquals(redo, late)
+        assertEquals(redo.cards.media.ents, late.cards.media.ents)
+        assertEquals(redo.claimed, late.claimed)
+        assertEquals(redo.stickers, late.stickers)
+        assertEquals("the shop now sells from the lower step (ChatGPT F04)", 0, late.cards.media.reached[1])
     }
 
     @Test fun switchedOff_grantsNothing_andARestoredBlockIsRefused() {
@@ -297,24 +300,6 @@ class MediaCardsTest {
         val t = MediaCards.titles(st, listOf(manga(1, 1))).single()
         val ready = MediaShelf.slots(t, st.stickers).filter { it.state == MediaShelf.State.READY }
         assertEquals(listOf(MediaShelf.Route.SHOP, MediaShelf.Route.SHOP, MediaShelf.Route.RANDOM), ready.map { it.card.route }.sorted())
-    }
-
-    @Test fun redoOfADrop_whoseCardWasTakenMeanwhile_drawsAgain() {
-        var st = installed(hero(), 1, 2, 3)
-        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 0, started = false), manga(3, 0, started = false)), t0 + min, null, false)
-        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 1), manga(3, 0, started = false)), t0 + 2 * min, null, false)
-        val d2 = st.cards.media.ents[MediaCards.dropId(2, 0)]!! // title 2's start drew title 1's start random card
-        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 0, started = false), manga(3, 0, started = false)), t0 + 3 * min, null, false)
-        assertTrue(st.cards.media.ents[d2.id]!!.revoked)
-        // Title 3 starts: its drop takes the freed card.
-        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 0, started = false), manga(3, 1)), t0 + 4 * min, null, false)
-        val d3 = st.cards.media.ents[MediaCards.dropId(3, 0)]
-        // Title 2 starts again: no second copy of a held card.
-        st = MediaCards.round(st, listOf(manga(1, 1), manga(2, 1), manga(3, 1)), t0 + 5 * min, null, false)
-        val again = st.cards.media.ents[d2.id]
-        if (d3 != null && d3.card == d2.card) assertTrue(again == null || again.revoked || again.card != d2.card)
-        assertTrue(st.stickers.values.all { it <= 1 })
-        assertNull(Cards.problem(noted(st, t0 + 5 * min)))
     }
 
     @Test fun ids_stableAndDistinct() {

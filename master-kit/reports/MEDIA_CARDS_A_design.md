@@ -50,13 +50,14 @@ MediaEnt(id, how /* earn|drop|buy */, item, ord, card /* crd_… */, at, ev, evS
 ## 5. Backup and restore (format 30)
 - `BackupFormat.CURRENT` = 30. Older apps refuse a format-30 backup ("from a newer version"). Format 29 and older backups restore as before, with an empty media block.
 - `MediaCards.problem` refuses a damaged block whole, and the save stays untouched:
-  - sizes: ≤ 2 000 titles, each list 1..30 cards;
+  - sizes: ≤ 200 titles (ChatGPT F03: so a full book stays far inside the card book's own bounds), each list 1..30 cards;
   - ords unique and 1..30; steps in {0,20,…,100}; known tiers and routes; names 1..60 characters, no control characters;
   - at most 3 Deity and 4 Legendary per list;
   - every entitlement matches its id, card hash, list entry and route; `how` = earn/drop/buy matches the card's route;
   - an entitlement's claim matches `revoked`; no grant before `from`; `from` = 0 while switched off;
   - base values 0..100.
 - The hero's other checks (counts, invariant) still hold.
+- **ChatGPT closeout (F01–F10, 2026-12-17)** added, as rules: a drop keeps its first card for good (a redo gives that card back only while nothing else holds it, never another card; other drops never take a card a taken-back drop is bound to); a step whose draw found nothing is judged once (`dry`); the shop sells from the lower of the screen's step and the step the newest round saved (`reached`); a take-back only for a grant 0 ≤ age < the Undo window; each media write must leave a hero its own backup check accepts (else nothing is written); semantic checks (counts = live records, one live record per card, claims ↔ records both ways, eligible steps and purchases, story order); and the **cloud-recovery rule** for an online replace: the phone's records decide, matched to the online claims; a claim the phone can't prove is released (an earn or buy it can prove is rebuilt); counts follow the records. Details: [MEDIA_CARDS_A.md](MEDIA_CARDS_A.md) "ChatGPT closeout".
 - Restore keeps the backup's media block. Gold already spent in the shop is part of the hero's gold history (the ledger), so a restore never pays twice.
 - `LegacyRestoreMatrixTest` gets the v29 relabel row; the tests that name format 29 move to 30.
 - `HeroSections`: `cards` stays CUSTOM/PART (the policy text names `media` as phone-only). HERO_FORMAT 3 plus a new `hero-formats.tsv` line.
