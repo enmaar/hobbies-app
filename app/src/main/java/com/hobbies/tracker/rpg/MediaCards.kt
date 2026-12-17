@@ -94,11 +94,11 @@ object MediaCards {
     val STEPS = listOf(0, 20, 40, 60, 80, 100)
     const val MAX_CARDS = 30
     /**
-     * ChatGPT F03: at most 300 titles = 9 000 media cards and at most 10 800 entitlements, far below the card book's own
-     * bounds ([Cards.MAX_FOLDED] 20 000 for entitlements, folds, revealed cards) with room for every other card, and a few
-     * MB of backup at most (the 50 MB file bound is never near).
+     * ChatGPT F03 (+ fix check L1): at most 200 titles = 6 000 media cards. Each media card can fold into at most ~3 lines
+     * (`media` or `buy`, `-undo`, `import`/`-reconcile` after a replace), 18 000 at the very worst, still under the card
+     * book's [Cards.MAX_FOLDED] 20 000; media cards never enter `seen`; a full book's backup is a few MB (bound 50 MB).
      */
-    const val MAX_TITLES = 300
+    const val MAX_TITLES = 200
     /** ChatGPT F06: no media start (or grant) can be older than this build (2026-12-01 00:00 UTC). */
     const val EARLIEST = 1_796_083_200_000L
     private const val MAX_DAY = 16
@@ -164,7 +164,10 @@ object MediaCards {
         if (m.dry.any { dropOf(it)?.first == item }) return null
         val from = if (m.from > 0) m.from else now
         if (now < from) return null
-        val out = st.copy(cards = st.cards.copy(media = m.copy(from = from, sets = (m.sets + (item to set)).toSortedMap())))
+        // Fix check M1: copies of this list's cards with no record (left by an online recovery onto a phone without the
+        // list, [align]) are released here (the card records book it); the rounds then pay each card once, by its rules.
+        val stickers = st.stickers - set.cards.map { cardOf(item, it.ord) }.toSet()
+        val out = st.copy(stickers = stickers, cards = st.cards.copy(media = m.copy(from = from, sets = (m.sets + (item to set)).toSortedMap())))
         // ChatGPT F03: the result must still be a hero its own backup check accepts (else nothing is written).
         return out.takeIf { candidateOk(st, it, now) }
     }
@@ -418,6 +421,7 @@ object MediaCards {
             val rebuilt = if (e == null) rebuild(m, id) else null
             if (rebuilt != null) ents[id] = rebuilt else claimed = claimed - id
         }
+        val orphan = (refs - ents.filterValues { !it.revoked }.keys).mapNotNull { (earnOf(it) ?: buyOf(it))?.let { (i, o) -> cardOf(i, o) } }.toSet()
         // 4
         ents.values.filter { !it.revoked }.groupBy { it.card }.values.filter { it.size > 1 }.forEach { g ->
             g.sortedWith(compareBy({ it.at }, { it.id })).drop(1).forEach { x ->
@@ -428,6 +432,8 @@ object MediaCards {
         // 5
         val live = ents.values.filter { !it.revoked }.groupingBy { it.card }.eachCount()
         val stickers = st.stickers.toMutableMap()
+        // Fix check M1: a released earn or buy (no list on this phone) takes its copy with it, so nothing unexplained stays.
+        for (k in orphan) if ((live[k] ?: 0) == 0) stickers.remove(k)
         for (set in m.sets.values) for (c in set.cards) {
             val k = cardOf(set.item, c.ord)
             val n = live[k] ?: 0

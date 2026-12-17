@@ -143,6 +143,26 @@ class MediaCardsCloseoutTest {
         assertEquals(again, clean(round(again, t0 + 5 * min, m(1, 1), m(2, 1)), t0 + 5 * min))
     }
 
+    @Test fun f01_recoveryOntoAPhoneWithoutTheLists_leavesNoUnexplainedCopy_andTheTitleCanBeInstalledAndPaidAgain() {
+        var st = installed(hero(), 1, 2)
+        st = clean(round(st, t0 + min, m(1, 1), m(2, 1)), t0 + min)
+        val online = st.copy(cards = Cards.forCloud(st.cards))
+        // A phone that never had the lists (reinstall, or an older local backup) takes the online copy.
+        val fresh = hero()
+        var r = clean(HeroSections.compose(fresh, online, fresh.identity), t0 + 2 * min, "recovered")
+        assertTrue(r.claimed.none { MediaCards.isAnyRef(it) })
+        // Earn copies went with their released claims; drop copies (card unknown from the id) are released at install.
+        assertTrue(st.cards.media.ents.values.filter { it.how == "earn" }.all { (r.stickers[it.card] ?: 0) == 0 })
+        r = clean(MediaCards.install(r, 1, list(), t0 + 3 * min)!!, t0 + 3 * min, "reinstall 1")
+        r = clean(MediaCards.install(r, 2, list(), t0 + 3 * min)!!, t0 + 3 * min, "reinstall 2")
+        assertTrue(r.stickers.keys.none { it.startsWith(Cards.KIND) })
+        r = clean(round(r, t0 + 4 * min, m(1, 1), m(2, 1)), t0 + 4 * min, "paid again")
+        assertEquals("each start pays once again", 6, live(r).size)
+        assertTrue(r.stickers.filterKeys { it.startsWith(Cards.KIND) }.values.all { it == 1 })
+        assertEquals(r, round(r, t0 + 5 * min, m(1, 1), m(2, 1)))
+        roundTrip(r)
+    }
+
     // ------------------------------------------------------------------ F02
 
     private fun good(): RpgState {

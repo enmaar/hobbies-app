@@ -1091,3 +1091,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A-6: no confirm before a media shop purchase (crafting has one); final purchase up to 3000 gold. Taste: owner card with part C.
 - A-7: FIXED by the ChatGPT closeout F01 (2026-12-17): a drop never re-draws; the online replace follows the claims with the cloud-recovery rule.
 - A-8 (closeout F01): a card bound to a taken-back drop stays reserved for that drop (other drops skip it), so a title whose step is undone and never redone keeps that random card out of the pool; revisit with part C if pools turn out small.
+- A-9 (fix check L2): a media purchase between a saved Undo and the round that judges it still uses the old step (as if bought just before the Undo; final and valid). Re-read the title under the lock if part C wants it exact.
+- A-10 (fix check L3/L4): a round the write check refuses (book at its limits) also skips its baseline/step bookkeeping and take-backs; a clock set ahead at switch-on stalls media until real time catches up (fails closed). With part C.
+- A-11 (fix check M1 policy, owner to note with part C): lists never go online, so recovery onto a phone without them can't rebuild media history; earned cards come back by progress, shop purchases from the old phone are not refunded.
