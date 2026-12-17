@@ -434,6 +434,8 @@ class RpgStore(private val context: Context) {
         }
         // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
         if (!commit.ok || stale) return false
+        // Media cards A: the card book's media shelves follow the saved lists (display only).
+        MediaCards.publish(commit.state, snap.items)
         loot?.let { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         surpriseBanners.take(3).forEach { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         // (B17: boss rewards kept for a recap are not in [notify]: the recap is that completion's one celebration.)
@@ -765,6 +767,7 @@ class RpgStore(private val context: Context) {
         }
         if (c.outcome == HeroBook.Outcome.BLOCKED) r = blocked
         if (c.outcome == HeroBook.Outcome.FAILED) r = Buy.No(SAVE_FAILED)
+        if (c.ok) MediaCards.publish(c.state, context.repo.snapshotNow().items)
         WidgetUpdater.update(context)
         return r
     }

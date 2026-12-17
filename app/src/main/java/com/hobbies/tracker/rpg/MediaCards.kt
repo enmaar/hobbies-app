@@ -345,6 +345,14 @@ object MediaCards {
         }.sortedBy { it.title.lowercase() }
     }
 
+    /** Feeds part B's shelf from the saved lists (only while switched on and something is saved; display only). */
+    fun publish(st: RpgState, items: List<Item>) {
+        if (approved && st.cards.media.sets.isNotEmpty()) MediaShelf.sets = titles(st, items)
+    }
+
+    /** The item id of a shelf title key (`t<id>`, [titles]); null for anything else (Hobbies Test's made-up B shelves). */
+    fun itemOf(key: String): Long? = key.removePrefix("t").takeIf { key.startsWith("t") }?.toLongOrNull()
+
     // ------------------------------------------------------------------ checks (backup, restore, load)
 
     private val CTRL = Regex("[\\p{Cntrl}]")
