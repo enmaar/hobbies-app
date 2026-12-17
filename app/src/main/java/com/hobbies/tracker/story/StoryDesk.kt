@@ -31,7 +31,7 @@ object StoryDesk {
         val stored: Set<String> get() = tickets.filter { it.state == StoryRules.TICKET_STORED }.map { it.job }.toSet()
         /** Job ids that ended without a stored result (refused, cancelled, given up). */
         val closed: Set<String> get() = tickets.filter { it.state == StoryRules.TICKET_REFUSED || it.state == StoryRules.TICKET_CANCELLED }.map { it.job }.toSet()
-        /** node id → tries used (refused drafts; a cancelled request is not a try). */
+        /** node id → refused drafts (labels an answer REFUSED or GAVE_UP; the request limit is [triesUsed], D596). */
         val tries: Map<String, Int> get() = tickets.filter { it.state == StoryRules.TICKET_REFUSED }.groupingBy { it.node }.eachCount()
 
         /** [s] with this desk's tickets (D447: the canon keeps its desk; an entry here replaces the canon's of the same job). */
