@@ -958,7 +958,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
 
 ## P5-15 (Phase 5 end full run, D438, 2026-12-16; reviews 9.5/9.6, 9.2/9.2, 9.2/9.3)
-- **MUST before release (P7-09):** the start-up crash class fixed in `QuietHours` (D438) has the same latent shape in
+- ~~**MUST before release (P7-09):**~~ **DONE 2026-12-17 (D580):** the start-up crash class fixed in `QuietHours` (D438) has the same latent shape in
   `RitualEngine.state` (`rituals/RitualEngine.kt`, first touched on a background coroutine in the real app,
   `HobbiesApp`) and `Discover` (`discovery/Discover.kt`, first touched by `DiscoverWorker`): Compose state inside a lazy
   `object` created off the main thread. Move them to StateFlow (or create them on the main thread) and add a cheap check
@@ -1038,3 +1038,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-08: the device "kind filter narrows" check also passes with 0 rows; seed a boss row so it proves the filter.
 - P6-08: the P6-08p proof screen stays reachable by its test deep link `museum`; retire it at the switch-on.
 - P6-08: owned card-pack cards (P5-14b, no built-in set) are not shown in the museum's card gallery yet and no collection counts them; add them (via `PackCatalog`) before the switch-on.
+
+## D580 (start-up crash class in RitualEngine / Discover / ReaderMarks, 2026-12-17; reviews 9.3 / 9.3)
+- Hobbies Test only: test hooks run on `appScope` (`Dispatchers.Default`, `HobbiesApp.kt`), and some hooks touch `ui/` objects that hold Compose state without switching to Main first (e.g. `P602bHooks` → `StoryReader`, `P410Hooks` → `ArtLabState`; also P413, P410m, P411, P5Paid*, P508a/p, P610, P611, P707, P708p, P608). If that is the object's first touch while a recomposition is running, it can hit the same "state created after the snapshot was taken" crash (a possible flaky smoke run, never the real app: there no worker or start-up code touches a `ui/` object). Fix: wrap those hooks' `ui/` object access in `withContext(Dispatchers.Main)` like P601p/P602p/P608/P701 already do, or move those objects to StateFlow. The D580 guard deliberately skips `ui/`.
+- Info: `DiscoverRow` and the Someday dialog each collect the whole Discover `Ui`, so every row recomposes on any field change (5–20 rows; acceptable).
