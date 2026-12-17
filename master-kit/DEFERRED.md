@@ -1038,3 +1038,18 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-08: the device "kind filter narrows" check also passes with 0 rows; seed a boss row so it proves the filter.
 - P6-08: the P6-08p proof screen stays reachable by its test deep link `museum`; retire it at the switch-on.
 - P6-08: owned card-pack cards (P5-14b, no built-in set) are not shown in the museum's card gallery yet and no collection counts them; add them (via `PackCatalog`) before the switch-on.
+
+## P6-09 (collection rewards, save part, backup format 29), 2026-12-16 (for P6-05 world / P6-09 follow-ups)
+- D576: the unique collection card and display frame (D263 looks) need art through the one gateway and a G07 envelope; only the title ships now.
+- Review B-F6: a finish dated in the future by a client whose clock runs ahead counts as after the clock (marked paid at activation). Low; consider capping member times at the round's `now`.
+- Review B-F8 / A-F5: a mark can read "reward earned" one round before its gold is paid; the opt-out switch is silently blocked while the phone is read-only or another device writes the hero (say why on screen).
+- Review A-F7: `CollectionBook.problem` could also refuse a paid mark dated before the clock.
+- Review A-F8: milestone lines on the way pay 0 gold and show only as a hero log line; a proper celebration belongs to P6-03 presentation.
+- Review B-F9 / residual: the smoke `reset` keeps real sets' claims; with collections on from the first round, later smoke sections that count exact gold or ledger lines after many finishes could see a collection line. Watch the phase-end full run.
+- The P6-05 world's village monuments (`bld:mon-<slug>`) should read `colDone` marks, like the museum's walk-in room.
+- Owned card-pack cards (P5-14b) still count in no collection (see "P6-08").
+- Review B-F4: unit tests for the remaining dating rules of `Collections.times` (core moments, boss wins, replays dated per record, companions' final form, cards with legacy, folded or not-yet-rolled-out books); all date conservatively.
+- Review A-F3.3: no unit test drives the store's `colOk` binding (safety copy tied to its save) directly; covered by the device section's failcopy/okcopy and by `CollectionBook.switchOn` tests.
+- ChatGPT F01 (P6-09 closeout): the companions' final-form path into a collection is covered by the same ward order as cards (settle runs after `Companions.round` and `Cards.round`), but has no dedicated same-round companion test yet; add one with the P6-05 world follow-ups.
+- P6-09 closeout B-N2 (rule 5 edge, older than the closeout): in the round that stamps `collectionsFrom`, cards granted in that same round carry the stamp's time and count as at/after it (could complete a card set at once). Consider `>` for the stamping round with the P6-05 follow-ups.
+- P6-09 closeout N1: the unit tests copy the store's order (pay, ward, settle); add a store-level test of `RpgStore.process` calling `CollectionBook.settle` when a Robolectric store harness exists.

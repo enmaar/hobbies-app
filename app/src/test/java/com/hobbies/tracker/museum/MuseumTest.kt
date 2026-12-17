@@ -52,9 +52,9 @@ class MuseumTest {
 
     // ------------------------------------------------------------------ switch
 
-    @Test fun museumIsOnlyOnInHobbiesTestUntilTheSwitchOn() {
+    @Test fun museumIsOnInBothAppsAfterTheSwitchOn() {
         assertTrue(Museum.enabledFor(isTest = true))
-        assertFalse(Museum.enabledFor(isTest = false))
+        assertTrue(Museum.enabledFor(isTest = false)) // P6-09 switch-on: the real app too
     }
 
     // ------------------------------------------------------------------ catalog

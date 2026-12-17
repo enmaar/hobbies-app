@@ -62,14 +62,16 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     var onHeroCloud: (() -> Unit)? = null
     override suspend fun heroCloud(): JsonElement? {
         onHeroCloud?.let { onHeroCloud = null; it() }
-        return hero?.let { JsonObject(it + ("summary" to summaryOf(it))) }
+        return hero?.let { JsonObject(it + ("summary" to summaryOf(it)) + fmt) }
     }
     override fun heroFingerprint(): Int = hero.toString().hashCode()
     override suspend fun heroCloudExact(): Pair<JsonElement, Int>? {
         onHeroCloud?.let { onHeroCloud = null; it() }
         val h = hero ?: return null
-        return JsonObject(h + ("summary" to summaryOf(h))) to h.toString().hashCode()
+        return JsonObject(h + ("summary" to summaryOf(h)) + fmt) to h.toString().hashCode()
     }
+    /** As the phone's `RpgStore.cloudJson`: the hero it sends always carries this app's format (P6-09: format 2). */
+    private val fmt get() = com.hobbies.tracker.rpg.HeroSections.FORMAT_KEY to kotlinx.serialization.json.JsonPrimitive(com.hobbies.tracker.rpg.HeroSections.HERO_FORMAT)
     /** A summary shaped like the phone's (P7-04a closeout: the view needs its required keys); level 3 as before. */
     private fun summaryOf(h: JsonObject) = buildJsonObject {
         put("class", "Monk"); put("level", 3); put("xp", 120)
@@ -78,7 +80,7 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override fun heroReadable(e: JsonElement): Boolean = e is JsonObject
     /** P4-07 final verification 2: the phone's hero can't be replaced (its reward records copy fails, as in HeroBook). */
     var heroReplaceFails = false
-    override suspend fun replaceHero(e: JsonElement): Boolean { heroReplaces++; if (depth == 0) heroOutsideExclusive++; if (heroReplaceFails) return false; hero = JsonObject((e as JsonObject) - "summary"); return true }
+    override suspend fun replaceHero(e: JsonElement): Boolean { heroReplaces++; if (depth == 0) heroOutsideExclusive++; if (heroReplaceFails) return false; hero = JsonObject((e as JsonObject) - "summary" - com.hobbies.tracker.rpg.HeroSections.FORMAT_KEY); return true }
     override fun setHeroReadOnly(readOnly: Boolean) { heroRO = readOnly }
     override suspend fun reserveIds(above: Long) { reservedAbove = above; store.reserve(SyncEngine.idBlock(above)) }
     /** Titles are made with explicit ids in these tests; sessions are numbered by [store] (see FakeProgressStore). */
