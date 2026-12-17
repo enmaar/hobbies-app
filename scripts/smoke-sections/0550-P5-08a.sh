@@ -68,8 +68,8 @@ if tap_text "Rename" > /dev/null || { swipe_down_once; sleep 2; tap_text "Rename
 fi
 p508a "F07: renamed through the dialog (name length 3)" "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" "3"
 [ "$night" = true ] && hook --es test_p603 clock:real > /dev/null
-# What the last screen read showed, for a failure above (button and dialog texts only, no names).
-grep -o 'text="\(Rename\|Save\|Cancel\)[^"]*"' smoke/tap.xml 2>/dev/null | cut -c1-14 | sort | uniq -c | head -5
+# For a failure above: the texts on the last screen read (Hobbies Test, made-up words only), to see what covered the list.
+if [ "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" != 3 ]; then timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/tap.xml 2>/dev/null; grep -o 'text="[^"]\{1,40\}' smoke/tap.xml 2>/dev/null | head -40 | tr '\n' ' '; echo; fi
 # Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
 hero_route8a 3 hero/overview
 r=$(hook --es test_p508a "finish,round"); echo "$r" | grep -E "^(FINISH|MINE|WITH_HERO)="
