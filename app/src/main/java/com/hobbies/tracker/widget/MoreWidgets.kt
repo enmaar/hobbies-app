@@ -81,7 +81,7 @@ class NowWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             // P7-07 (D282/D283): this widget's own look; Cozy dark when it has none.
             val p = currentState<Preferences>()
@@ -225,7 +225,7 @@ class MomentWidget : GlanceAppWidget() {
         val chosen = context.repo.prefs.widgetMoment(appWidgetId)
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             val p = currentState<Preferences>()
             val lab = WidgetLooks.isLab(p)
@@ -379,7 +379,7 @@ class StreakWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY])) }
         }

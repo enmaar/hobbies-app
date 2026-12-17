@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -221,7 +222,7 @@ fun LazyListScope.storyReaderItems() {
 private fun StoryShelf() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val marks = ReaderMarks.changes
+    val marks by ReaderMarks.changesFlow.collectAsState()  // D580: observe the StateFlow
     LaunchedEffect(marks) { StoryReader.load(ctx) }
     val b = StoryReader.book
     var note by remember { mutableStateOf<String?>(null) }
