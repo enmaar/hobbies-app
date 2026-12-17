@@ -58,7 +58,7 @@ class P704aViewTest {
             when (k) { "stable" -> JsonObject(e.jsonObject.filterKeys { it in setOf("zones", "bosses") }); "summary" -> JsonObject(e.jsonObject.filterKeys { it in HeroView.SUMMARY_KEYS || it == "wornLook" }); else -> e }
         })
         assertEquals(v, HeroView.build(bare, 3, "e1"))
-        assertEquals(HeroSections.HERO_FORMAT, v["heroFormat"]!!.jsonPrimitive.content.toInt())
+        assertEquals("the view carries the row's own format (this fixture: 1)", 1, v["heroFormat"]!!.jsonPrimitive.content.toInt())
     }
 
     @Test fun ac7_strictReader_refusesOtherVersions_missingOrExtraKeys_wrongTypes_andBigNumbersAsNumbers() {
@@ -147,7 +147,9 @@ class P704aViewTest {
         assertEquals(1, f(null)); assertNull("explicit null is malformed (closeout F07)", f("null")); assertEquals(1, f("1")); assertEquals(1, f("\"1\"")); assertEquals(2, f("2"))
         for (bad in listOf("0", "-1", "1.5", "\"1.0\"", "\"two\"", "true", "{}", "[]", "1e3", "\"\"", "9999999")) assertNull(bad, f(bad))
         assertFalse(HeroSections.newerThanMe(JsonObject(emptyMap())))
-        assertTrue(HeroSections.newerThanMe(json.parseToJsonElement("""{"heroFormat":2}""")))
+        assertTrue(HeroSections.newerThanMe(json.parseToJsonElement("""{"heroFormat":${HeroSections.HERO_FORMAT + 1}}""")))
+        // P6-09: a format-1 online hero (before collections) is older, never newer: this phone may take it over.
+        assertFalse(HeroSections.newerThanMe(json.parseToJsonElement("""{"heroFormat":1}""")))
         assertTrue(HeroSections.newerThanMe(json.parseToJsonElement("""{"heroFormat":"x"}""")))
         assertTrue(HeroSections.newerThanMe(JsonPrimitive(1)))
     }

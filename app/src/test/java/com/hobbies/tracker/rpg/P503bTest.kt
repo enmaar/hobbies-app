@@ -316,7 +316,7 @@ class P503bTest {
         val h = hero().copy(vault = v)
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), h, com.hobbies.tracker.backup.PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(28, ok.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
+        assertEquals(29, ok.data.version) // P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(h, BackupFormat.decodeHero(ok.data.rpg!!))
         assertTrue((ok.data.rpg as JsonObject).containsKey("vault"))
         assertFalse(BackupCheck.inspect(text, true, current = 18) is Inspection.Ok)
@@ -414,7 +414,7 @@ class P503bTest {
         assertEquals(h.gold to h.claimed, dm.gold to dm.claimed)
         // Format 19 keeps the moved vault exactly.
         val again = BackupCheck.inspect(BackupFormat.encode(BackupFormat.make(target.items, target.logs, moved, target.settings, true, "test", t0)), true) as Inspection.Ok
-        assertEquals(28, again.data.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
+        assertEquals(29, again.data.version) // P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertEquals(moved.vault, BackupFormat.decodeHero(again.data.rpg!!).vault)
     }
 }

@@ -143,9 +143,11 @@ object Ledger {
     const val MILESTONE_CARD = "milestone-card"
     /** P5-14 (D229, the D140 class reserved for crafting): a craft (gold + spare copies for one chosen card). A spend, not a reward. */
     const val CRAFT = "craft"
+    /** P6-09 (D430): a collection milestone (gold only on a set's completion). */
+    const val COLLECTION = "collection"
 
     /** Classes whose refs are reward ids paid through `claimed` (checked for "at most once" and "claimed"). */
-    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD)
+    private val REWARD = setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD, COLLECTION)
 
     /** The D140 class of a reward event kind. */
     fun clsOf(kind: String): String = when (kind) {
@@ -160,6 +162,7 @@ object Ledger {
         DayWins.FIRST -> FIRST_WIN
         DayWins.COMBO -> COMBO
         Expeditions.KIND -> COMPANION
+        CollectionBook.KIND -> COLLECTION
         else -> QUEST
     }
 

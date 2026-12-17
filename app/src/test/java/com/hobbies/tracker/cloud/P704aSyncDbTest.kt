@@ -218,11 +218,11 @@ class P704aSyncDbTest {
     @Test fun ac3_replaceMyOnlineProfile_refusesANewerHeroItHasNotSeenYet() = runBlocking {
         // Review round 1 (B minor 3): first contact (no heroNewer yet) still never writes over a newer hero.
         val user = newUser(); seeded(user)
-        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 1}")
         val c = Dev(user, "phoneC"); c.local.makeHero()
         val r = c.engine.replaceOnline(user, c.engine.preview { null })
         assertTrue("refused: $r", r is SyncEngine.Choice.Failed && r.message == SyncEngine.NEWER_REFUSED)
-        assertEquals("2", c.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+        assertEquals("${HeroSections.HERO_FORMAT + 1}", c.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
     }
 
     // ------------------------------------------------------------------ ChatGPT closeout (F01, F02, F07)
@@ -256,16 +256,16 @@ class P704aSyncDbTest {
         val b = Dev(user, "phoneB")
         assertEquals(Outcome.Needs("recovery"), b.sync())
         val p = b.engine.preview { null }
-        b.remote.duringClaim = { a.gold(170); assertEquals(Outcome.Done, a.sync()); setOnline(user, HeroSections.FORMAT_KEY, "2") }
+        b.remote.duringClaim = { a.gold(170); assertEquals(Outcome.Done, a.sync()); setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 1}") }
         val r = b.engine.recoverOnline(user, p)
         assertTrue(r.toString(), r is SyncEngine.Choice.Done && r.message.contains("newer version"))
         assertTrue(b.engine.state.heroNewer); assertTrue(b.local.heroRO)
         val rev = b.hero()!!.rev
         b.gold(5); assertEquals(Outcome.Done, b.sync())
         assertEquals("never written over", rev, b.hero()!!.rev)
-        assertEquals("2", b.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+        assertEquals("${HeroSections.HERO_FORMAT + 1}", b.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
         // Once that hero reads (an update that knows its format), B takes A's 170, never sends its held-back copy over it.
-        setOnline(user, HeroSections.FORMAT_KEY, "1")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT}")
         assertEquals(Outcome.Done, b.sync())
         assertFalse(b.engine.state.heroNewer); assertFalse(b.local.heroRO)
         assertEquals(170, b.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
@@ -275,7 +275,7 @@ class P704aSyncDbTest {
 
     @Test fun f02_firstRunAfterTheUpdate_cursorAlreadyPastANewerHero_itIsFoundBeforeAnythingIsSent() = runBlocking {
         val user = newUser(); val a = seeded(user)
-        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 1}")
         val rev = a.hero()!!.rev
         // As an app from before P7-04a left it: the cursor already past that hero row, no format check yet.
         a.store.s = a.store.s.copy(rev = a.head()["rev"]!!.jsonPrimitive.long, heroChecked = false, heroNewer = false)
@@ -292,10 +292,10 @@ class P704aSyncDbTest {
         val user = newUser(); val a = seeded(user)
         a.gold(222)
         // Between the phone's pull and its hero write, the online hero becomes a newer app's (rev moves: conflict).
-        a.remote.beforeHeroWrite = { a.remote.beforeHeroWrite = null; setOnline(user, HeroSections.FORMAT_KEY, "3") }
+        a.remote.beforeHeroWrite = { a.remote.beforeHeroWrite = null; setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 2}") }
         assertEquals(Outcome.Done, a.sync())
         assertTrue(a.engine.state.heroNewer); assertTrue(a.local.heroRO)
-        assertEquals("3", a.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
+        assertEquals("${HeroSections.HERO_FORMAT + 2}", a.hero()!!.data.jsonObject[HeroSections.FORMAT_KEY]!!.jsonPrimitive.content)
         assertFalse("not overwritten", gold(a.hero()) == 222)
         val heroWrites = a.remote.writes.count { w -> w.any { it.jsonObject["id"]?.jsonPrimitive?.content == "hero" } }
         assertEquals(Outcome.Done, a.sync())
@@ -362,7 +362,7 @@ class P704aSyncDbTest {
 
     @Test fun ac3_pull_aNewerHeroIsNeverTaken_flagSurvivesRestarts_andBlocksPushesEvenAsTheWriter() = runBlocking {
         val user = newUser(); val a = seeded(user)
-        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 1}")
         // Another hero change makes the online row arrive on the next pull (the server's rev moves).
         asWriter(user, "data || '{\"name\":\"Newer\"}'::jsonb")
         val heroRev = a.hero()!!.rev
@@ -390,7 +390,7 @@ class P704aSyncDbTest {
         // The online hero back at a known format (an app update that knows it would read it the same way): cleared. The
         // online hero it was blocked on is newer than the copy held back here, so it is taken (closeout M2), never
         // overwritten; the next change here is sent on top of it.
-        setOnline(user, HeroSections.FORMAT_KEY, "1")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT}")
         assertEquals(Outcome.Done, a.sync())
         assertFalse(a.engine.state.heroNewer)
         assertFalse("rpg:hero" in a.engine.state.unreadable)
@@ -403,12 +403,12 @@ class P704aSyncDbTest {
 
     @Test fun recheck_aFailedTakeOnceReadableKeepsTheBlock_theHeldBackHeroIsNeverSentOverIt() = runBlocking {
         val user = newUser(); val a = seeded(user)
-        setOnline(user, HeroSections.FORMAT_KEY, "2")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 1}")
         asWriter(user, "data || '{\"name\":\"Newer\"}'::jsonb")
         assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroNewer)
         a.gold(999)
         // Readable again, but taking it fails on this phone (bad decode, disk): still blocked, nothing sent over it.
-        setOnline(user, HeroSections.FORMAT_KEY, "1")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT}")
         a.local.heroReplaceFails = true
         assertEquals(Outcome.Done, a.sync()); assertEquals(Outcome.Done, a.sync())
         assertTrue(a.engine.state.heroNewer)
@@ -453,7 +453,7 @@ class P704aSyncDbTest {
 
     @Test fun ac3_recovery_aNewerHeroIsNotTaken_titlesAre_noClaim_heroCheckSkipped() = runBlocking {
         val user = newUser(); val a = seeded(user)
-        setOnline(user, HeroSections.FORMAT_KEY, "3")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 2}")
         val writerBefore = a.head()["heroWriter"]!!.jsonPrimitive.content; val genBefore = a.head()["heroGen"]!!.jsonPrimitive.content
         val c = Dev(user, "phoneC")
         assertEquals(Outcome.Needs("recovery"), c.sync())
