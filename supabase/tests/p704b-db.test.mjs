@@ -105,7 +105,7 @@ async function rawHero(u, data, device = "phoneA") {
 // ================================================================== D600: the hero is never deleted online
 await check("D600 hobbies_write: deleting the hero or its display row is 'invalid' (writer included), nothing changes", async () => {
   const u = await withHero(1);
-  await phone(u, "phoneA", [viewW({ v: 1 })]);
+  eq((await phone(u, "phoneA", [viewW({ v: 1, heroRev: await heroRev(u) })])).status, "applied");
   const before = [await row(u, "rpg", "hero"), await row(u, "rpg", "hero_view")];
   for (const id of ["hero", "hero_view", "other"]) {
     const r = await phone(u, "phoneA", [{ kind: "rpg", id, mode: "delete" }]);
@@ -191,7 +191,10 @@ await check("D601 unchanged: a create onto an existing number is still 'conflict
   } finally { await c.query("alter table public.records enable trigger records_check_ids"); c.release(); }
   const rev = (await row(u, "item", "042")).rev;
   eq((await phone(u, "phoneA", [{ kind: "item", id: "042", mode: "replace", base_rev: rev, data: item("042", { chapter: 2 }) }])).status, "applied");
-  await throws(phone(u, "phoneA", [{ kind: "item", id: "41", mode: "merge", base: { id: 41 }, data: { id: 99 } }]), /own id does not match/, "merge backstop");
+  // ChatGPT closeout F06: a merge that would change the own id is a per-row 'invalid' now; the database trigger stays the backstop.
+  eq((await phone(u, "phoneA", [{ kind: "item", id: "41", mode: "merge", base: { id: 41 }, data: { id: 99 } }])).status, "invalid");
+  eq((await row(u, "item", "41")).data.id, 41);
+  await throws(as(u, (c) => c.query("update public.records set data = jsonb_set(data, '{id}', '99') where user_id = $1 and kind = 'item' and id = '41'", [u])), /own id does not match/, "trigger backstop");
 });
 
 // ================================================================== D602: heroFormat on the server
@@ -224,7 +227,7 @@ await check("D602 write: an unreadable hero online is never overwritten by a wri
   const u = await withHero(1);
   await rawHero(u, hero(1, { heroFormat: "2.0" }));
   eq((await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 9 }), await heroRev(u))])).status, "invalid");
-  eq((await phone(u, "phoneA", [viewW({ v: 1, heroFormat: "anything" })])).status, "applied");
+  eq((await phone(u, "phoneA", [viewW({ v: 1, heroFormat: "anything", heroRev: await heroRev(u) })])).status, "applied");
 });
 
 async function replaceProfile(u, rows, device = "phoneA") {
@@ -356,12 +359,12 @@ await check("D604 read: hero + fresh view from one call; fresh only while rev, g
   await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), await heroRev(u))]);
   read = await call(u, "hobbies_hero_read");
   eq([read.fresh, "data" in read.view, read.hero.name], [false, false, "Synthetic 2"]);
-  // A view-only write brings it back.
-  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch }, (await row(u, "rpg", "hero_view")).rev)]);
+  // A view-only write (naming the current hero rev) brings it back.
+  eq((await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
   eq((await call(u, "hobbies_hero_read")).fresh, true);
   // Another generation, another view version or another save history: not fresh.
   for (const bad of [{ v: 1, heroGen: gen + 1, epoch: h.epoch }, { v: 2, heroGen: gen, epoch: h.epoch }, { v: 1, heroGen: gen, epoch: "other" }]) {
-    await phone(u, "phoneA", [viewW(bad, (await row(u, "rpg", "hero_view")).rev)]);
+    eq((await phone(u, "phoneA", [viewW({ ...bad, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
     eq((await call(u, "hobbies_hero_read")).fresh, false, JSON.stringify(bad));
   }
 });
@@ -481,6 +484,155 @@ await check("D603 race: the old writer's hero write in flight, then a bound clai
   } finally { a.release(); b.release(); }
   const after = await call(u, "hobbies_hero_read");
   eq([after.hero.name, after.fresh, (await head(u)).heroWriter], ["Synthetic 2", false, "phoneA"]);
+});
+
+// ================================================================== ChatGPT closeout (7.8): failing-first regression tests
+await check("CF01 one call can't target the same row twice (hero format 3 then 1 with one base_rev; a title twice)", async () => {
+  const u = await withHero(1);
+  const r0 = await heroRev(u);
+  const r = await phone(u, "phoneA", [heroW(hero(3, { heroFormat: 3 }), r0), heroW(hero(4, { heroFormat: 1 }), r0)]);
+  eq(r.status, "conflict", JSON.stringify(r.status));
+  eq((await row(u, "rpg", "hero")).data.name, "Synthetic 1", "nothing written");
+  const n = await phone(u, "phoneA", [{ kind: "item", id: "81", mode: "create", data: item(81) }, { kind: "item", id: "81", mode: "create", data: item(81, { title: "Other" }) }], false);
+  eq(n.results.map((x) => x.status), ["conflict", "conflict"], JSON.stringify(n));
+  eq(await row(u, "item", "81"), null);
+  // A title written and deleted in one call (either order) is refused; only a SESSION may be written then deleted
+  // (the web Undo witness); a session delete before its write is refused.
+  await phone(u, "phoneA", [{ kind: "item", id: "83", mode: "create", data: item(83, { status: "ACTIVE" }) }, { kind: "log", id: "84", mode: "create", data: { id: 84, itemId: 83, at: 1 } }]);
+  const rv = Number((await row(u, "item", "83")).rev);
+  for (const pair of [[{ kind: "item", id: "83", mode: "delete" }, { kind: "item", id: "83", mode: "replace", base_rev: rv, data: item(83) }],
+                      [{ kind: "item", id: "83", mode: "replace", base_rev: rv, data: item(83) }, { kind: "item", id: "83", mode: "delete" }]]) {
+    const d = await phone(u, "phoneA", pair, false);
+    eq(d.results.map((x) => x.status), ["conflict", "conflict"], JSON.stringify(d));
+  }
+  eq([(await row(u, "item", "83")).deleted, (await row(u, "item", "83")).data.status], [false, "ACTIVE"]);
+  const lr = Number((await row(u, "log", "84")).rev);
+  eq((await phone(u, "phoneA", [{ kind: "log", id: "84", mode: "delete" }, { kind: "log", id: "84", mode: "replace", base_rev: lr, data: { id: 84, itemId: 83, at: 1 } }])).status, "conflict");
+  eq((await phone(u, "phoneA", [{ kind: "log", id: "84", mode: "replace", base_rev: lr, data: { id: 84, itemId: 83, at: 1 } }, { kind: "log", id: "84", mode: "delete" }])).status, "applied");
+  eq((await row(u, "log", "84")).deleted, true);
+});
+
+await check("CF02 a display row without heroRev is only taken in the same call, right after its hero; a delayed or misordered one never reads fresh", async () => {
+  const u = await newUser();
+  const h = await head(u); const gen = h.heroGen + 1;
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: gen, epoch: h.epoch })]);
+  eq((await call(u, "hobbies_hero_read")).fresh, true, "same call, hero first");
+  const r1 = await heroRev(u);
+  await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), r1)]);
+  const vrev = async () => Number((await row(u, "rpg", "hero_view")).rev);
+  for (const extra of [{}, { heroRev: null }]) {
+    // A delayed view built from the OLD hero, sent alone after the newer hero, without (or with null) heroRev.
+    const r = await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, ...extra }, await vrev())]);
+    eq(r.status, "invalid", `standalone view ${JSON.stringify(extra)}: ${r.status}`);
+    eq((await call(u, "hobbies_hero_read")).fresh, false);
+  }
+  // A view sent alone must name the CURRENT hero rev.
+  eq((await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: r1 }, await vrev())])).status, "invalid", "older heroRev");
+  // Both input orders in one call: view before hero is refused; hero before view is taken and fresh.
+  const r2 = await heroRev(u);
+  eq((await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch }, await vrev()), heroW(hero(3, { heroFormat: 1 }), r2)])).status, "invalid", "view first");
+  eq((await row(u, "rpg", "hero")).data.name, "Synthetic 2");
+  eq((await phone(u, "phoneA", [heroW(hero(3, { heroFormat: 1 }), r2), viewW({ v: 1, heroGen: gen, epoch: h.epoch }, await vrev())])).status, "applied", "hero first");
+  eq((await call(u, "hobbies_hero_read")).fresh, true);
+});
+
+await check("CF03 staging shares the profile lock with the commit: a same-count substitution during a commit can't change what is applied; a finished replacement can't be staged again", async () => {
+  const u = await withHero(3);
+  const h = await head(u);
+  const rid = "restore-" + randomUUID();
+  await call(u, "hobbies_restore_stage", { p_restore_id: rid, p_rows: [{ kind: "rpg", id: "hero", data: hero(5, { heroFormat: 3 }) }] });
+  // Slow the commit down AFTER its format check (records_archive is written next), so another connection can act.
+  await su("create or replace function public.p704b_slow() returns trigger language plpgsql as $f$ begin perform pg_sleep(1.5); return null; end $f$");
+  await su("create trigger p704b_slow before insert on public.records_archive for each statement execute function public.p704b_slow()");
+  try {
+    const commit = as(u, (c) => c.query("select public.hobbies_restore_commit(p_restore_id => $1, p_expected_rev => $2::bigint, p_expected_count => 1, p_new_epoch => $3, p_device => 'phoneA') as r",
+      [rid, h.rev, "epoch-" + randomUUID()]).then((x) => x.rows[0].r));
+    await sleep(400);
+    // Same restore id, same count, an OLDER-format hero substituted while the commit runs.
+    const sub = await call(u, "hobbies_restore_stage", { p_restore_id: rid, p_rows: [{ kind: "rpg", id: "hero", data: hero(6, { heroFormat: 1 }) }] }).catch((e) => ({ status: "error", message: e.message }));
+    eq((await commit).status, "replaced");
+    const online = (await row(u, "rpg", "hero")).data;
+    eq([online.name, online.heroFormat], ["Synthetic 5", 3], "the validated save is what was applied");
+    ok(sub.status !== "staged", `the substitution must not be staged: ${JSON.stringify(sub)}`);
+  } finally {
+    await su("drop trigger if exists p704b_slow on public.records_archive");
+    await su("drop function if exists public.p704b_slow()");
+  }
+  eq((await su("select count(*)::int n from public.restore_stage where user_id = $1", [u])).rows[0].n, 0, "nothing left staged");
+});
+
+await check("CF04 claim: bindings are checked before the current-writer shortcut; a missing generation is invalid; bound epoch null means 'no save history'", async () => {
+  const u = await withHero(1);
+  const h = await head(u); const rev = await heroRev(u);
+  eq((await call(u, "hobbies_claim_hero", { p_device: "phoneA", p_expected_gen: h.heroGen, p_hero_rev: rev - 1 })).status, "changed", "the writer with a stale rev");
+  eq((await call(u, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: null })).status, "invalid", "no generation");
+  // After a profile replacement the history has an epoch: a bound claim that inspected "no history" (null) is stale.
+  eq((await replaceProfile(u, [{ kind: "rpg", id: "hero", data: hero(2, { heroFormat: 1 }) }])).status, "replaced");
+  const h2 = await head(u); const rev2 = await heroRev(u);
+  eq((await call(u, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: h2.heroGen, p_hero_rev: rev2, p_epoch: null })).status, "changed", "bound, epoch null vs set");
+  eq((await call(u, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: h2.heroGen })).status, "claimed", "legacy two-argument call unchanged");
+});
+
+await check("CF05 non-atomic: a session whose title is refused or deleted in the same call is not written (no orphan)", async () => {
+  const u = await newUser();
+  const r = await phone(u, "phoneA", [{ kind: "item", id: "71", mode: "create", data: item(72) }, { kind: "log", id: "73", mode: "create", data: { id: 73, itemId: 71, at: 1 } }], false);
+  eq(r.results.map((x) => x.status), ["invalid", "deleted"], JSON.stringify(r));
+  eq(await row(u, "log", "73"), null);
+  await phone(u, "phoneA", [{ kind: "item", id: "74", mode: "create", data: item(74) }]);
+  const d = await phone(u, "phoneA", [{ kind: "item", id: "74", mode: "delete" }, { kind: "log", id: "75", mode: "create", data: { id: 75, itemId: 74, at: 1 } }], false);
+  eq(d.results.map((x) => x.status), ["applied", "deleted"], JSON.stringify(d));
+  eq(await row(u, "log", "75"), null);
+  // Internal check N2b: a title create that clashes (another title owns the number online) never takes the session along.
+  await phone(u, "phoneA", [{ kind: "item", id: "78", mode: "create", data: item(78, { title: "Other device" }) }]);
+  const c = await phone(u, "phoneA", [{ kind: "item", id: "78", mode: "create", data: item(78, { title: "Mine" }) }, { kind: "log", id: "79", mode: "create", data: { id: 79, itemId: 78, at: 1 } }], false);
+  eq(c.results.map((x) => x.status), ["conflict", "deleted"], JSON.stringify(c));
+  eq(await row(u, "log", "79"), null);
+  // Atomic call with a stale title (the web Undo after a +1 elsewhere): nothing is written and the session keeps its own
+  // answer (not 'deleted'), so the web plans again on the newer title instead of reporting "the session changed".
+  await phone(u, "phoneA", [{ kind: "item", id: "80", mode: "create", data: item(80) }, { kind: "log", id: "81", mode: "create", data: { id: 81, itemId: 80, at: 1 } }]);
+  const lg = await row(u, "log", "81");
+  const t = await row(u, "item", "80");
+  await phone(u, "phoneA", [{ kind: "item", id: "80", mode: "replace", base_rev: +t.rev, data: item(80, { note: "elsewhere" }) }]);
+  const a = await phone(u, "phoneA", [{ kind: "item", id: "80", mode: "replace", base_rev: +t.rev, data: item(80) },
+    { kind: "log", id: "81", mode: "replace", base_rev: +lg.rev, data: lg.data }, { kind: "log", id: "81", mode: "delete" }], true);
+  eq(a.results.map((x) => x.status === "deleted"), [false, false, false], JSON.stringify(a));
+  eq(a.results[0].status, "conflict", JSON.stringify(a));
+  eq([(await row(u, "log", "81")).deleted, (await row(u, "item", "80")).data.note], [false, "elsewhere"]);
+});
+
+await check("N1 a profile replacement never restores a display row (it would read as fresh over a hero it doesn't describe)", async () => {
+  const u = await withHero(1);
+  const h = await head(u);
+  const rid = "restore-" + randomUUID();
+  const st = await call(u, "hobbies_restore_stage", { p_restore_id: rid, p_rows: [{ kind: "rpg", id: "hero_view", data: { v: 1, heroGen: h.heroGen + 1, epoch: "x", name: "FAKE" } }] });
+  eq(st.status, "invalid", JSON.stringify(st));
+  // A row staged before this draft (or by hand): the commit refuses the whole save.
+  await su("insert into public.restore_stage(user_id,restore_id,kind,id,data) values ($1,$2,'rpg','hero_view','{}'),($1,$2,'item','91',$3::jsonb)", [u, rid, JSON.stringify(item(91))]);
+  const r = await as(u, (c) => c.query("select public.hobbies_restore_commit(p_restore_id => $1, p_expected_rev => $2::bigint, p_expected_count => 2, p_new_epoch => $3, p_device => 'phoneA') as r",
+    [rid, h.rev, "epoch-" + randomUUID()]).then((x) => x.rows[0].r));
+  eq(r.status, "invalid", JSON.stringify(r));
+  eq([await row(u, "rpg", "hero_view"), await row(u, "item", "91"), (await head(u)).epoch], [null, null, h.epoch], "nothing replaced");
+});
+
+await check("CF06 merge: a merged payload with another own id or an unsafe title number is a per-row 'invalid' (no exception); a plain merge still works", async () => {
+  const u = await newUser();
+  await phone(u, "phoneA", [{ kind: "item", id: "76", mode: "create", data: item(76) }, { kind: "log", id: "77", mode: "create", data: { id: 77, itemId: 76, at: 1 } }]);
+  const it = (await row(u, "item", "76")).data;
+  const m1 = await phone(u, "phoneA", [{ kind: "item", id: "76", mode: "merge", base: it, data: { ...it, id: 99 } }], false);
+  eq(m1.results[0].status, "invalid", JSON.stringify(m1));
+  const m2 = await phone(u, "phoneA", [{ kind: "log", id: "77", mode: "merge", base: { itemId: 76 }, data: { itemId: "076" } }], false);
+  eq(m2.results[0].status, "invalid", JSON.stringify(m2));
+  const m3 = await phone(u, "phoneA", [{ kind: "item", id: "76", mode: "merge", base: it, data: { ...it, note: "ok" } }]);
+  eq(m3.status, "applied");
+  eq((await row(u, "item", "76")).data.id, 76);
+});
+
+await check("CF07 a direct write never changes an rpg row's id (signed-in user, service role)", async () => {
+  const u = await newUser();
+  await su("insert into public.records(user_id,kind,id,data) values ($1,'rpg','hero',$2::jsonb)", [u, JSON.stringify(hero(1, { heroFormat: 1 }))]);
+  await as(u, (c) => c.query("update public.records set id = 'hero2' where user_id = $1 and kind = 'rpg' and id = 'hero'", [u]));
+  await asService((c) => c.query("update public.records set id = 'hero3' where user_id = $1 and kind = 'rpg' and id = 'hero'", [u]));
+  eq([(await row(u, "rpg", "hero"))?.data.name, await row(u, "rpg", "hero2"), await row(u, "rpg", "hero3")], ["Synthetic 1", null, null]);
 });
 
 await check("D604 wire 2: the head asks for version 2 (run twice, still 2; never lowered)", async () => {
