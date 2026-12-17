@@ -104,6 +104,9 @@ class P709eTest {
         assertTrue(s.contains("shared ?: synchronized(this)"))
         // A widget never steps back from its fresh first state to an older replayed one.
         assertTrue(s.contains("flow(c).filter { newerOrSame(it, initial) }"))
+        // Ordered by when the data was read (not when the build finished), so a newer shared state is never dropped.
+        assertTrue(s.contains("Triple(s, p, System.nanoTime())"))
+        assertTrue(s.contains("val readAt = System.nanoTime()"))
         for (f in listOf("widget/HobbyWidget.kt", "widget/MoreWidgets.kt")) {
             val w = src(f)
             assertFalse(f, w.contains("WidgetData.flow(context) }"))

@@ -1023,6 +1023,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | scope (D556 pick 4) | A11Y-5 outside the title page: ~~`Library.kt`, `Sheets.kt`, `InterceptActivity.kt`, `BossDefeated.kt` stars~~ done in P7-09e (D610); still open: `Hero.kt` | L | P7-09 proper, after #149/#209 merge |
 | scope (D556 pick 4) | ~~A11Y-6 in `Library.kt` and A11Y-11 (Stats weekday column, `maxLines = 1` titles)~~ done in P7-09e (D610) | L | done |
 | scope (D556 pick 4) | PERF-10 on Home (`Home.kt` glow reads an infinite value in composition); ~~PERF-7 rest~~ done in P7-09e (moment widgets share one flow; forced updates kept on purpose, D611 pick 4) | L | P7-09 proper, after #149 merges |
+| P7-09e verifier | In landscape or on a tablet the Stats heatmap grows taller with the width (squares are width-bound; before it was capped at 120 dp). Look/taste check in P7-10 | L | P7-10 |
 | review A6 / B5 | Several P7-09d tests only read source text; the repo has no Robolectric/Compose semantics harness to check toggleable, checkbox and stepper nodes, `CoverCache.blurFor` or the `forItem` query on a real database | L | P7-09 proper / P7-11 (test harness decision) |
 
 ## P6-08 (museum, save-free part), 2026-12-16 (fix check 9.2; for the P6-08+09 save-chain build or later)

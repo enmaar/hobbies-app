@@ -47,7 +47,7 @@ data class WidgetState(
     val covers: Map<Long, Bitmap?>,
     val blurred: Map<Long, Bitmap?>,
     val now: LocalDateTime,
-    /** P7-09e: when this state was built (monotonic, so a clock or time-zone change can't reorder it). */
+    /** P7-09e: when this state's data was read (monotonic, so a clock or time-zone change can't reorder it). */
     val builtAt: Long = System.nanoTime(),
 ) {
     /** P4-03 closeout F04: never a pick of a switched-off moment, also while the switch settles (no +1 on it). */
@@ -91,7 +91,7 @@ object WidgetData {
     @Volatile private var shared: Flow<WidgetState>? = null
 
     /**
-     * The shared copy for a widget that starts with [initial]: a replayed state built before [initial] is skipped, so a
+     * The shared copy for a widget that starts with [initial]: a replayed state whose data was read before [initial]'s is skipped, so a
      * newly started widget never steps back to older data (P7-09e review).
      */
     fun flow(c: Context, initial: WidgetState): Flow<WidgetState> = flow(c).filter { newerOrSame(it, initial) }
@@ -100,7 +100,7 @@ object WidgetData {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun sharedFlow(c: Context, scope: CoroutineScope): Flow<WidgetState> =
-        combine(c.repo.snapshot, c.repo.prefs.flow) { s, p -> s to p }.mapLatest { (s, p) -> build(c, s, p) }
+        combine(c.repo.snapshot, c.repo.prefs.flow) { s, p -> Triple(s, p, System.nanoTime()) }.mapLatest { (s, p, readAt) -> build(c, s, p, readAt) }
             .retryWhen { e, n ->
                 if (e is kotlinx.coroutines.CancellationException) return@retryWhen false
                 runCatching { com.hobbies.tracker.system.CrashLog.error(c, "widget state", e) }
@@ -108,15 +108,18 @@ object WidgetData {
             }
             .shareIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
-    suspend fun load(c: Context): WidgetState = build(c, c.repo.snapshotNow(), c.repo.prefs.get())
+    suspend fun load(c: Context): WidgetState {
+        val readAt = System.nanoTime() // stamped before the read, so a newer shared state is never mistaken for an older one
+        return build(c, c.repo.snapshotNow(), c.repo.prefs.get(), readAt)
+    }
 
-    private suspend fun build(c: Context, snap: Snapshot, settings: Settings): WidgetState {
+    private suspend fun build(c: Context, snap: Snapshot, settings: Settings, readAt: Long): WidgetState {
         val active = snap.items.filter { it.status == Status.ACTIVE }
         val urls = active.associate { it.id to (it.coverUrl ?: it.bannerUrl) }
         val covers = urls.mapValues { (_, u) -> u?.let { CoverCache.get(c, it) } }
         // P7-09d (PERF-7): the soft backdrop is made once per cover, not again on every widget build.
         val blurred = urls.mapValues { (id, u) -> u?.let { url -> covers[id]?.let { b -> CoverCache.blurFor(url, b) } } }
-        return WidgetState(active, snap, settings, covers, blurred, LocalDateTime.now())
+        return WidgetState(active, snap, settings, covers, blurred, LocalDateTime.now(), readAt)
     }
 }
 
