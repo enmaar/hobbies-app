@@ -190,13 +190,16 @@ begin
     end if;
     -- P7-04b (D600, P7-04a-4): the hero and its display row are never deleted online, by anyone (writer included).
     if v_kind = 'rpg' and v_mode = 'delete' then verdict[i + 1] := 'invalid'; continue; end if;
-    -- P7-04b ChatGPT closeout F01: every write of a call is checked against the state BEFORE the call, so a row may get
-    -- at most ONE non-delete write per call (two replaces with one base_rev would otherwise both pass), and no
-    -- non-delete write after a delete of it. A delete may follow the row's one write: the web Undo sends a replace with
-    -- base_rev as a compare-and-set witness and then deletes the session in the same atomic call (web/opsb.js).
-    if v_mode <> 'delete' and exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+    -- P7-04b ChatGPT closeout F01: every write of a call is checked against the state BEFORE the call, so a row is
+    -- targeted at most once per call (two replaces with one base_rev would otherwise both pass). The one exception is a
+    -- SESSION: one write of it followed by deletes of it, which the web Undo sends (a replace with base_rev as a
+    -- compare-and-set witness, then the delete, in one atomic call: web/opsb.js). A title written and deleted in one
+    -- call (which would demote the real pick and orphan a session of the same call) is refused (internal check N2/N3).
+    if exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
                where ord - 1 <> i and e ->> 'kind' = v_kind and e ->> 'id' = v_id
-                 and (coalesce(e ->> 'mode', 'replace') <> 'delete' or ord - 1 < i)) then
+                 and (v_kind <> 'log'
+                      or (v_mode <> 'delete' and (coalesce(e ->> 'mode', 'replace') <> 'delete' or ord - 1 < i))
+                      or (v_mode = 'delete' and coalesce(e ->> 'mode', 'replace') <> 'delete' and ord - 1 > i))) then
       -- 'conflict', not 'invalid': a web title create whose new number clashes with a title edited in the same call
       -- (createTitle: new pick + old pick demoted) must still be retried with a fresh number (D127).
       verdict[i + 1] := 'conflict'; continue;
@@ -306,16 +309,22 @@ begin
 
   -- P7-04b ChatGPT closeout F05: a session is written only if its title survives this call: a title write of this call
   -- that passed, or a live title online that this call doesn't delete. Otherwise 'deleted' (no orphan session, also in
-  -- a non-atomic call).
+  -- a non-atomic call). An atomic call that already has a refused row writes nothing anyway: its rows keep their own
+  -- verdicts there, so the web Undo still tells "the title changed" (plan again) from "the session changed".
   for i in 0 .. n - 1 loop
+    exit when p_atomic and exists (select 1 from unnest(verdict) v where v <> 'ok');
     w := p_writes -> i;
     if w ->> 'kind' = 'log' and coalesce(w ->> 'mode', 'replace') <> 'delete' and verdict[i + 1] = 'ok' then
       v_t := w -> 'data' ->> 'itemId';
+      -- A title write of this call that was refused also refuses its session (it must not land on another device's
+      -- title with that number, D44); a title deleted in this call never keeps a session of it.
       if not (exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
                       where e ->> 'kind' = 'item' and e ->> 'id' = v_t and coalesce(e ->> 'mode', 'replace') <> 'delete' and verdict[ord] = 'ok')
               or (exists (select 1 from public.records r where r.user_id = v_user and r.kind = 'item' and r.id = v_t and not r.deleted)
                   and not exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
-                                  where e ->> 'kind' = 'item' and e ->> 'id' = v_t and coalesce(e ->> 'mode', 'replace') = 'delete' and verdict[ord] = 'ok'))) then
+                                  where e ->> 'kind' = 'item' and e ->> 'id' = v_t)))
+         or exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+                    where e ->> 'kind' = 'item' and e ->> 'id' = v_t and (coalesce(e ->> 'mode', 'replace') = 'delete' or verdict[ord] <> 'ok')) then
         verdict[i + 1] := 'deleted';
       end if;
     end if;
@@ -470,6 +479,10 @@ begin
       'message', 'This save has the number of an online title or session that can''t be read as itself. Nothing was replaced.');
   end if;
 
+  -- Internal check N1: rows staged before this draft (or by hand) that carry another hero row than the hero itself.
+  if exists (select 1 from public.restore_stage s where s.user_id = v_user and s.restore_id = p_restore_id and s.kind = 'rpg' and s.id <> 'hero') then
+    return jsonb_build_object('status', 'invalid', 'message', 'The save carries a hero row it may not restore. Nothing was replaced.');
+  end if;
   -- P7-04b (D602): the save's hero must be readable and of the same or a newer format than a readable online hero (an
   -- older app can't replace what a newer app wrote). A hero online that no app can read (malformed format) is what this
   -- replacement is for, so it doesn't block it.
@@ -516,7 +529,8 @@ end $$;
 
 -- ---------------------------------------------------------------- ChatGPT closeout F03: staging under the profile lock
 
--- B04b's staging (20261201120000_b04b_reliable_sync.sql), with two changes: it takes the same profile lock as the
+-- B04b's staging (20261201120000_b04b_reliable_sync.sql), with three changes (the third: of the hero rows only `hero`
+-- itself may be staged, internal check N1): it takes the same profile lock as the
 -- commit (sync_heads row, FOR UPDATE), so staged rows can't change between the commit's checks (D602) and the rows it
 -- applies; and a restore id whose replacement already finished can't be staged again ('duplicate', nothing staged).
 create or replace function public.hobbies_restore_stage(p_restore_id text, p_rows jsonb, p_user uuid default null) returns jsonb
@@ -528,7 +542,10 @@ begin
     return jsonb_build_object('status', 'invalid');
   end if;
   if exists (select 1 from jsonb_array_elements(p_rows) e
-             where e ->> 'kind' not in ('item', 'log', 'prefs', 'rpg') or coalesce(e ->> 'id', '') = '' or jsonb_typeof(e -> 'data') is distinct from 'object') then
+             where e ->> 'kind' not in ('item', 'log', 'prefs', 'rpg') or coalesce(e ->> 'id', '') = '' or jsonb_typeof(e -> 'data') is distinct from 'object'
+                -- Internal check N1: of the hero rows a save carries only the hero itself. Its display row is written by
+                -- the phone after the replacement (view-only write, bound to the hero), never restored (it would read fresh).
+                or (e ->> 'kind' = 'rpg' and e ->> 'id' <> 'hero')) then
     return jsonb_build_object('status', 'invalid');
   end if;
   insert into public.sync_heads (user_id) values (v_user) on conflict (user_id) do nothing;

@@ -496,13 +496,20 @@ await check("CF01 one call can't target the same row twice (hero format 3 then 1
   const n = await phone(u, "phoneA", [{ kind: "item", id: "81", mode: "create", data: item(81) }, { kind: "item", id: "81", mode: "create", data: item(81, { title: "Other" }) }], false);
   eq(n.results.map((x) => x.status), ["conflict", "conflict"], JSON.stringify(n));
   eq(await row(u, "item", "81"), null);
-  // A delete before a write of the same row is refused too; a write followed by its delete (the web Undo witness) stays.
-  const d = await phone(u, "phoneA", [{ kind: "item", id: "82", mode: "delete" }, { kind: "item", id: "82", mode: "create", data: item(82) }], false);
-  eq(d.results.map((x) => x.status), ["applied", "conflict"], JSON.stringify(d));
-  await phone(u, "phoneA", [{ kind: "item", id: "83", mode: "create", data: item(83) }]);
+  // A title written and deleted in one call (either order) is refused; only a SESSION may be written then deleted
+  // (the web Undo witness); a session delete before its write is refused.
+  await phone(u, "phoneA", [{ kind: "item", id: "83", mode: "create", data: item(83, { status: "ACTIVE" }) }, { kind: "log", id: "84", mode: "create", data: { id: 84, itemId: 83, at: 1 } }]);
   const rv = Number((await row(u, "item", "83")).rev);
-  eq((await phone(u, "phoneA", [{ kind: "item", id: "83", mode: "replace", base_rev: rv, data: item(83) }, { kind: "item", id: "83", mode: "delete" }])).status, "applied");
-  eq((await row(u, "item", "83")).deleted, true);
+  for (const pair of [[{ kind: "item", id: "83", mode: "delete" }, { kind: "item", id: "83", mode: "replace", base_rev: rv, data: item(83) }],
+                      [{ kind: "item", id: "83", mode: "replace", base_rev: rv, data: item(83) }, { kind: "item", id: "83", mode: "delete" }]]) {
+    const d = await phone(u, "phoneA", pair, false);
+    eq(d.results.map((x) => x.status), ["conflict", "conflict"], JSON.stringify(d));
+  }
+  eq([(await row(u, "item", "83")).deleted, (await row(u, "item", "83")).data.status], [false, "ACTIVE"]);
+  const lr = Number((await row(u, "log", "84")).rev);
+  eq((await phone(u, "phoneA", [{ kind: "log", id: "84", mode: "delete" }, { kind: "log", id: "84", mode: "replace", base_rev: lr, data: { id: 84, itemId: 83, at: 1 } }])).status, "conflict");
+  eq((await phone(u, "phoneA", [{ kind: "log", id: "84", mode: "replace", base_rev: lr, data: { id: 84, itemId: 83, at: 1 } }, { kind: "log", id: "84", mode: "delete" }])).status, "applied");
+  eq((await row(u, "log", "84")).deleted, true);
 });
 
 await check("CF02 a display row without heroRev is only taken in the same call, right after its hero; a delayed or misordered one never reads fresh", async () => {
@@ -575,6 +582,36 @@ await check("CF05 non-atomic: a session whose title is refused or deleted in the
   const d = await phone(u, "phoneA", [{ kind: "item", id: "74", mode: "delete" }, { kind: "log", id: "75", mode: "create", data: { id: 75, itemId: 74, at: 1 } }], false);
   eq(d.results.map((x) => x.status), ["applied", "deleted"], JSON.stringify(d));
   eq(await row(u, "log", "75"), null);
+  // Internal check N2b: a title create that clashes (another title owns the number online) never takes the session along.
+  await phone(u, "phoneA", [{ kind: "item", id: "78", mode: "create", data: item(78, { title: "Other device" }) }]);
+  const c = await phone(u, "phoneA", [{ kind: "item", id: "78", mode: "create", data: item(78, { title: "Mine" }) }, { kind: "log", id: "79", mode: "create", data: { id: 79, itemId: 78, at: 1 } }], false);
+  eq(c.results.map((x) => x.status), ["conflict", "deleted"], JSON.stringify(c));
+  eq(await row(u, "log", "79"), null);
+  // Atomic call with a stale title (the web Undo after a +1 elsewhere): nothing is written and the session keeps its own
+  // answer (not 'deleted'), so the web plans again on the newer title instead of reporting "the session changed".
+  await phone(u, "phoneA", [{ kind: "item", id: "80", mode: "create", data: item(80) }, { kind: "log", id: "81", mode: "create", data: { id: 81, itemId: 80, at: 1 } }]);
+  const lg = await row(u, "log", "81");
+  const t = await row(u, "item", "80");
+  await phone(u, "phoneA", [{ kind: "item", id: "80", mode: "replace", base_rev: +t.rev, data: item(80, { note: "elsewhere" }) }]);
+  const a = await phone(u, "phoneA", [{ kind: "item", id: "80", mode: "replace", base_rev: +t.rev, data: item(80) },
+    { kind: "log", id: "81", mode: "replace", base_rev: +lg.rev, data: lg.data }, { kind: "log", id: "81", mode: "delete" }], true);
+  eq(a.results.map((x) => x.status === "deleted"), [false, false, false], JSON.stringify(a));
+  eq(a.results[0].status, "conflict", JSON.stringify(a));
+  eq([(await row(u, "log", "81")).deleted, (await row(u, "item", "80")).data.note], [false, "elsewhere"]);
+});
+
+await check("N1 a profile replacement never restores a display row (it would read as fresh over a hero it doesn't describe)", async () => {
+  const u = await withHero(1);
+  const h = await head(u);
+  const rid = "restore-" + randomUUID();
+  const st = await call(u, "hobbies_restore_stage", { p_restore_id: rid, p_rows: [{ kind: "rpg", id: "hero_view", data: { v: 1, heroGen: h.heroGen + 1, epoch: "x", name: "FAKE" } }] });
+  eq(st.status, "invalid", JSON.stringify(st));
+  // A row staged before this draft (or by hand): the commit refuses the whole save.
+  await su("insert into public.restore_stage(user_id,restore_id,kind,id,data) values ($1,$2,'rpg','hero_view','{}'),($1,$2,'item','91',$3::jsonb)", [u, rid, JSON.stringify(item(91))]);
+  const r = await as(u, (c) => c.query("select public.hobbies_restore_commit(p_restore_id => $1, p_expected_rev => $2::bigint, p_expected_count => 2, p_new_epoch => $3, p_device => 'phoneA') as r",
+    [rid, h.rev, "epoch-" + randomUUID()]).then((x) => x.rows[0].r));
+  eq(r.status, "invalid", JSON.stringify(r));
+  eq([await row(u, "rpg", "hero_view"), await row(u, "item", "91"), (await head(u)).epoch], [null, null, h.epoch], "nothing replaced");
 });
 
 await check("CF06 merge: a merged payload with another own id or an unsafe title number is a per-row 'invalid' (no exception); a plain merge still works", async () => {
