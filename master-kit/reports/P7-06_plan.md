@@ -1,8 +1,8 @@
 # P7-06 plan: the hero and the collections on the web and in Claude (Wave C)
 
 **Status:** DESIGN (paper only), written 2026-12-17 by the thread "Plan the web hero and collections". No code, fixture,
-build, test, server or spending change. Builds stay **NOT AUTHORIZED** until the owner answers the G09 card (D607) and
-gives a GO. This file turns Wave C of the parity audit ([`P7-05-06_parity_audit.md`](P7-05-06_parity_audit.md) §5) into
+build, test, server or spending change. **Owner answered the G09 card (D607) on 2026-12-17 00:53 UTC: A, "Web and Claude, no story".** By D198 the
+approved plan is the build GO for C1–C4 in the order of §4 (each after the one before it merged); C5 is not built. This file turns Wave C of the parity audit ([`P7-05-06_parity_audit.md`](P7-05-06_parity_audit.md) §5) into
 builds; it follows [`P7-04_design.md`](P7-04_design.md) (D277 one writer, D278 `hero_view`, D279 = A, D281 no live
 deploy) and the built contract [`P7-04a.md`](P7-04a.md) (D530–D534). It changes one earlier small pick, said openly in
 §3.2 (D534: the hero's words were left out of the view; version 2 lists them).
@@ -352,7 +352,7 @@ Test has no online profile); the emulator hook builds the rows without a network
 |---|---|---|---|
 | D605 | Who computes what the web and Claude show | The phone computes everything about the hero; readers only show the display rows. No reward rule in JS/TS, no hero write off the phone. Trophies are a plain list from title rows | small (D198) |
 | D606 | How the display data grows | `hero_view` v2 (still a pure function of the hero row): core + `sec` sections with own versions, allow-list at both ends, unlocked and switched-on things only, own classification table + guard (default HIDDEN). New phone-written row `rpg/hero_today` for values that need titles, sessions and the day: one local read, sent alone only while the online hero is this phone's confirmed one, day-stamped, no clock value, never ahead of the reward round | small (D198) |
-| D607 | May the web and Claude show the hobby-only hero and collections (G09 re-approval for readers)? | **A (recommended): web and Claude; story text stays on the phone.** B: web only (Claude keeps today's hero numbers and words). C: as A plus the story reader on the web. D: not now | **OWNER CARD: privacy** |
+| D607 | May the web and Claude show the hobby-only hero and collections (G09 re-approval for readers)? | **OWNER CHOSE A (2026-12-17 00:53 UTC): web and Claude; story text stays on the phone.** B: web only (Claude keeps today's hero numbers and words). C: as A plus the story reader on the web. D: not now | **OWNER CARD: privacy** |
 | D608 | Story text online (F15) | Recommended: not in the first release; nothing of the story online (one line pointing to the phone); C5 later if wanted, with its own design and card. Decided by the D607 card (option C = yes) | owner (same card) |
 | D609 | Split, labels, small picks | Builds C1–C6 as §4; LOW-RISK by the existing D144 classification; never to Claude under any option: custom goal names, event lines, `zones`, look ids; one ChatGPT pack for C1+C2+C4; readers don't wait for the one-read function; pictures last with their own storage card; v2 lists the hero's words (changes the D534 small pick) | small (D198) |
 

@@ -17,7 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
  *           PENDING (pending entries in the row, always 0), LEDGER (ledger entries online, always 0), VIEW_KEYS (only
  *           allow-listed keys: ok / the extra key), VIEW_READ (the strict reader takes it: ok / refused), VIEW_V,
  *           LEAK (a phone-only or private field name anywhere in the view: none / the name)
- *   newer   an online copy written by a newer app (heroFormat 2) is refused: NEWER_REFUSED, NEWER_SAME (hero unchanged)
+ *   newer   an online copy written by a newer app (heroFormat HERO_FORMAT + 1) is refused: NEWER_REFUSED, NEWER_SAME (hero unchanged)
  *   bad     an online copy with a malformed format ("x") is refused: BAD_REFUSED, BAD_SAME
  *   same    the phone's own online copy replaces the hero: SAME_OK, SAME_SAME (the online row is identical afterwards)
  */
@@ -42,7 +42,7 @@ object P704aHooks {
             }
             "newer", "bad" -> {
                 val before = row()
-                val copy = JsonObject(before + (HeroSections.FORMAT_KEY to if (cmd == "newer") JsonPrimitive(2) else JsonPrimitive("x")))
+                val copy = JsonObject(before + (HeroSections.FORMAT_KEY to if (cmd == "newer") JsonPrimitive(HeroSections.HERO_FORMAT + 1) else JsonPrimitive("x")))
                 val ok = store.replaceFromCloud(copy)
                 val tag = cmd.uppercase()
                 line("${tag}_REFUSED", !ok)

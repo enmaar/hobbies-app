@@ -24,9 +24,10 @@ import kotlinx.serialization.json.Json
  * - Only things the owner can't change after the fact count: finishes, real boss wins, replays, owned cards, grown
  *   companions. A rating, note or favourite never counts (B38-T01: editing them pays nothing), so there is no rule kind
  *   for them.
- * - A milestone is named by its [Set.keys] entry (`col:<slug>:<key>`): a number for counted milestones, `all` for an
- *   "every member" set, so a set whose size changes in a later app version (more card pictures) keeps the same id and
- *   never pays twice; changing which members count needs a new definition version `v`.
+ * - Claim ids (P6-09, [com.hobbies.tracker.rpg.CollectionBook]): `col:<slug>:<n>` for a counted milestone on the way and
+ *   `col:<slug>:done` for the completion, so a set whose size changes in a later app version (more card pictures) keeps
+ *   its completion id and never pays twice; changing which members count needs a new definition version `v`.
+ *   ([Set.keys] stays the display key: a number, or `all` for an "every member" set.)
  * - Rule 5: claims only for events at or after `collectionsFrom`; kinds without event dates (owned cards, companion
  *   forms) need the activation baseline that design §3.3 describes, never the live count alone.
  */
@@ -146,28 +147,75 @@ object Collections {
      * it runs. Counts only real achievements: titles finished at least once (also while a replay runs), real boss wins
      * (no catch-up wins, no rollout-made fights), kept replay records, owned cards, companions in their final form.
      */
-    fun progress(sets: List<Set>, items: List<Item>, hero: RpgState?): List<Progress> {
+    fun progress(sets: List<Set>, items: List<Item>, hero: RpgState?): List<Progress> =
+        sets.zip(times(sets, items, hero)) { s, t -> Progress(s, t.size) }
+
+    /**
+     * P6-09 (D441, rule 5): for every set, the moment each counted member was achieved, oldest first; 0 = not known
+     * (counts as "before records": it never makes a milestone pay). Milestone m of a set was crossed at `times[m - 1]`.
+     * The same members as [progress], always: a finish is its title's first known finish (the earliest of the title's
+     * own finish time and its kept run records), a moment its earliest finished title, a boss win its win time, a replay
+     * its record's finish, a companion its first final-form evolution, a card its earliest record or fold (0 when that is an
+     * import, an Undo's spare or a legacy count: ChatGPT F02/F05).
+     */
+    fun times(sets: List<Set>, items: List<Item>, hero: RpgState?): List<List<Long>> {
+        val recs = hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty().filter { !it.withdrawn }.groupBy { it.itemId }
+        // P6-09 reviews A-F1 / B-F1: a title is dated by its EARLIEST known finish, withdrawn records included, so moving
+        // an old finished title back to reading and finishing it again never re-dates it after the collection clock.
+        val everRecs = hero?.stable?.runs?.values?.flatMap { it.records }.orEmpty().groupBy { it.itemId }
         val fin = HistoryIndex.finishedTitles(items, hero)
-        val done = fin.map { it.item }
-        val bossWins = hero?.stable?.encounters?.values?.flatten()?.count { it.state == Encounters.WON && it.cause != Encounters.CATCH_UP && !it.legacy } ?: 0
-        val replays = hero?.stable?.runs?.values?.sumOf { tr -> tr.records.count { it.run > 1 && !it.withdrawn } } ?: 0
-        val grown = hero?.stable?.companions?.values?.count { Companions.drawable(it) && it.form == it.forms - 1 } ?: 0
+        fun firstFinish(i: Item): Long {
+            val known = listOfNotNull(i.finishedAt?.takeIf { it > 0 }) + everRecs[i.id].orEmpty().map { it.finishedAt }.filter { it > 0 }
+            // A title finished with no known time counts as before records.
+            return if (i.status == com.hobbies.tracker.data.Status.FINISHED && i.finishedAt == null && recs[i.id].isNullOrEmpty()) 0L else known.minOrNull() ?: 0L
+        }
+        val finishAt = fin.associate { it.item to firstFinish(it.item) }
+        val bossWins = hero?.stable?.encounters?.values?.flatten().orEmpty()
+            .filter { it.state == Encounters.WON && it.cause != Encounters.CATCH_UP && !it.legacy }.map { it.wonAt.coerceAtLeast(0) }
+        val replays = hero?.stable?.runs?.values?.flatMap { tr -> tr.records.filter { it.run > 1 && !it.withdrawn } }.orEmpty().map { it.finishedAt.coerceAtLeast(0) }
+        val grown = hero?.stable?.companions?.values.orEmpty().filter { Companions.drawable(it) && it.form == it.forms - 1 }
+            .map { c -> c.evos.filter { it.form == c.forms - 1 }.minOfOrNull { it.at }?.takeIf { e -> e > 0 && c.evos.none { it.form == c.forms - 1 && it.base } } ?: 0L }
         val owned = hero?.stickers.orEmpty().filterValues { it > 0 }.keys
+        val book = hero?.cards
+        // ChatGPT F02 / F05: a card is dated by its EARLIEST evidence. Copies that were not earned here (an `import` or
+        // reconcile after a replacement or restore, an Undo giving spares back, legacy counts) are "unknown, before
+        // records": when one of them is the earliest evidence, the card is 0. Folded gains keep their first date.
+        fun cardAt(id: String): Long {
+            if (book == null || book.from <= 0 || (book.legacy[id] ?: 0) > 0) return 0L
+            val ev = book.acq.filter { it.card == id }.map { it.src to it.at } +
+                book.folded.filter { it.card == id && it.n > 0 && !it.src.startsWith("-") }.map { it.src to it.first }
+            val first = ev.minByOrNull { it.second } ?: return 0L
+            return if (first.first in UNKNOWN_CARD_SOURCES || first.second <= 0) 0L else first.second
+        }
         return sets.map { s ->
             val r = s.def.rule
-            val have = when (r.kind) {
+            val t: List<Long> = when (r.kind) {
                 KIND_FINISH -> {
                     val types = (r.types + listOfNotNull(r.type)).toSet()
-                    done.count { types.isEmpty() || it.type.name in types }
+                    finishAt.filterKeys { types.isEmpty() || it.type.name in types }.values.toList()
                 }
-                KIND_MOMENTS -> CORE_MOMENTS.count { m -> done.any { it.moment == m } }
+                KIND_MOMENTS -> CORE_MOMENTS.mapNotNull { m -> finishAt.filterKeys { it.moment == m }.values.minOrNull() }
                 KIND_BOSS -> bossWins
                 KIND_REPLAY -> replays
                 KIND_COMPANIONS -> grown
-                KIND_CARDS -> StickerSet.entries.first { it.name == r.set }.let { set -> Stickers.inSet(set).count { it.id in owned } }
-                else -> 0
+                KIND_CARDS -> StickerSet.entries.first { it.name == r.set }.let { set -> Stickers.inSet(set).filter { it.id in owned }.map { cardAt(it.id) } }
+                else -> emptyList()
             }
-            Progress(s, have)
+            t.sorted()
         }
+    }
+
+    /** Card sources that are not an earning here (their time is when they were booked, not earned): never a date. */
+    val UNKNOWN_CARD_SOURCES = setOf("import", "undo", "legacy")
+
+    /**
+     * P6-09: the catalog the phone ships, parsed once at start-up ([com.hobbies.tracker.HobbiesApp]); empty until then and
+     * in tests that don't set it. The reward round reads it: no catalog = no collection rewards (fails closed).
+     */
+    @Volatile var shipped: List<Set> = emptyList()
+
+    /** Reads the shipped catalog into [shipped] (app start). */
+    fun loadShipped(ctx: android.content.Context) {
+        shipped = sets(parse(ctx.assets.open(ASSET).bufferedReader().use { it.readText() }))
     }
 }

@@ -48,6 +48,8 @@ class RpgStore(private val context: Context) {
         const val CARDS_TAG = "p511"
         /** P5-06b: the safety copy before boss fights are switched on (`encountersFrom` stamped once, D209). */
         const val ENCOUNTERS_TAG = "p506b"
+        /** P6-09: the safety copy before collection rewards are switched on (`collectionsFrom` stamped once, D262). */
+        const val COLLECTIONS_TAG = "p609"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -301,6 +303,13 @@ class RpgStore(private val context: Context) {
             if (failEncounterCopyForTest) error("safety copy refused (Hobbies Test fault)")
             com.hobbies.tracker.backup.Backups.safetyCopy(context, ENCOUNTERS_TAG)
         }.onFailure { CrashLog.error(context, "P5-06b safety copy", it) }.isSuccess).also { if (it) encCopyFor = encSave })
+        // P6-09 (D262): before collection rewards are switched on (`collectionsFrom` stamped once), one checked safety copy
+        // (fail closed: without it nothing is stamped and nothing pays). Bound to the save it was made of.
+        val colSave = markGuard.current()
+        val colOk = colSave != null && colSave.restore == restoreGen && (colCopyFor == colSave || (CollectionBook.needsStart(_state.value) && Stable.canMark(_state.value) && !_readOnly.value && runCatching {
+            if (failCollectionsCopyForTest) error("safety copy refused (Hobbies Test fault)")
+            com.hobbies.tracker.backup.Backups.safetyCopy(context, COLLECTIONS_TAG)
+        }.onFailure { CrashLog.error(context, "P6-09 safety copy", it) }.isSuccess).also { if (it) colCopyFor = colSave })
         // P5-11 (rule 21): before the card migration (the book's rollout) and before milestone cards start (D338), one
         // checked safety copy (fail closed: without it nothing changes and everything works as before). Bound to its save.
         val cardSave = markGuard.current()
@@ -342,11 +351,19 @@ class RpgStore(private val context: Context) {
             // now, or waiting in the car / at night), in this same save. HeroBook books every sticker change as a card record.
             // P5-15 ChatGPT F01 (D319 R7): like surprises and companion falls, a round that read the history before a
             // newer round judged the milestone cards leaves them as they are (no stale take-back, no stale regrant).
-            fun ward(x0: RpgState): RpgState = ward1(x0).let { inp ->
+            fun ward2(x0: RpgState): RpgState = ward1(x0).let { inp ->
                 book.cardRound(readTick, inp) {
                     Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
                         startOk = cardOk && markGuard.still(cardSave!!))
                 }
+            }
+            // P6-09: collection rewards switch on (with this save's copy); then (ChatGPT F01) the milestones are paid and the
+            // completed sets get their marks on the SETTLED hero, after the companions and cards, so a card or final form
+            // this round brought counts, and a mark says "paid" only with its claim. All in this same save.
+            fun ward(x0: RpgState): RpgState {
+                val sets = com.hobbies.tracker.museum.Collections.shipped
+                val x = CollectionBook.switchOn(ward2(x0), now, if (colOk) colSave else null, markGuard)
+                return CollectionBook.settle(x, snap.items, sets, now, firstTime)
             }
             if (events.isEmpty() && hero.level == base.lastLevel) return@update ward(then?.invoke(base) ?: base)
             val payout = RewardRound.pay(base, events, now, firstTime) { pull, id ->
@@ -600,6 +617,8 @@ class RpgStore(private val context: Context) {
     /** Hobbies Test only (P506aHooks `failcopy` / `okcopy`): boss-fight safety copies fail until cleared (fail closed). */
     @Volatile internal var failEncounterCopyForTest = false
     @Volatile internal var encCopyFor: MarkGuard.Token? = null
+    @Volatile internal var failCollectionsCopyForTest = false
+    @Volatile internal var colCopyFor: MarkGuard.Token? = null
 
     /** Design §3.4: the home bought in the last 2 minutes goes back (gold back, linked ledger CORRECTION). */
     suspend fun undoHome(): Buy {
@@ -847,6 +866,9 @@ class RpgStore(private val context: Context) {
     }
 
     suspend fun setTitle(id: String?) { update { it.copy(title = id) }; WidgetUpdater.update(context) }
+    /** P6-09 (D265): the collections opt-out (pauses claims and marks; earned ones stay). Never while read-only. */
+    suspend fun setCollectionsOff(off: Boolean) { update { CollectionBook.setOff(it, off) } }
+
     suspend fun rename(name: String) { update { it.copy(name = name.trim().ifBlank { "Hero" }) }; WidgetUpdater.update(context) }
     /**
      * A new look (class). P4-14b: on a set-up hero it is recorded in the class history and goes through [mark] (the class
