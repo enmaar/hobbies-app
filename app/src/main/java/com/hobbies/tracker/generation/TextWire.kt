@@ -10,10 +10,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** What a text job asks for: a recipe name ([kind]) and a few small text fields. The gateway's recipe decides the rest. */
-data class TextBrief(val kind: String, val fields: Map<String, String>, val v: Int = 1)
+data class TextBrief(val kind: String, val fields: Map<String, String>, val v: Int = 1) {
+    /** D668: never the field values (a title) in a log line or an error text. */
+    override fun toString() = "TextBrief($kind, ${fields.size} fields)"
+}
 
 /** The text a DELIVERED v2 answer carries. [body] is the text itself; [sha256] and [bytes] are of its UTF-8 bytes. */
-data class GenText(val sha256: String, val bytes: Long, val mime: String, val body: String, val provider: String?, val model: String?, val promptVersion: Int?)
+data class GenText(val sha256: String, val bytes: Long, val mime: String, val body: String, val provider: String?, val model: String?, val promptVersion: Int?) {
+    override fun toString() = "GenText(${sha256.take(12)}, $bytes bytes)"
+}
 
 /**
  * P5-PICb2 (D661-D663, design master-kit/reports/P5-PICb2_design.md §2-§3): wire format 2 of the generation queue. A v2
@@ -64,6 +69,28 @@ object TextWire {
         else -> null
     }
 
+    val MEDIA = setOf("game", "anime", "manga", "series", "audiobook", "book", "film")
+
+    /**
+     * Review B-F1: what the gateway's recipe table (finance/recipes.mjs) asks of the two kinds this app plans. A brief
+     * that fails here would be refused by the gateway with its whole request, so it is never planned. Null for a kind
+     * this build does not know (the gateway decides).
+     */
+    fun recipeProblem(b: TextBrief): String? {
+        val f = b.fields
+        val title = { (f["title"]?.length ?: 0) in 1..200 && f["media"] in MEDIA }
+        return when (b.kind) {
+            "cardlist" -> if (f.keys == setOf("title", "media") && title()) null else "cardlist takes a title (at most 200 characters) and a known media type"
+            "cardcheck" -> if (f.keys == setOf("title", "media", "draftKey", "draftSha") && title() && GenRules.SHA.matches(f.getValue("draftSha")) &&
+                DRAFT_KEY.matches(f.getValue("draftKey"))) null else "cardcheck takes title, media, draftKey and draftSha"
+            else -> null
+        }
+    }
+    /** finance/product.mjs DRAFT_KEY_RX: a card list's logical key. */
+    val DRAFT_KEY = Regex("^gen:cardlist:(b\\.[0-9a-f]{40}):[0-9a-f]{16}:(h[0-9a-f]{24}):[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:t[12]#[0-9]{1,6}$")
+    /** D666/D668: a brief job's entitlement is an opaque id (a short prefix and a hash), never a readable title. */
+    val ENTITLEMENT = Regex("^[a-z]{2,12}:[0-9a-f]{16,64}$")
+
     /** sha256 of the brief's canonical text (kind, version, every field in name order): exactly recipes.mjs `briefHash`. */
     fun briefHash(b: TextBrief): String =
         GenKeys.sha256Hex("hobbies-brief:v1\n${b.kind}\n${b.v}\n" + b.fields.keys.sorted().joinToString("") { "$it=${b.fields.getValue(it)}\n" })
@@ -80,6 +107,7 @@ object TextWire {
     private fun bound(j: Job): String? = briefProblem(j.brief)
         ?: (if (j.job.category != j.brief.kind) "the category is not the brief's kind" else null)
         ?: (if (j.job.targetAsset != target(j.brief)) "the target is not this brief" else null)
+        ?: (if (!ENTITLEMENT.matches(j.job.entitlementRef)) "a brief job's entitlement is an opaque id" else null)
 
     fun jobBatch(app: String, history: String, jobs: List<Job>): String {
         require(app in GenRules.APPS) { "unknown app" }

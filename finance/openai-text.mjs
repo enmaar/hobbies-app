@@ -84,6 +84,7 @@ export function openaiText(route, job, extra, store, { apiKey, fetchImpl = globa
   if (job?.brief?.kind !== route.recipe) throw new Error("openai: the job's brief is not this route's recipe");
   const maxima = Object.fromEntries(route.dims.map((d) => [d.name, Number(d.max)]));
   const body = textRequest(route, job.brief, extra);
+  const ownBytes = new TextEncoder().encode(body.instructions + body.input + JSON.stringify(body.text?.format ?? {})).length;
   const sent = [];
   return {
     name: "openai-text",
@@ -93,11 +94,12 @@ export function openaiText(route, job, extra, store, { apiKey, fetchImpl = globa
     get calls() { return sent.length; },
     async send(req) {
       // Found before anything leaves (so: a documented free refusal, the reservation is released in one locked step):
-      // a model or maxima mismatch, or our own request text above half the declared input maximum (at most one
-      // character per token; the other half is the room for search results).
+      // a model or maxima mismatch, or our own request (instructions, input and output schema, counted in UTF-8 bytes:
+      // a token is at least one byte, review A-F4) above half the declared input maximum; the other half is the room
+      // for search results. The rehearsal measures the real numbers (DEFERRED "P5-PICb2").
       if (req.model !== route.model) return { kind: "free_refusal", requestId: null };
       for (const [k, v] of Object.entries(maxima)) if (Number(req.maxima?.[k]) !== v) return { kind: "free_refusal", requestId: null };
-      if (body.instructions.length + body.input.length > maxima.text_in / 2) return { kind: "free_refusal", requestId: null };
+      if (ownBytes > maxima.text_in / 2) return { kind: "free_refusal", requestId: null };
       sent.push({ idemKey: req.idemKey });
       let res;
       try {

@@ -48,6 +48,12 @@ interface GenGateway {
     suspend fun raise(newTotalCents: Long, shownMonth: String, tapAt: Long): GenRaise
 }
 
+/**
+ * P5-PICb2 (review B-F1): the gateway read the batch and refused it as malformed (nothing was booked). Still an
+ * [IOException] (the picture queue treats it as before); the text queue ends that one job instead of asking forever.
+ */
+class RefusedBatchException(msg: String) : IOException(msg)
+
 /** A picture's server copy is gone (acked, or past its 30 days): never "wrong bytes", never a reason to buy again (P5-PICa). */
 class GoneException(msg: String = GONE) : IOException(msg) {
     companion object { const val GONE = "the server copy is gone" }
@@ -152,7 +158,9 @@ class MockGenGateway(
                                  /** Closeout F05: the Brussels month the try was booked in ("" = before P5-PICa: counts now). */
                                  val month: String = "",
                                  /** P5-PICb2: a text try (wire v2): its result is a text in [sha], never a picture. */
-                                 val text: Boolean = false)
+                                 val text: Boolean = false,
+                                 /** Test step corrupt_bytes on a text: every delivery of it arrives damaged (a transport fault). */
+                                 val garble: Boolean = false)
     @Serializable data class State(
         val records: Map<String, Rec> = emptyMap(),
         val script: List<String> = emptyList(),
@@ -190,8 +198,8 @@ class MockGenGateway(
         const val WRONG_KIND = "this route is not for this kind of job"
         const val ONE_TEXT = "one text request at a time; asked again"
         const val NO_DRAFT = "the draft is gone or is not this title's"
+        const val DAMAGED = "the stored text is damaged"
         val TIERS = listOf("COMMON", "RARE", "VERY_RARE", "EPIC", "LEGENDARY", "DEITY")
-        val MEDIA = setOf("game", "anime", "manga", "series", "audiobook", "book", "film")
         const val MARGIN = 100L
         val STEPS = setOf("ok", "bad_output", "charged_failure", "free_refusal", "timeout", "corrupt_bytes")
         private val json = Json { ignoreUnknownKeys = true }
@@ -335,21 +343,17 @@ class MockGenGateway(
     }
 
     /** The recipe's own field rules (the real gateway refuses the whole batch for these, so does the mock). */
-    private fun recipeProblem(b: TextBrief): String? {
-        val f = b.fields
-        val title = { (f["title"]?.length ?: 0) in 1..200 && f["media"] in MEDIA }
-        return when (b.kind) {
-            "cardlist" -> if (f.keys == setOf("title", "media") && title()) null else "cardlist takes title and media"
-            "cardcheck" -> if (f.keys == setOf("title", "media", "draftKey", "draftSha") && title() && GenRules.SHA.matches(f.getValue("draftSha")) &&
-                f.getValue("draftKey").length <= 260) null else "cardcheck takes title, media, draftKey and draftSha"
-            else -> "no recipe"
-        }
-    }
+    private fun recipeProblem(b: TextBrief): String? = if (b.kind != "cardlist" && b.kind != "cardcheck") "no recipe" else TextWire.recipeProblem(b)
+
+    /** P5-PICb2 (test): the stored copy of a delivered text is damaged on the server. */
+    fun damageCopy(sha256: String) = synchronized(lock) { persist.putBytes(sha256, "{broken".toByteArray()) }
 
     /** The draft a check reads: only this gateway's own delivered card list of the same title and save history. */
     private fun draftFor(b: TextWire.Batch, brief: TextBrief): String? {
         val f = brief.fields
         val key = f.getValue("draftKey")
+        // The same checks as finance/product.mjs draftFor: key grammar, history, title, this app, the booked checksum.
+        if (!TextWire.DRAFT_KEY.matches(key) || b.app != app) return null
         val target = TextWire.target(TextBrief("cardlist", mapOf("title" to f.getValue("title"), "media" to f.getValue("media"))))
         if (!key.startsWith("gen:cardlist:$target:") || !key.contains(":${b.history}:")) return null
         val sibling = if (key.contains(":t1#")) key.replace(":t1#", ":t2#") else key.replace(":t2#", ":t1#")
@@ -359,8 +363,8 @@ class MockGenGateway(
     }
 
     private fun askText(jobBatch: String): String {
-        val b = with(GenWire) { TextWire.parseJobBatch(jobBatch).okOrNull() } ?: throw IOException("refused: malformed job batch")
-        if (b.jobs.any { recipeProblem(it.brief) != null }) throw IOException("refused: malformed job batch")
+        val b = with(GenWire) { TextWire.parseJobBatch(jobBatch).okOrNull() } ?: throw RefusedBatchException("refused: malformed job batch")
+        if (b.jobs.any { recipeProblem(it.brief) != null }) throw RefusedBatchException("refused: malformed job batch")
         val sent = HashSet<String>()
         return TextWire.resultBatch(b.jobs.map { textAnswer(b, it, sent) })
     }
@@ -369,8 +373,11 @@ class MockGenGateway(
         val route = TEXT_ROUTES.first { it.id == r.route }
         // Text is never acked; a copy that is gone (30 days) is a final refusal, never a new paid try by itself (D663).
         val bytes = persist.bytes(r.sha!!) ?: return TextWire.Result(GenResult(j.jobId, j.logicalKey, GenAnswer.REFUSED, GoneException.GONE, true, r.intent, null, null), null)
+        // A damaged copy is final like a gone one (finance/product.mjs deliverText, review B-F2).
+        if (sha(bytes) != r.sha) return TextWire.Result(GenResult(j.jobId, j.logicalKey, GenAnswer.REFUSED, DAMAGED, true, r.intent, null, null), null)
+        val sentBytes = if (r.garble) bytes + ' '.code.toByte() else bytes
         return TextWire.Result(GenResult(j.jobId, j.logicalKey, GenAnswer.DELIVERED, null, r.spentCents > 0, r.intent, null, GenReceipt(r.seq, r.spentCents)),
-            GenText(r.sha, bytes.size.toLong(), TextWire.MIME, bytes.toString(Charsets.UTF_8), route.provider, route.model, 1))
+            GenText(r.sha, sentBytes.size.toLong(), TextWire.MIME, sentBytes.toString(Charsets.UTF_8), route.provider, route.model, 1))
     }
 
     private fun textAnswer(b: TextWire.Batch, tj: TextWire.Job, sent: MutableSet<String>): TextWire.Result {
@@ -395,7 +402,9 @@ class MockGenGateway(
         }
         val route = TEXT_ROUTES.firstOrNull { it.id == j.route }
             ?: return if (ROUTES.any { it.id == j.route }) plain(GenAnswer.REFUSED, WRONG_KIND) else plain(GenAnswer.DEFERRED, "no approved route for this job")
-        if (route.category != j.category || j.profile != "std") return plain(GenAnswer.DEFERRED, "no approved route for this job")
+        // A brief of another kind on a text route is refused for good, as the real gateway does (review B-F9).
+        if (route.category != j.category) return plain(GenAnswer.REFUSED, WRONG_KIND)
+        if (j.profile != "std") return plain(GenAnswer.DEFERRED, "no approved route for this job")
         val draft = if (j.category == "cardcheck") draftFor(b, tj.brief) ?: return plain(GenAnswer.REFUSED, NO_DRAFT) else null
         // The real gateway starts at most one new paid text per request (its time limit); the rest is asked again.
         if (sent.isNotEmpty()) return plain(GenAnswer.DEFERRED, ONE_TEXT)
@@ -408,8 +417,8 @@ class MockGenGateway(
             "ok", "corrupt_bytes" -> {
                 val body = (if (draft != null) mockCardCheck(tj.brief, draft) else mockCardList(tj.brief)).toByteArray(Charsets.UTF_8)
                 val s = sha(body)
-                persist.putBytes(s, if (step == "corrupt_bytes") body + ' '.code.toByte() else body)
-                Rec(intent, route.id, "settled", s, route.cost, 0, seq, text = true)
+                persist.putBytes(s, body)
+                Rec(intent, route.id, "settled", s, route.cost, 0, seq, text = true, garble = step == "corrupt_bytes")
             }
             "bad_output" -> Rec(intent, route.id, "failed_charged", null, route.cost, 0, seq, text = true)
             "charged_failure" -> Rec(intent, route.id, "failed_charged", null, 1, 0, seq, text = true)

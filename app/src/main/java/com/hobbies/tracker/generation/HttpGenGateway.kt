@@ -75,6 +75,8 @@ class HttpGenGateway(
 
     override suspend fun ask(jobBatch: String): String {
         val (code, obj) = call(buildJsonObject { put("action", "ask"); put("batch", jobBatch) })
+        // P5-PICb2 (review B-F1): a batch the gateway refuses as malformed (400) is its own outcome, not "unreachable".
+        if (code == 400) throw RefusedBatchException("the picture gateway refused the batch (HTTP 400)")
         if (code != 200) throw IOException("the picture gateway refused the batch (HTTP $code)")
         return (obj["results"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("no results in the gateway's answer")
     }

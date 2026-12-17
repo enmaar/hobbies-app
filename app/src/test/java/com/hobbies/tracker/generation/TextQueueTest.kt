@@ -1,5 +1,6 @@
 package com.hobbies.tracker.generation
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -194,6 +195,168 @@ class TextQueueTest {
         val after = job(j.jobId)
         assertEquals(TextState.NEEDS_REVIEW, after.state); assertEquals(1, after.attempt)
         assertEquals(1, gw.state.sends); assertTrue(saved.isEmpty())
+        // Review B-F1: it does not block the jobs behind it, and after three unreadable answers it ends (never a paid try).
+        val behind = added(q.plan(list("Second Title", "ml:" + "b".repeat(32))))
+        val third = run()
+        assertEquals(1, third.failed); assertEquals(1, third.ready)
+        assertEquals(TextState.FAILED, job(j.jobId).state); assertEquals(1, job(j.jobId).attempt)
+        assertEquals(TextState.READY, job(behind.jobId).state)
+        run()
+        assertEquals(2, gw.state.sends)
+        // Only the owner's re-queue asks again (a new ordinal, its own money).
+        assertTrue(q.requeue(j.jobId) is TextQueue.Planned.Added)
+    }
+
+    @Test fun `a request the gateway refuses as malformed ends that job only - the pass goes on (review B-F1)`() = runBlocking {
+        // A brief the recipe would refuse is never planned.
+        assertTrue(q.plan(list("x".repeat(201))) is TextQueue.Planned.Refused)
+        assertTrue(q.plan(TextRequest("cardlist", ent, mapOf("title" to "A", "media" to "podcast"), "mock-cardlist")) is TextQueue.Planned.Refused)
+        assertTrue(q.plan(TextRequest("cardlist", ent, mapOf("title" to "A", "media" to "game", "extra" to "x"), "mock-cardlist")) is TextQueue.Planned.Refused)
+        // A gateway with other rules than this build's refuses the first job's request whole.
+        var refuseNext = true
+        val strict = object : GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String { if (refuseNext) { refuseNext = false; throw RefusedBatchException("refused (test)") }; return gw.ask(jobBatch) }
+        }
+        val q2 = TextQueue(store, strict, "com.hobbies.tracker.test", { history }, { gen }, { clock }, { "job_" + "%032x".format(++n) })
+        val a = added(q2.plan(list()))
+        clock += 10
+        val b = added(q2.plan(list("Second Title", "ml:" + "b".repeat(32))))
+        val r = q2.runOnce(sink)
+        assertEquals(1, r.failed); assertEquals(1, r.ready); assertFalse(r.unreachable)
+        assertEquals(TextState.FAILED, q2.job(a.jobId)!!.state); assertEquals(TextState.READY, q2.job(b.jobId)!!.state)
+        assertEquals(1, gw.state.sends)
+        // A text brief on the wrong text route is a final refusal on the mock, as on the real gateway (review B-F9).
+        val wrong = added(q2.plan(TextRequest("cardlist", "ml:" + "c".repeat(32), mapOf("title" to "Third", "media" to "game"), "mock-cardcheck")))
+        assertEquals(1, q2.runOnce(sink).failed)
+        assertEquals(MockGenGateway.WRONG_KIND, q2.job(wrong.jobId)!!.reason)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `a damaged server copy of a delivered text is final - never a paid second try by itself (review B-F2)`() = runBlocking {
+        val j = added(q.plan(list()))
+        run()
+        gw.damageCopy(job(j.jobId).sha256!!)
+        q.redeliver(j.jobId)
+        assertEquals(1, run().failed)
+        val after = job(j.jobId)
+        assertEquals(TextState.FAILED, after.state); assertEquals(1, after.attempt); assertEquals(MockGenGateway.DAMAGED, after.reason)
+        run(); run()
+        assertEquals(1, gw.state.sends); assertEquals(3L, gw.committedNow())
+        // A new phone (no queue file) asks the same key: the same final answer, still one send.
+        store = TextStore.Memory(); q = queue()
+        val again = added(q.plan(list()))
+        run(); run()
+        assertEquals(TextState.FAILED, job(again.jobId).state); assertEquals(1, job(again.jobId).attempt)
+        assertEquals(1, gw.state.sends)
+        // Defence on the phone too: a gateway that answers "failed try" for a text this job already received never starts try 2.
+        val k = added(q.plan(list("Second Title", "ml:" + "b".repeat(32))))
+        run()
+        var failNext = true
+        val odd = object : GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String {
+                if (!failNext) return gw.ask(jobBatch)
+                failNext = false
+                val b = with(GenWire) { TextWire.parseJobBatch(jobBatch).okOrNull()!! }.jobs.single().job
+                return TextWire.resultBatch(listOf(TextWire.Result(GenResult(b.jobId, b.logicalKey, GenAnswer.FAILED_OUTPUT, "the stored text is damaged", true, null, null, null), null)))
+            }
+        }
+        val q2 = TextQueue(store, odd, "com.hobbies.tracker.test", { history }, { gen }, { clock }, { "job_" + "%032x".format(++n) })
+        q2.redeliver(k.jobId)
+        assertEquals(1, q2.runOnce(sink).failed)
+        assertEquals(1, q2.job(k.jobId)!!.attempt)
+        q2.runOnce(sink)
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun `a clock set back never ends the wait after a free refusal early (review B-F4)`() = runBlocking {
+        val a = added(q.plan(list()))
+        gw.script("free_refusal", "free_refusal")
+        run()
+        clock -= 1
+        assertEquals(0, run().asked)
+        clock -= 10 * TextQueue.WAIT_AFTER_FREE_REFUSAL_MS
+        assertEquals(0, run().asked)
+        assertEquals(clock + TextQueue.WAIT_AFTER_FREE_REFUSAL_MS, job(a.jobId).notBefore)
+        assertEquals(1, gw.state.sends)
+        clock += TextQueue.WAIT_AFTER_FREE_REFUSAL_MS
+        assertEquals(1, run().asked)
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun `a new ordinal only through requeue, after the one before it failed or was cancelled (review B-F5)`() = runBlocking {
+        assertTrue(q.plan(list().copy(ordinal = 2)) is TextQueue.Planned.Refused)
+        val j = added(q.plan(list()))
+        assertTrue(q.plan(list().copy(ordinal = 2)) is TextQueue.Planned.Refused)
+        run()
+        assertTrue(q.plan(list().copy(ordinal = 2)) is TextQueue.Planned.Refused)
+        assertTrue(q.requeue(j.jobId) is TextQueue.Planned.Refused)
+        assertEquals(1, q.jobs().size); assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `a changed queue file - another title is never asked, a changed kept text is never handed over (review B-F6)`() = runBlocking {
+        val mem = store as TextStore.Memory
+        val j = added(q.plan(list()))
+        mem.jobs = mem.jobs.map { it.copy(fields = it.fields + ("title" to "Another Title")) }
+        q = queue()
+        assertTrue(q.jobs().isEmpty())
+        assertEquals(0, run().asked); assertEquals(0, gw.state.sends)
+        // A received text changed in the file is dropped and asked again (free), not given to the consumer.
+        val k = added(q.plan(list()))
+        sinkSays = false
+        run()
+        assertEquals(TextState.RECEIVED, job(k.jobId).state)
+        mem.jobs = mem.jobs.map { it.copy(body = it.body!!.replace("Mock figure 1", "Mock figure X")) }
+        q = queue(); sinkSays = true
+        val r = run()
+        assertEquals(1, r.ready)
+        assertEquals(gw.mockCardList(k.brief), saved.values.single())
+        assertEquals(1, gw.state.sends)
+        assertNotEquals(j.jobId, k.jobId)
+    }
+
+    @Test fun `a restore that lands while the consumer saves keeps the text for the next pass (review B-F7)`() = runBlocking {
+        val j = added(q.plan(list()))
+        val racing = TextSink { _, _, _ -> gen = 1L; true }
+        assertEquals(1, q.runOnce(racing).waiting)
+        assertEquals(TextState.RECEIVED, job(j.jobId).state)
+        assertEquals(1, run().ready)
+        assertEquals(1, gw.state.sends)
+    }
+
+    @Test fun `a text in hand survives another save being loaded (review B-F10)`() = runBlocking {
+        val mine = history
+        val j = added(q.plan(list()))
+        sinkSays = false
+        run()
+        history = GenKeys.historyId(1L, 2L)
+        sinkSays = true
+        assertEquals(1, run().stale)
+        assertTrue(saved.isEmpty())
+        history = mine
+        assertTrue(q.plan(list()) is TextQueue.Planned.Existing)
+        assertEquals(TextState.RECEIVED, job(j.jobId).state)
+        assertEquals(1, run().ready)
+        assertEquals(1, saved.size); assertEquals(1, gw.state.sends); assertEquals(1, lossy.asks)
+    }
+
+    @Test fun `reads never wait for a running pass (review B-F3) and no text of a job shows in its string form`() = runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String { entered.complete(Unit); gate.await(); return gw.ask(jobBatch) }
+        }
+        val q2 = TextQueue(store, slow, "com.hobbies.tracker.test", { history }, { gen }, { clock }, { "job_" + "%032x".format(++n) })
+        val j = added(q2.plan(list("Zzyzx Quillon Saga")))
+        val pass = launch(kotlinx.coroutines.Dispatchers.Default) { q2.runOnce(sink) }
+        entered.await()
+        val seen = kotlinx.coroutines.withTimeoutOrNull(2_000) { Triple(q2.jobs(), q2.job(j.jobId), q2.latest("cardlist", ent)) }
+        assertEquals(TextState.DISPATCHED, seen!!.second!!.state)
+        assertEquals(j.jobId, seen.third!!.jobId)
+        gate.complete(Unit); pass.join()
+        assertEquals(TextState.READY, q2.job(j.jobId)!!.state)
+        for (text in listOf(j.toString(), j.brief.toString(), list("Zzyzx Quillon Saga").toString(), GenText("a".repeat(64), 5, TextWire.MIME, "Zzyzx", null, null, 1).toString())) {
+            assertFalse(text.contains("Zzyzx"))
+        }
     }
 
     @Test fun `redeliver - a text the consumer lost comes again for free, and a gone copy is final`() = runBlocking {

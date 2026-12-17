@@ -16,7 +16,7 @@ import { Gateway } from "./gateway.mjs";
 import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
 import { requestProblem, APP_ACCOUNT } from "./openai-images.mjs";
 import { decodePng, cutoutProblem } from "./png.mjs";
-import { RECIPES, briefProblem, briefTarget, textFromAnswer, storedText, textRouteProblem, MAX_TEXT_JOBS, TEXT_MIME } from "./recipes.mjs";
+import { isRecipe, RECIPES, briefProblem, briefTarget, textFromAnswer, storedText, textRouteProblem, MAX_TEXT_JOBS, TEXT_MIME } from "./recipes.mjs";
 
 /** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
 export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
@@ -71,7 +71,9 @@ export const ENT_HASH_RX = /^[0-9a-f]{16}$/;
 
 /** Reads a job batch strictly (every field present, typed, nothing extra): one bad job refuses the whole batch. */
 export function parseJobBatch(text) {
-  const b = JSON.parse(text);
+  // Review A-F8: a parser message quotes the text around the error; a refusal never repeats any of the batch (D668).
+  let b;
+  try { b = JSON.parse(text); } catch { throw new Error("job batch: not JSON"); }
   if (b === null || typeof b !== "object" || Array.isArray(b)) throw new Error("job batch: not an object");
   if ((b.formatVersion !== WIRE && b.formatVersion !== WIRE2) || b.kind !== "hobbies-gen-jobs") throw new Error("job batch: unsupported format");
   const v2 = b.formatVersion === WIRE2;
@@ -98,6 +100,8 @@ export function parseJobBatch(text) {
     S(j.privacy, /^(ORDINARY|PRIVATE)$/, "privacy");
     S(j.route, /^[a-z0-9-]{3,40}$/, "route");
     I(j.priority, 0, 9, "priority"); I(j.attempt, 1, MAX_ATTEMPTS, "attempt");
+    // Review A-F10 (D666/D668): a brief job's entitlement is an opaque id, never a readable title (the journal stores it).
+    if (v2 && !/^[a-z]{2,12}:[0-9a-f]{16,64}$/.test(j.entitlementRef)) throw new Error("job batch: a brief job's entitlement is an opaque id");
     if (v2) {
       // D662: the brief is strict (grammar, a known recipe, its exact fields) and bound to the money key: the job's
       // category is the brief's kind and its target IS the brief's hash. The problem text never echoes a value (D668).
@@ -292,7 +296,8 @@ async function deliverFrom(ctx, j, st) {
   const r = { intent: st.intent, receipt: { journalSeq: Number(st.receipt.journal_seq), spentCents: Number(st.receipt.spent_cents) } };
   // P5-PICb2 (design check M4): whether this key's result is a text or a picture comes from the route recorded on its
   // intent, never from how it is asked. A text key delivers only to a brief job of its own kind.
-  const kind = routeOf(ctx, st.job?.route)?.recipe;
+  // Review A-F7: a text route that left the table still delivers its booked texts: the key's own category names the kind.
+  const kind = routeOf(ctx, st.job?.route)?.recipe ?? (isRecipe(j.category) ? j.category : undefined);
   if (kind || j.brief) return deliverText(ctx, j, st, want, r, kind);
   // P5-PICa: the store may be the gateway's storage bucket (asynchronous); a Map works the same.
   const bytes = await ctx.store.get(want);
@@ -329,7 +334,9 @@ async function deliverText(ctx, j, st, want, r, kind) {
   if (!bytes) return answer(j, "REFUSED", { ...r, charged: true, reason: "the server copy is gone" });
   const sha = createHash("sha256").update(bytes).digest("hex");
   const body = storedText(bytes);
-  if (sha !== want || body === null) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the stored text is damaged", charged: true });
+  // Review B-F2: a damaged copy of a booked text is final like a gone one (D663): the phone never moves to a paid try 2
+  // by itself for a text that was already delivered once; only the owner's re-queue buys it again.
+  if (sha !== want || body === null) return answer(j, "REFUSED", { ...r, reason: "the stored text is damaged", charged: true });
   const route = routeOf(ctx, st.job?.route) ?? {};
   return answer(j, "DELIVERED", { ...r, charged: true, text: { sha256: sha, bytes: bytes.length, mime: TEXT_MIME, body,
     provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: RECIPES[kind].promptVersion } });
@@ -420,6 +427,9 @@ async function runJob(batch, j, ctx, depth = 0) {
   // provider and model are fixed (a provider switch then needs a new job: the owner's re-queue).
   let route = st ? routeOf(ctx, st.job?.route) : routeOf(ctx, j.route);
   if (!route || route.category !== j.category || route.profile !== j.profile) return answer(j, "DEFERRED", { reason: "no approved route for this job" });
+  // Review A-F5: the route the INTENT is on decides, not only the one the job names: a job without a brief never runs
+  // on a text intent (and the reverse), whatever route name it carries. Nothing is reserved or sent.
+  if ((route.recipe ?? null) !== (j.brief?.kind ?? null)) return answer(j, "REFUSED", { intent: st?.intent ?? null, reason: "this route is not for this kind of job" });
   if (ctx.down?.has(route.provider_account)) {
     const fb = !st && route.fallback ? routeOf(ctx, route.fallback) : null;
     if (fb && !ctx.down.has(fb.provider_account) && !usable(ctx, batch, fb)) route = fb;

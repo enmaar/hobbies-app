@@ -106,4 +106,13 @@ class HttpGenGatewayTest {
         assertTrue(gw(Fake { _, _ -> 200 to """{"raised":true,"budget":{"month":"2026-12","open":true,"ceilingCents":1500}}""" }).raise(1500, "2026-12", 1) is GenRaise.Raised)
         assertNull(HttpGenGateway.parseBudget(Json.parseToJsonElement("""{"open":true}""").jsonObject))
     }
+
+    @Test fun `P5-PICb2 - a batch the gateway refuses as malformed is its own outcome, any other refusal stays unreachable`() = runBlocking {
+        val refused = runCatching { gw(Fake { _, _ -> 400 to "{\"error\":\"job batch: bad route\"}" }).ask("{}") }.exceptionOrNull()
+        assertTrue(refused is RefusedBatchException)
+        val busy = runCatching { gw(Fake { _, _ -> 429 to "{\"error\":\"busy\"}" }).ask("{}") }.exceptionOrNull()
+        assertTrue(busy is java.io.IOException && busy !is RefusedBatchException)
+        val off = runCatching { gw(Fake { _, _ -> 503 to "{\"error\":\"pictures are switched off\"}" }).ask("{}") }.exceptionOrNull()
+        assertTrue(off is java.io.IOException && off !is RefusedBatchException)
+    }
 }

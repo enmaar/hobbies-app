@@ -399,7 +399,7 @@ test("bucket: the text is stored before the answer counts; three failed writes =
   } finally { await t.j.close(); }
 });
 
-test("gone: a booked text whose server copy is gone answers a final REFUSED (charged), never a new send; a damaged copy is a failed try", async () => {
+test("gone: a booked text whose server copy is gone answers a final REFUSED (charged), never a new send; a damaged copy is final too (review B-F2)", async () => {
   const t = await mockSetup();
   try {
     const j1 = job(listBrief());
@@ -412,7 +412,11 @@ test("gone: a booked text whose server copy is gone answers a final REFUSED (cha
     const j2 = job(listBrief());
     const d = (await runBatch(batch([j2]), t.ctx))[0];
     t.store.m.set(d.text.sha256, Buffer.from("{broken"));
-    eq((await runBatch(batch([again(j2)]), t.ctx))[0].answer, "FAILED_OUTPUT", "a damaged copy is a failed try, not a delivery");
+    const e = (await runBatch(batch([again(j2)]), t.ctx))[0];
+    eq(e.answer, "REFUSED", "a damaged copy is final, not a delivery and not a failed try"); eq(e.reason, "the stored text is damaged", "says why"); eq(e.charged, true, "it was paid");
+    const sends = t.calls();
+    eq((await runBatch(batch([again(j2, { attempt: 2 })]), t.ctx))[0].answer, "REFUSED", "try 2 is never paid over a damaged delivered try 1");
+    eq(t.calls(), sends, "no new send by itself");
   } finally { await t.j.close(); }
 });
 
@@ -583,7 +587,14 @@ test("gateway entry + privacy: a v2 ask is answered as v2 with the text; no titl
     eq(JSON.parse(held.out.results).results[0].answer, "UNCERTAIN", "an unlisted refusal is held");
     const badBatch = await send({ action: "ask", batch: wire([{ ...j1, brief: listBrief(TITLE + " changed") }], REAL_APP) });
     eq(badBatch.status, 400, "a changed brief under the key is refused whole"); ok(!badBatch.text.includes(TITLE), "the refusal never echoes the title");
-    // The text can't be acked away by this phone flow: status/ack still demand a booked sha; a text is simply never acked.
+    // Review A-F1: a text is never acked, whoever asks: the gateway refuses and the server copy stays.
+    const copies = t.store.m.size;
+    const ack = await send({ action: "ack", logicalKey: j1.logicalKey, sha256: rb.results[0].text.sha256 });
+    eq(ack.status, 409, "an ack of a text is refused"); eq(t.store.m.size, copies, "the copy stays");
+    eq(JSON.parse((await send({ action: "ask", batch: wire([again(j1)], REAL_APP) })).out.results).results[0].answer, "DELIVERED", "still delivered afterwards");
+    // Review A-F8: a batch that is not JSON is refused without quoting any of it.
+    const notJson = await send({ action: "ask", batch: '{"jobs":[{"title":' + TITLE + '}]}' });
+    eq(notJson.status, 400, "not JSON refused"); ok(!notJson.text.includes("Zorblax"), "the refusal quotes nothing of the batch");
     const v1 = await send({ action: "ask", batch: JSON.stringify({ formatVersion: 1, kind: "hobbies-gen-jobs", app: REAL_APP, history: HISTORY, jobs: [] }) });
     eq(JSON.parse(v1.out.results).formatVersion, 1, "a v1 ask gets a v1 answer");
     // Privacy scan: logs, every journal row, and the held result's reason.
@@ -593,6 +604,125 @@ test("gateway entry + privacy: a v2 ask is answered as v2 with the text; no titl
     ok(rows.includes(j1.targetAsset), "the journal knows the job only by its hash target");
     ok(!held.text.includes(TITLE) && !/provider words/.test(held.text), "none in a held answer");
   } finally { await t.j.close(); }
+});
+
+// ------------------------------------------------------------------------------------------------ review round 1 (A-F2..F10): each guard alone
+
+test("cardcheck guards, each alone: a draft of another app, of another save history, of an unpaid (held) try, changed bytes and a booked text that is no card list are refused before anything is reserved", async () => {
+  const t = await mockSetup();
+  try {
+    const refused = async (j, why, b = batch([j])) => { const n = t.calls(); const r = (await runBatch(b, t.ctx))[0]; eq(r.answer, "REFUSED", why); eq(r.reason, "the draft is gone or is not this title's", why + " (reason)"); eq(r.intent, null, why + ": nothing reserved"); eq(t.calls(), n, why + ": nothing sent"); };
+    const checkOf = (brief, key, shaOf, o = {}) => job({ kind: "cardcheck", v: 1, fields: { title: brief.fields.title, media: "game", draftKey: key, draftSha: shaOf } }, o);
+    // 1. The same title's list, delivered to ANOTHER app: this app can't read it as its draft.
+    const b1 = listBrief(); const d1 = job(b1);
+    const a1 = (await runBatch(batch([d1], REAL_APP), t.ctx))[0];
+    eq(a1.answer, "DELIVERED", "delivered to the other app");
+    await refused(checkOf(b1, d1.logicalKey, a1.text.sha256), "another app's draft");
+    eq((await runBatch(batch([checkOf(b1, d1.logicalKey, a1.text.sha256)], REAL_APP), t.ctx))[0].answer, "DELIVERED", "its own app reads it");
+    // 2. The same title's list, delivered in ANOTHER save history.
+    const H2 = "h" + "a".repeat(24);
+    const b2 = listBrief(); const d2 = job(b2, { history: H2 });
+    const a2 = (await runBatch({ app: TEST_APP, history: H2, jobs: [d2], wire: 2 }, t.ctx))[0];
+    eq(a2.answer, "DELIVERED", "delivered in the other history");
+    await refused(checkOf(b2, d2.logicalKey, a2.text.sha256), "another save history's draft");
+    // 3. Changed bytes under the booked checksum.
+    const b3 = listBrief(); const d3 = job(b3);
+    const a3 = (await runBatch(batch([d3]), t.ctx))[0];
+    t.store.m.set(a3.text.sha256, Buffer.from(JSON.stringify(goodList(3))));
+    await refused(checkOf(b3, d3.logicalKey, a3.text.sha256), "bytes that do not hash to the booked checksum");
+    // 4. A text the journal booked for a cardlist key that is NOT a valid card list (a provider that skipped the recipe check).
+    const b4 = listBrief(); const d4 = job(b4);
+    const odd = Buffer.from('{"v":1,"entries":[]}'); const oddSha = sha(odd);
+    const ctx4 = { ...t.ctx, providerFor: (route) => ({ name: "mock", providerAccount: route.provider_account, model: route.model,
+      send: async () => { await t.store.set(oddSha, odd); return { kind: "answer", requestId: "req_odd", usage: { cost: "0.03", currency: "USD" }, outputSha256: oddSha }; } }) };
+    eq((await runBatch(batch([d4]), ctx4))[0].answer, "DELIVERED", "booked and delivered (the wire carries any JSON text)");
+    await refused(checkOf(b4, d4.logicalKey, oddSha), "a booked text that is no card list");
+    // 5. A try that timed out and whose answer came late: held, not paid. Its text is no draft.
+    const b5 = listBrief(); const d5 = job(b5);
+    const slow = t.mocks["mock-cardlist"];
+    const ctx5 = { ...t.ctx, timeoutMs: 150, providerFor: (route, jb, extra) => { const inner = slow.forJob(jb, extra); return { ...inner, get calls() { return inner.calls; }, send: async (req) => { await new Promise((r) => setTimeout(r, 500)); return inner.send(req); } }; } };
+    eq((await runBatch(batch([d5]), ctx5))[0].answer, "UNCERTAIN", "held");
+    await new Promise((r) => setTimeout(r, 900));
+    const lateSha = sha(Buffer.from(JSON.stringify(RECIPES.cardlist.mock(b5))));
+    ok(t.store.m.has(lateSha), "the late text is in the bucket");
+    await refused(checkOf(b5, d5.logicalKey, lateSha), "a held try's late text");
+  } finally { await t.j.close(); }
+});
+
+test("no mixing, by the intent's route: a job without a brief never runs on a text intent, and a delivered text key is never answered as a picture, whatever route the job names", async () => {
+  const t = await mockSetup();
+  try {
+    // A text intent that exists but was never dispatched.
+    const j1 = job(listBrief());
+    let stopped = false;
+    try { await runBatch(batch([j1]), { ...t.ctx, beforeDispatch: () => { throw new Error("stop (test)"); } }); } catch { stopped = true; }
+    const st = (await t.j.su.query("select count(*) n from fin.ledger where payload::text like $1", ["%" + j1.targetAsset + "%"])).rows[0].n;
+    ok(Number(st) > 0, "the intent exists" + (stopped ? "" : " (the runner caught the stop)"));
+    const { brief: _b, ...plain } = again(j1, { route: "mock-hero" });
+    const r = (await runBatch({ app: TEST_APP, history: HISTORY, jobs: [plain], wire: 1 }, t.ctx))[0];
+    eq(r.answer, "REFUSED", "refused"); eq(r.reason, "this route is not for this kind of job", "by the intent's route"); eq(t.calls(), 0, "nothing sent"); eq(await t.committed(), 0, "nothing reserved");
+    eq((await runBatch(batch([again(j1)]), t.ctx))[0].answer, "DELIVERED", "the real brief job still runs");
+    // The delivered key asked without a brief under a picture route name: refused, never a billed failure.
+    const { brief: _b2, ...plain2 } = again(j1, { route: "mock-hero" });
+    const r2 = (await runBatch({ app: TEST_APP, history: HISTORY, jobs: [plain2], wire: 1 }, t.ctx))[0];
+    eq(r2.answer, "REFUSED", "a text key is never a picture"); eq(t.calls(), 1, "one send in all");
+    // Review A-F7: the text route leaves the table: the booked text still delivers (the key names its kind).
+    const fewer = { ...t.ctx, routes: { ...ROUTES, routes: ROUTES.routes.filter((x) => x.id !== "mock-cardlist") } };
+    eq((await runBatch(batch([again(j1)]), fewer))[0].answer, "DELIVERED", "delivered without its route"); eq(t.calls(), 1, "still one send");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("paid adapter, second check: the draft travels inside the request; a request above half the input maximum (UTF-8 bytes, schema included) never leaves; a brief of another recipe is refused", async () => {
+  const check = { v: 1, verdicts: goodList().entries.map((e) => ({ name: e.name, tier: e.tier, agree: true, why: "test", sources: [] })) };
+  const t = await paidSetup({ steps: [{}, { text: JSON.stringify(check) }] });
+  try {
+    const b = listBrief(); const d = t.paid(b);
+    const a = (await runBatch(realBatch([d]), t.ctx))[0];
+    eq(a.answer, "DELIVERED", "the list");
+    const c = t.paid({ kind: "cardcheck", v: 1, fields: { title: b.fields.title, media: "game", draftKey: d.logicalKey, draftSha: a.text.sha256 } });
+    const r = (await runBatch(realBatch([c]), t.ctx))[0];
+    eq(r.answer, "DELIVERED", "the check"); eq(cardcheckProblem(JSON.parse(r.text.body)), null, "valid");
+    eq(t.fake.calls.length, 2, "two provider calls"); ok(t.fake.calls[1].body.input.includes(a.text.body), "the draft is in the request");
+    eq(t.fake.calls[1].body.text.format.name, "card_check", "with the check's schema");
+    // Above half of text_in: free, nothing sent. CJK counts in bytes, not characters.
+    const checkRoute = t.ctx.routes.routes.find((x) => x.id === "t-check");
+    const small = { ...checkRoute, dims: checkRoute.dims.map((x) => (x.name === "text_in" ? { ...x, max: "20000" } : x)) };
+    const maxima = { text_in: "20000", text_out: "6000", web_search: "4" };
+    const sendWith = async (draft) => (await openaiText(small, c, { draft }, t.store, { apiKey: KEY, fetchImpl: t.fake.fetchImpl }).send({ idemKey: "k" + draft.length, model: small.model, maxima })).kind;
+    eq(await sendWith("\u661f".repeat(3000)), "free_refusal", "3000 CJK characters are 9000 bytes: with the instructions above 10000");
+    eq(await sendWith("x".repeat(9500)), "free_refusal", "9500 characters with the instructions and schema");
+    eq(t.fake.calls.length, 2, "neither left");
+    ok((await sendWith("x".repeat(100))) !== "free_refusal", "a small one is sent"); eq(t.fake.calls.length, 3, "sent");
+    let threw = null;
+    try { openaiText(t.route, c, {}, t.store, { apiKey: KEY, fetchImpl: t.fake.fetchImpl }); } catch (e) { threw = e.message; }
+    eq(threw, "openai: the job's brief is not this route's recipe", "a check brief on the list route");
+  } finally { await t.j.close(); }
+});
+
+test("strict edges (review A-F2, F8, F9, F10): limits told to the model, unusable sources dropped, prototype names, non-JSON and readable entitlements refused", async () => {
+  const q = RECIPES.cardlist.request(listBrief());
+  ok(/at most 60 characters/.test(q.instructions) && /at most 200/.test(q.instructions) && /No two entries share a name/.test(q.instructions), "the list limits are in the instructions");
+  ok(/at most 60 characters/.test(RECIPES.cardcheck.request({ kind: "cardcheck", v: 1, fields: { title: "A", media: "game" } }, { draft: "{}" }).instructions), "and in the check's");
+  const l = goodList(2);
+  l.entries[0].sources = ["https://ja.example.org/wiki/\u9032\u6483", "https://a.example.org/ok", "http://a.example.org/x", "https://b.example.org/" + "y".repeat(300), "https://c.example.org/2"];
+  const t = textFromAnswer("cardlist", JSON.stringify(l));
+  eq(t.problem, undefined, "a list with unusable links is kept");
+  eq(JSON.stringify(JSON.parse(Buffer.from(t.bytes).toString("utf8")).entries[0].sources), JSON.stringify(["https://a.example.org/ok", "https://c.example.org/2"]), "only the usable links stay, at most two");
+  ok(textFromAnswer("cardlist", JSON.stringify({ ...l, entries: [{ ...l.entries[1], why: "x".repeat(201) }] })).problem, "every other limit stays strict");
+  for (const k of ["constructor", "toString", "hasOwnProperty"]) {
+    ok(/unknown brief kind|bad brief kind/.test(briefProblem({ kind: k, v: 1, fields: { title: "A" } }) ?? ""), k + " is no recipe");
+    eq(textRouteProblem({ recipe: k, category: k, paid: false }), "unknown recipe", k + " is no route recipe");
+    ok(textFromAnswer(k, "{}").problem, k + " has no text check");
+  }
+  let m = null;
+  try { parseJobBatch('{"jobs":[{"title":Secret Title'); } catch (e) { m = e.message; }
+  eq(m, "job batch: not JSON", "nothing of the batch is quoted");
+  const slug = job(listBrief(), { entitlementRef: "ml:my-private-title-slug" });
+  let m2 = null;
+  try { parseJobBatch(wire([slug])); } catch (e) { m2 = e.message; }
+  ok(/opaque id/.test(m2 ?? ""), "a readable entitlement on a brief job is refused");
+  eq(parseJobBatch(wire([job(listBrief())])).jobs.length, 1, "an opaque one passes");
 });
 
 await run("p5-picb2.test.mjs");

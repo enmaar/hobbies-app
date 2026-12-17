@@ -163,6 +163,10 @@ The mock answers an invented, valid list in the real output format, so part C ca
 8. Privacy: no brief value in any log line, journal row, event or error text (scan in tests).
 9. All earlier finance (Node + Deno) and Kotlin tests green; smoke section `P5-PICB2` + core set green.
 
+**After the internal review (2026-12-17):** a damaged server copy is final like a gone one; `ack` is refused for a text
+key; `plan` checks the recipe's field rules and takes ordinal N > 1 only after N−1 failed or was cancelled; a refused
+request ends its job and the pass goes on (details: `P5-PICb2.md`, review table).
+
 ## 9. Review route
 Design check (one fresh reviewer) → build → 2 internal reviewers at high effort with R1–R7 → ChatGPT pack in
 `/mnt/project-files/p5-picb2/` → owner merge (touches `finance/`, `supabase/`, `.github`).
