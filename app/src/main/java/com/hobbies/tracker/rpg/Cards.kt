@@ -100,6 +100,8 @@ data class CardBook(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val pity: Map<String, Int> = emptyMap(),
     /** ChatGPT F04: copies ever booked by reconciling (counted before folding, so a fold can't hide them). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val rec: Long = 0,
+    /** Media cards A (D630, format 30): the phone-only lists and grants ([MediaCards]); never in [Cards.forCloud]. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val media: MediaBook = MediaBook(),
 ) {
     val empty: Boolean get() = this == CardBook()
 }
@@ -143,7 +145,7 @@ object Cards {
     /** The card id prefix of new (non-sticker) cards. Registered D128 kind `crd` (Kotlin only). */
     const val KIND = "crd"
 
-    val SOURCES = setOf("legacy", "daily", "chest", "quest", "raid", "lucky", "kill", "pack", "booster", "milestone", "craft", "import", "undo")
+    val SOURCES = setOf("legacy", "daily", "chest", "quest", "raid", "lucky", "kill", "pack", "booster", "milestone", "craft", "import", "undo", "media", "buy")
     /** D227: the seven milestone kinds. `vol` and `arc` have no producer yet (no verified volume / canon arc end): off. */
     val KINDS = listOf("q25", "q50", "q75", "vol", "season", "arc", "finish")
     val SPOIL_MODES = setOf("hide", "show")
@@ -165,6 +167,8 @@ object Cards {
     /** The source of a ledger entry's gains. */
     fun srcOf(e: LedgerEntry): String = when {
         e.cls == Ledger.MILESTONE_CARD -> "milestone"
+        e.cls == Ledger.MEDIA_CARD -> "media"
+        e.cls == Ledger.SPEND && MediaCards.isBuyRef(e.ref) -> "buy"
         e.cls == Ledger.SURPRISE && e.ref.startsWith("chest:") -> "chest"
         e.cls == Ledger.SURPRISE && e.ref.startsWith("lucky:") -> "lucky"
         e.cls == Ledger.SURPRISE -> "daily"
@@ -594,6 +598,8 @@ object Cards {
         if (c.fav.size > FAV_MAX || c.fav.toSet().size != c.fav.size || c.fav.any { it.isBlank() }) return "an invalid favourites cabinet"
         if (c.seen.toSet().size != c.seen.size || c.seen.any { it.isBlank() }) return "an invalid list of revealed cards"
         if (c.spoil.any { (k, v) -> k.isBlank() || v !in SPOIL_MODES }) return "an invalid spoiler setting"
+        // Media cards A (D630): the phone-only block (refused whole while switched off, D634).
+        MediaCards.problem(c)?.let { return it }
         return null
     }
 
@@ -616,6 +622,7 @@ object Cards {
         if (!invariant(st)) return "card records that don't match the card counts"
         Crafting.problem(st)?.let { return it }
         for (e in st.cards.ents.values) if ((e.id in st.claimed) == e.revoked) return "a milestone card whose claim doesn't match it"
+        MediaCards.problem(st)?.let { return it }
         return null
     }
 }

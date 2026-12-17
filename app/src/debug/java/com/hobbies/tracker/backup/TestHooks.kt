@@ -443,6 +443,7 @@ object TestHooks {
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // Media cards B (D571): fills the switched-off media shelves with made-up titles (see MediaCardsHooks).
         "test_mediacards" to { app, arg, out -> MediaCardsHooks.step(app, arg, out) },
+        "test_mediaa" to { app, arg, out -> MediaAHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // P6-04a save part (D403): the characters' memories in story.db, backup format 28 (see P604a2Hooks).

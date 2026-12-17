@@ -20,7 +20,7 @@ object HeroSections {
      * format change). 1 = P7-04a's field list. 2 = P6-09 (`stable.collectionsFrom`, `colDone`, `collectionsOff`, with
      * backup format 29). A missing `heroFormat` means 1.
      */
-    const val HERO_FORMAT = 2
+    const val HERO_FORMAT = 3
 
     /** The envelope key. */
     const val FORMAT_KEY = "heroFormat"
@@ -56,7 +56,7 @@ object HeroSections {
         Field("vault", Policy.PHONE, Sent.NO) +
         Field("identity", Policy.CUSTOM, Sent.YES, "Identity.forReplace + IdentityAnchor reservation") +
         Field("wardrobe", Policy.CUSTOM, Sent.PART, "Wardrobe.forReplace; Wardrobe.forCloud leaves out the key") +
-        Field("cards", Policy.CUSTOM, Sent.PART, "Cards.forReplace + Cards.alignEnts (also revokes vault lines); Cards.forCloud sends shown parts only")
+        Field("cards", Policy.CUSTOM, Sent.PART, "Cards.forReplace + Cards.alignEnts + MediaCards.align (also revoke vault lines); Cards.forCloud sends shown parts only (never media)")
 
     /** The companion fields of [StableRewards] (one rule: [Companions.forReplace]). */
     val companionFields = setOf("companions", "companionsFrom", "giftsFrom")
@@ -107,7 +107,7 @@ object HeroSections {
                 else -> error("unknown CUSTOM field ${f.name}")
             }
         }
-        return Cards.alignEnts(acc.copy(cards = Cards.forReplace(cur.cards, online.cards)))
+        return MediaCards.align(Cards.alignEnts(acc.copy(cards = Cards.forReplace(cur.cards, online.cards))))
     }
 
     /**

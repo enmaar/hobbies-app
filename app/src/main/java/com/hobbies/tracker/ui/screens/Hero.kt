@@ -877,9 +877,21 @@ private fun ShopCard(h: Hero, state: AppState) {
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
         // P5-14 (D230): the gold-bought random pack is retired; a missing card is crafted from the card book instead.
         ShopRow("❄️", "Streak freeze", "Saves one missed day from punishment", Gear.FREEZE_COST) { scope.launch { handle(ctx.rpgStore.buyFreeze()) } }
-        // Media cards B (D573): each title's shop pack with what waits in it; buying arrives with media cards A (it changes the save).
-        com.hobbies.tracker.rpg.MediaShelf.shopPacks(owned = h.state.stickers).forEach { p ->
-            ShopRow("📦", "${p.title} pack", "${p.waiting} card${if (p.waiting == 1) "" else "s"} waiting · opens with the next update", null) {}
+        // Media cards B (D573) + A (D632): each title's shop pack; with media cards switched on it sells its next card (story
+        // order, tier shown, craft price) for gold. Otherwise it only says how many wait.
+        val shelves = com.hobbies.tracker.rpg.MediaShelf.sets
+        com.hobbies.tracker.rpg.MediaShelf.shopPacks(shelves, owned = h.state.stickers).forEach { p ->
+            val item = com.hobbies.tracker.rpg.MediaCards.itemOf(p.key)
+            val step = shelves.firstOrNull { it.key == p.key }?.progress?.takeIf { it >= 0 }
+            val offer = if (com.hobbies.tracker.rpg.MediaCards.approved && item != null) com.hobbies.tracker.rpg.MediaCards.offer(h.state, item, step) else null
+            if (offer == null) {
+                ShopRow("📦", "${p.title} pack", "${p.waiting} card${if (p.waiting == 1) "" else "s"} waiting · opens with the next update", null) {}
+            } else {
+                val token = remember(offer) { ctx.rpgStore.identityToken() }
+                ShopRow("📦", "${p.title} pack", "${p.waiting} waiting · next: a ${offer.rarity.label.lowercase()} card", offer.gold) {
+                    scope.launch { handle(ctx.rpgStore.buyMediaCard(token, offer)) }
+                }
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up. Missing a card? Craft it in your card book.", color = C.Faint, fontSize = 12.sp)

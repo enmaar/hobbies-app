@@ -1081,3 +1081,18 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   another live log) and expedition gifts, and one with a sticker-returning roll (the sticker take-back path). Low.
 - `CardPackReinstallTest` uses a fixed restore generation: no test drives a restore racing the reinstall fast path (the code is
   guarded: `registerIf`/`adoptIf`/`fetchIf` check the generation and the commit checks it again). Low.
+
+## Media cards A (save part, backup format 30, 2026-12-17; for media cards C)
+- A-1: lists are installed only by the Hobbies Test hook; part C (AI list route, D535/D547) calls `MediaCards.install` and lifts D634 with an owner card.
+- A-2: the shop row buys at once (like the other shop rows); a confirm sheet with the card's tier and name could follow with the C pictures.
+- A-3: `MediaShelf.sets` is fed after each reward round and buy (not observable); the shelf can lag one round behind a progress change.
+- A-4: a title deleted inside the Undo window keeps what its last step granted (like milestone cards, review F2/F5).
+- A-5: a Deity on a step passed before the title was first judged can't be had (never earned there, never sold); also an Undo never lowers a baseline (a mistaken first "finished" makes the earned cards shop-only), like milestone baselines.
+- A-6: no confirm before a media shop purchase (crafting has one); final purchase up to 3000 gold. Taste: owner card with part C.
+- A-7: FIXED by the ChatGPT closeout F01 (2026-12-17): a drop never re-draws; the online replace follows the claims with the cloud-recovery rule.
+- A-8 (closeout F01): a card bound to a taken-back drop stays reserved for that drop (other drops skip it), so a title whose step is undone and never redone keeps that random card out of the pool; revisit with part C if pools turn out small.
+- A-9 (fix check L2): a media purchase between a saved Undo and the round that judges it still uses the old step (as if bought just before the Undo; final and valid). Re-read the title under the lock if part C wants it exact.
+- A-10 (fix check L3/L4): a round the write check refuses (book at its limits) also skips its baseline/step bookkeeping and take-backs; a clock set ahead at switch-on stalls media until real time catches up (fails closed). With part C.
+- A-11 (fix check M1 policy, owner to note with part C): lists never go online, so recovery onto a phone without them can't rebuild media history; earned cards come back by progress, shop purchases from the old phone are not refunded. Fix check: the re-installed title is judged at its current step, so earned cards of steps already passed become shop-only (gold again) and a passed Deity can't be had (A-5).
+- A-12 (fix check L1): a media card can fold into up to 5 card-record lines over repeated online recoveries; 6 000 cards x 5 could pass Cards.MAX_FOLDED (backups then refused, fails closed). Normal use stays ~12 000. Revisit (fold media lines per title) with part C.
+- A-13 (cosmetic): install's release of leftover copies is booked by the ledger guard as drift (an "adjust" line) instead of a named correction.

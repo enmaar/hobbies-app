@@ -62,7 +62,8 @@ object MediaShelf {
     /** The unlocked step for a progress: the highest multiple of 20 not above it (0 at the start). Out-of-range is clamped. */
     fun reached(progress: Int): Int = (progress.coerceIn(0, 100) / STEP) * STEP
 
-    fun unlocked(c: Card, progress: Int): Boolean = c.step <= reached(progress)
+    /** Media cards A: a negative progress = the title hasn't started yet (nothing unlocked, not even the start). */
+    fun unlocked(c: Card, progress: Int): Boolean = progress >= 0 && c.step <= reached(progress)
 
     /**
      * A title's cards in story order (step, then list order), each with what it may show. [hidden]: a spoiler card the

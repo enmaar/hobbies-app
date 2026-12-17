@@ -242,6 +242,9 @@ class RpgStore(private val context: Context) {
         val restoreGen = com.hobbies.tracker.backup.RestoreGuard.generation
         // P4-14b closeout F01: a mark's round runs only on the save the mark started on (checked again in the locked save).
         if (expectGen != null && (restoreGen != expectGen.restore || !markGuard.still(expectGen))) return false
+        // Media cards A, ChatGPT F07: the media judgement of this round is bound to the save and online hero it read (also
+        // without [expectGen]); a restore or an online replacement since then makes it skip (the next round judges).
+        val mediaSave = markGuard.current()
         if (_state.value.cls == null) return true
         val repo = context.repo
         val prefs = repo.prefs.get()
@@ -353,8 +356,10 @@ class RpgStore(private val context: Context) {
             // newer round judged the milestone cards leaves them as they are (no stale take-back, no stale regrant).
             fun ward2(x0: RpgState): RpgState = ward1(x0).let { inp ->
                 book.cardRound(readTick, inp) {
-                    Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
+                    // Media cards A (D630): after the milestone cards, in the same guarded round (off until D634 lifts).
+                    val cards = Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
                         startOk = cardOk && markGuard.still(cardSave!!))
+                    if (MediaCards.mayJudge(mediaSave, restoreGen, markGuard)) MediaCards.round(cards, snap.items, now, hero.clock.gameDay(now).toString(), calm) else cards
                 }
             }
             // P6-09: collection rewards switch on (with this save's copy); then (ChatGPT F01) the milestones are paid and the
@@ -433,6 +438,8 @@ class RpgStore(private val context: Context) {
         }
         // P4-07 closeout: nothing was saved (so nothing was paid): no banner or notification; the next round pays it.
         if (!commit.ok || stale) return false
+        // Media cards A: the card book's media shelves follow the saved lists (display only).
+        MediaCards.publish(commit.state, snap.items)
         loot?.let { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         surpriseBanners.take(3).forEach { com.hobbies.tracker.ui.fx.FxBus.emit(it) }
         // (B17: boss rewards kept for a recap are not in [notify]: the recap is that completion's one celebration.)
@@ -735,6 +742,23 @@ class RpgStore(private val context: Context) {
      */
     suspend fun undoCraft(token: MarkGuard.Token?, ref: String): Buy = cardSpend(token) { st, now -> Crafting.undo(st, now, ref) }
 
+    /**
+     * Media cards A (D632): buys [shown] (the offer the user confirmed) from its title's shop pack, bound to [token]. The step
+     * is read again here from the title as saved now; anything different under the lock refuses it; nothing written.
+     */
+    suspend fun buyMediaCard(token: MarkGuard.Token?, shown: MediaCards.Offer): Buy {
+        // ChatGPT F04: [live] is only an upper bound; under the lock [MediaCards.buy] also takes the step the newest round
+        // saved, so an Undo judged between this read and the purchase always counts.
+        val item = context.repo.snapshotNow().items.firstOrNull { it.id == shown.item }
+        val live = item?.let { MediaCards.stepOf(it) }
+        return cardSpend(token) { st, now ->
+            when (val x = MediaCards.buy(st, shown, live, now)) {
+                is MediaCards.Result.No -> Crafting.Result.No(x.why)
+                is MediaCards.Result.Ok -> Crafting.Result.Ok(x.st, x.text)
+            }
+        }
+    }
+
     private suspend fun cardSpend(token: MarkGuard.Token?, f: (RpgState, Long) -> Crafting.Result): Buy {
         val blocked = Buy.No("Your hero can't change right now (a restore or another phone). Nothing is lost.")
         if (token == null || !markGuard.still(token) || !canChangeIdentity()) return blocked
@@ -749,6 +773,7 @@ class RpgStore(private val context: Context) {
         }
         if (c.outcome == HeroBook.Outcome.BLOCKED) r = blocked
         if (c.outcome == HeroBook.Outcome.FAILED) r = Buy.No(SAVE_FAILED)
+        if (c.ok) MediaCards.publish(c.state, context.repo.snapshotNow().items)
         WidgetUpdater.update(context)
         return r
     }
@@ -992,7 +1017,7 @@ class RpgStore(private val context: Context) {
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
         // first; if that fails, nothing is replaced.
         val ok = markGuard.replacing { book.replaceFromCloud(normalize(decoded, "recovery")) }
-        if (ok) WidgetUpdater.update(context)
+        if (ok) { publishMedia(); WidgetUpdater.update(context) }
         return ok
     }
 
@@ -1001,7 +1026,13 @@ class RpgStore(private val context: Context) {
         // P4-07 (D142): written exactly (the restore check compares it). Closeout (finding 6): only an imported hero gets
         // the mark (written first, bound to this hero's hash); the phone's own hero put back gets none ([HeroBook]).
         book.replaceExact(s, why, imported)
+        publishMedia()
         WidgetUpdater.update(context)
+    }
+
+    /** ChatGPT F09: the card book shelves follow the saved hero after it was replaced (restore, online copy). */
+    private suspend fun publishMedia() {
+        runCatching { MediaCards.publish(_state.value, context.repo.snapshotNow().items) }.onFailure { CrashLog.error(context, "media shelves", it) }
     }
 
     /**

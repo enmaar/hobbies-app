@@ -328,7 +328,7 @@ object YearReview {
      */
     /** Ledger classes whose entries are reward payments (the ledger's own private set, read only here; drift guarded by a test). */
     internal val REWARD_CLASSES = com.hobbies.tracker.rpg.Ledger.run {
-        setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD, COLLECTION)
+        setOf(LOOT, VICTORY, QUEST, RAID, SURPRISE, LEVEL, COMP, GOAL, FIRST_WIN, COMBO, COMPANION, MILESTONE_CARD, COLLECTION, MEDIA_CARD)
     }
     internal fun isPayment(e: com.hobbies.tracker.rpg.LedgerEntry) = e.cls in REWARD_CLASSES && e.link == null && !e.ref.startsWith("fix:")
 
