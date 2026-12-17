@@ -1068,6 +1068,13 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-09 closeout B-N2 (rule 5 edge, older than the closeout): in the round that stamps `collectionsFrom`, cards granted in that same round carry the stamp's time and count as at/after it (could complete a card set at once). Consider `>` for the stamping round with the P6-05 follow-ups.
 - P6-09 closeout N1: the unit tests copy the store's order (pay, ward, settle); add a store-level test of `RpgStore.process` calling `CollectionBook.settle` when a Robolectric store harness exists.
 
+## Media cards B (screens, save-free, 2026-12-16; for media cards A)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| review A1 / B2 | The `MEDIA-B` emulator section checks the model through the hook and that the app keeps running, but never opens Hero > card book or the shop, so the shelf and shop composables aren't drawn on a device. Add a hook navigation or a screenshot when A switches it on. | L | media cards A |
+| review B2 | `MediaShelf.sets` is a plain field (not Compose state): shelves redraw only when the card book is drawn again. A must make its real source observable. | L | media cards A |
+| review A3 | Lazy-list keys rely on unique title keys; A must keep `Title.key` unique (one frozen list per title). | L | media cards A |
+| review B3 | The media shelves ignore the card book's filter, rarity, collection and search chips. | L | media cards A / P7-09 |
 ## Phase 5 audit leftovers (F03/F06/R7), 2026-12-17 (D585-D587)
 - R7 test covers log-based surprises only: add a stale-after-undo case for first wins / combos (`winsFrom` set, DayWins moves to
   another live log) and expedition gifts, and one with a sticker-returning roll (the sticker take-back path). Low.

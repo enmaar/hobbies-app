@@ -136,6 +136,8 @@ fun LazyListScope.cardBook(st: RpgState, picks: CardBookPicks, now: Long, onOpen
             Text("Tap a card you own to see it big and where it came from. Tilt your phone or drag across it to see the shine. Keep up to nine favourites in your cabinet. Tap a missing card to craft it from gold and spare copies.", color = C.Muted, fontSize = 12.sp)
         }
     }
+    // Media cards B (D571): the shelves of the titles you are enjoying; nothing while switched off.
+    mediaCards(st.stickers) { t, c -> c.spoiler && CardShelf.spoilMode(st.cards, "media/${t.key}") == CardShelf.HIDE && c.id !in st.cards.seen }
     val cab = CardShelf.cabinet(st)
     if (cab.isNotEmpty()) item(key = "cb-cabinet") { Cabinet(all.filter { it.id in cab }.sortedBy { cab.indexOf(it.id) }, onOpen) }
     if (shown.isEmpty()) item(key = "cb-empty") { Text("No cards here yet.", color = C.Faint, fontSize = 13.sp) }
@@ -193,7 +195,16 @@ private fun kindWord(kind: String) = when (kind) {
  * card shows only the generic cover (no name, picture, silhouette or alt text). Sparkles move only with FULL motion.
  */
 @Composable
-fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolean = false, big: Boolean = false, drag: State<Offset?>? = null, onOpen: (() -> Unit)? = null) {
+fun CardFrame(
+    e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolean = false, big: Boolean = false, drag: State<Offset?>? = null,
+    /** Media cards B (D572): an unlocked card you don't own yet may show its name. */
+    nameShown: Boolean = false,
+    /** Media cards B: the glyph in the picture area of a card with no picture (null = the milestone trophy). */
+    centre: String? = null,
+    /** Media cards B: what a screen reader says instead (never a hidden name). */
+    spokenAs: String? = null,
+    onOpen: (() -> Unit)? = null,
+) {
     val col = Color(e.rarity.color)
     val tier = tierOf(e.rarity)
     val lit = e.owned && !e.locked
@@ -202,7 +213,7 @@ fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolea
     val holo = com.hobbies.tracker.ui.theme.LocalUi.current.holoPref
     val moving = lit && tier >= Rarity.EPIC.ordinal && LocalMotion.current == MotionLevel.FULL && holo == com.hobbies.tracker.data.HoloPref.FULL
     val time: State<Float>? = if (moving) rememberInfiniteTransition(label = "card").animateFloat(0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "t") else null
-    val spoken = when {
+    val spoken = spokenAs ?: when {
         e.locked -> "Hidden card, ${e.rarity.label}" + if (onOpen != null) ". Tap to open." else ""
         !e.owned -> "Missing card, ${e.rarity.label}"
         else -> "${e.name}, ${e.rarity.label}" + if (e.count > 1) ", ${e.count} copies" else ""
@@ -231,13 +242,14 @@ fun CardFrame(e: CardShelf.Entry, modifier: Modifier = Modifier, compact: Boolea
             when {
                 e.locked -> Text("?", color = C.Faint, fontSize = if (big) 72.sp else 28.sp, fontWeight = FontWeight.Bold)
                 e.sticker != null -> HoloSticker(e.sticker, e.owned, Modifier.fillMaxSize(), override = drag)
+                centre != null -> Text(centre, color = C.Faint, fontSize = if (big) 72.sp else 28.sp, fontWeight = FontWeight.Bold)
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(if (e.mythic) "✦" else "🏆", fontSize = if (big) 56.sp else 22.sp)
                     Text(kindWord(e.cat?.kind ?: ""), color = if (lit) col else C.Faint, fontSize = if (big) 14.sp else 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }
-        if (!compact || big) Text(if (e.locked || !e.owned) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = if (big) 20.sp else 11.sp,
+        if (!compact || big) Text(if (e.locked || (!e.owned && !nameShown)) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = if (big) 20.sp else 11.sp,
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.count > 1 && !e.locked) Text("×${e.count}", color = col, fontSize = if (big) 13.sp else 10.sp)
         Spacer(Modifier.height(if (big) 14.dp else 6.dp)) // room for the gem

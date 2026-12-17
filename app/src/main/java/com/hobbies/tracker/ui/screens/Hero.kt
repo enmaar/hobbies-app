@@ -877,6 +877,10 @@ private fun ShopCard(h: Hero, state: AppState) {
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
         // P5-14 (D230): the gold-bought random pack is retired; a missing card is crafted from the card book instead.
         ShopRow("❄️", "Streak freeze", "Saves one missed day from punishment", Gear.FREEZE_COST) { scope.launch { handle(ctx.rpgStore.buyFreeze()) } }
+        // Media cards B (D573): each title's shop pack with what waits in it; buying arrives with media cards A (it changes the save).
+        com.hobbies.tracker.rpg.MediaShelf.shopPacks(owned = h.state.stickers).forEach { p ->
+            ShopRow("📦", "${p.title} pack", "${p.waiting} card${if (p.waiting == 1) "" else "s"} waiting · opens with the next update", null) {}
+        }
         Spacer(Modifier.height(6.dp))
         Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up. Missing a card? Craft it in your card book.", color = C.Faint, fontSize = 12.sp)
     }

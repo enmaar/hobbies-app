@@ -441,6 +441,8 @@ object TestHooks {
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
         // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
+        // Media cards B (D571): fills the switched-off media shelves with made-up titles (see MediaCardsHooks).
+        "test_mediacards" to { app, arg, out -> MediaCardsHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // P6-04a save part (D403): the characters' memories in story.db, backup format 28 (see P604a2Hooks).
