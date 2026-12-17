@@ -21,10 +21,15 @@ import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.data.Snapshot
 import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.appScope
 import com.hobbies.tracker.repo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
@@ -70,9 +75,27 @@ enum class DayPart(val top: Int, val bottom: Int, val glow: Int, val greeting: S
 }
 
 object WidgetData {
+    /**
+     * P7-09e (PERF-7): one shared copy for every moment widget (big, Now, Moment, Streak), so a change builds the widget
+     * state (covers, blurred backdrops) once, not once per widget. It runs while a widget collects it and stops 5 s after
+     * the last one, like the app's snapshot. A failing build is logged and started again (a little later each time),
+     * so one bad build never ends the shared copy or reaches the app's scope.
+     */
+    fun flow(c: Context): Flow<WidgetState> = shared ?: synchronized(this) {
+        shared ?: sharedFlow(c.applicationContext, c.applicationContext.appScope).also { shared = it }
+    }
+
+    @Volatile private var shared: Flow<WidgetState>? = null
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun flow(c: Context): Flow<WidgetState> =
+    internal fun sharedFlow(c: Context, scope: CoroutineScope): Flow<WidgetState> =
         combine(c.repo.snapshot, c.repo.prefs.flow) { s, p -> s to p }.mapLatest { (s, p) -> build(c, s, p) }
+            .retryWhen { e, n ->
+                if (e is kotlinx.coroutines.CancellationException) return@retryWhen false
+                runCatching { com.hobbies.tracker.system.CrashLog.error(c, "widget state", e) }
+                kotlinx.coroutines.delay(minOf(1_000L shl n.toInt().coerceAtMost(6), 60_000L)); true
+            }
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
     suspend fun load(c: Context): WidgetState = build(c, c.repo.snapshotNow(), c.repo.prefs.get())
 

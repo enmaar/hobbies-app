@@ -3,6 +3,7 @@ package com.hobbies.tracker.ui.screens
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ViewHeadline
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +74,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -391,7 +394,8 @@ private fun LibraryRow(
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 14.dp else 18.dp))
             .background(if (active) accent.copy(alpha = 0.12f) else C.Surface)
-            .clickable { actions.open(item.id) }
+            // P7-09e (A11Y-5): a button that says what a tap does ("Double tap to open").
+            .clickable(role = Role.Button, onClickLabel = "Open") { actions.open(item.id) }
             .semantics {
                 stateDescription = tag + if (item.isFavorite) ", favourite" else ""
                 customActions = accessibilityMoves + listOfNotNull(
@@ -441,7 +445,7 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
     val accent = item.moment.accent
     val releases by com.hobbies.tracker.system.ReleaseStore.state(LocalContext.current).collectAsState()
     Column(
-        Modifier.clip(RoundedCornerShape(14.dp)).clickable { actions.open(item.id) }
+        Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = "Open") { actions.open(item.id) }
             .semantics(mergeDescendants = true) {
                 stateDescription = tagOf(item, null, releases) + if (item.isFavorite) ", favourite" else ""
                 customActions = listOfNotNull(
@@ -464,7 +468,10 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
         Text(item.title, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (item.place == Place.SOMEDAY) Text(
             "→ Up next", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { actions.moveTo(item.id, Place.UP_NEXT, false) }.padding(vertical = 6.dp),
+            // P7-09e (A11Y-5): its own button with a full label and a 48 dp touch area (the text keeps its size).
+            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClickLabel = "Move ${item.title} to Up next") { actions.moveTo(item.id, Place.UP_NEXT, false) }
+                .padding(vertical = 6.dp),
         )
     }
 }
@@ -510,9 +517,14 @@ private fun FiltersSheet(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LibraryQuery.platforms(all).forEach { p -> Chip(p, p in platforms, accent) { onPlatforms(if (p in platforms) platforms - p else platforms + p) } }
         }
-        Row(Modifier.fillMaxWidth().clickable { onFavorites(!favorites) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // P7-09e (A11Y-6): one switch for TalkBack (read once, with its role and state), 48 dp tall; the Switch only shows it.
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                .toggleable(value = favorites, role = Role.Switch, onValueChange = onFavorites).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("★ Favourites only", color = C.Text, modifier = Modifier.weight(1f))
-            Switch(checked = favorites, onCheckedChange = onFavorites)
+            Switch(checked = favorites, onCheckedChange = null)
         }
         // B22 (D74): mood / tag filter (any chosen tag). Only tags that are in use are offered.
         Text("MOOD / TAGS", style = MaterialTheme.typography.labelSmall, color = C.Faint)
