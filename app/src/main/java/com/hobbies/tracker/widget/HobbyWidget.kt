@@ -54,7 +54,7 @@ class HobbyWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY])) }
         }

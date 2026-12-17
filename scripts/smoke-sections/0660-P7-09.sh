@@ -32,6 +32,13 @@ timeout 60 adb shell am start -W -n $ACT --es open_route habits > /dev/null; sle
 p709 "the Habits screen hides from screenshots" "$(p709on)" "yes"
 timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
 p709 "the Library after the Habits screen is not hidden" "$(p709on)" "no"
+# P7-09e (A11Y-11/5/6): Stats (heatmap and weekday column grow with the text) and the Library render at 2x text size
+# without a crash (the crash check below reads the log); the text size is always set back to normal.
+timeout 20 adb shell settings put system font_scale 2.0 > /dev/null 2>&1; sleep 2
+timeout 60 adb shell am start -W -n $ACT --es open_route stats > /dev/null; sleep 5
+timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
+timeout 20 adb shell settings put system font_scale 1.0 > /dev/null 2>&1; sleep 2
+p709 "the text size is back to normal" "$(timeout 20 adb shell settings get system font_scale | tr -d '\r')" "1.0"
 hook --es test_p709 reset > /dev/null
 check p709
 echo "P7-09 device checks failed: $p709_fail"
