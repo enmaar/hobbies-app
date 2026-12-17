@@ -49,6 +49,29 @@ adb wait-for-device
 crashes=0
 
 # Test hooks (Hobbies Test only, backup/TestHooks.kt); defined here so every step below can use them.
+sys_anr_clear() {
+  # 2026-12-17: the CI emulator sometimes shows "System UI isn't responding" / "Pixel Launcher isn't responding" over the app,
+  # and every screen check then reads the dialog instead of the app. Tap "Wait" (first time) or "Close app" (when it
+  # comes back) on such a dialog, for System UI / launcher only. Returns 0 when it tapped (caller dumps again).
+  # Our own app's dialog is never dismissed: it fails the run (check() also catches its "ANR in" logcat line).
+  local f=$1 who b
+  who=$(grep -o 'text="[^"]* isn\(&apos;\|'"'"'\)t responding"' "$f" 2>/dev/null | head -1 | sed 's/^text="//; s/ isn.*//')
+  [ -z "$who" ] && return 1
+  case "$who" in
+    *Hobbies*) echo "FAILED: the app itself is not responding (\"$who\" dialog on screen)"; crashes=$((crashes + 1)); return 1 ;;
+    "System UI"|*Launcher*) ;;
+    *) echo "NOTE: \"$who isn't responding\" dialog left alone (not System UI or launcher)"; return 1 ;;
+  esac
+  sys_anr_seen=$((${sys_anr_seen:-0} + 1))
+  local btn=Wait; [ "$sys_anr_seen" -gt 1 ] && btn="Close app"
+  b=$(grep -o "text=\"$btn\"[^>]*bounds=\"[^\"]*\"" "$f" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+  [ -z "$b" ] && return 1
+  set -- $b
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+  echo "NOTE: dismissed \"$who isn't responding\" with $btn (system dialog, not the app; seen $sys_anr_seen times)"
+  sleep 3
+  return 0
+}
 hook() {
   adb shell "run-as $PKG rm -f files/test_hook_result.txt"
   # The app must be running; the hooks are a broadcast receiver that only adb shell (DUMP permission) may call.
@@ -386,7 +409,7 @@ dump_ui() {
     adb shell rm -f /sdcard/ui.xml
     timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
     adb shell cat /sdcard/ui.xml > "smoke/$1-ui.xml" 2>/dev/null
-    grep -q '<hierarchy' "smoke/$1-ui.xml" && break
+    grep -q '<hierarchy' "smoke/$1-ui.xml" && { sys_anr_clear "smoke/$1-ui.xml" && continue; break; }
     sleep 5
   done
   # Final closeout safeguard: if no attempt produced a valid screen dump, fail this run explicitly. The file is left
@@ -446,6 +469,7 @@ tap_text() {
   for attempt in 1 2 3 4; do
     timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
     adb shell cat /sdcard/ui.xml > smoke/tap.xml 2>/dev/null
+    sys_anr_clear smoke/tap.xml && continue
     local b
     b=$(grep -o "text=\"${1//&/&amp;}\"[^>]*bounds=\"[^\"]*\"" smoke/tap.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
     if [ -n "$b" ]; then
@@ -501,6 +525,7 @@ scroll_to() {
   for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
     timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
     adb shell cat /sdcard/ui.xml > smoke/scroll.xml 2>/dev/null
+    sys_anr_clear smoke/scroll.xml && continue
     local b
     b=$(grep -o "text=\"${1//&/&amp;}\"[^>]*bounds=\"[^\"]*\"" smoke/scroll.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
     if [ -n "$b" ]; then
