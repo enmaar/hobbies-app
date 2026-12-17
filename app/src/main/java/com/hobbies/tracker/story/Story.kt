@@ -264,6 +264,10 @@ object Story {
             if (m != null) MemoryTombstones.add(c, Memories.tombstonesOf(m))
         }) { s, _ -> Memories.delete(s, id) }
         if (done) fixedCodes { dropExport(c) }
+        // Best effort, outside the lock: a failed checkpoint never undoes or blocks the forget (it is already stored).
+        if (done) try { store(c).scrub() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            com.hobbies.tracker.system.CrashLog.error(c, "memories-scrub", e)
+        }
         return done
     }
 

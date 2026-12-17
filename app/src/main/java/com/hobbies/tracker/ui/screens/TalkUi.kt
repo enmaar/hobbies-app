@@ -151,6 +151,8 @@ fun MemoriesCard() {
     }
     var editing by remember { mutableStateOf<StoryMemory?>(null) }
     var forgetting by remember { mutableStateOf<StoryMemory?>(null) }
+    // P6-04a review F6: a forget refused during (or right after) a restore changed nothing; say so instead of staying silent.
+    var refused by remember { mutableStateOf(false) }
     fun run(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e) }
         tick++
@@ -158,6 +160,7 @@ fun MemoriesCard() {
     HCard {
         com.hobbies.tracker.ui.components.CardTitle("What they remember", "Big moments on the road, a short note of what you talked about, and lines you kept.")
         val shown = list.orEmpty()
+        if (refused) Note("That memory couldn't be forgotten just now. Try again in a moment.")
         if (list != null && shown.isEmpty()) Note("Nothing yet. Talk on the Hero screen, or tap a line there to keep it.")
         shown.take(MAX_SHOWN).forEach { m ->
             Text(m.summary, color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
@@ -185,7 +188,10 @@ fun MemoriesCard() {
             onDismissRequest = { forgetting = null },
             title = { Text("Forget this memory?") },
             text = { Text("It is removed at once and doesn't come back, also when an older backup is restored on this phone.") },
-            confirmButton = { TextAction("Forget", { forgetting = null; run { Story.deleteMemory(ctx, gen, m.id) } }, danger = true) },
+            confirmButton = { TextAction("Forget", { forgetting = null; refused = false; run {
+                // Only when it is still there: a memory a restore already removed needs no second try.
+                if (!Story.deleteMemory(ctx, gen, m.id)) refused = Story.memories(ctx).any { it.id == m.id }
+            } }, danger = true) },
             dismissButton = { TextAction("Keep", { forgetting = null }) },
         )
     }
