@@ -28,7 +28,7 @@ for surprises.
   every format from 16 to `CURRENT` it checks:
   1. a hero that really played carries exactly its format's sections;
   2. the file passes the check and restores exactly with the real `RestoreEngine`, with newer sections empty or off;
-  3. a newer strict section (cards 24, look key 25, packs 26, collections 29 once PR #210 lands) in an older file is
+  3. a newer strict section (cards 24, look key 25, packs 26, collections 29, PR #210 now merged) in an older file is
      refused for that section's reason;
   4. the unguarded rows (17-23) are documented and read as saved;
   5. the app of the format before refuses the file whole;
@@ -49,7 +49,7 @@ for surprises.
 | card book (24) | yes | not rolled out yet |
 | look key (25) | yes | no key (phone's kept key) |
 | card packs `extras.packs` (26) | yes | phone's packs stay |
-| collections (29, PR #210) | yes | clock off |
+| collections (29, PR #210, merged) | yes | clock off |
 
 ## Evidence
 - Local `./gradlew testDebugUnitTest` on 095fa34a: 2517 tests, 0 failures. After the review fixes, the two changed
@@ -64,8 +64,9 @@ Two fresh-context reviewers: **9.3 / 9.2**, ACCEPT WITH MINOR FOLLOW-UP. Fixes a
 - The R7 test's KDoc now lists the three orders and the result.
 Deferred (`DEFERRED.md`, "Phase 5 audit leftovers"):
 - R7 for first wins, combos and expedition gifts, and with a sticker-returning roll.
-- A `present` check and hero step for row 29 after #210.
 - A test for a restore racing the reinstall fast path (the code is guarded by `registerIf`'s generation check).
+
+After #210 merged (format 29), row 29 got its `present` check and hero step; full unit suite 2541 tests green locally.
 
 ## R1-R7
 - R1: no restore or sync code changed; the matrix proves exact restores 16-28.

@@ -84,8 +84,9 @@ object Ids {
     // (`ent:card:<kind>:<item>:r<run>:<ord>`, kind `ent`); hero file only, read-only online, so (like hid) Kotlin only.
     // P6-04a save part (D244, D403): mem = a character's memory (minted `mem_<32 hex>`, story.db and the Hobbies backup only,
     // never synced or sent), so (like hid) Kotlin only: the web and Claude never see memories.
+    // P6-09 (D262): col = a collection milestone claim `col:<slug>:<key>` (derived; claims in the hero only), Kotlin only.
     val KINDS: Set<String> = setOf("run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec",
-        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk", "stage", "cmp", "cfm", "cml", "exp", "crd", "mem")
+        "arc", "sent", "snd", "fact", "choice", "unlock", "goal", "hid", "wlk", "stage", "cmp", "cfm", "cml", "exp", "crd", "mem", "col")
 
     private val partRegex = Regex("[a-z0-9-]{1,64}")
     private val mintedRegex = Regex("([a-z]{2,4})_([0-9a-f]{32})")

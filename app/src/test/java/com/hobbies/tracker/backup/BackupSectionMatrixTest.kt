@@ -85,7 +85,7 @@ class BackupSectionMatrixTest {
         Row(24, "card book (cards)", true, "cards not rolled out yet; rollout again after a safety copy") { !it.cards.empty },
         Row(25, "wardrobe look key (wardrobe.key)", true, "no key; the phone's kept key or a new one") { it.wardrobe.key.isNotEmpty() },
         Row(26, "card packs (extras.packs)", true, "says nothing about packs: the phone's packs stay"),
-        Row(29, "collections (stable.collectionsFrom/colDone/collectionsOff)", true, "collection clock off until this phone stamps it again"),
+        Row(29, "collections (stable.collectionsFrom/colDone/collectionsOff)", true, "collection clock off until this phone stamps it again") { com.hobbies.tracker.rpg.CollectionBook.present(it.stable) },
     )
 
     /** What each format brought (the matrix's index; a new format needs its line here and, if it adds a section, a [rows] row). */
@@ -147,6 +147,7 @@ class BackupSectionMatrixTest {
         if (f >= 23) st = st.copy(stable = st.stable.copy(companions = mapOf("1" to Companions.born(manga(1, 50, 60), st.seed, 0, now)), companionsFrom = now))
         if (f >= 24) st = Cards.activate(st, now)
         if (f >= 25) st = st.copy(wardrobe = st.wardrobe.copy(key = Wardrobe.newKey()))
+        if (f >= 29) st = st.copy(stable = st.stable.copy(collectionsFrom = now))
         return st
     }
 
@@ -183,7 +184,7 @@ class BackupSectionMatrixTest {
     @Test fun f03_eachFormatCarriesExactlyItsSections_andRestoresExactly_withNewerSectionsEmpty() = runBlocking {
         val report = StringBuilder()
         for (v in 16..BackupFormat.CURRENT) {
-            val h = hero(minOf(v, 25))
+            val h = hero(v)
             for (r in heroRows()) assertEquals("format $v carries '${r.name}' only from ${r.since}", r.since <= v, r.present!!(h))
             val d = fileOf(v, h)
             val i = inspect(d)
@@ -215,7 +216,7 @@ class BackupSectionMatrixTest {
                     24 -> fileOf(v, Cards.activate(hero(v), t0))
                     25 -> fileOf(v, hero(v).let { it.copy(wardrobe = it.wardrobe.copy(key = Wardrobe.newKey())) })
                     26 -> fileOf(v, hero(v), mapOf(BackupFormat.EXTRA_PACKS to JsonObject(emptyMap())))
-                    29 -> fileOf(v, hero(minOf(v, 25))).let { f ->
+                    29 -> fileOf(v, hero(v)).let { f ->
                         // Planted by key (the collection fields are written only by format 29+ code).
                         val rpg = f.rpg!!.jsonObject
                         val stable = rpg.getValue("stable").jsonObject
@@ -223,7 +224,7 @@ class BackupSectionMatrixTest {
                     }
                     else -> error("no plant for row ${r.since}")
                 }
-                assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(minOf(v, 25)))) is Inspection.Ok)
+                assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(v))) is Inspection.Ok)
                 val i = inspect(d)
                 assertTrue("format $v carrying '${r.name}' (from ${r.since}) is refused: $i", i is Inspection.Problem)
                 // Refused for that section, not for something else (review: assert the reason).
@@ -251,7 +252,7 @@ class BackupSectionMatrixTest {
 
     @Test fun f03_theAppOfTheFormatBeforeRefusesEachFormatWhole() {
         for (v in 16..BackupFormat.CURRENT) {
-            val d = fileOf(v, hero(minOf(v, 25)))
+            val d = fileOf(v, hero(v))
             val i = inspect(d, current = v - 1)
             assertTrue("an app reading up to ${v - 1} refuses format $v (it would drop: ${formats[v]})", i is Inspection.Problem && i.reason.contains("newer version"))
             assertTrue("the app of format $v itself reads it", inspect(d, current = v) is Inspection.Ok)
