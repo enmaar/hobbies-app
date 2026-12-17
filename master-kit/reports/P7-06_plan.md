@@ -130,9 +130,11 @@ rule, so they get their own small row, written only by the phone, display only:
   `QuestBook`, `GoalBook`, `DayWins`, `GameMaster`). They are called with **one** `now` and **one** time zone passed in
   (never their `System.currentTimeMillis()` / system-zone defaults), and no value derived from `now` other than the
   game day is on the row's allow-list (for example not `Hero.asOf`).
-- **Cheap when nothing changed.** Before any snapshot, the sync compares a small key (hero fingerprint, game day, the
-  title/session change counter the repository already keeps or a count + newest id, the pinned pick) with the key of
-  the last acknowledged today row; equal → nothing is computed or sent, as today's early return. Only a changed key
+- **Cheap when nothing changed.** Before any snapshot, the sync compares a key with the key of the last acknowledged
+  today row; equal → nothing is computed or sent, as today's early return. The key is a **content hash of the title
+  and session rows the sync already loads on every run** (so an edited, deleted or pulled row changes it; a plain
+  count would not), plus every setting the snapshot reads (streak freeze, break days, day-rule stamp, switched-off
+  moments, replay records, the pinned pick), the time zone, the game day and the hero fingerprint. Only a changed key
   costs one snapshot and one hero computation.
 - **When it is sent.** (a) With the hero and the view in the same atomic call when the hero changed (hero, view,
   today, in that order). (b) Alone, when its content fingerprint differs from the last acknowledged one **and** the
@@ -142,7 +144,9 @@ rule, so they get their own small row, written only by the phone, display only:
   fingerprint is that of exactly the content sent (without `heroRev`). Same inputs → same content → no write.
   Acceptance: two syncs with nothing changed send nothing.
 - **Never ahead of the rewards.** The row is built only if a dry run of the reward round's event derivation on that
-  same snapshot finds nothing left to pay (no unclaimed event). There is no such signal today (a pulled session's
+  same snapshot finds nothing left to pay (no unclaimed event): the pure `RewardRound.prepare` with the same inputs
+  `RpgStore.process` gives it (same unlocked set and freeze setting, nothing saved, nothing paid), fed the same hero
+  state as the snapshot. There is no such signal today (a pulled session's
   round result is discarded and a local log starts its round asynchronously), so C1 adds this check; if it finds
   unpaid events, no today row is built this sync (it would mix new progress with old rewards) and it goes out with
   the next sync after the round. Acceptance case included (R7).
@@ -187,9 +191,11 @@ tabs. `profile.js` `applyRow` keeps `rpg/hero_view` and `rpg/hero_today` beside 
 - No hero action and no generate button anywhere (AM-02, rule 14).
 
 **Claude connector (C4).** `get_hero` reads the display rows through the same reader (shared TS port, golden cases)
-and keeps returning perks, the stats and `lastUpdated`. It has the web's states: fresh; view fresh but today row from
-another day → the view's values plus the today values marked `"asOf": "<day>"`; view not fresh → the fallback summary
-with `"state": "updating"`. New read-only tools `get_quests` (quests, raid, goals, next reward, game master line),
+and, when the rows are fresh, returns what it returns today (incl. perks, the stats and `lastUpdated`) minus the look
+id. It has the web's states: fresh; view fresh but today row from another day → the view's values plus the today
+values marked `"asOf": "<day>"`; view fresh but no usable today row → the view's values with `"today": "updating"`;
+view not fresh → the fallback summary only (15 values and the name; no hp, stats, perks or words until the phone
+syncs) with `"state": "updating"`. That last state returns less than today's tool does, on purpose (D278). New read-only tools `get_quests` (quests, raid, goals, next reward, game master line),
 `get_collection` (cards, companions, fights) and `get_title_history` (runs). Each tool has a written output allow-list.
 Never returned to Claude under any card option: look ids, `zones` (used internally for the day rules, as today),
 custom goal names, and the `events` lines (opaque text that can't be vetted field by field). What else Claude gets is
@@ -276,10 +282,10 @@ Conflicts (rules 18, 29):
   field, the guard forces its classification (default HIDDEN).
 - C2/C3 edit `web/app.js`, `profile.js`, `ids.js`: check for other open web work at build start (Waves A and B are
   merged). C4 edits the connector only. TestHooks: own `P706Hooks.kt` via the registry.
-- Per-sync cost of C1: one extra pure computation of the today row from the snapshot the sync already takes; no extra
-  network read unless a row is actually sent alone (then the one `get` of the hero row the view-only write makes).
+- Per-sync cost of C1: the key comparison of §3.3 on every sync; one snapshot and one hero computation only when
+  the key changed; no extra network read unless a row is actually sent alone (then the one `get` of the hero row the view-only write makes).
 
-**Risk label (D609).** `EXECUTION_ORDER.md` still shows P7-06 as RISKY (copied from the v1.1 index). Under the owner's
+**Risk label (D609).** `EXECUTION_ORDER.md` showed P7-06 as RISKY (copied from the v1.1 index). Under the owner's
 D144 definition (RISKY = new backup format, data migration, signing or release) none of C1–C6 is RISKY, and the
 roadmap plan `ROADMAP_PLAN_P5-07_to_P7-13.md` already lists "P7-06 web fantasy: LOW, 2 + ChatGPT". This plan
 applies the owner's D144 definition (as D342 did for P7-05) and corrects the register column; the sync builds keep
@@ -292,7 +298,9 @@ Test has no online profile); the emulator hook builds the rows without a network
 1. **R1** P7-04a's view and database tests pass with v2; a stale view or today row never shows as fresh; 20
    interleavings incl. a today-only write, a view-only write, a hero write racing them, a lost answer and a retry
    converge. **Two syncs with nothing changed send no row**, also with the clock advanced inside one game day; a
-   time-zone change or a new game day sends exactly one today row. A permanently refused today row is not resent
+   new game day sends exactly one today row; a time-zone change sends at most one (one when the content changed).
+   Each of these alone sends exactly one: a session edited, a session deleted, a title edited, a break day toggled,
+   a pulled row that changes progress. A permanently refused today row is not resent
    until its content or the hero changes. A today-only write applied late, after a newer hero write, is not shown as
    fresh.
 2. **R2** A kill between snapshot and write, a refused view or today row, a conflict on any of the three rows: the
@@ -355,9 +363,10 @@ Test has no online profile); the emulator hook builds the rows without a network
      and target dates, not custom names), the next-reward bar and game master line, fights, title history, cards, and
      companions with their names and life events. Never to Claude: custom goal names, event lines, time zones, look
      ids. Nothing of the story goes online.
-   - **B Web only.** As A on the web. Claude keeps only today's hero numbers and words (pick this to keep companion
+   - **B Web only.** As A on the web. Claude keeps only the hero numbers and words it reads today, when fresh (pick this to keep companion
      names and the rest of the list above away from Claude).
-   - **C A plus the story reader.** Unlocked story text is also uploaded for a web story page (one more build).
+   - **C A plus the story reader.** Unlocked story text is also uploaded for a web story page: one more build, after
+     its own short design and a second card, and only once the real story writer exists (P6-01b).
    - **D Not now.** Nothing new is shown; Wave C stops.
    Why A: it is all hobby data the owner's login already holds online, nothing private is in it, Claude already reads
    titles, sessions and the hero's words, and story text adds a build for little gain now and can be added later.
@@ -425,3 +434,9 @@ zone for every computation, no clock-derived field; a cheap change key so an unc
 refused row is not retried forever; quest progress matched to the listed quests by day; without C5 nothing of the
 story goes online (no chapter names); the stats and three reader states for Claude; the card names what is new for
 Claude; C5 needs its own design and card; the register's risk column corrected and shown to the owner.
+
+Final check (fresh reviewers on `534b8fab`): **9.1 and 9.0, accepted**, no open privacy, security, data-loss or
+financial risk. Their short fix list is applied in this text without another round (D199): the change key is a
+content hash of the rows the sync loads plus the settings the snapshot reads, with its acceptance cases; the dry run
+is pinned to the round's own inputs; the Claude tool's four states are written out; option C names its extra design
+and card; stale sentences corrected.
