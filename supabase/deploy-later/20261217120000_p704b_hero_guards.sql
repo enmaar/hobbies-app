@@ -21,11 +21,11 @@
 -- No web page or connector reads hero_view or hobbies_hero_read until the G09 re-approval (P7-06).
 --
 -- Rollback (by hand, owner approval): run the P4-06 migration again (it restores hobbies_write, hobbies_restore_commit
--- and hobbies_head), then:
+-- and hobbies_head) and B04b's hobbies_restore_stage (20261201120000_b04b_reliable_sync.sql), then:
 --   drop trigger if exists records_keep_rpg on public.records; drop function if exists public.records_keep_rpg();
 --   drop function if exists public.hobbies_hero_read(uuid); drop function if exists public.hobbies_hero_public(jsonb);
 --   drop function if exists public.hobbies_hero_summary(jsonb);
---   drop function if exists public.hobbies_hero_safe(jsonb); drop function if exists public.hobbies_hero_zones(jsonb); drop function if exists public.hobbies_hero_format(jsonb);
+--   drop function if exists public.hobbies_merged(jsonb, jsonb, jsonb); drop function if exists public.hobbies_hero_safe(jsonb); drop function if exists public.hobbies_hero_zones(jsonb); drop function if exists public.hobbies_hero_format(jsonb);
 --   drop function if exists public.hobbies_claim_hero(text, integer, uuid, bigint, text, integer);
 --   and the B04b claim function (20261201120000_b04b_reliable_sync.sql, hobbies_claim_hero + its grants) again. The
 --   B04b rollback script (deploy-later/20261201140000_b04b_rollback.sql) drops only the 3-argument claim: after this
@@ -50,7 +50,7 @@ $$;
 -- ---------------------------------------------------------------- D600: the hero is never deleted online
 
 -- hobbies_write, a direct UPDATE/INSERT by an old client, the service role: an `rpg` row never becomes deleted and
--- never changes its kind. Named so it runs after records_check_ids and before records_rev (triggers of one event run in
+-- never changes its kind or id (ChatGPT closeout F07). Named so it runs after records_check_ids and before records_rev (triggers of one event run in
 -- name order). A plain SQL DELETE is NOT guarded here (an account removal cascades through it); no client sends one,
 -- and the B04b strict step revokes direct writes. An old deleted hero can still come back through a profile
 -- replacement (hobbies_restore_commit; hobbies_undelete takes titles and sessions only).
@@ -63,8 +63,8 @@ language plpgsql set search_path = '' as $$
 declare
   rpc boolean := coalesce(current_setting('hobbies.rpc', true), '') = 'on';
 begin
-  if tg_op = 'UPDATE' and old.kind = 'rpg' and new.kind is distinct from 'rpg' then
-    if rpc then raise exception 'A hero row keeps its kind (%).', left(old.id, 40) using errcode = '42501'; end if;
+  if tg_op = 'UPDATE' and old.kind = 'rpg' and (new.kind, new.id) is distinct from (old.kind, old.id) then
+    if rpc then raise exception 'A hero row keeps its kind and id (%).', left(old.id, 40) using errcode = '42501'; end if;
     return null;
   end if;
   if new.kind <> 'rpg' then return new; end if;
@@ -85,6 +85,14 @@ create trigger records_keep_rpg before insert or update on public.records
   for each row execute function public.records_keep_rpg();
 
 -- ---------------------------------------------------------------- D600-D602: writes and the profile replacement
+
+-- The payload a 'merge' writes onto an existing row: the row's data with every key of the write whose value differs
+-- from the write's base (exactly step 2 of hobbies_write).
+create or replace function public.hobbies_merged(p_cur jsonb, p_data jsonb, p_base jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  select coalesce(p_cur, '{}'::jsonb) || coalesce((select jsonb_object_agg(k, p_data -> k) from jsonb_object_keys(p_data) k
+                                                   where (p_data -> k) is distinct from (p_base -> k)), '{}'::jsonb)
+$$;
 
 -- hobbies_write and hobbies_restore_commit exactly as in P4-06 (20261209100000_p406_ids_wire.sql), with the P7-04b
 -- blocks added (each marked "P7-04b"); nothing else changes.
@@ -124,6 +132,8 @@ declare
   v_id text;
   v_deleted boolean;
   v_data jsonb;
+  v_eff jsonb;
+  v_t text;
 begin
   if p_source is null or p_source not in ('phone', 'web', 'claude') then p_source := 'phone'; end if;
   if jsonb_typeof(p_writes) is distinct from 'array' then
@@ -180,6 +190,36 @@ begin
     end if;
     -- P7-04b (D600, P7-04a-4): the hero and its display row are never deleted online, by anyone (writer included).
     if v_kind = 'rpg' and v_mode = 'delete' then verdict[i + 1] := 'invalid'; continue; end if;
+    -- P7-04b ChatGPT closeout F01: every write of a call is checked against the state BEFORE the call, so a row is
+    -- targeted at most once per call (two replaces with one base_rev would otherwise both pass). The one exception is a
+    -- SESSION: one write of it followed by deletes of it, which the web Undo sends (a replace with base_rev as a
+    -- compare-and-set witness, then the delete, in one atomic call: web/opsb.js). A title written and deleted in one
+    -- call (which would demote the real pick and orphan a session of the same call) is refused (internal check N2/N3).
+    if exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+               where ord - 1 <> i and e ->> 'kind' = v_kind and e ->> 'id' = v_id
+                 and (v_kind <> 'log'
+                      or (v_mode <> 'delete' and (coalesce(e ->> 'mode', 'replace') <> 'delete' or ord - 1 < i))
+                      or (v_mode = 'delete' and coalesce(e ->> 'mode', 'replace') <> 'delete' and ord - 1 > i))) then
+      -- 'conflict', not 'invalid': a web title create whose new number clashes with a title edited in the same call
+      -- (createTitle: new pick + old pick demoted) must still be retried with a fresh number (D127).
+      verdict[i + 1] := 'conflict'; continue;
+    end if;
+    -- P7-04b ChatGPT closeout F02: the display row is bound to the hero row it describes. Without `heroRev` (or null)
+    -- it is taken only in the same call as its hero, AFTER it (so its rev is the higher one); with `heroRev` it is sent
+    -- alone and must name the live hero row's current rev. So a delayed or misordered view never reads as fresh.
+    if v_kind = 'rpg' and v_id = 'hero_view' then
+      if jsonb_typeof(w -> 'data' -> 'heroRev') is null or jsonb_typeof(w -> 'data' -> 'heroRev') = 'null' then
+        if not exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+                       where ord - 1 < i and e ->> 'kind' = 'rpg' and e ->> 'id' = 'hero') then
+          verdict[i + 1] := 'invalid'; continue;
+        end if;
+      elsif jsonb_typeof(w -> 'data' -> 'heroRev') <> 'number'
+            or exists (select 1 from jsonb_array_elements(p_writes) x(e) where e ->> 'kind' = 'rpg' and e ->> 'id' = 'hero')
+            or (w -> 'data' ->> 'heroRev') is distinct from
+               (select r.rev::text from public.records r where r.user_id = v_user and r.kind = 'rpg' and r.id = 'hero' and not r.deleted) then
+        verdict[i + 1] := 'invalid'; continue;
+      end if;
+    end if;
     select * into cur from public.records r where r.user_id = v_user and r.kind = v_kind and r.id = v_id;
     if not found then cur := null; end if;
 
@@ -198,18 +238,20 @@ begin
 
     -- P7-04b (D601, DEFERRED P4-06 review round 1): a title or session number the database would refuse is answered
     -- 'invalid' for that row (nothing written) instead of an error that refuses the whole call. Same rules as
-    -- records_check_ids (which stays as the backstop, also for 'merge', whose written fields are only known later).
+    -- records_check_ids (which stays as the backstop), checked on the payload that would be written: for 'merge' onto
+    -- an existing row, the merged one (ChatGPT closeout F06; hobbies_merged mirrors step 2 below).
     -- A create onto a row that exists is left to the create check below ('conflict': the web and Claude retry a fresh number).
-    if v_kind in ('item', 'log') and v_mode <> 'merge' and not (v_mode = 'create' and cur.id is not null) then
+    if v_kind in ('item', 'log') and not (v_mode = 'create' and cur.id is not null) then
       if cur.id is null and not public.hobbies_safe_id(v_id) then verdict[i + 1] := 'invalid'; continue; end if;
-      if v_mode <> 'delete' and jsonb_typeof(w -> 'data' -> 'id') is distinct from 'null' and (w -> 'data') ? 'id'
-         and (cur.id is null or (cur.data -> 'id') is distinct from (w -> 'data' -> 'id'))
-         and (w -> 'data' ->> 'id') is distinct from v_id then
+      v_eff := case when v_mode = 'merge' and cur.id is not null then public.hobbies_merged(cur.data, w -> 'data', w -> 'base') else w -> 'data' end;
+      if v_mode <> 'delete' and jsonb_typeof(v_eff -> 'id') is distinct from 'null' and v_eff ? 'id'
+         and (cur.id is null or (cur.data -> 'id') is distinct from (v_eff -> 'id'))
+         and (v_eff ->> 'id') is distinct from v_id then
         verdict[i + 1] := 'invalid'; continue;
       end if;
-      if v_mode <> 'delete' and v_kind = 'log' and (w -> 'data') ? 'itemId' and jsonb_typeof(w -> 'data' -> 'itemId') is distinct from 'null'
-         and (cur.id is null or (cur.data -> 'itemId') is distinct from (w -> 'data' -> 'itemId'))
-         and not public.hobbies_safe_id(w -> 'data' ->> 'itemId') then
+      if v_mode <> 'delete' and v_kind = 'log' and v_eff ? 'itemId' and jsonb_typeof(v_eff -> 'itemId') is distinct from 'null'
+         and (cur.id is null or (cur.data -> 'itemId') is distinct from (v_eff -> 'itemId'))
+         and not public.hobbies_safe_id(v_eff ->> 'itemId') then
         verdict[i + 1] := 'invalid'; continue;
       end if;
     end if;
@@ -261,6 +303,29 @@ begin
                  where ord - 1 <> i and e ->> 'kind' = 'item' and coalesce(e ->> 'mode', 'replace') <> 'delete'
                    and e -> 'data' ->> 'status' = 'ACTIVE' and e -> 'data' ->> 'moment' = w -> 'data' ->> 'moment') then
         verdict[i + 1] := 'invalid'; continue; -- two current picks for one moment in one call
+      end if;
+    end if;
+  end loop;
+
+  -- P7-04b ChatGPT closeout F05: a session is written only if its title survives this call: a title write of this call
+  -- that passed, or a live title online that this call doesn't delete. Otherwise 'deleted' (no orphan session, also in
+  -- a non-atomic call). An atomic call that already has a refused row writes nothing anyway: its rows keep their own
+  -- verdicts there, so the web Undo still tells "the title changed" (plan again) from "the session changed".
+  for i in 0 .. n - 1 loop
+    exit when p_atomic and exists (select 1 from unnest(verdict) v where v <> 'ok');
+    w := p_writes -> i;
+    if w ->> 'kind' = 'log' and coalesce(w ->> 'mode', 'replace') <> 'delete' and verdict[i + 1] = 'ok' then
+      v_t := w -> 'data' ->> 'itemId';
+      -- A title write of this call that was refused also refuses its session (it must not land on another device's
+      -- title with that number, D44); a title deleted in this call never keeps a session of it.
+      if not (exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+                      where e ->> 'kind' = 'item' and e ->> 'id' = v_t and coalesce(e ->> 'mode', 'replace') <> 'delete' and verdict[ord] = 'ok')
+              or (exists (select 1 from public.records r where r.user_id = v_user and r.kind = 'item' and r.id = v_t and not r.deleted)
+                  and not exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+                                  where e ->> 'kind' = 'item' and e ->> 'id' = v_t)))
+         or exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+                    where e ->> 'kind' = 'item' and e ->> 'id' = v_t and (coalesce(e ->> 'mode', 'replace') = 'delete' or verdict[ord] <> 'ok')) then
+        verdict[i + 1] := 'deleted';
       end if;
     end if;
   end loop;
@@ -414,6 +479,10 @@ begin
       'message', 'This save has the number of an online title or session that can''t be read as itself. Nothing was replaced.');
   end if;
 
+  -- Internal check N1: rows staged before this draft (or by hand) that carry another hero row than the hero itself.
+  if exists (select 1 from public.restore_stage s where s.user_id = v_user and s.restore_id = p_restore_id and s.kind = 'rpg' and s.id <> 'hero') then
+    return jsonb_build_object('status', 'invalid', 'message', 'The save carries a hero row it may not restore. Nothing was replaced.');
+  end if;
   -- P7-04b (D602): the save's hero must be readable and of the same or a newer format than a readable online hero (an
   -- older app can't replace what a newer app wrote). A hero online that no app can read (malformed format) is what this
   -- replacement is for, so it doesn't block it.
@@ -458,13 +527,46 @@ begin
   return result;
 end $$;
 
+-- ---------------------------------------------------------------- ChatGPT closeout F03: staging under the profile lock
+
+-- B04b's staging (20261201120000_b04b_reliable_sync.sql), with three changes (the third: of the hero rows only `hero`
+-- itself may be staged, internal check N1): it takes the same profile lock as the
+-- commit (sync_heads row, FOR UPDATE), so staged rows can't change between the commit's checks (D602) and the rows it
+-- applies; and a restore id whose replacement already finished can't be staged again ('duplicate', nothing staged).
+create or replace function public.hobbies_restore_stage(p_restore_id text, p_rows jsonb, p_user uuid default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_user uuid := public.hobbies_caller(p_user);
+begin
+  if p_restore_id is null or length(p_restore_id) < 8 or length(p_restore_id) > 100 or jsonb_typeof(p_rows) is distinct from 'array' then
+    return jsonb_build_object('status', 'invalid');
+  end if;
+  if exists (select 1 from jsonb_array_elements(p_rows) e
+             where e ->> 'kind' not in ('item', 'log', 'prefs', 'rpg') or coalesce(e ->> 'id', '') = '' or jsonb_typeof(e -> 'data') is distinct from 'object'
+                -- Internal check N1: of the hero rows a save carries only the hero itself. Its display row is written by
+                -- the phone after the replacement (view-only write, bound to the hero), never restored (it would read fresh).
+                or (e ->> 'kind' = 'rpg' and e ->> 'id' <> 'hero')) then
+    return jsonb_build_object('status', 'invalid');
+  end if;
+  insert into public.sync_heads (user_id) values (v_user) on conflict (user_id) do nothing;
+  perform 1 from public.sync_heads where user_id = v_user for update;
+  if exists (select 1 from public.sync_ops where user_id = v_user and op_id = 'restore:' || p_restore_id) then
+    return jsonb_build_object('status', 'duplicate', 'message', 'This replacement already finished. Nothing was staged.');
+  end if;
+  insert into public.restore_stage (user_id, restore_id, kind, id, data)
+    select v_user, p_restore_id, e ->> 'kind', e ->> 'id', e -> 'data' from jsonb_array_elements(p_rows) e
+    on conflict (user_id, restore_id, kind, id) do update set data = excluded.data, staged_at = now();
+  return jsonb_build_object('status', 'staged',
+    'count', (select count(*) from public.restore_stage where user_id = v_user and restore_id = p_restore_id));
+end $$;
+
 -- ---------------------------------------------------------------- D603: the claim bound to what the phone inspected
 
 -- B04b's claim, plus three optional checks under the profile lock (all null = exactly the B04b claim, so phones that
 -- call it with two arguments work as before):
 --   p_hero_rev     the live hero row's rev the phone inspected; 0 = no live hero row (none, or an old deleted one,
 --                  which the phone treats as absent too): another rev = 'changed';
---   p_epoch        the save history the phone inspected: another one = 'changed';
+--   p_epoch        the save history the phone inspected: another one = 'changed' (with p_hero_rev, null = no history);
 --   p_hero_format  the newest hero format the caller can read: an online hero that is newer or unreadable = 'newer'
 --                  (checked first, also for the device that is already the writer).
 -- Any answer but 'claimed' leaves the writer as it is; the phone treats it as "kept by another phone" (safe).
@@ -479,7 +581,8 @@ declare
   h public.sync_heads%rowtype;
   hero public.records%rowtype;
 begin
-  if p_device is null or length(p_device) = 0 or length(p_device) > 100
+  -- ChatGPT closeout F04: a missing generation is invalid (it used to compare as "unknown" and let the claim through).
+  if p_device is null or length(p_device) = 0 or length(p_device) > 100 or p_expected_gen is null
      or (p_hero_rev is not null and p_hero_rev < 0) or (p_hero_format is not null and p_hero_format < 1) then
     return jsonb_build_object('status', 'invalid');
   end if;
@@ -491,12 +594,19 @@ begin
      and coalesce(public.hobbies_hero_format(hero.data) > p_hero_format, true) then
     return jsonb_build_object('status', 'newer', 'heroGen', h.hero_gen, 'heroRev', hero.rev);
   end if;
+  -- ChatGPT closeout F04: the supplied bindings are checked before the current-writer shortcut. A BOUND claim
+  -- (p_hero_rev given) always binds the save history: p_epoch null means "no history yet" and differs from a set one.
+  -- A legacy claim (no p_hero_rev) compares the history only when p_epoch is given, as before.
+  if (p_hero_rev is not null and (p_epoch is distinct from h.epoch
+                                  or (case when hero.id is null or hero.deleted then 0 else hero.rev end) <> p_hero_rev))
+     or (p_hero_rev is null and p_epoch is not null and p_epoch is distinct from h.epoch) then
+    return jsonb_build_object('status', 'changed', 'heroGen', h.hero_gen, 'heroWriter', h.hero_writer,
+                              'heroRev', case when hero.id is null or hero.deleted then 0 else hero.rev end, 'epoch', h.epoch);
+  end if;
   if h.hero_writer = p_device then
     return jsonb_build_object('status', 'claimed', 'heroGen', h.hero_gen);
   end if;
-  if h.hero_gen <> p_expected_gen
-     or (p_epoch is not null and p_epoch is distinct from h.epoch)
-     or (p_hero_rev is not null and (case when hero.id is null or hero.deleted then 0 else hero.rev end) <> p_hero_rev) then
+  if h.hero_gen <> p_expected_gen then
     return jsonb_build_object('status', 'changed', 'heroGen', h.hero_gen, 'heroWriter', h.hero_writer,
                               'heroRev', case when hero.id is null or hero.deleted then 0 else hero.rev end, 'epoch', h.epoch);
   end if;
@@ -622,6 +732,10 @@ grant execute on function public.hobbies_head(uuid) to authenticated, service_ro
 revoke all on function public.hobbies_hero_read(uuid) from public, anon;
 grant execute on function public.hobbies_hero_read(uuid) to authenticated, service_role;
 -- The pure helpers read no data; they are still only for signed-in callers and the service role.
+revoke all on function public.hobbies_merged(jsonb, jsonb, jsonb) from public, anon;
+grant execute on function public.hobbies_merged(jsonb, jsonb, jsonb) to authenticated, service_role;
+revoke all on function public.hobbies_restore_stage(text, jsonb, uuid) from public, anon;
+grant execute on function public.hobbies_restore_stage(text, jsonb, uuid) to authenticated, service_role;
 revoke all on function public.hobbies_hero_format(jsonb) from public, anon;
 revoke all on function public.hobbies_hero_safe(jsonb) from public, anon;
 revoke all on function public.hobbies_hero_summary(jsonb) from public, anon;
