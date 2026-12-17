@@ -67,6 +67,24 @@ users (the `disposable-db.mjs` positive check: opt-in, local host, superuser, no
   Phone-side and deploy-time items went to DEFERRED (P7-04b review r1 rows).
 - Round 2 (fix check, fresh reviewer): **9.3 ACCEPT**; every round-1 finding fixed or deferred. Its lows applied without another round (LOW-RISK, D199): the D600 test now uses a profile without a writer (it failed with the trigger off before), a kind change of an `rpg` row is ignored too, a plain SQL `DELETE` is documented as left to the strict step (an account removal cascades through it), zones/number parity with the phone, comment fixes.
 
+## ChatGPT review 7.8 (BLOCK) → closeout (2026-12-17)
+Every finding was first reproduced with a failing test on the merged drafts (7 failed, 26 passed; log kept in the
+project files), then fixed. Final: `p704b-db` **33 passed, 0 failed**.
+
+| # | Finding | Disposition | Proof (test) |
+|---|---|---|---|
+| F01 | Two writes to one row in one call are both checked against the old state (hero format 3 then 1) | **Fixed.** At most one non-delete write per row per call and none after its delete: `conflict` (not `invalid`, so a web create clash still retries a fresh number, D127). A write followed by its delete stays (the web Undo witness, `web/opsb.js`). | CF01 |
+| F02 | A standalone view without `heroRev` could read fresh | **Fixed at write time.** A view without (or with null) `heroRev` is taken only in the same call, after its hero; a view with `heroRev` must be sent alone and name the live hero's current rev; otherwise `invalid`. So every null-`heroRev` view is a same-call one and `view.rev > hero.rev` is sound. Matches the phone (`SyncEngine.kt:854/861`). | CF02 (both missing and null, both orders) |
+| F03 | Staging didn't share the commit's lock: a same-count substitution changed what a commit applied | **Confirmed (a format-1 hero replaced a format-3 one) and fixed.** `hobbies_restore_stage` takes the profile lock and refuses a restore id that already finished (`duplicate`). | CF03 (two connections, commit slowed after its check) |
+| F04 | Claim bindings after the writer shortcut; null generation; null epoch | **Fixed.** Null generation = `invalid`; bindings checked before the shortcut; a bound claim compares the epoch with null meaning "no history"; legacy 2-argument calls unchanged. | CF04 |
+| F05 | Non-atomic orphan sessions | **Fixed.** A session is written only if its title passes in the same call or is live online and not deleted in it; else `deleted`. | CF05 |
+| F06 | Merge raised instead of a per-row `invalid` | **Fixed.** The id checks run on the merged payload (`hobbies_merged`, same rule as the write step); the trigger stays the backstop. | CF06 + D601 test |
+| F07 | Direct id change of an `rpg` row | **Fixed.** `records_keep_rpg` ignores (direct) or refuses (inside the functions) a kind or id change. | CF07 |
+
+Other suites with the drafts applied (local, final code): `p406-closeout-db` 16/0, `connector-db` 111/0,
+`p705a3-closeout-db` 64/0, `p705b-db` 39/0, `hero-readback` 20 patterns PASS, `ids-check` 304 PASS. `p406-ids-db` 13/4:
+the same 4 intended D601 answer changes as before (deploy precondition in DEFERRED). Phone-side deferrals unchanged.
+
 ## Not in this batch
 - Staging project, staging app variant, C10 old/new matrix on staging, B45-T03 on staging (AC13-AC15; D280).
 - Phone: sending the bound-claim arguments, P7-04a-8/-9 (DEFERRED).
