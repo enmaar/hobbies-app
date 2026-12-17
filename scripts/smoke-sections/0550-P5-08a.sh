@@ -53,6 +53,9 @@ r=$(hook --es test_p508a get)
 if [ "$night" = true ]; then p508a "at night the clip keeps waiting" "$(val "$r" MINE | cut -d: -f2)" "1"; hook --es test_p508a "shown" > /dev/null
 else p508a "the evolution clip played in the Companions list and is marked shown" "$(val "$r" MINE | cut -d: -f2)" "0"; fi
 check p508a-list
+# Leftovers pass 5: every earlier passing run was by day; at night (real clock) the rename below never took. Rename isn't
+# a night feature, so at night pin the Hobbies Test clock to midday and open the list afresh (the clip is already shown).
+if [ "$night" = true ]; then hook --es test_p603 clock:12:00 > /dev/null; hero_route8a 3 hero/overview; hero_route8a 8 hero/companions; fi
 # ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
 # (P5-09+10 added lines to each row: scroll a little when the first row's buttons are below the fold.)
 # (Leftovers pass 5: screen-sized swipes; the old fixed 540/1500 swipe was off the 320x640 emulator, and with more
@@ -64,6 +67,9 @@ if tap_text "Rename" > /dev/null || { swipe_down_once; sleep 2; tap_text "Rename
   tap_text "Save" > /dev/null; sleep 3
 fi
 p508a "F07: renamed through the dialog (name length 3)" "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" "3"
+[ "$night" = true ] && hook --es test_p603 clock:real > /dev/null
+# What the last screen read showed, for a failure above (button and dialog texts only, no names).
+grep -o 'text="\(Rename\|Save\|Cancel\)[^"]*"' smoke/tap.xml 2>/dev/null | cut -c1-14 | sort | uniq -c | head -5
 # Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
 hero_route8a 3 hero/overview
 r=$(hook --es test_p508a "finish,round"); echo "$r" | grep -E "^(FINISH|MINE|WITH_HERO)="
