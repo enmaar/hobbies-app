@@ -353,8 +353,9 @@ class RpgStore(private val context: Context) {
             // newer round judged the milestone cards leaves them as they are (no stale take-back, no stale regrant).
             fun ward2(x0: RpgState): RpgState = ward1(x0).let { inp ->
                 book.cardRound(readTick, inp) {
-                    Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
-                        startOk = cardOk && markGuard.still(cardSave!!))
+                    // Media cards A (D630): after the milestone cards, in the same guarded round (off until D634 lifts).
+                    MediaCards.round(Cards.round(inp, hero.bosses, snap.items, now, hero.clock.gameDay(now).toString(), calm,
+                        startOk = cardOk && markGuard.still(cardSave!!)), snap.items, now, hero.clock.gameDay(now).toString(), calm)
                 }
             }
             // P6-09: collection rewards switch on (with this save's copy); then (ChatGPT F01) the milestones are paid and the
@@ -734,6 +735,21 @@ class RpgStore(private val context: Context) {
      * one linked correction). ChatGPT F02: any other craft, or a token from before a restore or replacement, is refused.
      */
     suspend fun undoCraft(token: MarkGuard.Token?, ref: String): Buy = cardSpend(token) { st, now -> Crafting.undo(st, now, ref) }
+
+    /**
+     * Media cards A (D632): buys [shown] (the offer the user confirmed) from its title's shop pack, bound to [token]. The step
+     * is read again here from the title as saved now; anything different under the lock refuses it; nothing written.
+     */
+    suspend fun buyMediaCard(token: MarkGuard.Token?, shown: MediaCards.Offer): Buy {
+        val item = context.repo.snapshotNow().items.firstOrNull { it.id == shown.item }
+        val step = item?.let { MediaCards.stepOf(it) }
+        return cardSpend(token) { st, now ->
+            when (val x = MediaCards.buy(st, shown, step, now)) {
+                is MediaCards.Result.No -> Crafting.Result.No(x.why)
+                is MediaCards.Result.Ok -> Crafting.Result.Ok(x.st, x.text)
+            }
+        }
+    }
 
     private suspend fun cardSpend(token: MarkGuard.Token?, f: (RpgState, Long) -> Crafting.Result): Buy {
         val blocked = Buy.No("Your hero can't change right now (a restore or another phone). Nothing is lost.")
