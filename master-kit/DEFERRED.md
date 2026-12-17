@@ -937,10 +937,14 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 |---|---|---|---|
 | A-L3 / B-F5 | Talk silence covers quiet hours (21:00–04:00) and driving, not an owner bedtime set before 21:00 (same app-wide rule as the game master, `HeroCreator.calm`). | L | Real-app activation of P6-04 (with the memory part) or a shared calm helper |
 | B-F6 | The talk line is recomputed when its LazyColumn item scrolls back into view, so a reaction may turn into a greeting and an open answer closes. Cosmetic, nothing written. | L | P6-04 memory part (hoist the scene to the screen) |
-| B-N2 | Older P6-04p quiet lines (`hero.cheerful/stern/curious.quiet.1`, `cmp.f3.quiet.1`) have two short sentences; STYLE_GUIDE §6 says one. | L | Next bank wording pass (same keys) |
+| B-N2 | Older P6-04p quiet lines (`hero.cheerful/stern/curious.quiet.1`, `cmp.f3.quiet.1`) have two short sentences; STYLE_GUIDE §6 says one. **Done** (pass 5, D615: one sentence each, same keys; DIALOGUE_BANK.md matches; a test holds every quiet line to one sentence, no "!"). | L | Next bank wording pass (same keys) |
 
 ## Leftovers pass 4 (D560, 2026-12-16, PR #193)
 - Smoke P7-02 "hero untouched" compared `RpgState.hashCode()` in memory. With P7-07 run first, the hash differs after an app restart while `rpg_state.json` is field-for-field identical (run on 819756d). The section now checks the saved hero; the cause of the unstable in-memory hash (a field that doesn't survive a reload the same way) is not traced. Low: nothing saved changes. Look at it with the next hero-format change or P7-11.
+
+## Leftovers pass 5 (D615, 2026-12-17; reviews 9.3/9.3)
+- Review A F1: the P6-04a2 device check proves a forget still works but not the scrub itself; a Hobbies Test hook could print `PRAGMA secure_delete` and the `story.db-wal` size after a forget (expect 1 and 0) and assert them. Low; do it before memories reach the real app.
+- Review A F3 / B F3: smoke P4-13 `OTHER_WAITING` also counts NEEDS_REVIEW / OFFLINE_WAIT / PRIVATE jobs the mock never sends; no section before 0350 leaves such jobs today (states are printed if one ever does). Narrow it to "would be sent" if a full run ever trips on it.
 
 ## D540 (emulator update test skips lab builds, 2026-12-16, PR #185)
 | ID | Finding | Sev | Target |
@@ -964,16 +968,16 @@ Severity in brackets. Security items are only in the owner's private notes (rule
   `object` created off the main thread. Move them to StateFlow (or create them on the main thread) and add a cheap check
   that flags snapshot state in `object`s of non-UI packages.
 - No automated guard for the QuietHours crash; evidence is the full-run logcat (0 `IllegalStateException`).
-- `CompanionsUi` night pose and paint read `QuietHours.isQuiet()` without observing the test clock (Hobbies Test only).
+- `CompanionsUi` night pose and paint read `QuietHours.isQuiet()` without observing the test clock (Hobbies Test only). **Done** (leftovers pass 5, D615: the companion row collects `QuietHours.clockForTestFlow`; the paint loop already reads it every frame).
 - P7-01/P7-02 compare the saved hero's per-field hashes; `heroFields` sorts plain arrays, so a reorder-only write is not
   seen; a raw file hash line would close that. The reason the in-memory `RpgState.hashCode()` moved with every saved
   field equal was not found.
-- P4-13 prints `OTHER_JOBS` after delivering earlier sections' jobs but does not assert none are left waiting.
+- P4-13 prints `OTHER_JOBS` after delivering earlier sections' jobs but does not assert none are left waiting. **Done** (pass 5, D615: hook line `OTHER_WAITING` = other sections' askable jobs except budget-deferred ones, asserted 0, states printed).
 - B15-B16 de-duplicates the sticker-book tile across its two screens (a doubled tile in one screen would pass).
 - Older-format fixtures (`OldFileFixture`) strip only what the app refuses; e.g. a "format 13" file still carries later
   hero parts the app ignores there.
 - `DraftCheck.problems` (story drafts) uses a plain `contains`, so "Side tale 1" locked would wrongly refuse a draft that
-  names "Side tale 12" (too strict, never a leak).
+  names "Side tale 12" (too strict, never a leak). **Done** (pass 5, D615: `DraftCheck.mentions`, a digit at the phrase's edge must not run on into another digit; letters still match inside words, so a plural never slips through; `StoryLeftoversTest`).
 - P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
 - **Phase 5 ChatGPT audit (owner pasted 2026-12-16 21:18 UTC, ACCEPTED WITH CONDITIONS 8.5; F01 fixed and F02 = the
   full run on the corrected commit, both in the D438 closeout), deferred:**
@@ -1000,8 +1004,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 ## P6-04a save part (story version 3 memories, format 28), 2026-12-16 (PR #198)
 - Review B F4: no unit test drives `Story.changeMemories`' restore-generation/guard drop or a restore rollback with tombstones (no Android test runner in unit tests); covered by the code path shared with `reconcile` and the P6-04a2 device restore check. Add when instrumented tests exist.
-- Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app.
-- Review B (info): SQLite WAL/journal files may briefly keep deleted memory text on the disk until the next checkpoint; app-private storage. Consider `secure_delete` / a checkpoint after a forget before real-app exposure.
+- Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app. **Done** (pass 5, D615: Memories card shows "That memory couldn't be forgotten just now. Try again in a moment." when the forget is refused or fails with an error and the memory is still there; hidden again when a restore starts or ends).
+- Review B (info): SQLite WAL/journal files may briefly keep deleted memory text on the disk until the next checkpoint; app-private storage. Consider `secure_delete` / a checkpoint after a forget before real-app exposure. **Done** (pass 5, D615: every story write sets `PRAGMA secure_delete = 1` on its transaction's connection; a forget then runs `wal_checkpoint(TRUNCATE)`, best effort, outside the lock, failure logged and never undoing the forget. No unit test: Room needs a device; covered by the P6-04a2 device forget check).
 - Review A F5 (mostly removed by F1b): the `failcopy` test switch is one-shot and global; any other story write could consume it. Keep device checks ordered so nothing else writes in between.
 - ChatGPT closeout (2026-12-16): F05 (export vs forget) is coordinated in `Story.exportMemoriesFile`/`dropExport` (epoch + lock) but has no unit test (needs a Context); add with instrumented tests. A copy another app already received is outside the app's control.
 - ChatGPT closeout F04 note: active summaries must equal `Memories.clean(summary)`, so a later change to the banned-word list could make stored memories invalid and block reading: any such change needs a matching upgrade or a "from" date (same as N2 above).

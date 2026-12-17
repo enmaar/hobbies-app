@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -301,7 +302,10 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
     val driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
     // Review r2: the rename dialog lives with the row that opened it, so it shows even when the header is scrolled away.
     if (CompanionRename.who?.first?.id == c.id) CompanionRenameDialog(state, readOnly)
-    val night = com.hobbies.tracker.system.QuietHours.isQuiet()
+    // P5-15 low: observe the Hobbies Test clock (the paint loop reads it every frame), so a test hook that moves it into or
+    // out of quiet hours updates the sleeping pose at once. The real app never sets it (null = the real clock).
+    val testClock by com.hobbies.tracker.system.QuietHours.clockForTestFlow.collectAsState()
+    val night = com.hobbies.tracker.system.QuietHours.isQuiet(testClock ?: java.time.LocalTime.now())
     val canPlay = pending.isNotEmpty() && !readOnly && Companions.clipMayPlay(driving = driving, night = night, still = still)
     // Lively rows move; a sanctuary row stands still unless its evolution clip plays. Driving: still (D187).
     val speed = when {

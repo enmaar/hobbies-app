@@ -17,7 +17,8 @@ if [ "$(val "$r" HISTORY_SET)" != "true" ]; then hook --es test_create_hero MONK
 # them first (the hook counts only this section's lab.* jobs and pictures, and the sends below are counted from here),
 # then put the month's cap back, so they never run in the middle of these checks.
 r=$(hook --es test_p413 get); p413cap=$(val "$r" CEILING)
-r=$(hook --es test_p413 "ceiling:2000,run,run,run,ceiling:${p413cap:-2000}"); echo "$r" | grep -E "^(OTHER_JOBS|JOBS|SENDS|CEILING)="
+r=$(hook --es test_p413 "ceiling:2000,run,run,run,ceiling:${p413cap:-2000}"); echo "$r" | grep -E "^(OTHER_JOBS|OTHER_WAITING|OTHER_WAITING_STATES|JOBS|SENDS|CEILING)="
+p413 "no other section's job is left to send before these checks" "$(val "$r" OTHER_WAITING)" "0"
 r=$(hook --es test_p413 plan_private); echo "$r" | grep -E "^(PRIVATE|PRIVATE_WRITTEN|HISTORY_SET|LIB_DB_VERSION)="
 p413s0=$(val "$r" SENDS); p413s0=${p413s0:-0}
 p413 "the save has a history (hero), so jobs can be planned" "$(val "$r" HISTORY_SET)" "true"
