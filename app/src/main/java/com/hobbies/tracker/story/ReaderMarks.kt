@@ -1,9 +1,9 @@
 package com.hobbies.tracker.story
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * P6-02b (D253): reading positions and "seen" marks are device display settings. They live in their own small
@@ -16,9 +16,15 @@ object ReaderMarks {
     private const val SEEN = "seen"
     private const val MODE = "mode"
 
-    /** Bumped on every change, so a screen reading the marks recomposes. */
-    var changes by mutableIntStateOf(0)
-        private set
+    /**
+     * Bumped on every change, so a screen observing it ([changesFlow], collectAsState) reads the marks again.
+     * D580: a plain [StateFlow], never a Compose state in this lazily created object (the QuietHours start-up crash
+     * class, D437); the test hooks touch it off the main thread.
+     */
+    private val changed = MutableStateFlow(0)
+    val changesFlow: StateFlow<Int> get() = changed
+    val changes: Int get() = changed.value
+    private fun bump() = changed.update { it + 1 }
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private fun ok(id: String) = StoryRules.isMinted(id, StoryRules.NODE)
@@ -29,7 +35,7 @@ object ReaderMarks {
         if (!ok(id)) return
         val now = seen(c)
         if (id in now) return
-        prefs(c).edit().putStringSet(SEEN, now + id).apply(); changes++
+        prefs(c).edit().putStringSet(SEEN, now + id).apply(); bump()
     }
 
     /** The saved place in a chapter: [manga] = panel index, else paragraph index. 0 = the start. */
@@ -44,10 +50,10 @@ object ReaderMarks {
 
     /** The reader the owner used last: "novel" or "manga". */
     fun mode(c: Context): String = prefs(c).getString(MODE, "novel").takeIf { it == "manga" } ?: "novel"
-    fun setMode(c: Context, m: String) { prefs(c).edit().putString(MODE, if (m == "manga") "manga" else "novel").apply(); changes++ }
+    fun setMode(c: Context, m: String) { prefs(c).edit().putString(MODE, if (m == "manga") "manga" else "novel").apply(); bump() }
 
     /** Test hook only: forget every mark (a "new phone"). */
-    fun clearForTest(c: Context) { prefs(c).edit().clear().commit(); changes++ }
+    fun clearForTest(c: Context) { prefs(c).edit().clear().commit(); bump() }
 
     private fun key(id: String, manga: Boolean) = (if (manga) "m:" else "n:") + id
 }

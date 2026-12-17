@@ -958,7 +958,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Review B F3c: if a version-1 story.db ever kept failing its rewrite, each hero change would make another `before-p601a` copy (bounded to the newest copies by pruning; Hobbies Test only).
 
 ## P5-15 (Phase 5 end full run, D438, 2026-12-16; reviews 9.5/9.6, 9.2/9.2, 9.2/9.3)
-- **MUST before release (P7-09):** the start-up crash class fixed in `QuietHours` (D438) has the same latent shape in
+- ~~**MUST before release (P7-09):**~~ **DONE 2026-12-17 (D580):** the start-up crash class fixed in `QuietHours` (D438) has the same latent shape in
   `RitualEngine.state` (`rituals/RitualEngine.kt`, first touched on a background coroutine in the real app,
   `HobbiesApp`) and `Discover` (`discovery/Discover.kt`, first touched by `DiscoverWorker`): Compose state inside a lazy
   `object` created off the main thread. Move them to StateFlow (or create them on the main thread) and add a cheap check
@@ -977,18 +977,20 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
 - **Phase 5 ChatGPT audit (owner pasted 2026-12-16 21:18 UTC, ACCEPTED WITH CONDITIONS 8.5; F01 fixed and F02 = the
   full run on the corrected commit, both in the D438 closeout), deferred:**
-  - **F03:** a compatibility matrix per backup section for older formats (which section each format 16–26 carries, what an
+  - **F03 (DONE 2026-12-17, D587, `BackupSectionMatrixTest`):** a compatibility matrix per backup section for older formats (which section each format 16–26 carries, what an
     older file restores to, what a newer app drops), checked by a test instead of per-batch fixtures (`OldFileFixture`).
   - **F04 — MUST before paid activation (P5-05b / P5-PICb go-live):** paid wardrobe privacy (look keys never online, never
     in logs) and the wardrobe pump vs paid import exclusion (one writer at a time, same key), re-proved on the paid path.
   - **F05:** quiet-vault presentation coverage for quests, raids and goals (night / car lines shown later), like the
     surprise and milestone-card lines.
-  - **F06:** `CardPackStore.install` READY fast path should verify the actual picture bytes (`fileVerified`) and handle a
+  - **F06 (DONE 2026-12-17, D585, `CardPackReinstallTest`):** `CardPackStore.install` READY fast path should verify the actual picture bytes (`fileVerified`) and handle a
     registration conflict; add tests for a missing or corrupt READY file during reinstall. (Not changed now: PR 205 is
     open on that code.)
   - **Closeout review (both reviewers, F01 round 1):** surprises have the same shape as the card gap fixed in F01:
     `HeroBook.notePaid` records only payments, not a newer round that found a surprise already paid / already taken back.
     Lower risk (surprise ids come from log ids, so a redo is a new id), but re-check with an R7 test before release.
+    **Re-checked 2026-12-17 (D586, `SurpriseStaleRoundTest`): does not occur for log-based surprises** (an undone log stays in
+    its day's `seen` set, so a stale round never rolls it again; a redo replays the same id, shielded by `paidAfter`).
   - **F01 final verification (9.4 / 9.3), Low:** some history changes start no reward round (`Repository.save(item)` typed
     correction, add, delete, move, hold, make active, Kobo switch only call `changed()`); with the F01 skip, a stale
     round's first sight of a just-added title or a typed take-back can then wait for the next round (+1, sync, app
@@ -1043,6 +1045,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-08: the P6-08p proof screen stays reachable by its test deep link `museum`; retire it at the switch-on.
 - P6-08: owned card-pack cards (P5-14b, no built-in set) are not shown in the museum's card gallery yet and no collection counts them; add them (via `PackCatalog`) before the switch-on.
 
+## D580 (start-up crash class in RitualEngine / Discover / ReaderMarks, 2026-12-17; reviews 9.3 / 9.3)
+- Hobbies Test only: test hooks run on `appScope` (`Dispatchers.Default`, `HobbiesApp.kt`), and some hooks touch `ui/` objects that hold Compose state without switching to Main first (e.g. `P602bHooks` → `StoryReader`, `P410Hooks` → `ArtLabState`; also P413, P410m, P411, P5Paid*, P508a/p, P610, P611, P707, P708p, P608). If that is the object's first touch while a recomposition is running, it can hit the same "state created after the snapshot was taken" crash (a possible flaky smoke run, never the real app: there no worker or start-up code touches a `ui/` object). Fix: wrap those hooks' `ui/` object access in `withContext(Dispatchers.Main)` like P601p/P602p/P608/P701 already do, or move those objects to StateFlow. The D580 guard deliberately skips `ui/`.
+- Info: `DiscoverRow` and the Someday dialog each collect the whole Discover `Ui`, so every row recomposes on any field change (5–20 rows; acceptable).
 ## P6-09 (collection rewards, save part, backup format 29), 2026-12-16 (for P6-05 world / P6-09 follow-ups)
 - D576: the unique collection card and display frame (D263 looks) need art through the one gateway and a G07 envelope; only the title ships now.
 - Review B-F6: a finish dated in the future by a client whose clock runs ahead counts as after the clock (marked paid at activation). Low; consider capping member times at the round's `now`.
@@ -1065,3 +1070,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | review B2 | `MediaShelf.sets` is a plain field (not Compose state): shelves redraw only when the card book is drawn again. A must make its real source observable. | L | media cards A |
 | review A3 | Lazy-list keys rely on unique title keys; A must keep `Title.key` unique (one frozen list per title). | L | media cards A |
 | review B3 | The media shelves ignore the card book's filter, rarity, collection and search chips. | L | media cards A / P7-09 |
+## Phase 5 audit leftovers (F03/F06/R7), 2026-12-17 (D585-D587)
+- R7 test covers log-based surprises only: add a stale-after-undo case for first wins / combos (`winsFrom` set, DayWins moves to
+  another live log) and expedition gifts, and one with a sticker-returning roll (the sticker take-back path). Low.
+- `CardPackReinstallTest` uses a fixed restore generation: no test drives a restore racing the reinstall fast path (the code is
+  guarded: `registerIf`/`adoptIf`/`fetchIf` check the generation and the commit checks it again). Low.
