@@ -94,9 +94,10 @@ object MediaCards {
     val STEPS = listOf(0, 20, 40, 60, 80, 100)
     const val MAX_CARDS = 30
     /**
-     * ChatGPT F03 (+ fix check L1): at most 200 titles = 6 000 media cards. Each media card can fold into at most ~3 lines
-     * (`media` or `buy`, `-undo`, `import`/`-reconcile` after a replace), 18 000 at the very worst, still under the card
-     * book's [Cards.MAX_FOLDED] 20 000; media cards never enter `seen`; a full book's backup is a few MB (bound 50 MB).
+     * ChatGPT F03 (+ fix check L1): at most 200 titles = 6 000 media cards. A media card folds into 1-2 lines in normal use
+     * (`media` or `buy`, `-undo`): ~12 000, under the card book's [Cards.MAX_FOLDED] 20 000. Only repeated online
+     * recoveries can add up to 3 more per card (theoretical worst 30 000); the hero check then refuses backups (fails
+     * closed, DEFERRED A-12). Media cards never enter `seen`; a full book's backup is a few MB (bound 50 MB).
      */
     const val MAX_TITLES = 200
     /** ChatGPT F06: no media start (or grant) can be older than this build (2026-12-01 00:00 UTC). */
