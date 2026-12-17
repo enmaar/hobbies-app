@@ -47,7 +47,7 @@ of the same key, a removed line is retired (kept as retired so a bookmarked memo
 | `hero.cheerful.finish.1` | {title}, done! Let's tell this one around every fire we find. |
 | `hero.cheerful.boss.1` | Still standing. Both of us. I'll take that. |
 | `hero.cheerful.back.1` | There you are. Come on, the fire's still warm. |
-| `hero.cheerful.quiet.1` | Good night. We did well. |
+| `hero.cheerful.quiet.1` | Good night, we did well. |
 
 ### stern
 | key | line |
@@ -60,7 +60,7 @@ of the same key, a removed line is retired (kept as retired so a bookmarked memo
 | `hero.stern.finish.1` | {title} is finished. It was hard. It was worth it. |
 | `hero.stern.boss.1` | Down. It won't rise again. |
 | `hero.stern.back.1` | You're back. Good. We start where we stopped. |
-| `hero.stern.quiet.1` | Rest. You've earned the dark. |
+| `hero.stern.quiet.1` | Rest, you've earned the dark. |
 
 ### curious
 | key | line |
@@ -73,7 +73,7 @@ of the same key, a removed line is retired (kept as retired so a bookmarked memo
 | `hero.curious.finish.1` | So that is how {title} ends. I'll be thinking about it for days. |
 | `hero.curious.boss.1` | What was it before it was a monster? Someone, once. |
 | `hero.curious.back.1` | Oh, you're here! I found things while you were gone. Strange things. |
-| `hero.curious.quiet.1` | Sleep. Wonder tomorrow. |
+| `hero.curious.quiet.1` | Sleep now and wonder tomorrow. |
 
 ### Role touches (P5-04 `ROLES`; one extra line per role, used now and then instead of the temperament line)
 | key | line |
@@ -108,7 +108,7 @@ sentences, form 3 = normal short sentences, final form = speaks very well. `{com
 | `cmp.f3.open.1` | 3 | open | "Something stirs to the east. Let it come." |
 | `cmp.f3.progress.1` | 3 | progress | "Good. I felt that in my bones." |
 | `cmp.f3.boss.1` | 3 | boss | "It was afraid of us at the end. Did you see?" |
-| `cmp.f3.quiet.1` | 3 | quiet | "I'll watch. Sleep." |
+| `cmp.f3.quiet.1` | 3 | quiet | "I'll watch while you sleep." |
 | `cmp.final.open.1` | final | open | "The road bends toward us now, and I have learned to love its long silences. Walk, and I walk with you." |
 | `cmp.final.progress.1` | final | progress | "Every step you take, I remember. They are the stones my whole life is built on." |
 | `cmp.final.boss.1` | final | boss | "Another shadow ended, and it went into the dark less afraid. We will meet every one that follows." |
@@ -227,7 +227,7 @@ same sample as the G21 card, 2026-12-16). As the code shows it (P6-04a `TalkLive
 > *Morning open:* **Ilse:** Who built the first lantern, do you think? I keep wondering. · **Cinder:** "Road long. We walk. Together."
 > *Right after a +1:* **Ilse:** We did that. Together. · **Cinder:** "Good step. More steps!"
 > *Right after a boss fell:* **the Lantern Warden:** The dark keeps me no longer. Walk well, Ilse. · **Ilse:** What was it before it was a monster? Someone, once.
-> *Nine Bells finished at bedtime, next open within 12 hours (quiet lines only, D188):* **Ilse:** Sleep. Wonder tomorrow. · **Cinder:** "Sleep now, I stay."
+> *Nine Bells finished at bedtime, next open within 12 hours (quiet lines only, D188):* **Ilse:** Sleep now and wonder tomorrow. · **Cinder:** "Sleep now, I stay."
 > *A +1 after 8 days away:* **Ilse:** Oh, you're here! I found things while you were gone. Strange things.
 > **[What happens next?]** **Ilse:** The road doesn't say, and neither will I. We find out together.
 > **[Tell me an old story.]** **Ilse:** It is told that Ilse once walked through the tale of Nine Bells and came out the other side changed.

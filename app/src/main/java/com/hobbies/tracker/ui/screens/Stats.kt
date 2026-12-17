@@ -5,11 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.hobbies.tracker.data.Wellbeing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -169,7 +174,8 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                     sum.topTitles.forEachIndexed { n, t ->
                         Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                             Text("${n + 1}.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.width(24.dp))
-                            Text("${t.moment.emoji} ${t.title}", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            // P7-09e (A11Y-11): with large text a long title gets a second line instead of a cut after a few letters.
+                            Text("${t.moment.emoji} ${t.title}", color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = titleMaxLines(LocalDensity.current.fontScale), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(Progress.duration(t.minutes), color = C.Muted, fontSize = 13.sp)
                         }
                     }
@@ -306,7 +312,7 @@ private fun BigStat(emoji: String, value: String, label: String, color: Color, m
 
 @Composable
 private fun ShortcutCard(emoji: String, title: String, sub: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = modifier.clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick)) {
+    Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = modifier.clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onClick)) { // P7-09e (A11Y-5)
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).glow(color, 8.dp, 0.35f), contentAlignment = Alignment.Center) { Text(emoji, fontSize = 22.sp) }
             Spacer(Modifier.width(10.dp))
@@ -331,7 +337,12 @@ private fun Heatmap(s: Snapshot, today: LocalDate, tick: Any? = null) {
         (0 until weeks * 7).map { start.plusDays(it.toLong()) }.filter { !it.isAfter(today) }.associateWith { d -> s.momentsOn(d) }
     }
     val desc = remember(data) { Wellbeing.heatmapDescription(data.mapValues { it.value.values.sum() }, weeks) }
-    val labelW = 30.dp
+    // P7-09e (A11Y-11): the weekday column grows with the text size (up to 2×), so "Mon" is not clipped. The grid's height
+    // follows its cells (worked out from the width), and each weekday label sits on its own row, at any text size.
+    val scale = heatScale(LocalDensity.current.fontScale)
+    val labelW = 30.dp * scale
+    val gap = 3.dp
+    val labelLine = with(LocalDensity.current) { 9.sp.toDp() } * 1.4f
     Column(Modifier.semantics(mergeDescendants = true) { contentDescription = desc }) {
         // Month labels: the month's short name above the first week that starts in it.
         Row(Modifier.fillMaxWidth().padding(start = labelW)) {
@@ -344,27 +355,34 @@ private fun Heatmap(s: Snapshot, today: LocalDate, tick: Any? = null) {
                 )
             }
         }
-        Spacer(Modifier.height(2.dp))
-        Row {
-            Column(Modifier.width(labelW).height(120.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                (0..6).forEach { r ->
-                    Text(if (r % 2 == 0 && r < 6) java.time.DayOfWeek.of(r + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault()) else "", color = C.Faint, fontSize = 9.sp, maxLines = 1)
-                }
-            }
-            Canvas(Modifier.weight(1f).height(120.dp)) {
-                val gap = 3.dp.toPx()
-                val cell = minOf((size.width - gap * (weeks - 1)) / weeks, (size.height - gap * 6) / 7)
-                data.forEach { (d, moments) ->
-                    val idx = java.time.temporal.ChronoUnit.DAYS.between(start, d).toInt()
-                    val col = idx / 7; val row = idx % 7
-                    val x = col * (cell + gap); val y = row * (cell + gap)
-                    val total = moments.values.sum()
-                    val color = if (total == 0) Color(0x14FFFFFF) else {
-                        val top = moments.maxByOrNull { it.value }!!.key
-                        Color(top.color).copy(alpha = heatAlpha(total))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cell = heatCell(maxWidth - labelW, weeks, gap)
+            val gridH = cell * 7 + gap * 6
+            // Room for the Monday label when it is taller than its row (large text), so it never covers the month names.
+            Row(Modifier.padding(top = 2.dp + ((labelLine - cell) / 2).coerceAtLeast(0.dp))) {
+                Box(Modifier.width(labelW).height(gridH)) {
+                    listOf(0, 2, 4).forEach { r ->
+                        Text(
+                            java.time.DayOfWeek.of(r + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault()), color = C.Faint, fontSize = 9.sp, maxLines = 1, softWrap = false,
+                            modifier = Modifier.offset(y = (cell + gap) * r).height(cell).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
+                        )
                     }
-                    drawRoundRect(color, Offset(x, y), Size(cell, cell), CornerRadius(cell / 4))
-                    if (d in s.frozenDays) drawRoundRect(Color(0xFF8ECFFF), Offset(x, y), Size(cell, cell), CornerRadius(cell / 4), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                }
+                Canvas(Modifier.weight(1f).height(gridH)) {
+                    val gapPx = gap.toPx()
+                    val cellPx = minOf((size.width - gapPx * (weeks - 1)) / weeks, (size.height - gapPx * 6) / 7)
+                    data.forEach { (d, moments) ->
+                        val idx = java.time.temporal.ChronoUnit.DAYS.between(start, d).toInt()
+                        val col = idx / 7; val row = idx % 7
+                        val x = col * (cellPx + gapPx); val y = row * (cellPx + gapPx)
+                        val total = moments.values.sum()
+                        val color = if (total == 0) Color(0x14FFFFFF) else {
+                            val top = moments.maxByOrNull { it.value }!!.key
+                            Color(top.color).copy(alpha = heatAlpha(total))
+                        }
+                        drawRoundRect(color, Offset(x, y), Size(cellPx, cellPx), CornerRadius(cellPx / 4))
+                        if (d in s.frozenDays) drawRoundRect(Color(0xFF8ECFFF), Offset(x, y), Size(cellPx, cellPx), CornerRadius(cellPx / 4), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f))
+                    }
                 }
             }
         }
@@ -395,5 +413,15 @@ private fun Heatmap(s: Snapshot, today: LocalDate, tick: Any? = null) {
         }
     }
 }
+
+/** P7-09e (A11Y-11): top-title lines: one at normal text sizes, two from 1.3× text. */
+internal fun titleMaxLines(fontScale: Float): Int = if (fontScale >= 1.3f) 2 else 1
+
+/** P7-09e (A11Y-11): one heatmap square for [width] (the grid's width), [weeks] columns and [gap] between them. */
+internal fun heatCell(width: androidx.compose.ui.unit.Dp, weeks: Int, gap: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+    ((width - gap * (weeks - 1)) / weeks).coerceAtLeast(1.dp)
+
+/** P7-09e (A11Y-11): how much the heatmap's weekday column and height grow with the text size (1× to 2×). */
+internal fun heatScale(fontScale: Float): Float = if (fontScale.isNaN()) 1f else fontScale.coerceIn(1f, 2f)
 
 private fun heatAlpha(minutes: Int) = 0.35f + (minutes / 120f).coerceAtMost(1f) * 0.65f
