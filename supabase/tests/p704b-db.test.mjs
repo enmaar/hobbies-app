@@ -96,6 +96,7 @@ async function rawHero(u, data, device = "phoneA") {
   try {
     await c.query("begin");
     await c.query("select set_config('hobbies.device', $1, true)", [device]);
+    await c.query("select set_config('hobbies.rpc', 'on', true)"); // as the functions write (the direct-path backstop is tested on its own)
     await c.query("insert into public.records(user_id,kind,id,data,deleted,updated_by) values ($1,'rpg','hero',$2::jsonb,false,'phone') on conflict (user_id,kind,id) do update set data = excluded.data", [u, JSON.stringify(data)]);
     await c.query("commit");
   } finally { c.release(); }
@@ -122,14 +123,28 @@ await check("D600 hobbies_write non-atomic: the rpg delete is refused per row, t
   eq((await row(u, "rpg", "hero")).deleted, false);
 });
 
-await check("D600 trigger: a direct delete (signed-in user, service role, a deleted insert) is refused; a normal hero write still works", async () => {
+await check("D600 trigger: a direct delete (signed-in user, service role, a deleted insert) is ignored, the B04b way; the rest of the statement still writes", async () => {
   const u = await withHero(1);
-  await throws(as(u, (c) => c.query("update public.records set deleted = true where user_id = $1 and kind = 'rpg' and id = 'hero'", [u])), /never deleted/, "direct delete");
-  await throws(asService((c) => c.query("update public.records set deleted = true where user_id = $1 and kind = 'rpg' and id = 'hero'", [u])), /never deleted/, "service role");
-  await throws(su("insert into public.records(user_id,kind,id,data,deleted) values ($1,'rpg','hero_view','{}',true)", [u]), /never deleted/, "deleted insert");
-  eq((await row(u, "rpg", "hero")).deleted, false);
+  await phone(u, "phoneA", [{ kind: "item", id: "12", mode: "create", data: item(12) }]);
+  // An old client's "delete everything" in one direct statement: the title goes, the hero stays, no error.
+  await as(u, (c) => c.query("update public.records set deleted = true where user_id = $1", [u]));
+  eq([(await row(u, "item", "12")).deleted, (await row(u, "rpg", "hero")).deleted], [true, false]);
+  await asService((c) => c.query("update public.records set deleted = true where user_id = $1 and kind = 'rpg' and id = 'hero'", [u]));
+  await su("insert into public.records(user_id,kind,id,data,deleted) values ($1,'rpg','hero_view','{}',true)", [u]);
+  eq([(await row(u, "rpg", "hero")).deleted, await row(u, "rpg", "hero_view")], [false, null]);
   const r = await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), await heroRev(u))]);
   eq(r.status, "applied", JSON.stringify(r));
+});
+
+await check("D602 trigger backstop: a direct write never lowers the hero's format or makes it unreadable; a same/newer one goes through", async () => {
+  const u = await newUser();
+  await su("insert into public.records(user_id,kind,id,data) values ($1,'rpg','hero',$2::jsonb)", [u, JSON.stringify(hero(1, { heroFormat: 3 }))]);
+  for (const data of [hero(2, { heroFormat: 1 }), hero(2), hero(2, { heroFormat: "x" })]) {
+    await as(u, (c) => c.query("update public.records set data = $2::jsonb where user_id = $1 and kind = 'rpg' and id = 'hero'", [u, JSON.stringify(data)]));
+    eq((await row(u, "rpg", "hero")).data.heroFormat, 3, JSON.stringify(data.heroFormat));
+  }
+  await as(u, (c) => c.query("update public.records set data = $2::jsonb where user_id = $1 and kind = 'rpg' and id = 'hero'", [u, JSON.stringify(hero(4, { heroFormat: 3 }))]));
+  eq((await row(u, "rpg", "hero")).data.name, "Synthetic 4");
 });
 
 await check("D600 a title delete still works and still cascades (only rpg rows are protected)", async () => {
@@ -189,7 +204,7 @@ await check("D602 write: an older or missing format never replaces a format-2 he
   }
 });
 
-await check("D602 write: unreadable formats are refused (first hero too), read exactly as the phone reads them", async () => {
+await check("D602 write: unreadable formats are refused (first hero too), read as the phone reads them (only ASCII whitespace trimmed)", async () => {
   const fresh = await newUser();
   for (const f of [null, "2.0", 2.5, -1, 0, "0", "x", true, [2], { v: 2 }, 1234567]) {
     const r = await phone(fresh, "phoneA", [heroW(hero(1, { heroFormat: f }))]);
@@ -197,8 +212,8 @@ await check("D602 write: unreadable formats are refused (first hero too), read e
   }
   eq(await row(fresh, "rpg", "hero"), null);
   const fmt = async (v) => (await su("select public.hobbies_hero_format($1::jsonb) f", [JSON.stringify(v)])).rows[0].f;
-  eq([await fmt({}), await fmt({ heroFormat: 1 }), await fmt({ heroFormat: " 7 " }), await fmt({ heroFormat: "0003" }), await fmt({ heroFormat: 999999 }), await fmt(null), await fmt([1])],
-     [1, 1, 7, 3, 999999, null, null]);
+  eq([await fmt({}), await fmt({ heroFormat: 1 }), await fmt({ heroFormat: " 7 " }), await fmt({ heroFormat: "0003" }), await fmt({ heroFormat: 999999 }), await fmt(null), await fmt([1]), await fmt({ heroFormat: "\u00a07" }), await fmt({ heroFormat: 1e2 })],
+     [1, 1, 7, 3, 999999, null, null, null, 100]);
 });
 
 await check("D602 write: an unreadable hero online is never overwritten by a write; the display row is not format-checked", async () => {
@@ -277,6 +292,13 @@ await check("D603 claim: an online hero of a newer or unreadable format = 'newer
   eq((await call(u, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: h.heroGen, p_hero_rev: await heroRev(u), p_hero_format: 3 })).status, "claimed");
   await rawHero(u, hero(1, { heroFormat: null }), "phoneB");
   eq((await call(u, "hobbies_claim_hero", { p_device: "phoneC", p_expected_gen: (await head(u)).heroGen, p_hero_format: 9 })).status, "newer", "unreadable");
+  // An old deleted hero row counts as no live hero (rev 0), as the phone sees it.
+  const old = await newUser();
+  await su("alter table public.records disable trigger records_keep_rpg");
+  await su("insert into public.records(user_id,kind,id,data,deleted) values ($1,'rpg','hero','{}',true)", [old]);
+  await su("alter table public.records enable trigger records_keep_rpg");
+  eq((await call(old, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: 0, p_hero_rev: 1 })).status, "changed");
+  eq((await call(old, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: 0, p_hero_rev: 0, p_hero_format: 1 })).status, "claimed");
   const empty = await newUser();
   eq((await call(empty, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: 0, p_hero_rev: 0, p_hero_format: 1 })).status, "claimed");
   eq((await call(empty, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: 0, p_hero_rev: -1 })).status, "invalid");
@@ -295,7 +317,7 @@ const PUBLIC_SUMMARY = ["class", "gold", "level", "stickersOwned", "title", "xp"
 await check("D604 head: the hero is the allow-list only (no seed, claims, stable, log, perks, look id or private numbers)", async () => {
   const u = await withHero(1);
   const h = (await head(u)).hero;
-  eq(Object.keys(h).sort(), ["heroClass", "heroFormat", "name", "summary"]);
+  eq(Object.keys(h).sort(), ["gold", "heroClass", "heroFormat", "name", "summary"]);
   eq(Object.keys(h.summary).sort(), PUBLIC_SUMMARY);
   eq([h.heroClass, h.summary.level, h.summary.gold], ["MONK", 4, 101], "the phone's recovery preview line still has its fields");
   const text = JSON.stringify(h);
@@ -307,7 +329,7 @@ await check("D604 head: a missing heroFormat stays missing (reads as 1, never as
   ok(!("heroFormat" in (await head(u)).hero), "no heroFormat key");
   const v = await newUser();
   await phone(v, "phoneA", [heroW({ seed: 1, gold: 0 })]);
-  eq((await head(v)).hero, {}, "an empty object, not null (the phone's first-contact check)");
+  eq((await head(v)).hero, { gold: 0 }, "an object, not null (the phone's first-contact check)");
   eq((await head(await newUser())).hero, null, "no hero row: null");
 });
 
@@ -321,14 +343,15 @@ await check("D604 read: hero + fresh view from one call; fresh only while rev, g
   let read = await call(u, "hobbies_hero_read");
   eq(read.fresh, true, JSON.stringify(read));
   eq(Object.keys(read).sort(), ["fresh", "head", "hero", "view"]);
-  eq(Object.keys(read.hero).sort(), ["deleted", "heroClass", "heroFormat", "name", "rev", "summary", "zones"]);
+  eq(Object.keys(read.hero).sort(), ["deleted", "gold", "heroClass", "heroFormat", "name", "rev", "summary", "zones"]);
   eq(read.hero.zones, [{ from: 0, zone: "UTC" }]);
   eq(Object.keys(read.hero.summary).sort(), PUBLIC_SUMMARY);
   eq(read.view.data.summary.level, 4);
   ok(!JSON.stringify(read).match(/seed|claimed|vault|look:private|privateXp|heroWriter/), "nothing private");
-  // A newer hero without a new view: not fresh ("updating from your phone").
+  // A newer hero without a new view: not fresh ("updating from your phone"), and the old view's numbers are not given.
   await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), await heroRev(u))]);
-  eq((await call(u, "hobbies_hero_read")).fresh, false);
+  read = await call(u, "hobbies_hero_read");
+  eq([read.fresh, "data" in read.view, read.hero.name], [false, false, "Synthetic 2"]);
   // A view-only write brings it back.
   await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch }, (await row(u, "rpg", "hero_view")).rev)]);
   eq((await call(u, "hobbies_hero_read")).fresh, true);
@@ -362,6 +385,92 @@ await check("D604 read: own profile only; the service role reads with p_user; an
   await throws(asRole({ role: "anon" }, "anon", (c) => callFn(c, "hobbies_hero_read", {})), /permission denied/, "anon");
   const p = (await su("select provolatile, l.lanname from pg_proc p join pg_language l on l.oid = p.prolang where proname = 'hobbies_hero_read'")).rows[0];
   eq([p.provolatile, p.lanname], ["s", "sql"], "stable + one SQL statement = one consistent snapshot");
+});
+
+await check("D604 read (review F1): a view sent alone counts only for the hero rev it names; a refused hero never gets a view", async () => {
+  const u = await newUser();
+  const h = await head(u);
+  const gen = h.heroGen + 1;
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: gen, epoch: h.epoch })]);
+  const r1 = await heroRev(u);
+  await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), r1)]);
+  const r2 = await heroRev(u);
+  const vrev = async () => Number((await row(u, "rpg", "hero_view")).rev);
+  // A view built from the OLDER hero row, sent alone after the newer hero: not fresh although view.rev > hero.rev.
+  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: r1 }, await vrev())]);
+  eq((await call(u, "hobbies_hero_read")).fresh, false, "names an older hero rev");
+  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: String(r2) }, await vrev())]);
+  eq((await call(u, "hobbies_hero_read")).fresh, false, "heroRev as text is not read as a number");
+  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: r2 }, await vrev())]);
+  eq((await call(u, "hobbies_hero_read")).fresh, true, "names this hero rev");
+  // Non-atomic call: the hero is refused (unreadable format), the view in the same call is not applied.
+  const before = await vrev();
+  const r = await phone(u, "phoneA", [heroW(hero(3, { heroFormat: null }), r2), viewW({ v: 1, heroGen: gen, epoch: h.epoch }, before)], false);
+  eq(r.results.map((x) => x.status), ["invalid", "not_applied"], JSON.stringify(r));
+  eq([await vrev(), (await call(u, "hobbies_hero_read")).fresh], [before, true], "view unchanged, still the fresh view of hero rev r2");
+});
+
+await check("D604 public part: text-only name and class, numbers beyond 2^53 as digits, zones only {from, zone}", async () => {
+  const u = await withHero(1, { name: 7, heroClass: null, gold: 2 ** 60, summary: { level: 2 ** 60, xp: 1.5e300, gold: 3, title: "T" },
+    stable: { zones: [{ from: 5, zone: "UTC", extra: "x" }, { from: -1, zone: "A" }, { from: 1.5, zone: "B" }, "bad", { from: 9, zone: 3 }] } });
+  const h = (await head(u)).hero;
+  const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
+  // 2^60 as sent in JSON text ("1152921504606847000"): a whole number beyond 2^53 - 1 becomes digits; 1.5e300 doesn't fit a Long: left out.
+  eq(canon(h), canon({ gold: "1152921504606847000", heroFormat: 1, summary: { gold: 3, level: "1152921504606847000", title: "T" } }));
+  eq((await call(u, "hobbies_hero_read")).hero.zones, [{ from: 5, zone: "UTC" }]);
+});
+
+/** An open transaction as [user] (for the two-connection race tests). */
+async function txn(user) {
+  const c = await pool.connect();
+  await c.query("begin");
+  await c.query("set local role authenticated");
+  await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user, role: "authenticated" })]);
+  return c;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+await check("D603 race: two bound claims at once: exactly one 'claimed', the other waits for the lock and gets 'changed'", async () => {
+  const u = await withHero(1);
+  const h = await head(u); const rev = await heroRev(u);
+  const args = (d) => ({ p_device: d, p_expected_gen: h.heroGen, p_hero_rev: rev, p_epoch: h.epoch, p_hero_format: 1 });
+  const a = await txn(u); const b = await txn(u);
+  try {
+    eq((await callFn(a, "hobbies_claim_hero", args("phoneB"))).status, "claimed");
+    let done = false;
+    const pb = callFn(b, "hobbies_claim_hero", args("phoneC")).then((r) => { done = true; return r; });
+    await sleep(300);
+    ok(!done, "the second claim waits for the profile lock");
+    await a.query("commit");
+    eq((await pb).status, "changed");
+    await b.query("commit");
+  } finally { a.release(); b.release(); }
+  eq((await head(u)).heroWriter, "phoneB");
+});
+
+await check("D603 race: the old writer's hero write in flight, then a bound claim: the claim waits and gets 'changed'; reads see one snapshot", async () => {
+  const u = await newUser();
+  const h0 = await head(u);
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: h0.heroGen + 1, epoch: h0.epoch })]);
+  const h = await head(u); const rev = await heroRev(u);
+  const a = await txn(u); const b = await txn(u);
+  try {
+    // phoneA sends a newer hero (not committed yet).
+    const w = await callFn(a, "hobbies_write", { p_writes: [heroW(hero(2, { heroFormat: 1 }), rev)], p_atomic: true, p_epoch: h.epoch, p_device: "phoneA", p_source: "phone", p_hero_gen: null });
+    eq(w.status, "applied");
+    // A reader meanwhile: the committed hero and its fresh view, from one snapshot.
+    const read = await call(u, "hobbies_hero_read");
+    eq([read.hero.name, read.fresh], ["Synthetic 1", true]);
+    let done = false;
+    const pb = callFn(b, "hobbies_claim_hero", { p_device: "phoneB", p_expected_gen: h.heroGen, p_hero_rev: rev, p_epoch: h.epoch, p_hero_format: 1 }).then((r) => { done = true; return r; });
+    await sleep(300);
+    ok(!done, "the claim waits for the writer's lock");
+    await a.query("commit");
+    eq((await pb).status, "changed", "the inspected hero is no longer the online one");
+    await b.query("commit");
+  } finally { a.release(); b.release(); }
+  const after = await call(u, "hobbies_hero_read");
+  eq([after.hero.name, after.fresh, (await head(u)).heroWriter], ["Synthetic 2", false, "phoneA"]);
 });
 
 await check("D604 wire 2: the head asks for version 2 (run twice, still 2; never lowered)", async () => {

@@ -6,11 +6,14 @@
 --
 -- What it adds (DEFERRED P7-04a-2..-4, -6, -7; P4-06 review round 1; design reports/P7-04_design.md 4.2, 4.3, 4.5):
 --   D600  the hero and its display row (`rpg/*`) are never deleted online: hobbies_write answers 'invalid', and a
---         direct write (an old client, the strict step not yet deployed) is refused by the trigger records_keep_rpg.
+--         direct write (an old client before the B04b strict step, the service role) is ignored by the trigger
+--         records_keep_rpg, the B04b way (no error, so the rest of an old client's statement still goes through).
 --   D601  a title or session number the database would refuse gets a per-row 'invalid' in hobbies_write instead of an
 --         error for the whole call (records_check_ids stays as the backstop).
 --   D602  `heroFormat` on the server: a hero of an unreadable or OLDER format never replaces the online hero
---         (hobbies_write, hobbies_restore_commit), with the same reading as the phone (HeroSections.formatOf).
+--         (hobbies_write, hobbies_restore_commit; records_keep_rpg ignores such a direct write too), with the phone's
+--         reading (HeroSections.formatOf) except that only ASCII spaces, tabs and line breaks are trimmed (stricter).
+--         Full protection of the direct table path still relies on the B04b strict step (deploy-later, release order).
 --   D603  the writer claim can be bound to what the phone inspected: the hero row's rev, the save history (epoch) and
 --         the caller's own hero format, checked under the profile lock; old calls (two arguments) work as before.
 --   D604  one consistent read for readers (hobbies_hero_read: head + hero summary + display row + freshness) and a
@@ -20,9 +23,13 @@
 -- Rollback (by hand, owner approval): run the P4-06 migration again (it restores hobbies_write, hobbies_restore_commit
 -- and hobbies_head), then:
 --   drop trigger if exists records_keep_rpg on public.records; drop function if exists public.records_keep_rpg();
---   drop function if exists public.hobbies_hero_read(uuid); drop function if exists public.hobbies_hero_format(jsonb);
+--   drop function if exists public.hobbies_hero_read(uuid); drop function if exists public.hobbies_hero_public(jsonb);
+--   drop function if exists public.hobbies_hero_summary(jsonb);
+--   drop function if exists public.hobbies_hero_safe(jsonb); drop function if exists public.hobbies_hero_zones(jsonb); drop function if exists public.hobbies_hero_format(jsonb);
 --   drop function if exists public.hobbies_claim_hero(text, integer, uuid, bigint, text, integer);
---   and the B04b claim function (20261201120000_b04b_reliable_sync.sql, hobbies_claim_hero + its grants) again.
+--   and the B04b claim function (20261201120000_b04b_reliable_sync.sql, hobbies_claim_hero + its grants) again. The
+--   B04b rollback script (deploy-later/20261201140000_b04b_rollback.sql) drops only the 3-argument claim: after this
+--   draft is live, drop the 6-argument one by hand as well.
 
 -- ---------------------------------------------------------------- the hero's format (same reading as the phone)
 
@@ -34,9 +41,9 @@ language sql immutable set search_path = '' as $$
     when jsonb_typeof(p) is distinct from 'object' then null
     when not (p ? 'heroFormat') then 1
     when jsonb_typeof(p -> 'heroFormat') not in ('number', 'string') then null
-    when regexp_replace(p ->> 'heroFormat', '^\s+|\s+$', '', 'g') !~ '^[0-9]{1,6}$' then null
-    when regexp_replace(p ->> 'heroFormat', '^\s+|\s+$', '', 'g')::integer < 1 then null
-    else regexp_replace(p ->> 'heroFormat', '^\s+|\s+$', '', 'g')::integer
+    when btrim(p ->> 'heroFormat', E' \t\n\r') !~ '^[0-9]{1,6}$' then null
+    when btrim(p ->> 'heroFormat', E' \t\n\r')::integer < 1 then null
+    else btrim(p ->> 'heroFormat', E' \t\n\r')::integer
   end
 $$;
 
@@ -45,11 +52,23 @@ $$;
 -- Every path (hobbies_write, a direct write by an old client, the service role): an `rpg` row never becomes deleted.
 -- Named so it runs after records_check_ids and before records_rev (triggers of one event run in name order).
 -- An undelete of an old deleted hero (hobbies_undelete) stays possible.
+-- Review round 1 (F3): like B04b's records_rev, a direct write that isn't allowed is IGNORED (no error), so an old
+-- client's statement that also touches titles still writes those. Inside the hobbies_* functions (which check first)
+-- it would be a bug: raised. A direct write also never lowers the hero's format or makes it unreadable (D602 backstop).
 create or replace function public.records_keep_rpg() returns trigger
 language plpgsql set search_path = '' as $$
+declare
+  rpc boolean := coalesce(current_setting('hobbies.rpc', true), '') = 'on';
 begin
-  if new.kind = 'rpg' and new.deleted and (tg_op = 'INSERT' or not old.deleted) then
-    raise exception 'The hero is never deleted online (%).', left(new.id, 40) using errcode = '42501';
+  if new.kind <> 'rpg' then return new; end if;
+  if new.deleted and (tg_op = 'INSERT' or not old.deleted) then
+    if rpc then raise exception 'The hero is never deleted online (%).', left(new.id, 40) using errcode = '42501'; end if;
+    return null;
+  end if;
+  if not rpc and tg_op = 'UPDATE' and new.id = 'hero' and not old.deleted
+     and (public.hobbies_hero_format(new.data) is null
+          or coalesce(public.hobbies_hero_format(new.data) < public.hobbies_hero_format(old.data), true)) then
+    return null;
   end if;
   return new;
 end $$;
@@ -239,6 +258,17 @@ begin
     end if;
   end loop;
 
+  -- P7-04b (D604, review round 1 F1): a display row is never written in a call whose hero row is refused, also in a
+  -- non-atomic call (it would describe a hero that isn't online).
+  if exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
+             where e ->> 'kind' = 'rpg' and e ->> 'id' = 'hero' and verdict[ord] <> 'ok') then
+    for i in 0 .. n - 1 loop
+      if p_writes -> i ->> 'kind' = 'rpg' and p_writes -> i ->> 'id' = 'hero_view' and verdict[i + 1] = 'ok' then
+        verdict[i + 1] := 'not_applied';
+      end if;
+    end loop;
+  end if;
+
   if p_atomic and exists (select 1 from unnest(verdict) v where v <> 'ok') then
     failed := true;
   end if;
@@ -425,7 +455,8 @@ end $$;
 
 -- B04b's claim, plus three optional checks under the profile lock (all null = exactly the B04b claim, so phones that
 -- call it with two arguments work as before):
---   p_hero_rev     the hero row's rev the phone inspected (0 = there was no hero row): another rev = 'changed';
+--   p_hero_rev     the live hero row's rev the phone inspected; 0 = no live hero row (none, or an old deleted one,
+--                  which the phone treats as absent too): another rev = 'changed';
 --   p_epoch        the save history the phone inspected: another one = 'changed';
 --   p_hero_format  the newest hero format the caller can read: an online hero that is newer or unreadable = 'newer'
 --                  (checked first, also for the device that is already the writer).
@@ -458,9 +489,9 @@ begin
   end if;
   if h.hero_gen <> p_expected_gen
      or (p_epoch is not null and p_epoch is distinct from h.epoch)
-     or (p_hero_rev is not null and coalesce(hero.rev, 0) <> p_hero_rev) then
+     or (p_hero_rev is not null and (case when hero.id is null or hero.deleted then 0 else hero.rev end) <> p_hero_rev) then
     return jsonb_build_object('status', 'changed', 'heroGen', h.hero_gen, 'heroWriter', h.hero_writer,
-                              'heroRev', coalesce(hero.rev, 0), 'epoch', h.epoch);
+                              'heroRev', case when hero.id is null or hero.deleted then 0 else hero.rev end, 'epoch', h.epoch);
   end if;
   update public.sync_heads set hero_writer = p_device, hero_gen = hero_gen + 1, updated_at = now()
     where user_id = v_user returning * into h;
@@ -469,24 +500,51 @@ end $$;
 
 -- ---------------------------------------------------------------- D604: what readers may see of the hero
 
--- The summary keys that may be shown (cloud/HeroView.kt SUMMARY_KEYS: hobby-only numbers and tier names, D279 = A).
-create or replace function public.hobbies_hero_summary(p jsonb) returns jsonb
+-- The summary keys that may be shown (cloud/HeroView.kt SUMMARY_KEYS: hobby-only numbers and tier names, D279 = A), as
+-- HeroView.summaryOf shows them: text stays text; a whole number beyond 2^53 - 1 (that still fits the phone's 64-bit
+-- Long) becomes its digits as text; any other number beyond it, and every other value, is left out.
+create or replace function public.hobbies_hero_safe(v jsonb) returns jsonb
 language sql immutable set search_path = '' as $$
-  select coalesce(jsonb_object_agg(k, p -> k), '{}'::jsonb)
-  from unnest(array['class', 'level', 'xp', 'xpToNextLevel', 'gold', 'home', 'weapon', 'armor', 'title', 'stickersOwned',
-                    'stickersTotal', 'houseTier', 'wornWeapon', 'wornArmor', 'wornHome']) k
-  where jsonb_typeof(p) = 'object' and p ? k and jsonb_typeof(p -> k) in ('string', 'number')
+  select case
+    when jsonb_typeof(v) = 'string' then v
+    when jsonb_typeof(v) <> 'number' then null
+    when abs((v #>> '{}')::numeric) <= 9007199254740991 then v
+    when (v #>> '{}')::numeric = trunc((v #>> '{}')::numeric) and abs((v #>> '{}')::numeric) <= 9223372036854775807
+      then to_jsonb(trunc((v #>> '{}')::numeric)::text)
+    else null
+  end
 $$;
 
--- The hero as previews and readers may see it: heroClass, name and heroFormat (each only when present, so a missing
--- format still reads as 1 and is never turned into an unreadable null) and the allow-listed summary. Never the seed,
--- claims, stable sections, log, perks, the worn look's id or anything private.
+create or replace function public.hobbies_hero_summary(p jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  select coalesce(jsonb_object_agg(k, public.hobbies_hero_safe(p -> k)), '{}'::jsonb)
+  from unnest(array['class', 'level', 'xp', 'xpToNextLevel', 'gold', 'home', 'weapon', 'armor', 'title', 'stickersOwned',
+                    'stickersTotal', 'houseTier', 'wornWeapon', 'wornArmor', 'wornHome']) k
+  where jsonb_typeof(p) = 'object' and public.hobbies_hero_safe(p -> k) is not null
+$$;
+
+-- The hero as previews and readers may see it: heroClass and name (text only), heroFormat (as stored, and only when
+-- present, so a missing format still reads as 1 and is never turned into an unreadable null), the top-level gold (the
+-- phone's preview falls back to it) and the allow-listed summary. Never the seed, claims, stable sections, log, perks,
+-- the worn look's id or anything private.
 create or replace function public.hobbies_hero_public(p jsonb) returns jsonb
 language sql immutable set search_path = '' as $$
   select case when jsonb_typeof(p) is distinct from 'object' then null else
-    coalesce((select jsonb_object_agg(k, p -> k) from unnest(array['heroClass', 'name', 'heroFormat']) k where p ? k), '{}'::jsonb)
+    coalesce((select jsonb_object_agg(k, p -> k) from unnest(array['heroClass', 'name']) k where jsonb_typeof(p -> k) = 'string'), '{}'::jsonb)
+    || case when p ? 'heroFormat' then jsonb_build_object('heroFormat', p -> 'heroFormat') else '{}'::jsonb end
+    || case when jsonb_typeof(p -> 'gold') = 'number' and public.hobbies_hero_safe(p -> 'gold') is not null
+            then jsonb_build_object('gold', public.hobbies_hero_safe(p -> 'gold')) else '{}'::jsonb end
     || case when p ? 'summary' then jsonb_build_object('summary', public.hobbies_hero_summary(p -> 'summary')) else '{}'::jsonb end
   end
+$$;
+
+-- The time-zone history as `{from, zone}` entries only (HeroView.zonesOf: from a whole number 0 .. 2^53 - 1, zone text).
+create or replace function public.hobbies_hero_zones(p jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('from', z -> 'from', 'zone', z -> 'zone') order by o), '[]'::jsonb)
+  from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality x(z, o)
+  where jsonb_typeof(z) = 'object' and jsonb_typeof(z -> 'from') = 'number' and jsonb_typeof(z -> 'zone') = 'string'
+    and (z ->> 'from')::numeric = trunc((z ->> 'from')::numeric) and (z ->> 'from')::numeric between 0 and 9007199254740991
 $$;
 
 -- The profile head as in P4-06, with the hero narrowed to hobbies_hero_public (design 4.3: an allow-list instead of
@@ -514,11 +572,14 @@ begin
 end $$;
 
 -- ONE consistent read for web and Claude (P7-04a-7): the head, the hero's public part and the display row, from a
--- single snapshot (one SQL statement), plus the freshness rule of design 4.3 decided on the server:
---   fresh = the view and the hero are both live, view.rev > hero.rev, view.v = 1, view.heroGen = head.heroGen and
---           view.epoch = head.epoch.
--- Not fresh: readers show the hero part labelled "updating from your phone" (or "from an older app" without a view),
--- never the view's numbers. A view left over from before a profile replacement (P7-04a-2) has the old epoch: not fresh.
+-- single snapshot (one SQL statement), plus the freshness rule of HeroView.shown decided on the server:
+--   fresh = the view and the hero are both live, view.v = 1, view.heroGen = head.heroGen, view.epoch = head.epoch, and
+--           the view describes this hero: a view sent alone names it (view.heroRev = hero.rev); a view sent in one call
+--           with its hero (heroRev null or absent) has view.rev > hero.rev.
+-- The view's data is returned only when fresh: otherwise readers show the hero part labelled "updating from your
+-- phone" (or "from an older app" without a view), never stale view numbers. `fresh` is necessary, not sufficient:
+-- readers still read the view strictly (HeroView.read: exact keys, required fields, numbers beyond 2^53 as text).
+-- A view left over from before a profile replacement (P7-04a-2) has the old epoch: not fresh.
 -- Display only: nothing reads rewards, claims or money from it (R3).
 create or replace function public.hobbies_hero_read(p_user uuid default null) returns jsonb
 language sql stable security definer set search_path = '' as $$
@@ -526,20 +587,23 @@ language sql stable security definer set search_path = '' as $$
   h as (select s.* from public.sync_heads s, u where s.user_id = u.id),
   hero as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero'),
   v as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero_view'),
-  w as (select * from public.hobbies_wire limit 1)
+  w as (select * from public.hobbies_wire limit 1),
+  f as (select coalesce((select not hero.deleted and not v.deleted and jsonb_typeof(v.data) = 'object' and (v.data ->> 'v') = '1'
+                                and (v.data ->> 'heroGen') = coalesce((select hero_gen from h), 0)::text
+                                and (v.data ->> 'epoch') is not distinct from (select epoch from h)
+                                and case when jsonb_typeof(v.data -> 'heroRev') is null or jsonb_typeof(v.data -> 'heroRev') = 'null'
+                                         then v.rev > hero.rev
+                                         else jsonb_typeof(v.data -> 'heroRev') = 'number' and (v.data ->> 'heroRev') = hero.rev::text end
+                         from hero, v), false) as fresh)
   select jsonb_build_object(
     'head', jsonb_build_object('rev', coalesce((select rev from h), 0), 'epoch', (select epoch from h),
                                'heroGen', coalesce((select hero_gen from h), 0),
                                'wire', (select wire from w), 'wireMin', (select wire_min from w)),
-    'hero', (select jsonb_build_object('rev', rev, 'deleted', deleted,
-                                       'zones', case when jsonb_typeof(data -> 'stable' -> 'zones') = 'array' then data -> 'stable' -> 'zones' else '[]'::jsonb end)
+    'hero', (select jsonb_build_object('rev', rev, 'deleted', deleted, 'zones', public.hobbies_hero_zones(data -> 'stable' -> 'zones'))
                     || coalesce(public.hobbies_hero_public(data), '{}'::jsonb) from hero),
-    'view', (select jsonb_build_object('rev', rev, 'deleted', deleted, 'data', data) from v),
-    'fresh', coalesce((select not hero.deleted and not v.deleted and v.rev > hero.rev
-                              and jsonb_typeof(v.data) = 'object' and (v.data ->> 'v') = '1'
-                              and (v.data ->> 'heroGen') = coalesce((select hero_gen from h), 0)::text
-                              and (v.data ->> 'epoch') is not distinct from (select epoch from h)
-                       from hero, v), false)
+    'view', (select jsonb_build_object('rev', rev, 'deleted', deleted)
+                    || case when (select fresh from f) then jsonb_build_object('data', data) else '{}'::jsonb end from v),
+    'fresh', (select fresh from f)
   )
 $$;
 
@@ -550,6 +614,14 @@ revoke all on function public.hobbies_head(uuid) from public, anon;
 grant execute on function public.hobbies_head(uuid) to authenticated, service_role;
 revoke all on function public.hobbies_hero_read(uuid) from public, anon;
 grant execute on function public.hobbies_hero_read(uuid) to authenticated, service_role;
+-- The pure helpers read no data; they are still only for signed-in callers and the service role.
+revoke all on function public.hobbies_hero_format(jsonb) from public, anon;
+revoke all on function public.hobbies_hero_safe(jsonb) from public, anon;
+revoke all on function public.hobbies_hero_summary(jsonb) from public, anon;
+revoke all on function public.hobbies_hero_public(jsonb) from public, anon;
+revoke all on function public.hobbies_hero_zones(jsonb) from public, anon;
 grant execute on function public.hobbies_hero_format(jsonb) to authenticated, service_role;
+grant execute on function public.hobbies_hero_safe(jsonb) to authenticated, service_role;
 grant execute on function public.hobbies_hero_summary(jsonb) to authenticated, service_role;
 grant execute on function public.hobbies_hero_public(jsonb) to authenticated, service_role;
+grant execute on function public.hobbies_hero_zones(jsonb) to authenticated, service_role;
