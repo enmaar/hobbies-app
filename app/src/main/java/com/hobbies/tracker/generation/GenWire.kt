@@ -60,23 +60,23 @@ object GenWire {
     /** The value, or null when the text was refused. */
     fun <T> Parsed<T>.okOrNull(): T? = when (this) { is Parsed.Ok -> value; is Parsed.Rejected -> null }
 
-    private class Bad(msg: String) : Exception(msg)
+    internal class Bad(msg: String) : Exception(msg)
     private val INT = Regex("^-?(0|[1-9][0-9]*)$")
 
-    private fun JsonObject.str(k: String, what: String): String {
+    internal fun JsonObject.str(k: String, what: String): String {
         val p = this[k] as? JsonPrimitive
         if (p == null || p is JsonNull || !p.isString) throw Bad("$what: $k is not a string")
         return p.content
     }
-    private fun JsonObject.strOrNull(k: String, what: String): String? = if (this[k] is JsonNull) null else str(k, what)
-    private fun JsonObject.long(k: String, what: String): Long {
+    internal fun JsonObject.strOrNull(k: String, what: String): String? = if (this[k] is JsonNull) null else str(k, what)
+    internal fun JsonObject.long(k: String, what: String): Long {
         val p = this[k] as? JsonPrimitive
         if (p == null || p is JsonNull || p.isString || !p.content.matches(INT)) throw Bad("$what: $k is not an integer")
         return p.content.toLongOrNull() ?: throw Bad("$what: $k is out of range")
     }
-    private fun JsonObject.int(k: String, what: String): Int = long(k, what).let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else throw Bad("$what: $k is out of range") }
-    private fun JsonObject.intOrNull(k: String, what: String): Int? = if (this[k] is JsonNull) null else int(k, what)
-    private fun JsonObject.bool(k: String, what: String): Boolean {
+    internal fun JsonObject.int(k: String, what: String): Int = long(k, what).let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else throw Bad("$what: $k is out of range") }
+    internal fun JsonObject.intOrNull(k: String, what: String): Int? = if (this[k] is JsonNull) null else int(k, what)
+    internal fun JsonObject.bool(k: String, what: String): Boolean {
         val p = this[k] as? JsonPrimitive
         if (p == null || p is JsonNull || p.isString || (p.content != "true" && p.content != "false")) throw Bad("$what: $k is not true/false")
         return p.content == "true"
@@ -96,7 +96,15 @@ object GenWire {
         val jobs = arr.mapIndexed { i, e ->
             val o = e as? JsonObject ?: throw Bad("job $i is not an object")
             if (o.keys != JOB_FIELDS.toSet()) throw Bad("job $i has missing or extra fields")
-            val w = "job $i"
+            val j = job(o, "job $i", history, now)
+            if (!seen.add(j.jobId) || !seen.add(j.logicalKey)) throw Bad("duplicate job")
+            j
+        }
+        Parsed.Ok(JobBatch(app, history, jobs))
+    } catch (b: Bad) { Parsed.Rejected(b.message ?: "bad batch") } catch (e: Exception) { Parsed.Rejected("not valid JSON") }
+
+    /** One job's 15 wire fields, strictly (shared with wire v2, [TextWire], whose jobs add a brief). Throws [Bad]. */
+    internal fun job(o: JsonObject, w: String, history: String, now: Long): GenJob {
             val privacy = GenPrivacy.entries.firstOrNull { it.name == o.str("privacy", w) } ?: throw Bad("$w: bad privacy")
             val j = GenJob(
                 jobId = o.str("jobId", w), category = o.str("category", w), targetAsset = o.str("targetAsset", w),
@@ -112,11 +120,8 @@ object GenWire {
             GenRules.problem(GenRequest(j.category, j.targetAsset, j.entitlementRef, j.identityVersion, j.canonVersion, j.profile,
                 GenPrivacy.ORDINARY, j.route, j.targetVersion, j.ordinal))?.let { throw Bad("$w: $it") }
             if (o.str("logicalKey", w) != j.logicalKey) throw Bad("$w: logical key does not match the job")
-            if (!seen.add(j.jobId) || !seen.add(j.logicalKey)) throw Bad("duplicate job")
-            j
-        }
-        Parsed.Ok(JobBatch(app, history, jobs))
-    } catch (b: Bad) { Parsed.Rejected(b.message ?: "bad batch") } catch (e: Exception) { Parsed.Rejected("not valid JSON") }
+        return j
+    }
 
     /** Reads the gateway's result batch. Every result must answer a job of [asked] by its id AND logical key. */
     fun parseResults(text: String, asked: Map<String, String>): Parsed<List<GenResult>> = try {
@@ -128,10 +133,11 @@ object GenWire {
         Parsed.Ok(arr.mapIndexed { i, e -> result(e, i, asked).also { if (!seen.add(it.jobId)) throw Bad("two results for one job") } })
     } catch (b: Bad) { Parsed.Rejected(b.message ?: "bad results") } catch (e: Exception) { Parsed.Rejected("not valid JSON") }
 
-    private fun result(e: JsonElement, i: Int, asked: Map<String, String>): GenResult {
+    /** [text] = wire v2 ([TextWire]): the result has a `text` slot too, and a delivered one may carry a text instead of a picture. */
+    internal fun result(e: JsonElement, i: Int, asked: Map<String, String>, text: Boolean = false): GenResult {
         val w = "result $i"
         val o = e as? JsonObject ?: throw Bad("$w is not an object")
-        if (o.keys != RESULT_FIELDS) throw Bad("$w has missing or extra fields")
+        if (o.keys != (if (text) RESULT_FIELDS + "text" else RESULT_FIELDS)) throw Bad("$w has missing or extra fields")
         val jobId = o.str("jobId", w); val key = o.str("logicalKey", w)
         if (asked[jobId] != key) throw Bad("$w answers a job that was not asked (or with another key)")
         val answer = GenAnswer.entries.firstOrNull { it.name == o.str("answer", w) } ?: throw Bad("$w: unknown answer")
@@ -151,7 +157,7 @@ object GenWire {
             is JsonObject -> { if (r.keys != RECEIPT_FIELDS) throw Bad("$w: receipt has missing or extra fields"); GenReceipt(r.long("journalSeq", w), r.long("spentCents", w)) }
             else -> throw Bad("$w: receipt is not an object")
         }
-        if (answer == GenAnswer.DELIVERED && (asset == null || receipt == null)) throw Bad("$w: a delivered result needs its picture and receipt")
+        if (answer == GenAnswer.DELIVERED && ((asset == null && !text) || receipt == null)) throw Bad("$w: a delivered result needs its picture and receipt")
         if (answer != GenAnswer.DELIVERED && asset != null) throw Bad("$w: only a delivered result carries a picture")
         return GenResult(jobId, key, answer, GenRules.safeText(o.strOrNull("reason", w)), o.bool("charged", w), intent, asset, receipt)
     }

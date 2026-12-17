@@ -1096,3 +1096,16 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - A-11 (fix check M1 policy, owner to note with part C): lists never go online, so recovery onto a phone without them can't rebuild media history; earned cards come back by progress, shop purchases from the old phone are not refunded. Fix check: the re-installed title is judged at its current step, so earned cards of steps already passed become shop-only (gold again) and a passed Deity can't be had (A-5).
 - A-12 (fix check L1): a media card can fold into up to 5 card-record lines over repeated online recoveries; 6 000 cards x 5 could pass Cards.MAX_FOLDED (backups then refused, fails closed). Normal use stays ~12 000. Revisit (fold media lines per title) with part C.
 - A-13 (cosmetic): install's release of leftover copies is booked by the ledger guard as drift (an "adjust" line) instead of a named correction.
+
+## P5-PICb2 (paid AI text wire, 2026-12-17; for the text rehearsal, media cards C, P6-01b and the picture recipes batch)
+- **MUST before the text price card:** a measuring rehearsal (own owner envelope) for both recipes: tokens in/out, web searches, latency against the function's time limit; re-size `text_in` / `text_out` / `web_search` maxima from it. `text_in` is not a hard provider cap (search results feed back); an overrun freezes the journal (fails closed).
+- **MUST at the same rehearsal:** confirm the Responses API request and usage shape and the refusal codes (written without a live call); only then propose the `free_refusals` list for approval (now `401:*`, `429:*`; a content-policy 400 stays HELD until shown free).
+- A call the function can't finish inside its time limit is held at the worst case and its text is lost; the reconcile step (owner's usage figure) settles it. Consider a background/poll mode if the rehearsal shows long calls.
+- A `cardcheck` whose request text is over half of `text_in` (a very large draft) is refused before sending (free); size with the rehearsal.
+- No persistent breaker for account-level refusals on the server (the phone waits six hours and stops its pass; one send per request bounds it).
+- After a lost queue file, a request whose try 1 was a free refusal waits six hours again before the (already answered) try 2 is asked: harmless, slow.
+- The in-app mock refuses a brief its recipe doesn't know by failing the whole request (as the real gateway does), so such a job is asked again every pass; the consumer must build valid briefs (title ≤ 200 characters, known media type). Part C: clip or refuse before `plan`.
+- Text copies live 30 days (D663); part C should save the list into its own (backed-up) data promptly; a longer server life or an export is a later choice.
+- Picture recipes (hero spec, chosen-look reference, phone corner check, the image adapter's free-refusal list) = a later batch on wire v2 (D660); the P5-PICb1 rows re-dated "P5-PICb2" that concern pictures move to that batch.
+- P6-01b (paid story writer) must state its brief fields and recipe on this wire (D598 binding = D662's rule) and confirm no further wire change.
+- The real app's text queue (`Generation.text` = null) and its gateway keying (`keyOf` is picture-only) come with the switch-on card.

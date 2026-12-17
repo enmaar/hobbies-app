@@ -76,7 +76,9 @@ test("a bad job batch is refused as a whole: extra field, other history, wrong k
   bad((b) => { b.jobs[0].attempt = 3; }, /attempt/, "third try");
   bad((b) => { b.jobs.push(structuredClone(b.jobs[0])); }, /duplicate/, "duplicate");
   bad((b) => { b.app = "com.example"; }, /unknown app/, "unknown app");
-  bad((b) => { b.formatVersion = 2; }, /unsupported/, "newer format");
+  bad((b) => { b.formatVersion = 3; }, /unsupported/, "newer format");
+  // P5-PICb2 (D661): version 2 exists now, but it is a whole-batch version whose jobs each carry a brief: these don't.
+  bad((b) => { b.formatVersion = 2; }, /missing or extra/, "a v1 batch relabelled as v2");
   bad((b) => { b.jobs[0].privacy = "SECRET"; }, /privacy/, "unknown privacy");
 });
 

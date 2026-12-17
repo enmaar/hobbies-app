@@ -29,6 +29,8 @@ is set in the release build, D493 decides at P7-13 whether launch day starts wit
   **D595 (2026-12-17):** wire v2 also carries D242's text result (UTF-8, size cap, sha256, golden fixtures on both
   sides), moved here from P6-01b so the money wire changes once; P6-01b's paid writer waits for it. Until P5-PICb2 the
   real gateway answers every app job `DEFERRED: no recipe yet` (nothing reserved, nothing sent).
+  **Built 2026-12-17 (D660–D668, `P5-PICb2.md`):** wire v2 with the text result and the text recipes; the picture
+  recipes (F5–F7 above) are a later batch on the same wire.
 
 ## 3. What P5-PICb1 builds (one PR into `integration`, owner-merged: touches `supabase/`, `finance/`, `.github`)
 ### 3.1 Exchange rate (DEFERRED MUST, F2, F3, F12)

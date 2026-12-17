@@ -18,7 +18,8 @@ export class Gateway {
     // P5-PICb1: the route-driven product adapter: the lab twin only inside a lab-send run, the app route only behind the
     // function's own switch (PICTURES_PAID=1 + its key). Anything else still fails closed.
     const paid = (provider?.name === "openai" && provider.providerAccount === OPENAI_PROVIDER_ACCOUNT && paidLabAllowed(env))
-      || (provider?.name === "openai-images" && ((provider.providerAccount === LAB_ACCOUNT && paidLabAllowed(env))
+      // P5-PICb2: the text adapter (finance/openai-text.mjs) sits behind exactly the same two switches.
+      || (["openai-images", "openai-text"].includes(provider?.name) && ((provider.providerAccount === LAB_ACCOUNT && paidLabAllowed(env))
                                                || (provider.providerAccount === APP_ACCOUNT && paidAppAllowed(env))));
     if (!provider || (provider.name !== "mock" && !paid)) {
       throw new FailClosed("a paid provider is accepted only inside an owner-started lab-send run (D138, P4-10)");

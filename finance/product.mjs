@@ -16,12 +16,15 @@ import { Gateway } from "./gateway.mjs";
 import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
 import { requestProblem, APP_ACCOUNT } from "./openai-images.mjs";
 import { decodePng, cutoutProblem } from "./png.mjs";
+import { RECIPES, briefProblem, briefTarget, textFromAnswer, storedText, textRouteProblem, MAX_TEXT_JOBS, TEXT_MIME } from "./recipes.mjs";
 
 /** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
 export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const WIRE = 1;
+/** P5-PICb2 (D661): wire v2 = every job carries a brief, every result has a `text` slot. A batch is v1 or v2 as a whole. */
+export const WIRE2 = 2;
 export const APPS = Object.freeze(["com.hobbies.tracker", "com.hobbies.tracker.test"]);
 export const TEST_APP = "com.hobbies.tracker.test";
 export const MAX_ATTEMPTS = 2;   // D154 (d): at most 2 attempts per job, then only an owner re-queue (next ordinal)
@@ -46,7 +49,8 @@ export function checkRoutes(t) {
     for (const d of r.dims) if (!/^[0-9]+(\.[0-9]+)?$/.test(d.price ?? "") || !/^[0-9]+$/.test(d.max ?? "")) throw new Error("routes: unpriced or unbounded dimension in " + r.id);
     // P5-PICb1: a paid route's fixed request is strict (exactly its fields); a free route never carries one.
     if (r.request !== undefined && !r.paid) throw new Error("routes: a free route has no request in " + r.id);
-    const bad = r.paid ? requestProblem(r) : null;
+    // P5-PICb2: a recipe route (text) is checked by its recipe; it never carries a fixed request.
+    const bad = r.recipe !== undefined ? textRouteProblem(r) : r.paid ? requestProblem(r) : null;
     if (bad) throw new Error("routes: " + bad + " in " + r.id);
   }
   for (const r of t.routes) {
@@ -69,7 +73,9 @@ export const ENT_HASH_RX = /^[0-9a-f]{16}$/;
 export function parseJobBatch(text) {
   const b = JSON.parse(text);
   if (b === null || typeof b !== "object" || Array.isArray(b)) throw new Error("job batch: not an object");
-  if (b.formatVersion !== WIRE || b.kind !== "hobbies-gen-jobs") throw new Error("job batch: unsupported format");
+  if ((b.formatVersion !== WIRE && b.formatVersion !== WIRE2) || b.kind !== "hobbies-gen-jobs") throw new Error("job batch: unsupported format");
+  const v2 = b.formatVersion === WIRE2;
+  const fields = v2 ? [...JOB_FIELDS, "brief"] : JOB_FIELDS;
   if (!APPS.includes(b.app)) throw new Error("job batch: unknown app");
   S(b.history, /^h[0-9a-f]{24}$/, "history");
   if (!Array.isArray(b.jobs) || b.jobs.length > 500) throw new Error("job batch: jobs is not a list (at most 500)");
@@ -77,7 +83,7 @@ export function parseJobBatch(text) {
   const seen = new Set();
   const jobs = b.jobs.map((j, i) => {
     if (j === null || typeof j !== "object" || Array.isArray(j)) throw new Error("job batch: job " + i + " is not an object");
-    if (Object.keys(j).sort().join() !== [...JOB_FIELDS].sort().join()) throw new Error("job batch: job " + i + " has missing or extra fields");
+    if (Object.keys(j).sort().join() !== [...fields].sort().join()) throw new Error("job batch: job " + i + " has missing or extra fields");
     S(j.jobId, /^job_[0-9a-f]{32}$/, "jobId");
     S(j.category, /^[a-z]{2,16}$/, "category");
     S(j.targetAsset, /^[a-z0-9][a-z0-9._-]{0,127}$/, "targetAsset");
@@ -92,12 +98,21 @@ export function parseJobBatch(text) {
     S(j.privacy, /^(ORDINARY|PRIVATE)$/, "privacy");
     S(j.route, /^[a-z0-9-]{3,40}$/, "route");
     I(j.priority, 0, 9, "priority"); I(j.attempt, 1, MAX_ATTEMPTS, "attempt");
+    if (v2) {
+      // D662: the brief is strict (grammar, a known recipe, its exact fields) and bound to the money key: the job's
+      // category is the brief's kind and its target IS the brief's hash. The problem text never echoes a value (D668).
+      const bad = briefProblem(j.brief);
+      if (bad) throw new Error("job batch: job " + i + ": " + bad);
+      if (j.category !== j.brief.kind) throw new Error("job batch: job " + i + ": the category is not the brief's kind");
+      if (j.targetAsset !== briefTarget(j.brief)) throw new Error("job batch: job " + i + ": the target is not this brief");
+    }
     if (j.logicalKey !== logicalKey(j)) throw new Error("job batch: logical key does not match the job " + j.jobId);
     if (seen.has(j.logicalKey) || seen.has(j.jobId)) throw new Error("job batch: duplicate job");
     seen.add(j.logicalKey); seen.add(j.jobId);
     return j;
   });
-  return { app: b.app, history: b.history, jobs };
+  if (jobs.filter((j) => j.brief).length > MAX_TEXT_JOBS) throw new Error("job batch: at most " + MAX_TEXT_JOBS + " brief jobs a batch");
+  return { app: b.app, history: b.history, jobs, wire: b.formatVersion };
 }
 
 /** The logical key of one paid try of a job, exactly as the phone builds it (GenKeys.logicalKey). */
@@ -106,7 +121,11 @@ export function logicalKey(j) {
   return `gen:${j.category}:${j.targetAsset}:${entitlementHash(j.entitlementRef)}:${j.history}:${j.identityVersion}:${j.canonVersion}:${j.profile}:t${j.attempt}#${j.ordinal}`;
 }
 
-export function resultBatch(results) { return JSON.stringify({ formatVersion: WIRE, kind: "hobbies-gen-results", results }, null, 1); }
+/** The result batch in the version the phone asked in: v1 results have exactly the 8 v1 fields, v2 adds `text`. */
+export function resultBatch(results, wire = WIRE) {
+  const rows = wire === WIRE2 ? results.map((r) => ({ ...r, text: r.text ?? null })) : results.map(({ text: _text, ...r }) => r);
+  return JSON.stringify({ formatVersion: wire === WIRE2 ? WIRE2 : WIRE, kind: "hobbies-gen-results", results: rows }, null, 1);
+}
 
 // ------------------------------------------------------------------------------------------------ mock pictures
 
@@ -159,6 +178,45 @@ export function productMock(model, script = [], store = new Map(), providerAccou
 }
 
 /**
+ * P5-PICb2: the free mock TEXT provider (mock routes with a recipe). `forJob(job, extra)` gives the provider for one job;
+ * all of them share the script, the sent list and the store. Script steps: ok, bad_output (billed, the text fails its
+ * recipe check), charged_failure, free_refusal, timeout (held).
+ */
+export function textMock(route, script = [], store = new Map()) {
+  const steps = [...script];
+  const sent = [];
+  return {
+    sent, store,
+    get calls() { return sent.length; },
+    forJob(job, extra = {}) {
+      return {
+        name: "mock", providerAccount: route.provider_account, model: route.model, sent, store,
+        get calls() { return sent.length; },
+        async send(req) {
+          sent.push(req);
+          const step = steps.shift() ?? { kind: "ok" };
+          const requestId = "req_" + randomBytes(8).toString("hex");
+          const usage = { cost: step.cost ?? "0.03", currency: "USD" };
+          switch (step.kind) {
+            case "ok": {
+              const t = textFromAnswer(route.recipe, JSON.stringify(RECIPES[route.recipe].mock(job.brief, extra)));
+              if (t.problem) return { kind: "charged_failure", requestId, usage };
+              await store.set(t.sha256, t.bytes);
+              return { kind: "answer", requestId, usage, outputSha256: t.sha256 };
+            }
+            case "bad_output": return textFromAnswer(route.recipe, "{\"v\":1}").problem ? { kind: "charged_failure", requestId, usage } : { kind: "answer", requestId, usage };
+            case "charged_failure": return { kind: "charged_failure", requestId, usage: { cost: "0.01", currency: "USD" } };
+            case "free_refusal": return { kind: "free_refusal", requestId };
+            case "timeout": throw Object.assign(new Error("timeout"), { code: "TIMEOUT" });
+            default: throw new Error("text mock: unknown step " + step.kind);
+          }
+        },
+      };
+    },
+  };
+}
+
+/**
  * Reads a picture fully (ChatGPT closeout F03: finance/png.mjs decodes and checks the whole file, never the header
  * alone): { mime, width, height, alpha, info } or null for anything that is not a complete, valid PNG.
  */
@@ -171,7 +229,8 @@ export function pngInfo(buf) {
 
 const OPEN = Object.freeze(["HELD", "SENDING", "RECEIVED", "RESERVED"]);
 const answer = (j, kind, extra = {}) => ({ jobId: j.jobId, logicalKey: j.logicalKey, answer: kind, reason: extra.reason ?? null,
-  charged: extra.charged ?? false, intent: extra.intent ?? null, asset: extra.asset ?? null, receipt: extra.receipt ?? null });
+  charged: extra.charged ?? false, intent: extra.intent ?? null, asset: extra.asset ?? null, receipt: extra.receipt ?? null,
+  ...(extra.text ? { text: extra.text } : {}) });
 
 /**
  * Runs a parsed job batch. ctx: {
@@ -189,6 +248,8 @@ const answer = (j, kind, extra = {}) => ({ jobId: j.jobId, logicalKey: j.logical
  */
 export async function runBatch(batch, ctx) {
   const out = [];
+  // P5-PICb2: per-request state: the one new text send (design check M2).
+  ctx = { ...ctx, textSends: new Set() };
   await ctx.db.query("select fin.sweep()");   // ends expired leases first, so an abandoned reservation never blocks a job
   const jobs = [...batch.jobs].sort((a, b) => a.priority - b.priority);   // stable: the phone already orders by age
   for (const j of jobs) {
@@ -214,7 +275,7 @@ function usable(ctx, batch, r) {
   if (r.paid && ctx.paidApp && !ctx.paidLab && r.provider_account !== APP_ACCOUNT) return "this route is not the app's own account";
   if (r.paid && ctx.paidLab && !ctx.paidApp && r.provider_account === APP_ACCOUNT) return "the app's account is never used by a lab run";
   // P5-PICb1: a paid route without a fixed request needs a recipe (P5-PICb2): never reserved or sent from here.
-  if (r.paid && !r.request) return "no recipe yet for this route";
+  if (r.paid && !r.request && !r.recipe) return "no recipe yet for this route";
   if (!ctx.approvals?.[r.id]) return "no owner envelope for this route";
   return null;
 }
@@ -228,9 +289,13 @@ async function deliverFrom(ctx, j, st) {
   if (!done.length) return null;
   const a = done[done.length - 1];
   const want = a.output_sha256 || a.late_sha256;
+  const r = { intent: st.intent, receipt: { journalSeq: Number(st.receipt.journal_seq), spentCents: Number(st.receipt.spent_cents) } };
+  // P5-PICb2 (design check M4): whether this key's result is a text or a picture comes from the route recorded on its
+  // intent, never from how it is asked. A text key delivers only to a brief job of its own kind.
+  const kind = routeOf(ctx, st.job?.route)?.recipe;
+  if (kind || j.brief) return deliverText(ctx, j, st, want, r, kind);
   // P5-PICa: the store may be the gateway's storage bucket (asynchronous); a Map works the same.
   const bytes = await ctx.store.get(want);
-  const r = { intent: st.intent, receipt: { journalSeq: Number(st.receipt.journal_seq), spentCents: Number(st.receipt.spent_cents) } };
   // The provider's bytes must be exactly what it declared and a real picture; otherwise it was billed but is not delivered.
   if (!bytes) return answer(j, "UNCERTAIN", { ...r, reason: "the result's bytes are not here (fetch them again from the provider store)", charged: true });
   const sha = createHash("sha256").update(bytes).digest("hex");
@@ -252,8 +317,59 @@ async function deliverFrom(ctx, j, st) {
     height: info.height, source: "gen:" + sha, provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: 1 } });
 }
 
+/**
+ * P5-PICb2 (D663): a settled try's TEXT. The recipe checked it once before it was stored and booked (design check M5),
+ * so here only what the wire needs is checked: the bytes are the booked ones and are text this wire can carry. The
+ * server copy is never acked away; after its 30 days (D303) a booked text is GONE: a final refusal, never a reason for
+ * a new paid try by itself (bucket.get answers null only for a confirmed "not found"; any other storage problem throws).
+ */
+async function deliverText(ctx, j, st, want, r, kind) {
+  if (!kind || !j.brief || j.brief.kind !== kind) return answer(j, "REFUSED", { ...r, reason: "this key is not a job of this kind" });
+  const bytes = await ctx.store.get(want);
+  if (!bytes) return answer(j, "REFUSED", { ...r, charged: true, reason: "the server copy is gone" });
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const body = storedText(bytes);
+  if (sha !== want || body === null) return answer(j, "FAILED_OUTPUT", { ...r, reason: "the stored text is damaged", charged: true });
+  const route = routeOf(ctx, st.job?.route) ?? {};
+  return answer(j, "DELIVERED", { ...r, charged: true, text: { sha256: sha, bytes: bytes.length, mime: TEXT_MIME, body,
+    provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: RECIPES[kind].promptVersion } });
+}
+
+const DRAFT_KEY_RX = /^gen:cardlist:(b\.[0-9a-f]{40}):[0-9a-f]{16}:(h[0-9a-f]{24}):[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:t[12]#[0-9]{1,6}$/;
+
+/**
+ * P5-PICb2 (design §4, design check H2): the draft a `cardcheck` job names, from the gateway's OWN bucket, only when it
+ * is this title's delivered card list: the draft key is a cardlist key of the same save history whose target is the
+ * brief hash of this check's own title and media; the journal booked the checksum for that key or its other try; the
+ * bytes hash to it and are a valid list. Anything else is a final refusal before anything is reserved.
+ */
+async function draftFor(ctx, batch, j) {
+  const f = j.brief.fields;
+  const m = DRAFT_KEY_RX.exec(f.draftKey);
+  const gone = { refuse: "the draft is gone or is not this title's" };
+  if (!m || m[2] !== batch.history || m[1] !== briefTarget({ kind: "cardlist", v: 1, fields: { title: f.title, media: f.media } })) return gone;
+  const other = f.draftKey.replace(/:t([12])#(\d+)$/, (_, t, o) => `:t${t === "1" ? 2 : 1}#${o}`);
+  let booked = false;
+  for (const k of [f.draftKey, other]) {
+    const s = await status(ctx, k);
+    if (s && s.job?.app === batch.app && s.attempts.some((a) => PAID.includes(a.state) && [a.output_sha256, a.late_sha256].includes(f.draftSha))) booked = true;
+  }
+  if (!booked) return gone;
+  const bytes = await ctx.store.get(f.draftSha);
+  if (!bytes || createHash("sha256").update(bytes).digest("hex") !== f.draftSha) return gone;
+  const draft = storedText(bytes);
+  if (draft === null || textFromAnswer("cardlist", draft).problem) return gone;
+  return { draft };
+}
+
 async function runJob(batch, j, ctx, depth = 0) {
   if (j.privacy !== "ORDINARY") return answer(j, "REFUSED", { reason: "a private job never leaves the phone" });
+  // P5-PICb2 (design check M4): a brief job belongs on a recipe route of its own kind and a picture job on a route
+  // without a recipe; a mismatch is refused before anything is written, bound or checked as the other kind.
+  const named = routeOf(ctx, j.route);
+  if (named && (j.brief ? named.recipe !== j.brief.kind : named.recipe !== undefined)) {
+    return answer(j, "REFUSED", { reason: "this route is not for this kind of job" });
+  }
   // External review F02: a job id names one request forever (across batches); a second phone plans with its own job id.
   // Final closeout F02: the binding is written in the same locked step as the check, before anything else (also when the
   // job only retrieves a result another job id already has), so an accepted id can never later name another request.
@@ -297,6 +413,8 @@ async function runJob(batch, j, ctx, depth = 0) {
     // External review F03: try 1 declared a picture whose bytes are not here (yet): it is being recovered, so try 2
     // waits; it is never paid while try 1 may still be the job's result.
     if (got && got.answer === "UNCERTAIN") return answer(j, "UNCERTAIN", { intent: st?.intent ?? null, reason: "try 1's picture is being recovered; try 2 waits" });
+    // P5-PICb2: try 1 delivered a text whose server copy is gone (or this is not its kind): final, never paid over.
+    if (got && got.answer === "REFUSED") return got;
   }
   // Choose the route: the job's own, or its approved fallback while the provider is down. Once an intent exists its
   // provider and model are fixed (a provider switch then needs a new job: the owner's re-queue).
@@ -311,6 +429,18 @@ async function runJob(batch, j, ctx, depth = 0) {
   if (why) return answer(j, why === "test mode never charges" ? "REFUSED" : "DEFERRED", { reason: why });
   // P5-PICb1: no fresh ECB rate = nothing new is reserved (the job waits under its key); never a guessed rate.
   if (!ctx.fx) return answer(j, "DEFERRED", { intent: st?.intent ?? null, reason: "no fresh exchange rate; the job waits" });
+  // P5-PICb2: what the recipe needs beside the brief (cardcheck: the draft), found before anything is reserved; and at
+  // most ONE new text send per request (design check M2: a web-search answer can take most of the function's time).
+  let extra = {};
+  if (route.recipe) {
+    if (RECIPES[route.recipe].needsDraft) {
+      const d = await draftFor(ctx, batch, j);
+      if (d.refuse) return answer(j, "REFUSED", { intent: st?.intent ?? null, reason: d.refuse });
+      extra = { draft: d.draft };
+    }
+    if (!ctx.textSends.has(j.logicalKey) && ctx.textSends.size >= 1) return answer(j, "DEFERRED", { intent: st?.intent ?? null, reason: "one text request at a time; asked again" });
+    ctx.textSends.add(j.logicalKey);
+  }
   let intent = st?.intent;
   if (!intent) {
     const job = { job_id: j.jobId, logical_key: j.logicalKey, category: j.category, target_asset: j.targetAsset, history: j.history,
@@ -327,7 +457,8 @@ async function runJob(batch, j, ctx, depth = 0) {
       return answer(j, "DEFERRED", { reason: "the journal refused the job: " + String(e.message).replace(/^.*fin: /, "").slice(0, 160) });
     }
   }
-  const gw = new Gateway({ db: ctx.db, provider: ctx.providerFor(route), worker: ctx.worker, timeoutMs: ctx.timeoutMs ?? 2000,
+  const provider = ctx.providerFor(route, j, extra);
+  const gw = new Gateway({ db: ctx.db, provider, worker: ctx.worker, timeoutMs: ctx.timeoutMs ?? 2000,
     ...(ctx.env ? { env: ctx.env } : {}) });
   if (ctx.beforeDispatch) await ctx.beforeDispatch(j);   // tests only: a deterministic point between the check and the dispatch
   let r = await gw.run(intent, j.attempt === 2 ? { t1Seen } : {});

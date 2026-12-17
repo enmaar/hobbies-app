@@ -130,7 +130,7 @@ export async function handle(req, deps) {
           store: { get: (sha) => deps.bucket.get(sha), set: (sha, b) => deps.bucket.put(sha, b) } };
         const results = await runBatch(batch, ctx);
         log(`ask: ${results.length} job(s): ` + results.map((r) => r.answer).join(","));
-        return json(200, { results: resultBatch(results), budget: await budget(db) });
+        return json(200, { results: resultBatch(results, batch.wire), budget: await budget(db) });
       }
       case "status": {
         // A 5-minute signed link to a delivered picture's server copy, only for a sha the journal booked for this key.

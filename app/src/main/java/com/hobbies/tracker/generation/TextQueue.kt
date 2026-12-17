@@ -1,0 +1,393 @@
+package com.hobbies.tracker.generation
+
+import com.hobbies.tracker.backup.LocalFiles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
+
+/** The states of a text job on the phone (the money truth is the journal's; this is only the phone's own view). */
+enum class TextState {
+    /** Written, not yet asked (also a READY job the consumer asked to have delivered again). */
+    PLANNED,
+    /** Recorded BEFORE the gateway is asked: after a crash the same try is asked again, never sent twice. */
+    DISPATCHED,
+    /** The text arrived and passed its checks; it stays in the queue's file until the consumer's sink says "saved". */
+    RECEIVED,
+    /** The consumer saved the text. Final (the text itself is no longer kept here). */
+    READY,
+    /** No budget, no approved route or the gateway is busy: waits, never dropped. */
+    DEFERRED,
+    /** The provider is unreachable: waits, nothing was sent. */
+    OFFLINE_WAIT,
+    /** The journal holds an uncertain try, or the answer could not be read. Asked again later; never re-sent. */
+    NEEDS_REVIEW,
+    /** A try failed (billed or a free refusal); the next ask uses the second try's own key. */
+    RETRY,
+    /** Two tries failed, the gateway refused for good, or the server copy is gone. Only [TextQueue.requeue] asks again. Final. */
+    FAILED,
+    /** Cancelled. Anything already sent stays in the journal. Final. */
+    CANCELLED,
+    /** Planned for another save history: never sent. Planning it again in its own history revives it. Final for the run. */
+    STALE;
+
+    val final: Boolean get() = this in FINAL
+    val askable: Boolean get() = this in ASKABLE
+
+    companion object {
+        val FINAL = setOf(READY, FAILED, CANCELLED, STALE)
+        val ASKABLE = setOf(PLANNED, DISPATCHED, DEFERRED, OFFLINE_WAIT, NEEDS_REVIEW, RETRY)
+    }
+}
+
+/** A request to plan one text (design §7). [entitlementRef] is an opaque id, never a title: the journal stores it. */
+data class TextRequest(
+    val kind: String, val entitlementRef: String, val fields: Map<String, String>, val route: String,
+    val ordinal: Int = 1, val privacy: GenPrivacy = GenPrivacy.ORDINARY,
+)
+
+@Serializable
+data class TextJob(
+    val jobId: String, val kind: String, val fields: Map<String, String>, val entitlementRef: String, val history: String,
+    val route: String, val ordinal: Int = 1,
+    /** The paid try, 1 or 2. */
+    val attempt: Int = 1,
+    /** A state a newer build wrote reads as NEEDS_REVIEW (asked again, never sent twice). */
+    val state: TextState = TextState.NEEDS_REVIEW,
+    val createdAt: Long = 0, val updatedAt: Long = 0,
+    val profile: String = "std", val identityVersion: Int = 1, val canonVersion: Int = 1,
+    /** States, ids and the gateway's short reason only: never a brief value (D668). */
+    val reason: String? = null,
+    val intent: String? = null, val charged: Boolean = false,
+    val sha256: String? = null, val bytes: Long = 0,
+    /** The delivered text, only while RECEIVED (dropped once the consumer saved it). */
+    val body: String? = null,
+    val spentCents: Long = 0,
+    /** Not asked before this time (the wait after a free refusal, D666). */
+    val notBefore: Long = 0,
+    /** True once this job was written as DISPATCHED at least once (a cancel then asks the gateway). */
+    val sent: Boolean = false,
+) {
+    val brief: TextBrief get() = TextBrief(kind, fields)
+    /** The money job of this text job: its category is the brief's kind and its target IS the brief (D662). */
+    fun money(): GenJob = GenJob(jobId, kind, TextWire.target(brief), 1, entitlementRef, history, identityVersion, canonVersion, profile,
+        ordinal, GenPrivacy.ORDINARY, route, GenRules.priorityOf(kind), attempt, GenState.PLANNED, createdAt, updatedAt)
+    val logicalKey: String get() = money().logicalKey
+}
+
+/** Where the queue keeps its jobs. A cache: the journal is the truth, so a lost or damaged file costs nothing (D665). */
+interface TextStore {
+    fun load(): List<TextJob>
+    fun save(jobs: List<TextJob>)
+
+    class Memory : TextStore {
+        var jobs: List<TextJob> = emptyList()
+        /** Tests: the next [save] calls throw (a full disk). */
+        var failSaves = 0
+        override fun load() = jobs
+        override fun save(jobs: List<TextJob>) { if (failSaves > 0) { failSaves--; throw IOException("no space (test)") }; this.jobs = jobs }
+    }
+
+    /**
+     * One JSON file, written with the shared atomic write. The app keeps it in `noBackupFilesDir`: in no backup, no
+     * cloud transfer and no save file (no save-format change). A file that can't be read is moved aside and the queue
+     * starts empty: the consumer plans its requests again, gets the same keys and the journal answers what it has.
+     */
+    class FileBacked(private val file: File) : TextStore {
+        @Serializable private data class Doc(val v: Int = 1, val jobs: List<TextJob> = emptyList())
+
+        override fun load(): List<TextJob> {
+            if (!file.isFile) return emptyList()
+            val doc = runCatching { json.decodeFromString(Doc.serializer(), file.readText()) }.getOrNull()
+            if (doc == null || doc.v != 1) {
+                val aside = File(file.path + ".damaged")
+                aside.delete()
+                if (!file.renameTo(aside)) file.delete()
+                return emptyList()
+            }
+            return doc.jobs
+        }
+
+        override fun save(jobs: List<TextJob>) {
+            file.parentFile?.mkdirs()
+            LocalFiles.writeAtomic(file, json.encodeToString(Doc.serializer(), Doc(1, jobs)))
+        }
+
+        private companion object { val json = Json { ignoreUnknownKeys = true; coerceInputValues = true } }
+    }
+}
+
+/** The consumer's "save this text". It runs under the queue's lock: it must not call the queue. */
+fun interface TextSink {
+    /**
+     * Saves [body] for [job] and answers true once it is durably saved (idempotent per request: it may be offered the
+     * same text again after a crash). [stillOurs] is false once a restore or another save replaced the save this pass
+     * works for: then nothing may be saved and the answer is false.
+     */
+    suspend fun save(job: TextJob, body: String, stillOurs: () -> Boolean): Boolean
+}
+
+/**
+ * P5-PICb2 (D663, D665, D666; design master-kit/reports/P5-PICb2_design.md §6-§7): the phone's queue for paid TEXT
+ * results (an AI-drafted card list, its second check). Its own small queue beside [GenQueue]: nothing here is in the
+ * picture library, a Room table, the save file or a backup.
+ *
+ * The money rules are the journal's; the phone only asks, and asking is always safe: one logical key per paid try
+ * (the brief is part of the key, [TextWire.target]), one intent per key in the journal. So a crash, a lost file, a
+ * restore or a second phone asks the same key again and gets what is already known; nothing is sent or paid twice.
+ * - Record before send: a job is written as DISPATCHED before the request leaves; if that write fails nothing is sent.
+ * - One text job per request (the gateway starts at most one new paid text per request).
+ * - At most two tries per request ([GenRules.MAX_ATTEMPTS]); a new ordinal only through [requeue] (an owner tap).
+ * - After a free refusal the second try waits [WAIT_AFTER_FREE_REFUSAL_MS] and the pass sends nothing new.
+ * - A delivered text is offered to the consumer's [TextSink] until it says "saved"; only then READY.
+ * - Text is never acked: the server copy stays its 30 days, so [redeliver] is free while it lasts.
+ */
+class TextQueue(
+    private val store: TextStore,
+    private val gateway: GenGateway,
+    private val app: String,
+    private val history: () -> String?,
+    /** The save's restore generation (null while a restore runs): a pass works for one save only. */
+    private val generation: () -> Long? = { 0L },
+    private val now: () -> Long = System::currentTimeMillis,
+    private val newJobId: () -> String = GenRules::newJobId,
+) {
+    private val lock = Mutex()
+    private var cache: List<TextJob>? = null
+
+    private class StoreFailed : Exception()
+
+    sealed interface Planned {
+        data class Added(val job: TextJob) : Planned
+        data class Existing(val job: TextJob) : Planned
+        data class Refused(val reason: String) : Planned
+    }
+
+    sealed interface CancelResult {
+        data class Done(val job: TextJob, val sent: Boolean) : CancelResult
+        data class Refused(val reason: String) : CancelResult
+    }
+
+    data class Run(
+        val asked: Int = 0, val ready: Int = 0, val waiting: Int = 0, val deferred: Int = 0, val offline: Int = 0,
+        val uncertain: Int = 0, val retry: Int = 0, val failed: Int = 0, val cancelled: Int = 0, val stale: Int = 0,
+        val unreachable: Boolean = false, val rejected: String? = null,
+    )
+
+    private fun all(): List<TextJob> = cache ?: store.load().filter { valid(it) }.also { cache = it }
+
+    /** Writes the whole list; a failed write forgets the in-memory copy so memory never runs ahead of the file. */
+    private fun write(jobs: List<TextJob>) {
+        try { store.save(jobs); cache = jobs } catch (e: Exception) { cache = null; throw StoreFailed() }
+    }
+
+    private fun put(j: TextJob): TextJob {
+        val u = j.copy(updatedAt = now(), reason = GenRules.safeText(j.reason))
+        val cur = all()
+        write(if (cur.any { it.jobId == u.jobId }) cur.map { if (it.jobId == u.jobId) u else it } else cur + u)
+        return u
+    }
+
+    suspend fun jobs(): List<TextJob> = lock.withLock { all() }
+    suspend fun job(jobId: String): TextJob? = lock.withLock { all().firstOrNull { it.jobId == jobId } }
+
+    /** The newest request (highest ordinal) of [kind] for [entitlementRef] in the current save history, or null. */
+    suspend fun latest(kind: String, entitlementRef: String): TextJob? = lock.withLock {
+        val h = history() ?: return null
+        all().filter { it.kind == kind && it.entitlementRef == entitlementRef && it.history == h }.maxByOrNull { it.ordinal }
+    }
+
+    /**
+     * Plans a text. Idempotent: the same request answers the job that exists. A request (kind, entitlement) that exists
+     * with ANOTHER brief is refused: the consumer freezes its brief, so one entitlement can never buy two questions.
+     */
+    suspend fun plan(r: TextRequest): Planned = lock.withLock {
+        problem(r)?.let { return Planned.Refused(it) }
+        val h = history() ?: return Planned.Refused("no save history yet (create the hero first)")
+        try {
+            val mine = all().filter { it.kind == r.kind && it.entitlementRef == r.entitlementRef && it.history == h }
+            if (mine.any { it.fields != r.fields }) return Planned.Refused("this request already exists with another brief")
+            mine.firstOrNull { it.ordinal == r.ordinal }?.let { old ->
+                if (old.route != r.route) return Planned.Refused("this request already exists on another route")
+                return Planned.Existing(if (old.state == TextState.STALE) put(old.copy(state = TextState.PLANNED, reason = "planned again in its own save history")) else old)
+            }
+            // A stale job of ANOTHER history never matches (its history differs): a new job with its own keys is planned.
+            if (all().size >= MAX_JOBS) {
+                val drop = all().filter { it.state.final }.sortedBy { it.updatedAt }.take(all().size - MAX_JOBS + 1).map { it.jobId }.toSet()
+                if (drop.isEmpty()) return Planned.Refused("too many texts are waiting")
+                write(all().filter { it.jobId !in drop })
+            }
+            val t = now()
+            Planned.Added(put(TextJob(newJobId(), r.kind, r.fields, r.entitlementRef, h, r.route, r.ordinal, 1, TextState.PLANNED, t, t)))
+        } catch (e: StoreFailed) { Planned.Refused("could not be written") }
+    }
+
+    /**
+     * One pass: stale check, offer every received text to [sink], then ask the gateway about every due job, one job a
+     * request. Safe to repeat and safe to kill anywhere.
+     */
+    suspend fun runOnce(sink: TextSink): Run = lock.withLock {
+        var run = Run()
+        val g0 = generation() ?: return run
+        val h = history() ?: return run
+        val ours = { generation() == g0 && history() == h }
+        try {
+            for (j in all().filter { !it.state.final && it.history != h }) {
+                put(j.copy(state = TextState.STALE, reason = "planned for another save history", body = null))
+                run = run.copy(stale = run.stale + 1)
+            }
+            // Texts already delivered (also after a crash between receiving and saving): offered again.
+            for (j in all().filter { it.state == TextState.RECEIVED && it.history == h }) run = tally(run, offer(j, sink, ours))
+            val due = all().filter { it.state.askable && it.history == h && waited(it) }.sortedWith(compareBy({ it.createdAt }, { it.jobId }))
+            for (j0 in due) {
+                if (!ours()) break
+                // Record before send: if this write fails, nothing leaves the phone.
+                val j = put(j0.copy(state = TextState.DISPATCHED, reason = null, sent = true))
+                val text = try {
+                    gateway.ask(TextWire.jobBatch(app, h, listOf(TextWire.Job(j.money(), j.brief))))
+                } catch (e: IOException) {
+                    // Unknown whether the gateway got it: the job stays DISPATCHED and is asked again (never sent twice).
+                    put(j.copy(reason = "gateway unreachable; will ask again"))
+                    return run.copy(unreachable = true)
+                }
+                val result = when (val p = TextWire.parseResults(text, mapOf(j.jobId to j.logicalKey))) {
+                    is GenWire.Parsed.Ok -> p.value.singleOrNull()
+                    is GenWire.Parsed.Rejected -> {
+                        // An answer that fails its checks (a damaged text too) is never a reason for a new paid try: the
+                        // same key is asked again later and the journal answers what it has.
+                        put(j.copy(state = TextState.NEEDS_REVIEW, reason = "the gateway's answer was refused: " + p.reason))
+                        return run.copy(asked = run.asked + 1, uncertain = run.uncertain + 1, rejected = GenRules.safeText(p.reason))
+                    }
+                }
+                run = run.copy(asked = run.asked + 1)
+                if (result == null) {
+                    put(j.copy(state = TextState.NEEDS_REVIEW, reason = "the gateway did not answer this job"))
+                    return run.copy(uncertain = run.uncertain + 1, rejected = "no answer for the job")
+                }
+                val after = apply(j, result)
+                run = tally(run, if (after.state == TextState.RECEIVED) offer(after, sink, ours) else after.state)
+                // A free refusal is often the whole account's (a rate limit, a key problem): nothing new in this pass.
+                if (result.base.answer == GenAnswer.FAILED_OUTPUT && !result.base.charged) break
+            }
+        } catch (e: StoreFailed) {
+            return run.copy(rejected = "the text queue could not be saved")
+        }
+        run
+    }
+
+    private fun waited(j: TextJob): Boolean {
+        val t = now()
+        // A clock set back never makes a job wait longer than the wait itself.
+        return j.notBefore <= t || j.notBefore > t + WAIT_AFTER_FREE_REFUSAL_MS
+    }
+
+    private fun tally(r: Run, s: TextState): Run = when (s) {
+        TextState.READY -> r.copy(ready = r.ready + 1)
+        TextState.RECEIVED -> r.copy(waiting = r.waiting + 1)
+        TextState.DEFERRED -> r.copy(deferred = r.deferred + 1)
+        TextState.OFFLINE_WAIT -> r.copy(offline = r.offline + 1)
+        TextState.NEEDS_REVIEW -> r.copy(uncertain = r.uncertain + 1)
+        TextState.RETRY -> r.copy(retry = r.retry + 1)
+        TextState.FAILED -> r.copy(failed = r.failed + 1)
+        TextState.CANCELLED -> r.copy(cancelled = r.cancelled + 1)
+        else -> r
+    }
+
+    private fun apply(j0: TextJob, r: TextWire.Result): TextJob {
+        val b = r.base
+        val j = j0.copy(reason = b.reason, intent = b.intent ?: j0.intent, charged = j0.charged || b.charged)
+        return when (b.answer) {
+            GenAnswer.DELIVERED -> {
+                // The parser already recomputed the text's size and checksum from the body itself.
+                val t = r.text ?: return put(j.copy(state = TextState.NEEDS_REVIEW, reason = "a picture was delivered for a text job"))
+                put(j.copy(state = TextState.RECEIVED, sha256 = t.sha256, bytes = t.bytes, body = t.body, spentCents = b.receipt?.spentCents ?: 0, reason = null))
+            }
+            GenAnswer.DEFERRED -> put(j.copy(state = TextState.DEFERRED))
+            GenAnswer.OFFLINE -> put(j.copy(state = TextState.OFFLINE_WAIT))
+            GenAnswer.UNCERTAIN -> put(j.copy(state = TextState.NEEDS_REVIEW))
+            GenAnswer.REFUSED -> put(j.copy(state = TextState.FAILED))
+            GenAnswer.CANCELLED -> put(j.copy(state = TextState.CANCELLED))
+            GenAnswer.FAILED_OUTPUT ->
+                if (j.attempt < GenRules.MAX_ATTEMPTS) put(j.copy(state = TextState.RETRY, attempt = j.attempt + 1,
+                    reason = b.reason ?: "the try failed", notBefore = if (b.charged) 0 else now() + WAIT_AFTER_FREE_REFUSAL_MS))
+                else put(j.copy(state = TextState.FAILED, reason = (b.reason ?: "the try failed") + " (two tries used; only the owner asks again)"))
+        }
+    }
+
+    /** RECEIVED -> READY once the consumer saved the text; otherwise it stays RECEIVED and is offered on the next pass. */
+    private suspend fun offer(j: TextJob, sink: TextSink, ours: () -> Boolean): TextState {
+        val body = j.body ?: return put(j.copy(state = TextState.NEEDS_REVIEW, reason = "its text was not kept; asked again")).state
+        if (!ours()) return j.state
+        val saved = try { sink.save(j, body) { ours() && j.history == history() } } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+        return if (saved) put(j.copy(state = TextState.READY, body = null, reason = null)).state
+        else put(j.copy(reason = "not saved yet; offered again")).state
+    }
+
+    /** Cancels a job whose text has not arrived. A booked or held try stays in the journal (never assumed free). */
+    suspend fun cancel(jobId: String): CancelResult = lock.withLock {
+        val j = all().firstOrNull { it.jobId == jobId } ?: return CancelResult.Refused("unknown job")
+        if (j.state.final || j.state == TextState.RECEIVED) return CancelResult.Refused("this job is ${j.state}; it can't be cancelled")
+        val outcome = if (!j.sent) Cancelled.NOTHING_SENT else try { gateway.cancel(j.logicalKey) } catch (e: IOException) {
+            return CancelResult.Refused("the gateway is unreachable; try again later")
+        }
+        if (outcome == Cancelled.ALREADY_DELIVERED) return CancelResult.Refused("its text was already delivered; it is kept")
+        val sent = outcome == Cancelled.CANCELLED
+        val why = when {
+            sent -> "cancelled; what was booked stays in the journal"
+            j.attempt > 1 || j.charged -> "cancelled; the earlier try stays in the journal"
+            else -> "cancelled; nothing was sent"
+        }
+        try { CancelResult.Done(put(j.copy(state = TextState.CANCELLED, reason = why, body = null)), sent || j.charged) }
+        catch (e: StoreFailed) { CancelResult.Refused("could not be written") }
+    }
+
+    /**
+     * The owner's "ask again" for a failed or cancelled job: a NEW job with the next ordinal (its own keys, its own two
+     * tries, its own money). The consumer wires this to an owner tap only (D666): nothing calls it automatically.
+     */
+    suspend fun requeue(jobId: String): Planned {
+        val j = job(jobId) ?: return Planned.Refused("unknown job")
+        if (j.state != TextState.FAILED && j.state != TextState.CANCELLED) return Planned.Refused("only a failed or cancelled job is asked again")
+        if (j.history != history()) return Planned.Refused("this job belongs to another save history")
+        return plan(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal + 1))
+    }
+
+    /**
+     * The consumer lost a text it had saved (an older backup was restored): the same job, the same key, asked again.
+     * Free while the server copy lasts (30 days); after that the answer is a final "the server copy is gone".
+     */
+    suspend fun redeliver(jobId: String): Planned = lock.withLock {
+        val j = all().firstOrNull { it.jobId == jobId } ?: return Planned.Refused("unknown job")
+        if (j.state != TextState.READY) return Planned.Refused("only a delivered text is asked again")
+        if (j.history != history()) return Planned.Refused("this job belongs to another save history")
+        try { Planned.Existing(put(j.copy(state = TextState.PLANNED, reason = "asked again for its text", notBefore = 0))) }
+        catch (e: StoreFailed) { Planned.Refused("could not be written") }
+    }
+
+    companion object {
+        /** D666: the second try after a FREE refusal waits this long (a refusal that costs nothing is usually not the job's). */
+        const val WAIT_AFTER_FREE_REFUSAL_MS = 6 * 60 * 60_000L
+        const val MAX_JOBS = 400
+        /** D668 / design check L1: an opaque id (a short prefix and a hash), never a readable title. */
+        val ENTITLEMENT = Regex("^[a-z]{2,12}:[0-9a-f]{16,64}$")
+
+        /** Why a request can't be planned, or null. A PRIVATE request never becomes a job (G09). */
+        fun problem(r: TextRequest): String? = when {
+            r.privacy != GenPrivacy.ORDINARY -> "a private request never leaves the phone"
+            !ENTITLEMENT.matches(r.entitlementRef) -> "bad entitlement"
+            !GenRules.ROUTE.matches(r.route) -> "bad route"
+            r.ordinal !in 1..999_999 -> "bad ordinal"
+            else -> TextWire.briefProblem(TextBrief(r.kind, r.fields))
+        }
+
+        /** A job read from the file is used only when it could have been planned here (a damaged entry is left out). */
+        internal fun valid(j: TextJob): Boolean =
+            GenRules.JOB_ID.matches(j.jobId) && GenRules.HISTORY.matches(j.history) && j.attempt in 1..GenRules.MAX_ATTEMPTS &&
+                j.profile == "std" && j.identityVersion == 1 && j.canonVersion == 1 &&
+                problem(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal)) == null &&
+                (j.state != TextState.RECEIVED || j.body != null)
+    }
+}
