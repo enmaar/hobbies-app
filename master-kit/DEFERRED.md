@@ -942,6 +942,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## Leftovers pass 4 (D560, 2026-12-16, PR #193)
 - Smoke P7-02 "hero untouched" compared `RpgState.hashCode()` in memory. With P7-07 run first, the hash differs after an app restart while `rpg_state.json` is field-for-field identical (run on 819756d). The section now checks the saved hero; the cause of the unstable in-memory hash (a field that doesn't survive a reload the same way) is not traced. Low: nothing saved changes. Look at it with the next hero-format change or P7-11.
 
+## Leftovers pass 5 (D615, 2026-12-17; reviews 9.3/9.3)
+- Review A F1: the P6-04a2 device check proves a forget still works but not the scrub itself; a Hobbies Test hook could print `PRAGMA secure_delete` and the `story.db-wal` size after a forget (expect 1 and 0) and assert them. Low; do it before memories reach the real app.
+- Review A F3 / B F3: smoke P4-13 `OTHER_WAITING` also counts NEEDS_REVIEW / OFFLINE_WAIT / PRIVATE jobs the mock never sends; no section before 0350 leaves such jobs today (states are printed if one ever does). Narrow it to "would be sent" if a full run ever trips on it.
+
 ## D540 (emulator update test skips lab builds, 2026-12-16, PR #185)
 | ID | Finding | Sev | Target |
 |---|---|---|---|
@@ -998,7 +1002,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 ## P6-04a save part (story version 3 memories, format 28), 2026-12-16 (PR #198)
 - Review B F4: no unit test drives `Story.changeMemories`' restore-generation/guard drop or a restore rollback with tombstones (no Android test runner in unit tests); covered by the code path shared with `reconcile` and the P6-04a2 device restore check. Add when instrumented tests exist.
-- Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app. **Done** (pass 5, D615: Memories card shows "That memory couldn't be forgotten just now. Try again in a moment." when the forget is refused and the memory is still there).
+- Review A/B F6: `Story.deleteMemory` refused during a running restore returns false silently (the screen shows nothing); show "Try again in a moment" when memories reach the real app. **Done** (pass 5, D615: Memories card shows "That memory couldn't be forgotten just now. Try again in a moment." when the forget is refused or fails with an error and the memory is still there; hidden again when a restore starts or ends).
 - Review B (info): SQLite WAL/journal files may briefly keep deleted memory text on the disk until the next checkpoint; app-private storage. Consider `secure_delete` / a checkpoint after a forget before real-app exposure. **Done** (pass 5, D615: every story write sets `PRAGMA secure_delete = 1` on its transaction's connection; a forget then runs `wal_checkpoint(TRUNCATE)`, best effort, outside the lock, failure logged and never undoing the forget. No unit test: Room needs a device; covered by the P6-04a2 device forget check).
 - Review A F5 (mostly removed by F1b): the `failcopy` test switch is one-shot and global; any other story write could consume it. Keep device checks ordered so nothing else writes in between.
 - ChatGPT closeout (2026-12-16): F05 (export vs forget) is coordinated in `Story.exportMemoriesFile`/`dropExport` (epoch + lock) but has no unit test (needs a Context); add with instrumented tests. A copy another app already received is outside the app's control.

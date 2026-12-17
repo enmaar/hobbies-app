@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,6 +154,8 @@ fun MemoriesCard() {
     var forgetting by remember { mutableStateOf<StoryMemory?>(null) }
     // P6-04a review F6: a forget refused during (or right after) a restore changed nothing; say so instead of staying silent.
     var refused by remember { mutableStateOf(false) }
+    // Review fix: the note belongs to the last forget; a restore that starts or ends hides it again.
+    LaunchedEffect(restoring) { refused = false }
     fun run(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "memories", e) }
         tick++
@@ -190,7 +193,11 @@ fun MemoriesCard() {
             text = { Text("It is removed at once and doesn't come back, also when an older backup is restored on this phone.") },
             confirmButton = { TextAction("Forget", { forgetting = null; refused = false; run {
                 // Only when it is still there: a memory a restore already removed needs no second try.
-                if (!Story.deleteMemory(ctx, gen, m.id)) refused = Story.memories(ctx).any { it.id == m.id }
+                // Review fix: a forget that fails with an error (e.g. a full tombstone list) is refused too, not silent.
+                val ok = try { Story.deleteMemory(ctx, gen, m.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    CrashLog.error(ctx, "memories", e); false
+                }
+                if (!ok) refused = Story.memories(ctx).any { it.id == m.id }
             } }, danger = true) },
             dismissButton = { TextAction("Keep", { forgetting = null }) },
         )
