@@ -2,6 +2,7 @@ package com.hobbies.tracker.rpg
 
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Status
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -70,13 +71,14 @@ object MediaLists {
     fun listKey(item: Long, round: Int): String = "media-list.$item.r$round"
 
     /**
-     * D651 rule 1: the titles that want a list now: started (part A's start), no list yet, room left under
+     * D651 rule 1: the titles that want a list now: started (part A's start) and not finished (review C1: a finished
+     * backlog never asks), no list yet, room left under
      * [MediaCards.MAX_TITLES], oldest id first. A title asked today ([lastTry] = its last try's day) waits for tomorrow.
      */
     fun wanted(st: RpgState, items: List<Item>, day: String, lastTry: Map<Long, String> = emptyMap()): List<Item> {
         val sets = st.cards.media.sets
         val room = (MediaCards.MAX_TITLES - sets.size).coerceAtLeast(0)
-        return items.filter { it.id > 0 && it.id !in sets && MediaCards.stepOf(it) != null && lastTry[it.id] != day }
+        return items.filter { it.id > 0 && it.id !in sets && it.status != Status.FINISHED && it.finishedAt == null && MediaCards.stepOf(it) != null && lastTry[it.id] != day }
             .sortedBy { it.id }.take(room)
     }
 
@@ -95,8 +97,9 @@ object MediaLists {
         data class Bad(val why: String) : Parsed
     }
 
-    private val CTRL = Regex("[\\p{Cntrl}]")
-    private val LINK = Regex("^https://[^\\s]{4,}$")
+    // Review C1: also Unicode format and line/paragraph separators (bidi overrides, zero-width marks).
+    private val CTRL = Regex("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]")
+    private val LINK = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,}$")
 
     /**
      * A strict reading of an answer (D651 rule 3): an object with `cards`, 1..30 entries (a draft needs at least
@@ -155,7 +158,8 @@ object MediaLists {
                 gap == 1 -> if (c.src.isNotEmpty()) d.copy(tier = c.tier, why = c.why, src = c.src) else d
                 else -> {
                     val a = again?.get(gaps.indexOf(i))
-                    if (a != null) d.copy(tier = a.tier, why = a.why, src = a.src.ifEmpty { d.src })
+                    // Review C1: the re-ask decides between the two verdicts (clamped to their range), never a third tier.
+                    if (a != null) d.copy(tier = Rarity.entries[a.tier.ordinal.coerceIn(minOf(d.tier.ordinal, c.tier.ordinal), maxOf(d.tier.ordinal, c.tier.ordinal))], why = a.why, src = a.src.ifEmpty { d.src })
                     else if (c.tier.ordinal < d.tier.ordinal) d.copy(tier = c.tier, why = c.why, src = c.src) else d
                 }
             }
@@ -169,11 +173,16 @@ object MediaLists {
      */
     fun cards(entries: List<Entry>): List<MediaCard> {
         val ordered = entries.withIndex().sortedWith(compareBy({ it.value.pos }, { it.index })).map { it.value }.take(MediaCards.MAX_CARDS)
+        // Review C1: each extra card steps down ONE tier only: the Legendary cap steps the list's own Legendary cards first
+        // (earliest first) and a Deity that was just stepped down only when no other Legendary is left.
+        val down = HashSet<Int>()
         fun cap(list: List<Entry>, r: Rarity, max: Int): List<Entry> {
             val extra = list.count { it.tier == r } - max
             if (extra <= 0) return list
-            val down = list.withIndex().filter { it.value.tier == r }.take(extra).map { it.index }.toSet()
-            return list.mapIndexed { i, e -> if (i in down) e.copy(tier = Rarity.entries[r.ordinal - 1]) else e }
+            val idx = list.withIndex().filter { it.value.tier == r }.map { it.index }
+            val pick = (idx.filter { it !in down } + idx.filter { it in down }).take(extra).toSet()
+            down += pick
+            return list.mapIndexed { i, e -> if (i in pick) e.copy(tier = Rarity.entries[r.ordinal - 1]) else e }
         }
         val capped = cap(cap(ordered, Rarity.DEITY, MediaCards.MAX_DEITY), Rarity.LEGENDARY, MediaCards.MAX_LEGENDARY)
         return capped.mapIndexed { i, e ->

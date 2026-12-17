@@ -23,6 +23,7 @@ class MediaJobsQueueTest {
     private lateinit var gw: MockGenGateway
     private lateinit var lib: PictureLibrary
     private lateinit var q: GenQueue
+    private lateinit var jobsStore: MemoryJobStore
     private val history = GenKeys.historyId(1_700_000_000_000L, -7L)
     private var clock = 1_000L
     private var n = 0
@@ -32,7 +33,8 @@ class MediaJobsQueueTest {
         gw = MockGenGateway(MockGenGateway.Persist.Memory())
         lib = PictureLibrary(dir, MemoryLibraryStore(), source = { ref -> if (ref.startsWith("gen:")) AssetSource { gw.open(it.removePrefix("gen:")) } else null },
             freeBytes = { 10L shl 30 }, generation = { 0L }, now = { clock })
-        q = GenQueue(MemoryJobStore(), gw, lib, "com.hobbies.tracker.test", { history }, now = { ++clock }, newJobId = { "job_" + "%032x".format(++n) })
+        jobsStore = MemoryJobStore()
+        q = GenQueue(jobsStore, gw, lib, "com.hobbies.tracker.test", { history }, now = { ++clock }, newJobId = { "job_" + "%032x".format(++n) })
     }
     @After fun tearDown() { dir.deleteRecursively() }
 
@@ -63,6 +65,18 @@ class MediaJobsQueueTest {
         assertTrue("round 1 ended refused", js.any { MediaJobs.parse(it.targetAsset)?.third == 1 && it.state == GenState.PERMANENT_FAILURE })
         val p = MediaJobs.picture(q.jobs(), 5, 2, history)
         assertEquals("the gentle round painted it", 2, p?.let { MediaJobs.parse(it.targetAsset)?.third })
+    }
+
+    @Test fun aStaleJob_isRevivedInItsOwnHistory_notPaidAgain() = runBlocking {
+        q.plan(MediaJobs.request(5, 4, 1)!!)
+        val other = GenQueue(jobsStore, gw, lib, "com.hobbies.tracker.test", { "h-other" }, now = { ++clock }, newJobId = { "job_" + "%032x".format(++n) })
+        other.runOnce() // another save history is live: this one's waiting job goes stale
+        assertEquals(GenState.STALE_DEPENDENCY, q.jobs().single().state)
+        val sends = gw.state.sends
+        pass(5, 4) // back in its own history: the same job is planned again and painted
+        assertEquals(1, q.jobs().size)
+        assertNotNull(MediaJobs.picture(q.jobs(), 5, 4, history))
+        assertTrue(gw.state.sends <= sends + 1)
     }
 
     @Test fun refusedTwice_keepsTheFrame_neverAThirdRound() = runBlocking {

@@ -147,6 +147,37 @@ class MediaListsTest {
         assertEquals(null, MediaCards.problem(a!!))
     }
 
+    @Test fun cards_aCapStepsEachCardDownOneTierOnly() {
+        // Review C1: the earliest card is an extra Deity; the Legendary cap then steps a real Legendary, never that Deity again.
+        val es = listOf(e(1, Rarity.DEITY, pos = 5), e(2, Rarity.DEITY, pos = 80), e(3, Rarity.DEITY, pos = 90), e(4, Rarity.DEITY, pos = 95),
+            e(5, Rarity.LEGENDARY, pos = 10), e(6, Rarity.LEGENDARY, pos = 30), e(7, Rarity.LEGENDARY, pos = 50), e(8, Rarity.LEGENDARY, pos = 70))
+        val cs = MediaLists.cards(es).associateBy { it.name }
+        assertEquals("LEGENDARY", cs.getValue("Mcc card 1").rarity)
+        assertEquals("EPIC", cs.getValue("Mcc card 5").rarity)
+        assertEquals(3, cs.values.count { it.rarity == "DEITY" }); assertEquals(4, cs.values.count { it.rarity == "LEGENDARY" })
+        // Many extra Deity: the caps still hold (stepped-down Deity are used only when no real Legendary is left).
+        val many = MediaLists.cards((1..9).map { e(it, Rarity.DEITY, pos = it) })
+        assertEquals(listOf(3, 4, 2), listOf("DEITY", "LEGENDARY", "EPIC").map { r -> many.count { it.rarity == r } })
+    }
+
+    @Test fun settle_reaskIsClampedBetweenTheTwoVerdicts() {
+        val d = listOf(e(1, Rarity.COMMON)) + draft(5).drop(1)
+        val c = listOf(e(1, Rarity.EPIC)) + draft(5).drop(1)
+        val high = MediaLists.settle(d, c, listOf(e(1, Rarity.DEITY))) as MediaLists.Settled.Done
+        assertEquals(Rarity.EPIC, high.entries[0].tier)
+        val mid = MediaLists.settle(d, c, listOf(e(1, Rarity.VERY_RARE))) as MediaLists.Settled.Done
+        assertEquals(Rarity.VERY_RARE, mid.entries[0].tier)
+    }
+
+    @Test fun parse_refusesInvisibleUnicodeInNamesReasonsAndLinks() {
+        for (bad in listOf("a\u202Eb", "a\u200Bb", "a\u2028b")) {
+            val t = json(draft()).replaceFirst("Mcc card 1", "Mcc $bad")
+            assertTrue(bad, MediaLists.parse(t) is MediaLists.Parsed.Bad)
+            assertTrue("why $bad", MediaLists.parse(json(draft()).replaceFirst("reason 1", "r $bad")) is MediaLists.Parsed.Bad)
+            assertTrue("src $bad", MediaLists.parse(json(draft()).replaceFirst("example.org/w/1", "example.org/$bad")) is MediaLists.Parsed.Bad)
+        }
+    }
+
     @Test fun pipeline_madeUpAnswers_endInAFrozenList() {
         val d = (MediaLists.parse(json(draft(30).mapIndexed { i, x -> x.copy(pos = i * 100 / 29) })) as MediaLists.Parsed.Ok).entries
         val c = (MediaLists.parse(json(d)) as MediaLists.Parsed.Ok).entries
@@ -164,8 +195,9 @@ class MediaListsTest {
             chapter = ch, totalChapters = 100, startedAt = if (ch > 0) t0 else null)
         val st0 = Cards.activate(Ledger.ensure(RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000 * min, seed = 1L), t0 - 100 * min, "update"), t0 - 50 * min)
         val st = MediaCards.install(st0, 3, MediaLists.cards(draft(5)), t0)!!
-        val items = listOf(item(4, 2), item(1, 0), item(3, 5), item(2, 1))
-        assertEquals(listOf(2L, 4L), MediaLists.wanted(st, items, "d1").map { it.id })
+        val done = item(5, 100).copy(status = Status.FINISHED, finishedAt = t0)
+        val items = listOf(item(4, 2), item(1, 0), item(3, 5), item(2, 1), done)
+        assertEquals("a finished title never asks (review C1)", listOf(2L, 4L), MediaLists.wanted(st, items, "d1").map { it.id })
         assertEquals(listOf(4L), MediaLists.wanted(st, items, "d1", mapOf(2L to "d1")).map { it.id })
         assertEquals(listOf(2L, 4L), MediaLists.wanted(st, items, "d2", mapOf(2L to "d1")).map { it.id })
     }

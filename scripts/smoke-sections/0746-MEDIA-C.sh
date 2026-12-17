@@ -17,12 +17,14 @@ mc "settle: one card re-asked once; caps 3 Deity, 4 Legendary" "$(val "$r" ASKED
 mc "story steps and the list written" "$(val "$r" STEPS)/$(val "$r" LIST)/$(val "$r" SETS)" "0-20-40-60-80-100/ok/1"; mc_ok "list" "$r"
 r=$(hook --es test_mediac "again"); mc "a list is written once" "$(val "$r" LIST)/$(val "$r" SETS)" "exists/1"
 r=$(hook --es test_mediac "round"); mc "the start's cards are earned" "$([ "$(val "$r" OWNED)" -ge 2 ] 2>/dev/null && echo yes || echo no)" "yes"; mc_ok "round" "$r"
-r=$(hook --es test_mediac "refuse,paint")
-mc "every owned card painted (mock), one job each plus at most one gentle round" "$(val "$r" ALL_PAINTED)/$(val "$r" ONE_EACH)" "true/true"
+r=$(hook --es test_mediac "refuse"); echo "MEDIA-C other askable jobs before the refusal: $(val "$r" OTHER_ASKABLE)"
+mc "one card's round 1 refused twice for free" "$(val "$r" R1_REFUSED)" "true"
+r=$(hook --es test_mediac "paint")
+mc "every owned card painted (mock); the refused one by exactly one gentle round" "$(val "$r" ALL_PAINTED)/$(val "$r" ONE_EACH)/$(val "$r" GENTLE)" "true/true/1"
 mc "pictures match owned cards" "$(val "$r" PICTURES)" "$(val "$r" OWNED)"; mc_ok "paint" "$r"
 mc_jobs=$(val "$r" JOBS)
-r=$(hook --es test_mediac "repaint"); mc "a second pass asks nothing again" "$(val "$r" JOBS)/$(val "$r" ALL_PAINTED)" "$mc_jobs/true"
-# The Hero screen (card book with the painted media cards) must still open.
+r=$(hook --es test_mediac "repaint"); mc "a second pass asks nothing again" "$(val "$r" JOBS)/$(val "$r" ALL_PAINTED)/$(val "$r" GENTLE)" "$mc_jobs/true/1"
+# The app must still start with painted media cards saved (this check does not open the card book; that is a phone look).
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
 mc "app still running with painted media cards" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
 r=$(hook --es test_mediac "reset"); mc "removed again by id, hero valid" "$(val "$r" SETS)/$(val "$r" PROBLEM)/$(val "$r" MADE)" "0/none/0"; mc_ok "reset" "$r"

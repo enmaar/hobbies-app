@@ -44,9 +44,12 @@ fun LazyListScope.mediaCards(owned: Map<String, Int>, hidden: (MediaShelf.Title,
     if (sets.isEmpty()) return
     item(key = "mc-head") {
         val ctx = LocalContext.current
+        // Cheap when nothing waits: the pump runs the queue only while a card picture is waiting.
         LaunchedEffect(owned.size) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { MediaJobs.pump(ctx) }.onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "media card pictures", it) }
+                try { MediaJobs.pump(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    com.hobbies.tracker.system.CrashLog.error(ctx, "media card pictures", e)
+                }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -25,7 +25,8 @@ import java.io.File
  *   list     the pipeline on mock answers: BRIEF_OK, ASKED (cards re-asked once), LIST, CARDS, DEITY, LEGENDARY, STEPS
  *   again    the same once more: LIST=exists (a list is written once)
  *   round    one reward round (the start's cards are earned)
- *   refuse   the mock refuses the next two sends for free (one card's round 1)
+ *   refuse   review C1 (D655 on the device): the mock's budget is reset and other queued work drained first; then ONE owned
+ *            card's round 1 is planned alone and the mock refuses both its tries for free: OTHER_ASKABLE, R1_REFUSED
  *   paint    one picture pass: JOBS, READY, GENTLE (round 2 jobs), PICTURES (owned cards with a painted picture),
  *            ALL_PAINTED, ONE_EACH (one job per card, plus at most its one gentle round)
  *   repaint  one more pass: the same lines (JOBS unchanged = nothing asked again)
@@ -38,7 +39,7 @@ object MediaCHooks {
     private fun made(c: Context): Set<Long> = runCatching { idsFile(c).readLines().mapNotNull { it.trim().toLongOrNull() }.toSet() }.getOrDefault(emptySet())
     private fun remember(c: Context, ids: Set<Long>) { idsFile(c).writeText(ids.sorted().joinToString("\n")) }
 
-    /** 14 made-up cards: 4 Deity (one too many), 5 Legendary (one too many), spread over the whole story. */
+    /** 14 made-up cards: 4 Deity (one too many) and 4 Legendary (one too many once a Deity steps down), over the whole story. */
     private fun draft(): List<MediaLists.Entry> = (1..14).map { k ->
         val tier = when { k >= 11 -> Rarity.DEITY; k >= 6 && k % 2 == 0 -> Rarity.LEGENDARY; k % 3 == 0 -> Rarity.RARE; else -> Rarity.COMMON }
         MediaLists.Entry("MCC card $k", tier, ((k - 1) * 100) / 13, k == 12, "made-up reason $k", listOf("https://example.org/mcc/$k"))
@@ -72,7 +73,7 @@ object MediaCHooks {
             }
             "list", "again" -> list(app, mine().firstOrNull { it.title == TITLE }, ::line)
             "round" -> line("ROUND", store.process())
-            "refuse" -> Generation.mock(app)?.script("free_refusal", "free_refusal")
+            "refuse" -> refuse(app, made(app), ::line)
             "paint", "repaint" -> {
                 line("PAINTED", MediaJobs.pump(app))
                 val h = Generation.history(app)
@@ -137,5 +138,23 @@ object MediaCHooks {
         }
         MediaCards.publish(store.state.value, repo.allItemsOnce())
         line("LIST", r)
+    }
+
+    private suspend fun refuse(app: Context, ids: Set<Long>, line: (String, Any?) -> Unit) {
+        val q = Generation.get(app) ?: run { line("R1_REFUSED", "no-queue"); return }
+        val mock = Generation.mock(app) ?: run { line("R1_REFUSED", "no-mock"); return }
+        // Earlier sections may have lowered the mock's ceiling, marked a provider down or left work queued.
+        mock.setCeiling(2000); mock.setUnreachable(false)
+        listOf("mock-provider", "mock-provider-b").forEach { mock.setDown(it, false) }
+        val h = Generation.history(app)
+        repeat(4) { if (q.jobs().any { it.history == h && it.state.askable }) q.runOnce() }
+        line("OTHER_ASKABLE", q.jobs().count { it.history == h && it.state.askable })
+        val first = MediaJobs.owned(app.rpgStore.state.value).firstOrNull { it.first in ids } ?: run { line("R1_REFUSED", "none-owned"); return }
+        if (MediaJobs.due(q.jobs(), first.first, first.second, h) != 1) { line("R1_REFUSED", "already-planned"); return }
+        mock.script("free_refusal", "free_refusal")
+        q.plan(MediaJobs.request(first.first, first.second, 1)!!)
+        repeat(3) { q.runOnce() }
+        val r1 = q.jobs().filter { it.history == h && it.targetAsset == MediaJobs.target(first.first, first.second, 1) }.maxByOrNull { it.attempt }
+        line("R1_REFUSED", r1?.state == GenState.PERMANENT_FAILURE)
     }
 }

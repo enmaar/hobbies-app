@@ -6,11 +6,12 @@ import com.hobbies.tracker.rpg.MediaCards
 import com.hobbies.tracker.rpg.Rarity
 import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.rpgStore
-import com.hobbies.tracker.system.CrashLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 /**
  * Media cards C1 (design `reports/MEDIA_CARDS_C_design.md` §4 rule 5, D655): the picture request of each unlocked media
@@ -87,11 +88,14 @@ object MediaJobs {
         if (history == null) return null
         val mine = jobs.filter { it.category == CATEGORY && it.history == history }
             .mapNotNull { j -> parse(j.targetAsset)?.takeIf { it.first == item && it.second == ord }?.let { j to it.third } }
-        val r1 = mine.filter { it.second == 1 }.map { it.first }
-        if (r1.isEmpty()) return 1
-        if (mine.any { it.second == 2 }) return null
-        val last = r1.maxByOrNull { it.ordinal * 10 + it.attempt }!!
-        return if (r1.none { it.state == GenState.READY } && next(last.state, 1) == Next.RETRY_GENTLE) 2 else null
+        fun newest(r: Int) = mine.filter { it.second == r }.map { it.first }.maxByOrNull { it.ordinal * 10 + it.attempt }
+        val r1 = newest(1) ?: return 1
+        val r2 = newest(2)
+        // Review C1: a round left stale by a restore round trip (A -> B -> A) is planned again: the queue revives that same
+        // job in its own save history (never a new one, never paid again), so the card is not stuck on its frame.
+        if (r2 != null) return if (r2.state == GenState.STALE_DEPENDENCY) 2 else null
+        if (r1.state == GenState.STALE_DEPENDENCY) return 1
+        return if (mine.none { it.second == 1 && it.first.state == GenState.READY } && next(r1.state, 1) == Next.RETRY_GENTLE) 2 else null
     }
 
     private val _pictures = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -104,29 +108,36 @@ object MediaJobs {
      * Hobbies Test only (C1: the free mock route; C2 brings the paid route after P5-PICb2): plans the due picture of every
      * owned media card, runs the queue, plans the gentle round of refused ones, and publishes the READY pictures. Safe to
      * repeat (one job per card and round; an existing job is found, never asked again). Returns the published count.
+     * Errors and a cancel propagate (the caller logs real errors); the published pictures then stay as they were.
      */
     suspend fun pump(c: Context): Int = pumpLock.withLock {
         if (!Generation.enabled || !MediaCards.approved) return 0
         val app = c.applicationContext
         val q = Generation.get(app) ?: return 0
-        val owned = owned(app.rpgStore.state.value)
         for (pass in 1..MAX_ROUNDS) {
+            // Review C1: ownership is read again each pass (a card taken back meanwhile gets no new job).
+            val owned = owned(app.rpgStore.state.value)
             val h = Generation.history(app) ?: return 0
-            val jobs = runCatching { q.jobs() }.getOrDefault(emptyList())
+            val jobs = q.jobs()
             val plan = owned.mapNotNull { (i, o) -> due(jobs, i, o, h)?.let { r -> request(i, o, r) } }
-            if (plan.isEmpty() && pass > 1) break
-            plan.forEach { r -> runCatching { q.plan(r) }.onFailure { CrashLog.error(app, "media card plan", it) } }
-            repeat(3) { runCatching { q.runOnce() }.onFailure { CrashLog.error(app, "media card queue", it) } }
+            plan.forEach { r -> q.plan(r) }
+            // Review C1: the queue runs only when a card picture is waiting (opening the card book never moves other work).
+            val waiting = q.jobs().any { it.category == CATEGORY && it.history == h && it.state.askable }
+            if (!waiting) break
+            repeat(3) { q.runOnce() }
         }
+        coroutineContext.ensureActive()
+        // Review C1: published only from a successful read (a failure or a cancel keeps the pictures shown so far).
         val h = Generation.history(app)
-        val jobs = runCatching { q.jobs() }.getOrDefault(emptyList())
+        val jobs = q.jobs()
         val lib = com.hobbies.tracker.pictures.Libraries.get(app)
         val out = HashMap<String, String>()
-        for ((i, o) in owned) {
+        for ((i, o) in owned(app.rpgStore.state.value)) {
             val j = picture(jobs, i, o, h) ?: continue
-            val f = runCatching { lib.openReady(j.targetAsset, j.storedVersion ?: j.targetVersion) }.getOrNull() ?: continue
+            val f = lib.openReady(j.targetAsset, j.storedVersion ?: j.targetVersion) ?: continue
             out[MediaCards.cardOf(i, o)] = f.path
         }
+        coroutineContext.ensureActive()
         _pictures.value = out
         out.size
     }

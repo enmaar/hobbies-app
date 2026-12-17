@@ -49,6 +49,8 @@ class MediaJobsTest {
         assertEquals(2, MediaJobs.due(listOf(refused), 5, 1, "h1"))
         assertNull("round 2 exists", MediaJobs.due(listOf(refused, job(5, 1, 2, GenState.PERMANENT_FAILURE)), 5, 1, "h1"))
         assertNull("cancelled: the frame", MediaJobs.due(listOf(job(5, 1, 1, GenState.CANCELLED_UNRELEASED)), 5, 1, "h1"))
+        assertEquals("a stale round 1 (restore round trip) is planned again", 1, MediaJobs.due(listOf(job(5, 1, 1, GenState.STALE_DEPENDENCY)), 5, 1, "h1"))
+        assertEquals("a stale round 2 too", 2, MediaJobs.due(listOf(refused, job(5, 1, 2, GenState.STALE_DEPENDENCY)), 5, 1, "h1"))
         assertEquals("another card's job doesn't count", 1, MediaJobs.due(listOf(job(5, 2, 1, GenState.READY), job(6, 1, 1, GenState.READY)), 5, 1, "h1"))
     }
 
