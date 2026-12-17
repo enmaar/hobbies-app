@@ -126,6 +126,11 @@ internal interface StoryStore {
     suspend fun replaceForRestore(s: StoryState)
     /** D448/D403: the story version the stored rows were written with (0 = empty); 1 or 2 = an older database not yet rewritten. */
     suspend fun storedVersion(): Int
+    /**
+     * P6-04a review (info): after a forget, move the write-ahead log into the database file and empty it, so the deleted
+     * memory's text doesn't linger in the log file. Best effort (nothing to do for a store in memory).
+     */
+    suspend fun scrub() {}
 }
 
 internal class RoomStoryStore(private val db: StoryDatabase) : StoryStore {
@@ -168,7 +173,16 @@ internal class RoomStoryStore(private val db: StoryDatabase) : StoryStore {
     /** Hobbies Test only (D403 device check): closes the database before its file is replaced. */
     fun close() = db.close()
 
+    override suspend fun scrub() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        // TRUNCATE also resets the log file to zero bytes; a reader holding it open only makes the checkpoint partial.
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        Unit
+    }
+
     private suspend fun put(s: StoryState) {
+        // P6-04a review (info): deleted rows (a forgotten memory) are overwritten with zeros, not left in free pages. Set on
+        // the connection this write transaction holds (the one that writes); harmless where the platform already does it.
+        db.openHelper.writableDatabase.query("PRAGMA secure_delete = 1").use { it.moveToFirst() }
         dao.clearRows(); dao.clearMeta()
         if (s.isEmpty) return
         val (rows, meta) = StoryRows.of(s.sorted())

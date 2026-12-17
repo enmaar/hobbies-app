@@ -118,6 +118,10 @@ object P508aHooks {
         val sr = st.stable
         line("ON", Companions.active(sr))
         line("COPY_TAG_FILES", File(app.filesDir, "backups").listFiles()?.count { it.name.contains(com.hobbies.tracker.rpg.RpgStore.COMPANION_TAG) } ?: 0)
+        // Leftovers pass 5: local pruning keeps the count flat once enough backups exist (a targeted run with P4-13 first),
+        // so the section compares the newest copy's time stamp instead of the count.
+        line("COPY_TAG_NEWEST", File(app.filesDir, "backups").listFiles()?.filter { it.name.contains(com.hobbies.tracker.rpg.RpgStore.COMPANION_TAG) }
+            ?.maxOfOrNull { it.name.substringAfterLast('-').substringBefore('.').toLongOrNull() ?: 0L } ?: 0L)
         val items = repo.allItemsOnce()
         line("ROLLED", items.filter { Companions.started(it) }.all { sr.companions.containsKey(it.id.toString()) })
         line("BASE_ONLY", sr.companions.values.flatMap { it.evos }.filter { it.at <= sr.companionsFrom }.all { it.base })

@@ -2,7 +2,6 @@ package com.hobbies.tracker.rpg
 
 import com.hobbies.tracker.backup.LocalFiles
 import com.hobbies.tracker.pictures.AssetVersion
-import com.hobbies.tracker.pictures.DownloadState
 import com.hobbies.tracker.pictures.Fetched
 import com.hobbies.tracker.pictures.LibraryRules
 import com.hobbies.tracker.pictures.PictureEntry
@@ -160,13 +159,17 @@ class CardPackStore(
                 val (d, c) = dc
                 if (n > 0) checkpoint("picture:$n")
                 val id = CardPacks.assetId(pack.ns, c.id)
-                val ready = lib.row(id, c.av)?.let { it.state == DownloadState.READY && it.sha256 == c.sha256 } == true
+                // Phase 5 audit F06 (D585): the fast path (a reinstall) only when the picture's file here really reads back
+                // with its bytes now; a missing or damaged file is written again from the pack (the library sets a damaged
+                // one aside). Both paths judge the registration the same way (a conflict refuses the pack).
+                val ready = lib.fileVerified(id, c.av, c.sha256)
                 val ref = CardPacks.ref(pack.ns, c.id)
-                if (ready) { lib.registerIf(asset(id, c, ref, now), g0, ours) ?: throw stale(); continue }
-                val e = PictureEntry(id, c.av, KIND, c.sha256, c.bytes, c.mime, c.width, c.height, source(c), createdAt = now, refs = listOf(ref), need = PictureEntry.NEED_BYTES)
-                when (val a = lib.adoptIf(e, g0, ours) { CardPacks.pictureBytes(s.file, d.image).inputStream() }) {
-                    is PictureLibrary.Adopted.Refused -> throw CardPacks.Refused(if (a.why == PictureLibrary.STALE) STALE_TEXT else "A picture couldn't be kept (${a.why}). Nothing changed.")
-                    else -> Unit
+                if (!ready) {
+                    val e = PictureEntry(id, c.av, KIND, c.sha256, c.bytes, c.mime, c.width, c.height, source(c), createdAt = now, refs = listOf(ref), need = PictureEntry.NEED_BYTES)
+                    when (val a = lib.adoptIf(e, g0, ours) { CardPacks.pictureBytes(s.file, d.image).inputStream() }) {
+                        is PictureLibrary.Adopted.Refused -> throw CardPacks.Refused(if (a.why == PictureLibrary.STALE) STALE_TEXT else "A picture couldn't be kept (${a.why}). Nothing changed.")
+                        else -> Unit
+                    }
                 }
                 when (val r = lib.registerIf(asset(id, c, ref, now), g0, ours)) {
                     null -> throw stale()
@@ -174,6 +177,7 @@ class CardPackStore(
                     is Registered.Conflict -> throw CardPacks.Refused("This card pack's version ${c.av} had other pictures before. Raise its version.")
                     is Registered.Invalid -> throw CardPacks.Refused("A picture couldn't be kept (${r.reason}). Nothing changed.")
                 }
+                if (ready) continue
                 when (val f = lib.fetchIf(id, c.av, g0, ours)) {
                     is Fetched.Ready, is Fetched.AlreadyReady -> Unit
                     null, is Fetched.Stale, Fetched.Paused -> throw stale()

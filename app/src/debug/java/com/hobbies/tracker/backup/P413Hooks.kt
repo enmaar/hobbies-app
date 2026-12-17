@@ -184,6 +184,11 @@ object P413Hooks {
         val all = q.jobs()
         val jobs = all.filter { lab(it.targetAsset) }
         line("JOBS", jobs.size); line("OTHER_JOBS", all.size - jobs.size)
+        // P5-15 low: other sections' jobs the queue would still send on a run (the section asserts none after its own runs,
+        // so none can be sent in the middle of its checks and shift SENDS). A budget-deferred job only waits for an owner
+        // envelope (nothing is sent while it lacks one), so it doesn't count; the states are printed for a failure.
+        val otherWaiting = all.filter { !lab(it.targetAsset) && it.state.askable && it.state != GenState.DEFERRED_BUDGET }
+        line("OTHER_WAITING", otherWaiting.size); line("OTHER_WAITING_STATES", otherWaiting.joinToString("|") { it.state.name })
         for (s in listOf(GenState.PLANNED, GenState.DISPATCHED, GenState.READY, GenState.STORED, GenState.DEFERRED_BUDGET, GenState.OFFLINE_WAIT,
             GenState.NEEDS_REVIEW, GenState.RETRYABLE_FAILURE, GenState.PERMANENT_FAILURE, GenState.CANCELLED_UNRELEASED, GenState.STALE_DEPENDENCY)) {
             line("STATE_" + s.name, jobs.count { it.state == s })

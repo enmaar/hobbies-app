@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -168,7 +170,8 @@ class InterceptActivity : ComponentActivity() {
                         Text(
                             "Keep scrolling for 5 min",
                             color = C.Faint, fontSize = 13.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                            // P7-09e (A11Y-5): a button with a 48 dp touch area (the text keeps its look).
+                            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).clickable(role = Role.Button) {
                                 answer(ScrollLearning.Answer.SNOOZE)
                                 applicationContext.appScope.launch { repo.prefs.setSnooze(System.currentTimeMillis() + 5 * 60_000L) }
                                 finish()
