@@ -24,26 +24,28 @@ S3 staging project use; S4 the D71 reinstall on the real phone; S5 final phone t
 - [ ] Script checks without SDK: `python3 .claude/hooks/test_hooks.py`, `bash scripts/check-test-hooks.sh`,
       `node scripts/day-rules-check.mjs`, `node scripts/progression-check.mjs`, `node scripts/eligibility-check.mjs`,
       `node scripts/ids-check.mjs`, `bash scripts/check-private-boundary.sh`, `bash scripts/check-story-wall.sh`.
-- [ ] Server tests: `node supabase/tests/connector-db.test.mjs` (isolated database only).
+- [ ] Server tests: `node supabase/tests/connector-db.test.mjs` and every other `supabase/tests/*-db*` / `hero-readback` test
+      on a disposable Postgres (isolated database only; not run in the 2026-12-16 dry run, DEFERRED "Bug Check dry run").
 
 ## 2. Full emulator regression (RELEASE_GATE step 2; D164)
-- [ ] Commit `C` with `[smoke]` alone (no `[smoke-only:…]`). All three shards green **on `C`**; each log says
-      "SMOKE MODE: FULL (shard n/3)"; selector self-test "union … exactly every section" passed; shard 1's update started from
+- [ ] Commit `C` with `[smoke]` alone (no `[smoke-only:…]`). All six shards green **on `C`** (D435; three before 2026-12-16); each log says
+      "SMOKE MODE: FULL (shard n/6)"; selector self-test "union … exactly every section" passed; shard 1's update started from
       `hobbies-test-228`; "Full run result (all shards)" green.
 - [ ] Every section present today runs: B03a … B25, B04b, B05a, B12-B14, B15-B16, P4-02 … P4-17, P4-SAFE, P5-01 … P5-08a,
-      P5-PIC, plus every section later batches add. Unlisted sections fall in shard 3 (check the log lists them).
-- [ ] Record the three run ids, head sha, Hobbies Test build number. A re-run of a flaky step is noted, not hidden (D32).
+      P5-PIC, P5-09 … P5-15, P6-xx, P7-xx (87 sections on 2026-12-17, `scripts/smoke-sections/`), plus every section later batches add. Unlisted sections fall in shard 3 (check the log lists them).
+- [ ] Record the six run ids, head sha, Hobbies Test build number. A re-run of a flaky step is noted, not hidden (D32).
 
 ## 3. Phone checklists on build `N` (RELEASE_GATE step 3; short form D165)
 Owner, one evening session if possible, Hobbies Test only, next to the real app. Each line points to the report's tap-by-tap steps.
 - [ ] Phase 1–3 checklists: RELEASE_GATE B02a … B25 sections (incl. **B19 phone retests**).
-- [ ] Phase 4–5 checklists: RELEASE_GATE "Phase 4–5 batch checks" (P4-11 picture library, P4-12a Drive backup, P4-12b private
+- [ ] Phase 4–7 checklists: RELEASE_GATE "Phase 4–5 batch checks" (pointer lines run to P7-09d since 2026-12-17) (P4-11 picture library, P4-12a Drive backup, P4-12b private
       box, P4-13 queue, P4-13b Workshop, P4-14b favourite, P4-15 prayer, P4-15b reminders, **P4-16 at the gym**, P4-17c key age,
       P5-01 backup on Drive, P5-02a/b/c, P5-03a, P5-05a, P5-06b, and every later batch).
 - [ ] Physical items owed (P7-11_open_items §4): gym visit; background digest + driving retry; real Drive folder backup,
       readback, pruning and renamed copy; full-motion night-stash after restore; TalkBack (Stats, Weekly recap, all main
       screens); predictive Back; low-end rendering; "Use my location once" on API 26–30 if such a phone is available; Kobo
-      favourite while off; prayer reminder re-arm after reboot/update/zone change. **S2** for the background window.
+      favourite while off; prayer reminder re-arm after reboot/update/zone change; real sign-in link (D340); widgets on a real
+      launcher; Open in Mihon with real Mihon; TalkBack on the hero creator and story readers. **S2** for the background window.
 
 ## 4. Isolated copy of the real save (RELEASE_GATE step 4; D71; S1)
 Never in CI, never in the repo, never on live sync. Results recorded as pass/fail and hashes only.
@@ -90,7 +92,7 @@ Never in CI, never in the repo, never on live sync. Results recorded as pass/fai
 
 ## 8. Physical background (C09; S2)
 - [ ] Owner-approved window on the owner's phone with Hobbies Test `N`: release check + digest, driving retry, prayer reminders
-      (lock screen shows no text, reboot, Doze), automatic gym stay, daily backup job. Battery note per P7-09 method.
+      (lock screen shows no text, reboot, Doze), automatic gym stay, daily backup job, Discover daily refresh and ritual alarms (P7-01/P7-02, G23). Battery note per P7-09 method.
 
 ## 9. Final owner phone test (step 6; S5)
 - [ ] One short list, tap by tap: start, +1 in every moment, finish a title (recap once), Hero tab (scene, wardrobe, bosses,
