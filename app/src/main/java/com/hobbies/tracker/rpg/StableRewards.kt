@@ -151,7 +151,20 @@ data class StableRewards(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val companionsFrom: Long = 0,
     /** P5-10 (D219): expedition gifts pay only from this moment (stamped by P5-10's activation). 0 = off; P5-08a never stamps it. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val giftsFrom: Long = 0,
+    /**
+     * P6-09 (D262, D265, D430; backup format 29): permanent collections. [collectionsFrom] = the activation moment (rule 5:
+     * only milestones crossed at or after it pay, claims `col:<slug>:<key>` in [RpgState.claimed]); [colDone] = one mark per
+     * set the first time it is seen complete (never trimmed; its monument comes from the mark); [collectionsOff] = the
+     * owner's opt-out (hides progress, pauses claims and marks; earned ones stay). See [CollectionBook].
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val collectionsFrom: Long = 0,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val colDone: List<CollDone> = emptyList(),
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val collectionsOff: Boolean = false,
 )
+
+/** P6-09: a set first seen complete at [at]; [paid] = completed at or after `collectionsFrom` (false: "before records"). */
+@Serializable
+data class CollDone(val slug: String, val at: Long, val paid: Boolean)
 
 /** P4-14b: a favourite-hobby pick. [moment] and [cls] are names kept as text (an unknown name never breaks the hero). */
 @Serializable

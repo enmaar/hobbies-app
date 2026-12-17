@@ -15,13 +15,13 @@ import com.hobbies.tracker.story.VisibleNode
  * read model. Everything here is a pure function of what is already saved: it never writes, pays, claims or stores, and
  * editing a rating, note, quote or favourite changes what is SHOWN only (no reward reads these).
  *
- * **Switch:** the museum replaces the Hall of Fame only where [enabled] (Hobbies Test now). The real app keeps the Hall
- * of Fame until the P6-08+09 save-chain build switches it on together with the collection rewards (one switch-on, so
- * the real app never shows collections without their rewards, or the other way round).
+ * **Switch:** the museum replaces the Hall of Fame where [enabled]. The P6-08+09 save part switches it on in the real app
+ * together with the collection rewards ([com.hobbies.tracker.rpg.CollectionBook.ON]): one switch, so the real app never
+ * shows collections without their rewards, or the other way round.
  */
 object Museum {
     val enabled: Boolean get() = enabledFor(BuildConfig.IS_TEST)
-    fun enabledFor(isTest: Boolean): Boolean = isTest
+    fun enabledFor(isTest: Boolean): Boolean = isTest || com.hobbies.tracker.rpg.CollectionBook.ON
 
     // ------------------------------------------------------------------ totals (B39-T02)
 
