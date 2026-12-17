@@ -15,11 +15,11 @@ hook --es test_ui set: > /dev/null
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 hook --es test_scene set:style=CINEMATIC,sky=dusk > /dev/null
 hook --es test_p508p set:on=0 > /dev/null
-r=$(hook --es test_p508a "reset,failcopy,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|COUNT|COPY_TAG_FILES)="
-copies0=$(val "$r" COPY_TAG_FILES)
+r=$(hook --es test_p508a "reset,failcopy,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|COUNT|COPY_TAG_FILES|COPY_TAG_NEWEST)="
+copies0=$(val "$r" COPY_TAG_NEWEST)
 p508a "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNT)" "false/0"
-r=$(hook --es test_p508a "round"); echo "$r" | grep -E "^(ROUND|ON|ROLLED|BASE_ONLY|MINE|COUNT|COPY_TAG_FILES|AUDIT)="
-p508a "rolled out after a checked safety copy: every started title has a companion, all baseline" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" BASE_ONLY)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/copy/true"
+r=$(hook --es test_p508a "round"); echo "$r" | grep -E "^(ROUND|ON|ROLLED|BASE_ONLY|MINE|COUNT|COPY_TAG_FILES|COPY_TAG_NEWEST|AUDIT)="
+p508a "rolled out after a checked safety copy: every started title has a companion, all baseline" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" BASE_ONLY)/$([ "$(val "$r" COPY_TAG_NEWEST)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/copy/true"
 p508a "the made-up manga's companion starts in form 1, no clip waiting" "$(val "$r" MINE | cut -d: -f1-2)/$(val "$r" MINE_ID | cut -d: -f1)" "0:0/cmp"
 r=$(hook --es test_p508a "again"); p508a "more rounds change nothing" "$(val "$r" SAME)" "true"
 r=$(hook --es test_p508a "ch:50,round"); p508a "50 %: form 2 with its clip waiting" "$(val "$r" MINE | cut -d: -f1-2)" "1:1"
@@ -55,7 +55,9 @@ else p508a "the evolution clip played in the Companions list and is marked shown
 check p508a-list
 # ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
 # (P5-09+10 added lines to each row: scroll a little when the first row's buttons are below the fold.)
-if tap_text "Rename" > /dev/null || { adb shell input swipe 540 1500 540 1000 500; sleep 2; tap_text "Rename" > /dev/null; }; then
+# (Leftovers pass 5: screen-sized swipes; the old fixed 540/1500 swipe was off the 320x640 emulator, and with more
+# companions in the list, e.g. after P4-13, the first row's buttons sit below the fold.)
+if tap_text "Rename" > /dev/null || { swipe_down_once; sleep 2; tap_text "Rename" > /dev/null; } || { swipe_down_once; sleep 2; tap_text "Rename" > /dev/null; }; then
   sleep 1; adb shell input keyevent KEYCODE_MOVE_END
   for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input keyevent KEYCODE_DEL; done
   adb shell input text "Pip"; sleep 1
