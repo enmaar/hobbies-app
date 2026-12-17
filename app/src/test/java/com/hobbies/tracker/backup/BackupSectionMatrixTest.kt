@@ -86,6 +86,7 @@ class BackupSectionMatrixTest {
         Row(25, "wardrobe look key (wardrobe.key)", true, "no key; the phone's kept key or a new one") { it.wardrobe.key.isNotEmpty() },
         Row(26, "card packs (extras.packs)", true, "says nothing about packs: the phone's packs stay"),
         Row(29, "collections (stable.collectionsFrom/colDone/collectionsOff)", true, "collection clock off until this phone stamps it again") { com.hobbies.tracker.rpg.CollectionBook.present(it.stable) },
+        Row(30, "media cards (cards.media)", true, "no media block; lists come again from part C") { !it.cards.media.empty },
     )
 
     /** What each format brought (the matrix's index; a new format needs its line here and, if it adds a section, a [rows] row). */
@@ -104,6 +105,7 @@ class BackupSectionMatrixTest {
         27 to "story version 2 (same section)",
         28 to "story version 3, memories (same section)",
         29 to "collections",
+        30 to "media cards",
     )
 
     private fun heroRows() = rows.filter { it.present != null }
@@ -148,6 +150,7 @@ class BackupSectionMatrixTest {
         if (f >= 24) st = Cards.activate(st, now)
         if (f >= 25) st = st.copy(wardrobe = st.wardrobe.copy(key = Wardrobe.newKey()))
         if (f >= 29) st = st.copy(stable = st.stable.copy(collectionsFrom = now))
+        if (f >= 30) st = com.hobbies.tracker.rpg.MediaCards.install(st, 1, (1..5).map { com.hobbies.tracker.rpg.MediaCard(it, "Made-up card $it", "COMMON", 0, "EARNED") }, now)!!
         return st
     }
 
@@ -222,13 +225,19 @@ class BackupSectionMatrixTest {
                         val stable = rpg.getValue("stable").jsonObject
                         BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("stable" to JsonObject(stable + ("collectionsFrom" to JsonPrimitive(t0))))), checksum = null))
                     }
+                    30 -> fileOf(v, hero(v)).let { f ->
+                        // Planted by key (an empty media block is never written; only format 30+ code writes one).
+                        val rpg = f.rpg!!.jsonObject
+                        val cards = rpg["cards"]?.jsonObject ?: JsonObject(emptyMap())
+                        BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("cards" to JsonObject(cards + ("media" to JsonObject(emptyMap()))))), checksum = null))
+                    }
                     else -> error("no plant for row ${r.since}")
                 }
                 assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(v))) is Inspection.Ok)
                 val i = inspect(d)
                 assertTrue("format $v carrying '${r.name}' (from ${r.since}) is refused: $i", i is Inspection.Problem)
                 // Refused for that section, not for something else (review: assert the reason).
-                val why = mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup").getValue(r.since)
+                val why = mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup").getValue(r.since)
                 assertTrue("format $v, '${r.name}': ${(i as Inspection.Problem).reason}", i.reason.contains(why))
             }
         }
