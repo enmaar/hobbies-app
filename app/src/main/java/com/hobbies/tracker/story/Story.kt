@@ -64,25 +64,19 @@ object Story {
             val old = st.read()
             // D597: an open writer request with no job on its way (restored from an older backup, or left by an older
             // build) is closed as CANCELLED first, in this same write; never sent again blindly.
-            val base = StoryDesk.closeOrphans(old, ::storyJobInFlight)
+            val writer = StoryEngine.MockStoryWriter
+            val base = StoryDesk.closeOrphans(old, writer::inFlight)
             // P6-01a turn 2 (D447): with the engine on, the whole pass (reconcile, scenes, plan, mock writer through the
             // validator, reconcile) is stored in this one write; text, `src`, tickets and unlocks land together or not at all.
             // D596: every writer request is counted first in this phone's try list outside every backup ([StoryTries]).
             val (new, events) = if (inputs != null && base.scenesFrom > 0) {
-                val p = StoryEngine.passStored(base, inputs.of(base, base.scenesFrom), StoryEngine.MockStoryWriter, StoryTries.of(c)) { kind -> Ids.minted(kind) }
+                val p = StoryEngine.passStored(base, inputs.of(base, base.scenesFrom), writer, StoryTries.of(c)) { kind -> Ids.minted(kind) }
                 p.state to p.unlocks
             } else StoryRules.reconcile(base, StoryRules.triggers(hero), seen, now)
             if (new != old) st.write(new)
             events
         }
     }
-
-    /**
-     * D597: whether a story writer job is on its way. The free mock writer answers inside the pass that asks, so none ever
-     * is between passes; P6-01b's queued writer answers "the P4-13 queue holds this job and it is not final" (D598).
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun storyJobInFlight(job: String): Boolean = false
 
     /**
      * P6-01a turn 2: the stored engine runs only in Hobbies Test (its writer is the free local mock; a real writer and the
@@ -143,6 +137,7 @@ object Story {
         val s = readForBackup(c)
         val view = StoryRules.view(s)
         val shown = view.nodes.map { it.text } + view.facts.map { it.text }
+        val tl = try { StoryTries.report(c) } catch (e: StoryError) { -1 to -1 }
         EngineReport(
             on = s.scenesFrom > 0, stored = v, planned = s.nodes.count { it.state == StoryRules.PLANNED },
             prepared = s.nodes.count { it.state == StoryRules.PREPARED }, read = s.nodes.count { StoryRules.unlocked(it) }, owed = view.owed,
@@ -150,7 +145,7 @@ object Story {
             withSrc = s.nodes.count { it.src != null }, refused = s.tickets.count { it.state == StoryRules.TICKET_REFUSED },
             valid = StoryRules.problem(s) ?: "ok", leak = DraftCheck.lockedPhrases(s).any { h -> shown.any { it.contains(h) } },
             cancelled = s.tickets.count { it.state == StoryRules.TICKET_CANCELLED },
-            tryLines = StoryTries.report(c).first, tryMax = StoryTries.report(c).second,
+            tryLines = tl.first, tryMax = tl.second,
         )
     }
 

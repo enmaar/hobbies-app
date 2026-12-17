@@ -110,22 +110,51 @@ class StoryWriterSafetyTest {
         for (id in written) assertNull(w2.calls[id])
     }
 
-    @Test fun `a try that can't be counted is never sent and nothing is written`() {
+    @Test fun `a try that can't be counted is never sent, and the rest of the pass still runs`() {
         val s0 = StoryEngine.switchOn(StoryState(), t0)
-        val broken = object : StoryEngine.Tries {
-            override fun used(node: String) = 0
-            override fun record(node: String, job: String) = throw StoryError("tries:io")
+        for (broken in listOf(
+            object : StoryEngine.Tries { override fun jobs(node: String) = emptySet<String>(); override fun record(node: String, job: String) = throw StoryError("tries:io") },
+            object : StoryEngine.Tries { override fun jobs(node: String): Set<String> = throw StoryError("tries:bad"); override fun record(node: String, job: String) {} },
+        )) {
+            val w = Counting(StoryEngine.MockStoryWriter)
+            val p = StoryEngine.passStored(s0, inputs(), w, broken, ::mint)
+            assertTrue(w.calls.isEmpty())
+            assertTrue(p.codes.any { it.startsWith("tries:") })
+            // Planning and the owed-chapter bookkeeping still happened and are valid; no request was made.
+            assertTrue(p.state.nodes.isNotEmpty())
+            assertTrue(p.state.tickets.isEmpty())
+            assertNull(StoryRules.problem(p.state))
         }
-        val w = Counting(StoryEngine.MockStoryWriter)
-        try { StoryEngine.passStored(s0, inputs(), w, broken, ::mint); fail("pass") } catch (e: StoryError) { assertEquals("tries:io", e.code) }
-        assertTrue(w.calls.isEmpty())
+    }
+
+    @Test fun `tries add up across restored tickets and this phone's list (a union, not the larger count)`() {
+        val (s, t) = withOrphan()
+        val other = mint(StoryRules.JOB)
+        // A restored canon with one refused ticket for the beat (asked on another phone) ...
+        val withRefused = s.copy(tickets = s.tickets.filter { it.job != t.job } +
+            DeskTicket(other, mint(StoryRules.ASSET), t.node, StoryRules.TICKET_REFUSED)).sorted()
+        assertNull(StoryRules.problem(withRefused))
+        // ... plus one different job in this phone's list: two tries used, no third.
+        val mine = setOf(mint(StoryRules.JOB))
+        assertEquals(2, StoryDesk.triesUsed(StoryDesk.Desk(withRefused.tickets), t.node, mine))
+        assertNull(StoryDesk.request(withRefused, StoryDesk.Desk(withRefused.tickets), t.node, ::mint, mine))
+        // The same job in both places counts once.
+        assertEquals(1, StoryDesk.triesUsed(StoryDesk.Desk(withRefused.tickets), t.node, setOf(other)))
+    }
+
+    @Test fun `the free mock writer has nothing on its way between passes`() {
+        assertFalse(StoryEngine.MockStoryWriter.inFlight(mint(StoryRules.JOB)))
     }
 
     // ---------------------------------------------------------------------------------------- D597 orphan requests
 
     private fun withOrphan(): Pair<StoryState, DeskTicket> {
-        val s0 = StoryEngine.passStored(StoryEngine.switchOn(StoryState(), t0), inputs(), refuse, ::mint).state
-        val node = s0.nodes.first { it.state == StoryRules.PLANNED && it.kind != "SCENE" && s0.tickets.count { t -> t.node == it.id } < StoryDesk.MAX_TRIES }
+        // Beats planned, none asked yet (the outside list says "no tries left", so nothing is requested).
+        val none = object : StoryEngine.Tries {
+            override fun jobs(node: String) = setOf(mint(StoryRules.JOB), mint(StoryRules.JOB)); override fun record(node: String, job: String) {}
+        }
+        val s0 = StoryEngine.passStored(StoryEngine.switchOn(StoryState(), t0), inputs(), refuse, none, ::mint).state
+        val node = s0.nodes.first { it.state == StoryRules.PLANNED && it.kind != "SCENE" && s0.tickets.none { t -> t.node == it.id } }
         val t = DeskTicket(mint(StoryRules.JOB), mint(StoryRules.ASSET), node.id, StoryRules.TICKET_OPEN)
         val s = s0.copy(tickets = s0.tickets + t).sorted()
         assertNull(StoryRules.problem(s))
@@ -149,20 +178,19 @@ class StoryWriterSafetyTest {
         assertEquals(closed, StoryDesk.closeOrphans(closed) { false })
     }
 
-    @Test fun `after an orphan is closed the beat asks again only within its tries, and a cancel is not a refused try`() {
+    @Test fun `after an orphan is closed the beat asks again only within its tries, and the cancelled request counts as one`() {
         val (s, t) = withOrphan()
-        val refusedBefore = s.tickets.count { it.node == t.node && it.state == StoryRules.TICKET_REFUSED }
         val closed = StoryDesk.closeOrphans(s) { false }
-        assertEquals(refusedBefore, StoryDesk.Desk(closed.tickets).tries[t.node] ?: 0)
-        // The orphan's open request blocked the beat; once closed, the desk may ask for it (tries left by the tickets).
+        assertEquals(1, StoryDesk.triesUsed(StoryDesk.Desk(closed.tickets), t.node, emptySet()))
+        // The orphan's open request blocked the beat; once closed, the desk may ask for it once more.
         assertNull(StoryDesk.request(s, StoryDesk.Desk(s.tickets), t.node, ::mint))
         assertTrue(StoryDesk.request(closed, StoryDesk.Desk(closed.tickets), t.node, ::mint) != null)
-        // With the outside list full for that beat, it is never asked again.
-        assertNull(StoryDesk.request(closed, StoryDesk.Desk(closed.tickets), t.node, ::mint, usedOutside = StoryDesk.MAX_TRIES))
+        // With this phone's list holding one more job for that beat, it is never asked again.
         val full = object : StoryEngine.Tries {
-            override fun used(node: String) = if (node == t.node) StoryDesk.MAX_TRIES else 0
+            override fun jobs(node: String) = if (node == t.node) setOf("job_other") else emptySet()
             override fun record(node: String, job: String) {}
         }
+        assertNull(StoryDesk.request(closed, StoryDesk.Desk(closed.tickets), t.node, ::mint, full.jobs(t.node)))
         val w = Counting(StoryEngine.MockStoryWriter)
         val p = StoryEngine.passStored(closed, inputs(), w, full, ::mint)
         assertNull(w.calls[t.node])

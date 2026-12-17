@@ -55,7 +55,7 @@ class StoryMemoryTest {
         val inp = StoryEngine.Inputs(listOf(Trigger("finish", listOf(9001L, 1), StoryRules.titleArc(9001), StoryRules.CHAPTER, t0 + day, true)),
             listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day)), 0, listOf(Frontier(9001, 1, 1000.0)), listOf(9001L), "Ilse", "Cinder",
             companionOf = { null }, titleName = { "Made-up Tale $it" }, now = t0 + 10 * day)
-        val st = StoryEngine.passStored(s, inp, StoryEngine.MockStoryWriter, ::mintK).state
+        val st = StoryEngine.passStored(s, inp, StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mintK).state
         return st.copy(memoriesFrom = t0, memories = listOf(mem(), mem(source = "talk", ref = "talk:ask.next:2027-01-16", summary = "We wondered together what lies ahead."),
             mem(source = "bookmark", ref = "hero.calm.open.day.1@${t0 + day}", summary = "Ilse once told us: \"Onward.\""), mem(state = StoryRules.MEM_DELETED))).sorted()
     }

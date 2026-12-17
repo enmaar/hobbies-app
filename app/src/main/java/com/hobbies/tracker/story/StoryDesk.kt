@@ -46,13 +46,15 @@ object StoryDesk {
     data class Received(val state: StoryState, val desk: Desk, val outcome: Outcome, val codes: List<String> = emptyList())
 
     /**
-     * A request for a planned node, or null when it already has an open one or used its tries. D596: [usedOutside] = the
-     * requests this phone ever made for the node ([StoryEngine.Tries], kept outside every backup); the larger of it and the
-     * desk's own count is the limit, so a restore that rewinds the tickets never gives a node new tries.
+     * A request for a planned node, or null when it already has an open one or used its tries. D596: [outsideJobs] = the
+     * jobs this phone ever asked for the node ([StoryEngine.Tries], kept outside every backup). The tries used are the
+     * distinct jobs of the node's refused and cancelled tickets together with [outsideJobs] (a union, review fix: a restored
+     * ticket from another phone and this phone's own list add up), so a restore that rewinds the tickets never gives a node
+     * new tries. A cancelled request counts: it may have been sent.
      */
-    fun request(s: StoryState, desk: Desk, nodeId: String, mint: (String) -> String, usedOutside: Int = 0): Pair<Desk, Ticket>? {
+    fun request(s: StoryState, desk: Desk, nodeId: String, mint: (String) -> String, outsideJobs: Set<String> = emptySet()): Pair<Desk, Ticket>? {
         val n = s.node(nodeId) ?: return null
-        if (n.state != StoryRules.PLANNED || nodeId in desk.open.values || maxOf(desk.tries[nodeId] ?: 0, usedOutside) >= MAX_TRIES) return null
+        if (n.state != StoryRules.PLANNED || nodeId in desk.open.values || triesUsed(desk, nodeId, outsideJobs) >= MAX_TRIES) return null
         val t = Ticket(mint(StoryRules.JOB), mint(StoryRules.ASSET))
         return desk.with(DeskTicket(t.job, t.target, nodeId, StoryRules.TICKET_OPEN)) to t
     }
@@ -79,12 +81,17 @@ object StoryDesk {
         return Received(d1.into(out).sorted(), d1, Outcome.STORED)
     }
 
+    /** D596: distinct jobs asked for [nodeId]: its refused and cancelled tickets plus this phone's outside list. */
+    fun triesUsed(desk: Desk, nodeId: String, outsideJobs: Set<String>): Int =
+        (desk.tickets.filter { it.node == nodeId && (it.state == StoryRules.TICKET_REFUSED || it.state == StoryRules.TICKET_CANCELLED) }.map { it.job } + outsideJobs).toSet().size
+
     /**
      * D597 (P6-01b safety prerequisite 2): an OPEN request whose job is not on its way ([inFlight] false: no queued job
      * has that id, e.g. a ticket brought back by a restore of an older backup, or one left by an older build) is closed
      * as CANCELLED, never sent again blindly; the node stays PLANNED and asks again only within its tries (D596). The
      * free mock writer answers inside the pass that asks, so between passes no story job is ever on its way. A
-     * cancelled ticket is kept (D447: never removed) and is not a refused try; the outside count still has it.
+     * cancelled ticket is kept (D447: never removed) and counts as a used try ([triesUsed]). [inFlight] comes from the
+     * writer ([StoryEngine.Writer.inFlight]), so a queued writer can never have its live jobs closed by a stub.
      */
     fun closeOrphans(s: StoryState, inFlight: (job: String) -> Boolean): StoryState {
         val orphans = s.tickets.filter { it.state == StoryRules.TICKET_OPEN && !inFlight(it.job) }.map { it.job }.toSet()

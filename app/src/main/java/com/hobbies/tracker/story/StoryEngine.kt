@@ -24,7 +24,16 @@ object StoryEngine {
     const val MAX_REQUESTS = 8
 
     /** Who writes a planned beat: the free mock now ([MockStoryWriter]); a model behind the gateway in P6-01b (D248). */
-    fun interface Writer { fun write(s: StoryState, nodeId: String): String }
+    fun interface Writer {
+        fun write(s: StoryState, nodeId: String): String
+        /**
+         * D597 (review fix): whether [job] is still on its way with this writer. A writer that answers inside the pass that
+         * asks (the mock) has nothing on its way between passes. P6-01b's queued writer MUST answer from the P4-13 queue
+         * (the job exists and is not cancelled or failed for good; a delivered job is received, never cancelled): open
+         * requests it doesn't know are closed by [StoryDesk.closeOrphans].
+         */
+        fun inFlight(job: String): Boolean = false
+    }
 
     /**
      * D596: the writer's try count kept outside story.db and every backup ([StoryTries] on the phone), so a restore that
@@ -32,13 +41,13 @@ object StoryEngine {
      * nothing is asked and the pass fails (nothing written).
      */
     interface Tries {
-        /** Requests ever made for [node] on this phone (each counts, whatever its answer). */
-        fun used(node: String): Int
+        /** The job ids of every request ever made for [node] on this phone (each counts, whatever its answer). */
+        fun jobs(node: String): Set<String>
         fun record(node: String, job: String)
 
         companion object {
             /** No outside count (the in-memory shadow and pure tests): the desk's own tickets are the only limit. */
-            val NONE = object : Tries { override fun used(node: String) = 0; override fun record(node: String, job: String) {} }
+            val NONE = object : Tries { override fun jobs(node: String) = emptySet<String>(); override fun record(node: String, job: String) {} }
         }
     }
 
@@ -117,10 +126,13 @@ object StoryEngine {
         var asked = 0
         for (n in todo) {
             if (asked >= MAX_REQUESTS) break
-            val (d1, t) = StoryDesk.request(s, desk, n.id, mint, tries.used(n.id)) ?: continue
+            // D596: the outside count. A list that can't be read or written stops only the writer requests (fail closed for
+            // money: no request goes out); the rest of the pass (unlocks, scenes, plans) still runs and is stored (review fix).
+            val outside = try { tries.jobs(n.id) } catch (e: StoryError) { codes += e.code; continue }
+            val (d1, t) = StoryDesk.request(s, desk, n.id, mint, outside) ?: continue
+            // Counted outside every backup BEFORE the writer is asked; not counted = not asked.
+            try { tries.record(n.id, t.job) } catch (e: StoryError) { codes += e.code; continue }
             asked++
-            // D596: counted outside every backup before the writer is asked (a failure here stops the pass: nothing sent).
-            tries.record(n.id, t.job)
             val raw = try { writer.write(s, n.id) } catch (e: Exception) { "" }
             val r = StoryDesk.receive(s, d1, t.job, raw, emptyList(), mint)
             s = r.state; desk = r.desk
@@ -139,9 +151,7 @@ object StoryEngine {
      * own `scenesFrom`, and the result carries the tickets back, so the caller stores text, tickets and unlocks in one
      * write. A canon whose engine is off (`scenesFrom` 0) is returned unchanged.
      */
-    fun passStored(s0: StoryState, inp: Inputs, writer: Writer, mint: (String) -> String): Pass = passStored(s0, inp, writer, Tries.NONE, mint)
-
-    /** [passStored] with this phone's outside try count (D596; the app passes [StoryTries]). */
+    /** A pass on a stored canon with this phone's outside try count (D596; the app passes [StoryTries], never [Tries.NONE]). */
     fun passStored(s0: StoryState, inp: Inputs, writer: Writer, tries: Tries, mint: (String) -> String): Pass {
         if (!s0.active || s0.scenesFrom <= 0) return Pass(s0, StoryDesk.Desk(s0.tickets), emptyList(), 0, 0, 0, emptyList())
         return pass(s0, StoryDesk.Desk(s0.tickets), inp.copy(scenesFrom = s0.scenesFrom), writer, tries, mint)

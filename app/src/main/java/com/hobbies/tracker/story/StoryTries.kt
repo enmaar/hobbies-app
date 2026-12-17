@@ -14,7 +14,8 @@ import java.io.File
  * Each line is `<node id> <job id>` (two opaque minted ids; never a title, a text or a fact). A request is written here
  * BEFORE the writer is asked (record-before-send): a crash in between leaves one extra counted try, never an uncounted one.
  * A list that can't be read, is damaged or can't be written stops every writer request (fail closed, [StoryError]
- * "tries:io" / "tries:bad" / "tries:full"); nothing is ever dropped from it.
+ * "tries:io" / "tries:bad" / "tries:full"; the rest of the story pass still runs); nothing is ever dropped from it.
+ * Wiped with the app's data (clear data, uninstall, a new phone): there the money journal is the guard (D598).
  *
  * On a NEW phone the list is empty; there the paid writer's own guard is the money journal (D598: in P6-01b a node is one
  * stable queue request, so the journal's one record per key and its two paid tries per request hold on any phone).
@@ -42,7 +43,9 @@ internal object StoryTries {
         private fun lines(): List<String> = if (!f.exists()) emptyList()
             else try { f.readLines(Charsets.UTF_8).filter { it.isNotEmpty() } } catch (e: Exception) { throw StoryError("tries:io") }
 
-        override fun used(node: String): Int = read()[node]?.size ?: 0
+        override fun jobs(node: String): Set<String> = read()[node] ?: emptySet()
+
+        fun used(node: String): Int = jobs(node).size
 
         override fun record(node: String, job: String) = synchronized(lock) {
             if (!StoryRules.isMinted(node, StoryRules.NODE) || !StoryRules.isMinted(job, StoryRules.JOB)) throw StoryError("tries:id")
