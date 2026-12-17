@@ -37,13 +37,13 @@ MediaEnt(id, item, ord, card /* crd_… */, how /* earn|drop|buy */, at, day?, r
 | # | Rule |
 |---|------|
 | 1 | **Start** = the title's first progress after `from` (a positive progress %, or a logged session). It unlocks step 0. |
-| 2 | **Steps** are 0, 20, 40, 60, 80 and 100 % of `Progress.fraction` (a title without a measurable % only gets step 0). Each step is paid once. A title seen for the first time is judged from its current step, and passed steps don't pay, except step 0, so titles already running get their 5 start cards (design rule 8). |
+| 2 | **Steps** are 0, 20, 40, 60, 80 and 100 % of `Progress.fraction` (a title without a measurable % only gets step 0). Each step is paid once. A title seen for the first time is judged from its current step, and passed steps don't pay, except step 0, so titles already running get their start cards (design rule 8). The EARNED cards of those passed steps move to the title's shop (rule 6), so no card is out of reach. |
 | 3 | **Earned** cards of a reached step are granted at once (one copy, a vault celebration like milestone cards, quiet in the car or at bedtime). |
 | 4 | **Undo:** a step taken back inside the Undo window revokes its earned cards and its random drop (count back, claim released, correction entry). A redo lands on the same cards. After the window nothing is taken back. |
 | 5 | **Random (D631):** each newly reached step of one title draws **one** card from the RANDOM cards of *other* titles that are unlocked and not owned yet. The draw is fixed by the step's event id and the hero seed, so a redo or restore gives the same card. If no card is waiting, there is no draw (nothing is lost). |
 | 6 | **Shop (D632):** a title's pack sells its unlocked SHOP cards one at a time, in story order, for gold. The price is the craft price of that card's tier (Common 60 … Legendary 3000; a Deity is never sold, see rule 7). The tier is shown before you buy, so nothing is random. Gold only, never real money. A purchase is final (no Undo). |
 | 7 | **Routes when a list is frozen (D633):** in each step's group (by story order), the two highest tiers are EARNED, the next two SHOP and the last RANDOM; a Deity is always EARNED. Small groups fill EARNED first. This keeps the big moments for progress. |
-| 8 | **Duplicates** cannot happen inside one title's routes. A card already owned another way (only possible after a restore) pays its tier's refund (`Rarity.refund`) instead. |
+| 8 | **Duplicates** cannot happen inside one title's routes (a drop and the shop skip owned cards). If one appears anyway (an odd restore), it is simply a second copy. |
 | 9 | **Lists** are written once per title (`MediaCards.install`). A list never changes after a card from it is owned. Before that, part C may replace it once (a re-check), which is logged. |
 | 10 | **Switched off (D634):** while `APPROVED = false`, `from` stays 0, nothing is granted, the hook refuses on the real app, and a backup holding media grants is refused (like milestone cards before D338, ChatGPT F03). |
 

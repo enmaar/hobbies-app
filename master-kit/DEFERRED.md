@@ -1065,3 +1065,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | review B2 | `MediaShelf.sets` is a plain field (not Compose state): shelves redraw only when the card book is drawn again. A must make its real source observable. | L | media cards A |
 | review A3 | Lazy-list keys rely on unique title keys; A must keep `Title.key` unique (one frozen list per title). | L | media cards A |
 | review B3 | The media shelves ignore the card book's filter, rarity, collection and search chips. | L | media cards A / P7-09 |
+
+## Media cards A (save part, backup format 30, 2026-12-17; for media cards C)
+- A-1: lists are installed only by the Hobbies Test hook; part C (AI list route, D535/D547) calls `MediaCards.install` and lifts D634 with an owner card.
+- A-2: the shop row buys at once (like the other shop rows); a confirm sheet with the card's tier and name could follow with the C pictures.
+- A-3: `MediaShelf.sets` is fed after each reward round and buy (not observable); the shelf can lag one round behind a progress change.
+- A-4: a title deleted inside the Undo window keeps what its last step granted (like milestone cards, review F2/F5).
