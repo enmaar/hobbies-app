@@ -23,8 +23,13 @@ import java.util.TimeZone
  * [HeroBook.notePaid] records only payments, not a newer round that found a surprise already taken back. This drives the
  * two stale orders through the same pure code the phone runs ([RewardRound], [Surprises], [Ledger]) with the read order
  * kept by a real [HeroBook]:
- * - a round that read the history BEFORE an Undo saves AFTER the round that took the surprise back;
- * - a round that read BEFORE a payment saves after it (already covered by LedgerTest c01, repeated here as the pair).
+ * - a round that read the history BEFORE an Undo saves AFTER the round that took the surprise back (no regrant: the log
+ *   is already in its day's `seen` set, so it is never rolled again);
+ * - the same round saves FIRST (it keeps the surprise; the round after the Undo takes it back once);
+ * - a redo (which replays the undone log's frozen roll, the same surprise id) and a round that read before the redo
+ *   saving after it (the redo's payment is shielded by [HeroBook.paidAfter]).
+ * Result (D586): the R7 shape does not reproduce for log-based surprises; these tests guard it. First wins, combos and
+ * expedition gifts are not driven here (DEFERRED).
  * Rule 5: whatever the order, a surprise is held at most once, the books balance, and once every round has read the
  * final history the hero is what it would be without the race.
  */

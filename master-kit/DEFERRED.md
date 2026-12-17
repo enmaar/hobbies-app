@@ -977,18 +977,20 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P7-02's checks share the real Home screen: the section now leaves Home first; a real-clock-free in-app card check would be sturdier.
 - **Phase 5 ChatGPT audit (owner pasted 2026-12-16 21:18 UTC, ACCEPTED WITH CONDITIONS 8.5; F01 fixed and F02 = the
   full run on the corrected commit, both in the D438 closeout), deferred:**
-  - **F03:** a compatibility matrix per backup section for older formats (which section each format 16–26 carries, what an
+  - **F03 (DONE 2026-12-17, D587, `BackupSectionMatrixTest`):** a compatibility matrix per backup section for older formats (which section each format 16–26 carries, what an
     older file restores to, what a newer app drops), checked by a test instead of per-batch fixtures (`OldFileFixture`).
   - **F04 — MUST before paid activation (P5-05b / P5-PICb go-live):** paid wardrobe privacy (look keys never online, never
     in logs) and the wardrobe pump vs paid import exclusion (one writer at a time, same key), re-proved on the paid path.
   - **F05:** quiet-vault presentation coverage for quests, raids and goals (night / car lines shown later), like the
     surprise and milestone-card lines.
-  - **F06:** `CardPackStore.install` READY fast path should verify the actual picture bytes (`fileVerified`) and handle a
+  - **F06 (DONE 2026-12-17, D585, `CardPackReinstallTest`):** `CardPackStore.install` READY fast path should verify the actual picture bytes (`fileVerified`) and handle a
     registration conflict; add tests for a missing or corrupt READY file during reinstall. (Not changed now: PR 205 is
     open on that code.)
   - **Closeout review (both reviewers, F01 round 1):** surprises have the same shape as the card gap fixed in F01:
     `HeroBook.notePaid` records only payments, not a newer round that found a surprise already paid / already taken back.
     Lower risk (surprise ids come from log ids, so a redo is a new id), but re-check with an R7 test before release.
+    **Re-checked 2026-12-17 (D586, `SurpriseStaleRoundTest`): does not occur for log-based surprises** (an undone log stays in
+    its day's `seen` set, so a stale round never rolls it again; a redo replays the same id, shielded by `paidAfter`).
   - **F01 final verification (9.4 / 9.3), Low:** some history changes start no reward round (`Repository.save(item)` typed
     correction, add, delete, move, hold, make active, Kobo switch only call `changed()`); with the F01 skip, a stale
     round's first sight of a just-added title or a typed take-back can then wait for the next round (+1, sync, app
@@ -1038,3 +1040,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-08: the device "kind filter narrows" check also passes with 0 rows; seed a boss row so it proves the filter.
 - P6-08: the P6-08p proof screen stays reachable by its test deep link `museum`; retire it at the switch-on.
 - P6-08: owned card-pack cards (P5-14b, no built-in set) are not shown in the museum's card gallery yet and no collection counts them; add them (via `PackCatalog`) before the switch-on.
+
+## Phase 5 audit leftovers (F03/F06/R7), 2026-12-17 (D585-D587)
+- R7 test covers log-based surprises only: add a stale-after-undo case for first wins / combos (`winsFrom` set, DayWins moves to
+  another live log) and expedition gifts, and one with a sticker-returning roll (the sticker take-back path). Low.
+- `BackupSectionMatrixTest` row 29 (collections): once PR #210 is in, give it a `present` check and a `heroOf(f >= 29)` step so the
+  main loop also proves v29 carries collections and older files restore with the clock off. Low.
+- `CardPackReinstallTest` uses a fixed restore generation: no test drives a restore racing the reinstall fast path (the code is
+  guarded: `registerIf`/`adoptIf`/`fetchIf` check the generation and the commit checks it again). Low.

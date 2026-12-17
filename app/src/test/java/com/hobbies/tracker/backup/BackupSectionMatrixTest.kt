@@ -67,7 +67,8 @@ class BackupSectionMatrixTest {
     /**
      * A section: [since] = the first format that may carry it; [strict] = an older file carrying it is refused by
      * [BackupCheck] (true), or not checked because no older app could write it (false); [present] = the section is not
-     * empty / off in this hero; [older] = what a file before [since] restores to.
+     * empty / off in this hero; [older] = what a file before [since] restores to (documentation: this test checks only that
+     * the section comes back empty / off; the follow-up behaviour named there is checked by that section's own tests).
      */
     class Row(val since: Int, val name: String, val strict: Boolean, val older: String, val present: ((RpgState) -> Boolean)? = null)
 
@@ -223,7 +224,11 @@ class BackupSectionMatrixTest {
                     else -> error("no plant for row ${r.since}")
                 }
                 assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(minOf(v, 25)))) is Inspection.Ok)
-                assertTrue("format $v carrying '${r.name}' (from ${r.since}) is refused", inspect(d) is Inspection.Problem)
+                val i = inspect(d)
+                assertTrue("format $v carrying '${r.name}' (from ${r.since}) is refused: $i", i is Inspection.Problem)
+                // Refused for that section, not for something else (review: assert the reason).
+                val why = mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup").getValue(r.since)
+                assertTrue("format $v, '${r.name}': ${(i as Inspection.Problem).reason}", i.reason.contains(why))
             }
         }
     }
