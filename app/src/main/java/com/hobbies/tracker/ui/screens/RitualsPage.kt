@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,13 +69,15 @@ fun LazyListScope.ritualsItems() {
     item {
         val ctx = LocalContext.current
         LaunchedEffect(Unit) { RitualEngine.load(ctx) }
+        // D580: observe the engine's StateFlow (never a Compose state inside the object).
+        val state by RitualEngine.stateFlow.collectAsState()
         HCard {
             // D560: on its own Settings page the top bar already says "Rituals", so the card keeps only its explanation.
             val intro = "Gentle nudges you choose yourself: \"manga after dinner\". At most one a day, silent, never at night, at bedtime or while driving, and never a guilt trip."
             if (LocalCardTitles.current) CardTitle("Rituals", intro) else Note(intro)
-            val on = RitualEngine.state.rituals.count { it.active }
+            val on = state.rituals.count { it.active }
             StatusPill(
-                when { RitualEngine.state.rituals.isEmpty() -> "Off: nothing will remind you until you make one"; on == 0 -> "Every ritual is paused or off"; else -> "$on on · at most one nudge a day" },
+                when { state.rituals.isEmpty() -> "Off: nothing will remind you until you make one"; on == 0 -> "Every ritual is paused or off"; else -> "$on on · at most one nudge a day" },
                 if (on > 0) Status.OK else Status.OFF,
             )
             Spacer(Modifier.height(Space.xxs))
@@ -91,7 +94,7 @@ fun LazyListScope.ritualsItems() {
 private fun RitualListCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val rs = RitualEngine.state.rituals
+    val rs = RitualEngine.stateFlow.collectAsState().value.rituals
     HCard {
         CardTitle("Your rituals")
         if (rs.isEmpty()) Note("None yet. Nothing will ever remind you until you make one.")
@@ -161,7 +164,8 @@ private fun RitualIdeasCard() {
         val s = ctx.repo.prefs.get()
         off = s.ui.outMoments; bed = Rituals.bedCap(s.bedtimeEnabled, s.bedtimeHour * 60 + s.bedtimeMinute)
     }
-    val ideas = Rituals.ideas(logs, RitualEngine.state.rituals, System.currentTimeMillis(), RitualEngine.zone, off, bed)
+    val state by RitualEngine.stateFlow.collectAsState()
+    val ideas = Rituals.ideas(logs, state.rituals, System.currentTimeMillis(), RitualEngine.zone, off, bed)
     HCard {
         CardTitle("Ideas from your history", "When you really did each hobby in the last 60 days. Nothing changes until you tap.")
         if (ideas.isEmpty()) Note("No clear pattern yet (an idea needs real steps on at least ${Rituals.IDEA_MIN_DAYS} different days in the same window).")
@@ -180,7 +184,8 @@ private fun RitualIdeasCard() {
 private fun MinimumAdventureCard() {
     val ctx = LocalContext.current
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
-    LaunchedEffect(RitualEngine.state) { items = ctx.repo.snapshotNow().items }
+    val state by RitualEngine.stateFlow.collectAsState()
+    LaunchedEffect(state) { items = ctx.repo.snapshotNow().items }
     HCard {
         CardTitle("Minimum adventure", "The smallest real step of each current pick. It only counts once you log it: no XP, quest or reward comes from a reminder.")
         Rituals.ALLOWED.forEach { m ->
