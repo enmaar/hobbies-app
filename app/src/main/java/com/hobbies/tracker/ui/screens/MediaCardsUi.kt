@@ -14,6 +14,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.generation.MediaJobs
 import com.hobbies.tracker.rpg.CardShelf
 import com.hobbies.tracker.rpg.MediaShelf
 import com.hobbies.tracker.ui.theme.C
@@ -31,12 +36,22 @@ import com.hobbies.tracker.ui.theme.C
 /**
  * Media cards B (D570–D574): one shelf per title you are enjoying, cards in story order. Owned cards light up, unlocked
  * ones show their name and where they wait, cards still ahead show what D570 allows. Display only; shown only while
- * [MediaShelf.on] (switched off in the app until media cards A, D571). Pictures arrive with media cards C.
+ * [MediaShelf.on] (switched off in the app until media cards A, D571). Media cards C1 (D655): an owned card shows its
+ * painted picture once the picture library has it ([MediaJobs.pump], Hobbies Test's free mock route for now), else the frame.
  */
 fun LazyListScope.mediaCards(owned: Map<String, Int>, hidden: (MediaShelf.Title, MediaShelf.Card) -> Boolean = { _, c -> c.spoiler }) {
     val sets = MediaShelf.sets
     if (sets.isEmpty()) return
     item(key = "mc-head") {
+        val ctx = LocalContext.current
+        // Cheap when nothing waits: the pump runs the queue only while a card picture is waiting.
+        LaunchedEffect(owned.size) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { MediaJobs.pump(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    com.hobbies.tracker.system.CrashLog.error(ctx, "media card pictures", e)
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("From your media", color = C.Text, fontWeight = FontWeight.Bold)
             Text("Each title you start brings 5 cards, and 5 more at every 20 % of it, in story order.", color = C.Muted, fontSize = 12.sp)
@@ -62,6 +77,7 @@ fun LazyListScope.mediaCards(owned: Map<String, Int>, hidden: (MediaShelf.Title,
 
 @Composable
 private fun MediaSlot(t: MediaShelf.Title, s: MediaShelf.Slot) {
+    val pics by MediaJobs.pictures.collectAsState()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (s.back) PlainBack(Modifier.fillMaxWidth(), MediaShelf.spoken(s))
         else CardFrame(
@@ -70,6 +86,7 @@ private fun MediaSlot(t: MediaShelf.Title, s: MediaShelf.Slot) {
             nameShown = s.showName,
             centre = if (s.state == MediaShelf.State.LOCKED) "?" else "✦",
             spokenAs = MediaShelf.spoken(s),
+            painted = if (s.state == MediaShelf.State.OWNED) pics[s.card.id] else null,
         )
         Text(s.caption, color = C.Faint, fontSize = 10.sp, textAlign = TextAlign.Center, maxLines = 2,
             // The card already says its caption (spokenAs); one stop, not two.

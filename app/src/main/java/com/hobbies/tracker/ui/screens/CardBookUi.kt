@@ -203,6 +203,8 @@ fun CardFrame(
     centre: String? = null,
     /** Media cards B: what a screen reader says instead (never a hidden name). */
     spokenAs: String? = null,
+    /** Media cards C1 (D655): the painted picture of an owned media card, when the picture library has it. */
+    painted: String? = null,
     onOpen: (() -> Unit)? = null,
 ) {
     val col = Color(e.rarity.color)
@@ -222,7 +224,7 @@ fun CardFrame(
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CardArt.load(ctx) } }
     val arts by CardArt.files.collectAsState()
-    val art = CardArt.shows(e.owned, e.locked, e.sticker?.set != null, e.id, arts)
+    val art = painted?.takeIf { e.owned && !e.locked } ?: CardArt.shows(e.owned, e.locked, e.sticker?.set != null, e.id, arts)
     if (art != null) { PaintedCard(e, art, col, tier, time, modifier, big, onOpen, spoken); return }
     Column(
         modifier.aspectRatio(0.72f)
