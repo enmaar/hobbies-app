@@ -1396,7 +1396,9 @@ class SyncEngine(
             catch (e: Exception) {
                 // Internal review B-F2: anything failing after the hero was swapped (settings, the check) leaves titles
                 // rolled back but the online hero in place: syncing pauses for a recovery, the backup from before is kept.
-                if (hero != null && !gated) save(state.copy(needs = "recovery"))
+                // Closeout check N2: without a hero swap the transaction rolled everything back: a first try's barrier is
+                // lifted again (as for HeroNotReplaced) and the message says nothing was changed.
+                if ((hero == null || gated) && before.recovering == null) { save(state.copy(needs = before.needs, recovering = null)); started = false }
                 throw e
             }
             problem?.let {
@@ -1435,7 +1437,7 @@ class SyncEngine(
                         if (HeroSections.newerThanMe(now.data)) { elsewhere = true; newerAfter = true; break }
                         if (!local.heroReadable(now.data) || !local.exclusive { local.replaceHero(now.data) }) {
                             save(state.copy(needs = "recovery"))
-                            return Choice.Failed(HERO_NOT_REPLACED)
+                            return Choice.Failed(RECOVERY_UNFINISHED)
                         }
                         adopted = adopted.map { if (it.key == now.key) now else it }
                         inspected = now.rev
@@ -1455,7 +1457,7 @@ class SyncEngine(
                     if (HeroSections.newerThanMe(after.data)) newerAfter = true
                     else if (!local.heroReadable(after.data) || !local.exclusive { local.replaceHero(after.data) }) {
                         save(state.copy(needs = "recovery"))
-                        return Choice.Failed(HERO_NOT_REPLACED)
+                        return Choice.Failed(RECOVERY_UNFINISHED)
                     }
                     adopted = adopted.map { if (it.key == after.key) after else it }
                 }

@@ -583,6 +583,23 @@ class P704cSyncDbTest {
         assertEquals("B", online.title); assertEquals(42, online.chapter)
     }
 
+    /** F04 (closeout check): the online row got a new change number with the same content: the refusal no longer holds. */
+    @Test fun cF04_sameContentNewChangeNumber_refusedWriteTriedAgain() = runBlocking {
+        val user = newUser(guarded); val a = seeded(guarded, user)
+        fun sentItem2() = a.remote.writes.sumOf { w -> w.count { it.jsonObject["kind"]?.jsonPrimitive?.content == "item" && it.jsonObject["id"]?.jsonPrimitive?.content == "2" } }
+        a.remote.corruptItem = "2"
+        a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "B")
+        assertEquals(Outcome.Done, a.sync()); assertTrue("item:2" in a.engine.state.refused)
+        val rev = a.engine.state.revs["item:2"]!!
+        DbRemote.su(guarded, "update public.records set data = data where user_id = '$user'::uuid and kind = 'item' and id = '2'")
+        a.remote.corruptItem = null
+        val n = sentItem2()
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("the online row moved", a.engine.state.revs["item:2"]!! > rev)
+        assertEquals(n + 1, sentItem2())
+        assertEquals("B", CloudRows.itemOf(a.db.row("item", "2")!!.data, 2)!!.title)
+    }
+
     /** F05: hero changes held back while blocked can't be read for the copy: the take waits (fail closed). */
     @Test fun cF05_heldBackHeroCantBeCopied_takeWaits_thenCopiedAndTaken() = runBlocking {
         val user = newUser(plain); val a = seeded(plain, user)
