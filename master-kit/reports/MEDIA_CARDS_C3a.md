@@ -23,5 +23,9 @@ switch-on) stays with the owner.
 Brief files hold the title and media word, like the queue file beside them, in `noBackupFilesDir` (never backed up or
 sent anywhere but the list request itself). Made-up titles only in tests and hooks.
 
-## Reviews
-(after the internal review)
+## Reviews (LOW-RISK: one round; fixes applied, verified by the unit suite and the emulator run)
+Reviewer A 9.0, reviewer B 9.1; no blocker. Applied: the ended record is written right after each queue run (not only on
+the next pass); the brief file is written only once the route may be asked; "Try again" clears a leftover marker when a
+newer request is already under way (a crash between requeue and cleanup), and runs only the titles it asked again;
+`requeue(consumerRefused)` documents its two writes. Not applied (low): a unit test of "try again after a refused check"
+(the path is the same requeue; the device run covers the list path); the shelf count refreshes on the next screen visit.

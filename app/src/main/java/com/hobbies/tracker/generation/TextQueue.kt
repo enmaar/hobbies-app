@@ -450,6 +450,7 @@ class TextQueue(
         val readyRefused = consumerRefused && j.state == TextState.READY
         if (j.state != TextState.FAILED && j.state != TextState.CANCELLED && !readyRefused) return Planned.Refused("only a failed or cancelled job is asked again")
         if (j.history != history()) return Planned.Refused("this job belongs to another save history")
+        // Two writes: if planning is then refused (a full queue, a write), the job stays FAILED and the next tap asks again.
         if (readyRefused) try { put(j.copy(state = TextState.FAILED, reason = "its text could not be used; the owner asked again")) } catch (e: StoreFailed) { return Planned.Refused("could not be written") }
         planLocked(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal + 1))
     }

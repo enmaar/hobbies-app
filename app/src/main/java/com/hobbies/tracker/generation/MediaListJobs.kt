@@ -224,7 +224,9 @@ object MediaListJobs {
             val ent = ents.getValue(fresh.id)
             // C3a (D659): the brief is frozen in its own file BEFORE the first ask, and reused from there (a lost queue file
             // never turns a renamed title into a second paid question).
-            val f = files.brief(ent) ?: MediaLists.briefFields(fresh.title, fresh.type)?.takeIf { files.keepBrief(ent, it) }
+            val kept = files.brief(ent)
+            // Review C3a: written only once the route may be asked (a title renamed before switch-on is asked by its new name).
+            val f = kept ?: MediaLists.briefFields(fresh.title, fresh.type)?.takeIf { !mayAsk(LIST_ROUTE) || files.keepBrief(ent, it) }
             val req = f?.let { TextRequest(LIST, ent, it, LIST_ROUTE) }
             val r = req?.takeIf { mayAsk(it.route) }?.let { q.plan(it, expectHistory = h) }
             when {
@@ -248,6 +250,11 @@ object MediaListJobs {
             if (jobs.none { own(it) && (it.state.askable || it.state == TextState.RECEIVED) }) break
             if (!ports.still()) return out
             q.runOnce(sink(files), own)
+            // Review C3a: an ended request is written down at once (before the queue file can be trimmed or lost).
+            ownJobs().filter { own(it) && dead(it) }.forEach { j ->
+                val e = if (j.kind == LIST) j.entitlementRef else listEnts.firstOrNull { checkOf(jobs, it) == j.entitlementRef }
+                if (e != null && !files.ended(e)) files.write(files.endedFile(e), "ended")
+            }
         }
         // Freeze every title whose list and check are both kept.
         val jobs = ownJobs()
@@ -300,14 +307,21 @@ object MediaListJobs {
      * again as the NEXT ordinal of the same frozen brief (a new paid try, D657: only here). The marker and the ended record
      * go only once that request is planned. Answers how many were asked again.
      */
-    internal suspend fun retry(q: TextQueue, files: Files, st: RpgState, items: List<Item>, h: String): Int {
-        var n = 0
+    internal suspend fun retry(q: TextQueue, files: Files, st: RpgState, items: List<Item>, h: String): Int = retried(q, files, st, items, h).size
+
+    /** [retry], answering the titles asked again. */
+    internal suspend fun retried(q: TextQueue, files: Files, st: RpgState, items: List<Item>, h: String): Set<Long> {
+        val n = mutableSetOf<Long>()
         for (i in retryable(q, files, st, items, h)) {
             val ent = listEnt(st.seed, i.id)
             val jobs = q.jobs().filter { it.history == h }
             val l = jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal } ?: continue
             val m = runCatching { files.marker(ent).readText() }.getOrNull()
             val c = l.sha256?.let { sha -> jobs.filter { it.kind == CHECK && it.entitlementRef == checkEnt(ent, sha) }.maxByOrNull { it.ordinal } }
+            // Review C3a: a crash after an earlier tap's requeue but before its files went: the newer request is already
+            // under way, so only the leftover marker / ended record go (nothing is asked again).
+            val live = listOfNotNull(l, c).firstOrNull { !it.state.final && it.state != TextState.STALE }
+            if (live != null) { files.marker(ent).delete(); files.endedFile(ent).delete(); n += i.id; continue }
             val job = when {
                 c != null && (dead(c) || m == "check refused") -> c
                 dead(l) || m == "list refused" -> l
@@ -315,7 +329,7 @@ object MediaListJobs {
             } ?: continue
             if (!mayAsk(job.route)) continue
             if (q.requeue(job.jobId, consumerRefused = job.state == TextState.READY) is TextQueue.Planned.Added) {
-                files.marker(ent).delete(); files.endedFile(ent).delete(); n++
+                files.marker(ent).delete(); files.endedFile(ent).delete(); n += i.id
             }
         }
         return n
@@ -336,9 +350,10 @@ object MediaListJobs {
         val app = c.applicationContext
         val q = Generation.text(app) ?: return 0
         val h = Generation.history(app) ?: return 0
-        val n = lock.withLock { retry(q, Files(File(app.noBackupFilesDir, "media-lists")), app.rpgStore.state.value, app.repo.allItemsOnce(), h) }
-        if (n > 0) pass(app)
-        return n
+        val ids = lock.withLock { retried(q, Files(File(app.noBackupFilesDir, "media-lists")), app.rpgStore.state.value, app.repo.allItemsOnce(), h) }
+        // Review C3a: the tap runs only the titles it asked again (never a new list for another title).
+        if (ids.isNotEmpty()) pass(app, only = ids)
+        return ids.size
     }
 
     /**
