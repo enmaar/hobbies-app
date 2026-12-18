@@ -105,7 +105,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): AppDatabase {
             // P7-08 (D720, rule: a backup before every migration): a raw copy of the database files before Room upgrades them.
-            DbMigrationCopy.beforeOpen(context.getDatabasePath("hobbies.db"), java.io.File(context.noBackupFilesDir, DbMigrationCopy.DIR), 8)
+            DbMigrationCopy.beforeOpen(context.getDatabasePath("hobbies.db"), java.io.File(context.noBackupFilesDir, DbMigrationCopy.DIR), 8) { e -> runCatching { com.hobbies.tracker.system.CrashLog.error(context, "pre-migration copy", e) } }
             return Room.databaseBuilder(context, AppDatabase::class.java, "hobbies.db")
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

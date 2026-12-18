@@ -281,7 +281,8 @@ private fun DeriveWorld() {
     // Derive only once the save, the settings and the story have been read: never a first "everything locked" picture.
     val s = snap; val p = prefs; val ch = chapters
     if (test == null && (s == null || p == null || ch == null)) return
-    val items = s?.items.orEmpty()
+    // P7-08 (D720): dormant imported history opens no region and counts for nothing in the world.
+    val items = s?.let { com.hobbies.tracker.importx.Imports.awake(it.items, it.logs) }.orEmpty()
     val unlocked = p?.unlocked.orEmpty()
     val v = remember(catalog, st, items, unlocked, ch, test) {
         World.derive(catalog, test ?: WorldFacts.of(st, items, unlocked, ch ?: 0))

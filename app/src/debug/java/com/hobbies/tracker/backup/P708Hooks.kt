@@ -58,9 +58,11 @@ object P708Hooks {
                     HistoryImport.clear()
                     HistoryImport.add(app) { ByteArrayInputStream(fixture(app, "goodreads.csv")) }
                     val s0 = app.repo.snapshotNow()
-                    val own = s0.items.firstOrNull { !Imports.isImported(it) }
+                    val own = s0.items.firstOrNull { !Imports.isImported(it) && it.status == com.hobbies.tracker.data.Status.ACTIVE }
                     if (own == null) { line("STALE", "noown"); continue }
+                    val logs0 = s0.logs.size
                     app.repo.plusOne(own.id)
+                    if (app.repo.snapshotNow().logs.size <= logs0) { line("STALE", "noplus"); HistoryImport.clear(); continue }
                     val msg = HistoryImport.commit(app)
                     val s1 = app.repo.snapshotNow()
                     line("STALE", msg.startsWith("Your library changed") && s1.items.count { Imports.isImported(it) } == s0.items.count { Imports.isImported(it) })
@@ -69,7 +71,9 @@ object P708Hooks {
                 st == "wake" -> {
                     val s0 = app.repo.snapshotNow()
                     val byItem = s0.logs.groupBy { it.itemId }
-                    val t = s0.items.firstOrNull { Imports.dormant(it, byItem[it.id].orEmpty()) && !Imports.importedFinish(it) }
+                    // Review fix F2: a paused title with progress (Someday and Abandoned titles refuse a +1 by design).
+                    val t = s0.items.firstOrNull { Imports.dormant(it, byItem[it.id].orEmpty()) && !Imports.importedFinish(it) &&
+                        it.status == com.hobbies.tracker.data.Status.ON_HOLD && it.shelf == null && Imports.frozenIds(it).isNotEmpty() }
                     if (t == null) { line("WAKE", "none"); continue }
                     round(app)
                     val h0 = heroNow(app)
@@ -82,7 +86,7 @@ object P708Hooks {
                     line("WAKE_AWAKE", !Imports.dormant(i1, s1.logs.filter { it.itemId == t.id }))
                     line("WAKE_XP", h1.xp - h0.xp)
                     // The run-1 drops reached at import were claimed without pay before the +1 (pre-claim in the reward round).
-                    line("WAKE_PRECLAIMED", Imports.frozenIds(t).all { it in h0.claimed })
+                    line("WAKE_PRECLAIMED", Imports.frozenIds(t).all { it in h1.claimed && it !in h0.claimed })
                 }
                 st == "finplus" -> {
                     val s0 = app.repo.snapshotNow()

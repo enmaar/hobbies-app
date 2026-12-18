@@ -177,7 +177,8 @@ object MediaListJobs {
         val history = Generation.history(app) ?: return Pass()
         val ports = object : Ports {
             override fun state() = store.state.value
-            override suspend fun items() = app.repo.allItemsOnce().let { all -> if (only == null) all else all.filter { it.id in only } }
+            override suspend fun items() = app.repo.snapshotNow().let { s -> com.hobbies.tracker.importx.Imports.awake(s.items, s.logs) }.let { all -> // P7-08: dormant imported history never asks for a list
+                if (only == null) all else all.filter { it.id in only } }
             override fun still() = store.identityToken() == token && Generation.history(app) == history
             override fun history() = history
             override suspend fun install(item: Long, cards: List<com.hobbies.tracker.rpg.MediaCard>, ours: (RpgState) -> Boolean) = store.installMediaList(token, item, cards, ours)

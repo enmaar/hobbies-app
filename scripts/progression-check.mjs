@@ -36,3 +36,5 @@ console.log(fail === 0 ? `PASS: ${ran} case runs (web + connector), ${fx.cases.l
 if (fail !== 0) process.exit(1);
 // P7-05a: the web's shared parity cases run here too, so CI's existing step covers them (build.yml is owner-merged).
 await import("./web-parity-check.mjs");
+// P7-08 (AC4): web edits, +1 and finish keep an imported title's marker.
+await import("./import-marks-check.mjs");

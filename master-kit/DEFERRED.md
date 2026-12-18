@@ -952,6 +952,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - One Goodreads review over 64 000 characters refuses the whole export (design limit applies per CSV record, including columns never read); consider skipping that row instead (B-F5). *Kept (pass 4): loosening a strict-reader limit is an import-safety choice (R4) for the P7-08 build.*
 - `Steam.owned` reads playtime through `Http.int`, which truncates a decimal; Steam sends integers (A-F4). *Kept (pass 4): no effect today.*
 
+## P7-08 (history import save part, 2026-12-18; reviews round 1 A 8.4 / B 8.7)
+- P7-08p leftovers decided: the export still refuses whole on a stored value outside the portable limits (an exact file or none, R4); no Cancel for the plan build (fast at 10 000 rows); a process kill while copying to the picked document can still leave a partial file there; one Goodreads review over 64 000 characters still refuses the file (R4); Steam playtime truncation has no effect. All kept.
+- A-F5: replaying an imported finish writes an ordinary run-1 record with the imported date (no `imported` flag on the record as the design sketched); the year review can then count it once it is no longer the imported finish; imported finishes with no date can't be replayed (NOT_FINISHED). Low; fix with the next run-record change.
+- B-L4: an import of more than 600 dated finishes can push a real recent finish out of the recap memory (`seen`, KEEP=600), giving it a second recap (celebration only; claims stop any second payment).
+- B-L6: a woken or replayed imported title's run-1 record lists its frozen (never paid) drops as that run's rewards. History display only.
+- B-L7: an older (format 32) app on a second device keeps an online import marker in `extra` and writes it into its own v32 backups, which the new app then refuses (fails closed, rare).
+- A-F7 / B-L5: the pre-migration copy runs once on the main thread in `Application.onCreate` (a large database may stall the first start after the update); the page's actions run in list-item scopes, so scrolling away cancels an import/undo (rolled back safely, message lost).
+- Web stats show imported finishes in their finished lists (display only; the phone stays the reward source).
+
 ## P6-04a save-free (2026-12-16, PR #151)
 | # | Finding | Severity | Where to fix |
 |---|---|---|---|

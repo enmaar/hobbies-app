@@ -15,7 +15,7 @@ import com.hobbies.tracker.rpg.Runs
  * lives on the title itself, so it travels with it through Room, backups, the online row, the web and Claude.
  *
  * - **Dormant** ([dormant]): an imported title with no **waking log** (a log after the import that adds minutes or
- *   progress), and every imported title that is still its imported finish (status Finished with the imported finish date,
+ *   progress) that is not the current pick and not finished in this app after the import, and every imported title that is still its imported finish (status Finished with the imported finish date,
  *   D720: an imported finish never wakes; "read again" starts a new run of its own). Derived from the title and the logs
  *   alone, so it is the same after a restore, a sync or "use online" (R1). A dormant title is left out of every reward and
  *   count ([rewardView]). Its logs still count as logged time, like the logs of any title (an import writes no logs, so
@@ -113,6 +113,10 @@ object Imports {
         if (!isImported(i)) return false
         val b = baseOf(i) ?: return true
         if (importedFinish(i)) return true
+        // Review fix (F3/L3): the owner putting it back in play wakes it too: made the current pick (goals, quests and the
+        // boss need it) or finished in this app after the import. Both pay nothing by themselves: the imported minutes stay
+        // out and the imported drops are claimed without pay in the same round; only the kill of a finish made here pays.
+        if (i.status == Status.ACTIVE || i.status == Status.FINISHED) return false
         return logs.none { it.itemId == i.id && waking(it, b) }
     }
 

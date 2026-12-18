@@ -86,7 +86,13 @@ object CloudRows {
         fun text(k: String) = o[k].let { v -> v == null || v is JsonNull || (v is JsonPrimitive && v.isString) }
         // P7-08: the same for the import marker; a marker that isn't text is kept as an unknown field, sent back unchanged,
         // and the title stays dormant for good (Imports.isImported sees it in `extra`: fail closed, it never pays).
-        val odd = (listOf("tags") + IMPORT_KEYS).filterNot(::text).toSet()
+        // Review fix F1: a text marker that isn't a whole, valid one (damaged online, or a newer marker version) is kept
+        // the same way, so every backup of this phone still passes its check (it accepts no broken marker on a title).
+        val markOk = IMPORT_KEYS.all(::text) && com.hobbies.tracker.importx.Imports.markerOk(
+            com.hobbies.tracker.data.Item(title = "", type = com.hobbies.tracker.data.MediaType.MANGA, moment = com.hobbies.tracker.data.Moment.QUICK,
+                importId = (o["importId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                importBase = (o["importBase"] as? JsonPrimitive)?.takeIf { it.isString }?.content))
+        val odd = ((listOf("tags") + IMPORT_KEYS).filterNot(::text) + if (markOk) emptyList() else IMPORT_KEYS.filter { o[it] != null && o[it] !is JsonNull }).toSet()
         val known = itemKeys - odd
         val data = JsonObject(o - "extra" - odd)
         json.decodeFromJsonElement(Item.serializer(), JsonObject(data)).copy(id = id, extra = extraOf(o, known))

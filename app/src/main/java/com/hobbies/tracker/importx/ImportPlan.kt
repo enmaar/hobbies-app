@@ -138,6 +138,9 @@ data class ImportPlan(
             // P7-08 (§3.3 match order 1): a title an earlier import brought from the same source entry.
             val byImport = items.mapNotNull { i -> Imports.baseOf(i)?.let { b -> (b.src.name + "|" + b.ext) to i } }.groupBy({ it.first }, { it.second })
             fun creatorOk(a: String?, b: String?) = a.isNullOrBlank() || b.isNullOrBlank() || norm(a) == norm(b)
+            fun prior(r: ImportRow): List<Item>? = byImport[r.source.name + "|" + ImportCommit.ext(r.externalId)]
+                ?.filter { r.source != ImportSource.PORTABLE || (family(it.type) == family(r.type) && norm(it.title) == norm(r.title)) }
+                ?.takeIf { it.isNotEmpty() }
 
             val first = all.map { r ->
                 val m = map(r)
@@ -145,7 +148,9 @@ data class ImportPlan(
                     // (1) the app's own file: the same title number with the same title and type (same-save reimport).
                     r.portable != null && byId[r.portable.id]?.let { it.title == r.portable.title && it.type == r.portable.type } == true -> listOf(byId.getValue(r.portable.id))
                     // (1b) the same source entry imported before (any title of that earlier import).
-                    byImport[r.source.name + "|" + ImportCommit.ext(r.externalId)] != null -> byImport.getValue(r.source.name + "|" + ImportCommit.ext(r.externalId))
+                    // Review fix F6: a portable file's entry id is the title number of the save it came from, which another
+                    // save can reuse, so there the title and type family must match too.
+                    prior(r) != null -> prior(r)!!
                     // (2) the same link (Steam app id; file sources make no network lookups).
                     r.source == ImportSource.STEAM && byLink[r.externalId] != null -> byLink.getValue(r.externalId)
                     // (3) the same normalised title in the same type family, and the same creator when both have one.

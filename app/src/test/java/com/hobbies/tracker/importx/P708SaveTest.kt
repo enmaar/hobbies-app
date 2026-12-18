@@ -141,6 +141,47 @@ class P708SaveTest {
         assertTrue(ev.none { it.id in frozen })
     }
 
+    @Test fun theCurrentPickWakes_withoutPay_thenPaysLikeAnOwnTitle() = runBlocking {
+        // Review fix F3/F4: an imported title made the current pick is awake (goals, quests and the boss see it) but its
+        // import pays nothing; from then on its boss pays exactly what an own title at the same place pays.
+        val p = Phone(own(), ownLogs())
+        p.add(imported(10, 150)); p.process()
+        val raw0 = p.raw()
+        p.add(p.db.items[10]!!.copy(status = Status.ACTIVE)); p.now += hour
+        val evPick = p.process()
+        val i = p.db.items[10]!!
+        assertFalse(Imports.dormant(i, emptyList()))
+        assertEquals("made the current pick: nothing paid", raw0, p.raw(), 0.0)
+        assertTrue("no boss reward paid for the imported part: $evPick", evPick.none { it.id.startsWith("drop:10") || it.id.startsWith("kill:10") })
+        val frozen = Imports.frozenIds(i)
+        assertTrue(frozen.size >= 5 && frozen.all { it in p.st.claimed })
+        val c = Phone(own(), ownLogs()); c.add(i.copy(importId = null, importBase = null)); c.process()
+        val cRaw0 = c.raw()
+        var pGain = 0.0; var cGain = 0.0
+        val pBoss = mutableListOf<String>(); val cBoss = mutableListOf<String>()
+        repeat(30) {
+            p.now += hour; c.now += hour
+            p.ops.plus(10, null); c.ops.plus(10, null)
+            pBoss += p.process().map { it.id }.filter { it.startsWith("drop:") || it.startsWith("kill:") }
+            cBoss += c.process().map { it.id }.filter { it.startsWith("drop:") || it.startsWith("kill:") }
+        }
+        pGain = p.raw() - raw0; cGain = c.raw() - cRaw0
+        assertEquals("30 chapters pay the same XP", cGain, pGain, 1e-6)
+        assertTrue("a new drop was reached and paid", pBoss.isNotEmpty())
+        assertEquals("the same new boss rewards", cBoss, pBoss)
+        assertTrue(pBoss.none { it in frozen })
+    }
+
+    @Test fun finishedHereWakes_andOnlyTheKillPays() = runBlocking {
+        val p = Phone(own(), ownLogs())
+        p.add(imported(10, 199)); p.process()
+        p.add(p.db.items[10]!!.copy(status = Status.FINISHED, chapter = 200, finishedAt = t0 + hour)); p.now += 2 * hour
+        val ev = p.process().map { it.id }
+        assertFalse(Imports.dormant(p.db.items[10]!!, emptyList()))
+        assertTrue(Runs.killId(10, 1) in ev)
+        assertTrue(ev.none { it in Imports.frozenIds(p.db.items[10]!!) })
+    }
+
     @Test fun anImportedFinishNeverPays_newTimeCountsAsTime() = runBlocking {
         val p = Phone(own(), ownLogs())
         p.add(imported(11, 200, fin = true)); p.process()
@@ -255,6 +296,11 @@ class P708SaveTest {
         val i = imported(10, 5)
         val row = CloudRows.item(i)
         assertEquals(i, CloudRows.itemOf(row, 10))
+        // Review fix F1: a text marker that isn't valid is kept aside the same way, so backups still pass their check.
+        val damaged = CloudRows.itemOf(JsonObject(row.jsonObject + ("importBase" to JsonPrimitive("v9;x"))), 10)!!
+        assertNull(damaged.importId); assertNull(damaged.importBase)
+        assertTrue(Imports.isImported(damaged) && Imports.dormant(damaged, emptyList()) && Imports.markerOk(damaged))
+        assertEquals("v9;x", kotlinx.serialization.json.Json.parseToJsonElement(damaged.extra!!).jsonObject["importBase"]!!.let { (it as JsonPrimitive).content })
         val odd = JsonObject(row.jsonObject + ("importId" to JsonPrimitive(7)))
         val got = CloudRows.itemOf(odd, 10)!!
         assertNull(got.importId)
@@ -280,5 +326,35 @@ class P708SaveTest {
         assertFalse(DbMigrationCopy.beforeOpen(File(dir, "none.db"), root2, 8))
         File(dir, "junk.db").writeText("x".repeat(200)); assertFalse(DbMigrationCopy.beforeOpen(File(dir, "junk.db"), root2, 8))
         assertTrue(root2.list()!!.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ AC3: every library reader is reviewed
+
+    /**
+     * AC3 tripwire: every main-code file that reads the whole library (a Snapshot, snapshotNow or allItemsOnce) was checked
+     * for dormant imported history (P7-08). A new reader fails this test until it is checked and added here: rewards and
+     * counts must use [Imports.rewardView] / [Imports.awake]; plain lists, backups, sync and search may show every title.
+     */
+    @Test fun everyLibraryReaderWasCheckedForDormantHistory() {
+        val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
+        val reader = Regex("\\b(Snapshot|snapshotNow|allItemsOnce)\\b")
+        val found = root.walkTopDown().filter { it.isFile && it.extension == "kt" && reader.containsMatchIn(it.readText()) }
+            .map { it.relativeTo(root).path.replace('\\', '/') }.toSortedSet()
+        val checked = sortedSetOf(
+            // rewards and counts: through the reward view / awake titles
+            "rpg/RewardRound.kt", "rpg/RpgEngine.kt", "rpg/RpgStore.kt", "rpg/StableRewards.kt", "data/Stats.kt", "importx/Imports.kt",
+            "story/StoryInputs.kt", "ui/screens/WorldScreen.kt", "generation/MediaListJobs.kt",
+            // hero views: Rpg.hero applies the reward view itself
+            "ui/screens/BossUi.kt", "ui/screens/Hero.kt", "ui/screens/HeroCompute.kt", "ui/screens/GoalsUi.kt", "widget/HeroSceneWidget.kt",
+            "widget/WidgetData.kt", "ui/screens/Home.kt", "ui/AppState.kt", "rpg/SanctuaryFromSave.kt", "rpg/SanctuaryLayout.kt",
+            "rpg/SanctuaryScene.kt", "ui/screens/SanctuaryProof.kt", "story/Story.kt", "story/SceneEvents.kt", "ui/screens/StoryReader.kt",
+            // finishes: Wellbeing.finishedBy / YearReview / Completions leave imported finishes out
+            "data/Weekly.kt", "ui/screens/Fame.kt", "ui/screens/Stats.kt", "ui/screens/YearReviewScreen.kt",
+            // every title on purpose (save, backup, sync, lists, search, suggestions of what to do next)
+            "backup/Backups.kt", "backup/RestoreEngine.kt", "cloud/CloudSync.kt", "data/Repository.kt", "privatebox/BoxEngine.kt",
+            "discovery/Discover.kt", "rituals/RitualEngine.kt", "ui/screens/RitualsPage.kt", "system/QuickActions.kt", "system/ReleaseAlerts.kt",
+            "system/ScrollCatches.kt", "system/Services.kt", "ui/screens/HistoryImport.kt",
+        )
+        assertEquals("new or moved library readers: check them for dormant imported titles, then list them here", emptySet<String>(), found - checked)
     }
 }
