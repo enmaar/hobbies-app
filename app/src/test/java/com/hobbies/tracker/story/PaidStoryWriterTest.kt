@@ -51,16 +51,16 @@ class PaidStoryWriterTest {
         StoryRules.PLANNED, 1, deps = listOf(SyntheticWorld.M4A), facts = listOf(SyntheticWorld.F_HERMIT, SyntheticWorld.F_ROAD)))
 
     /** One reconcile as Story.reconcile runs it: prepare, close orphans, the pass, then the queue run with the sink. */
-    private fun cycle(q: TextQueue, s0: StoryState, t: StoryEngine.Tries): StoryState = runBlocking {
+    private fun cycle(q: TextQueue, s0: StoryState, t: StoryEngine.Tries, body: (String) -> String = { it }, ack: Boolean = true): StoryState = runBlocking {
         PaidStoryWriter.prepare(q, s0, t, PaidStoryWriter.MOCK_ROUTE, history)
         val jobs = PaidStoryWriter.byNode(q.jobs(), history)
         val base = StoryDesk.closeOrphans(s0, PaidStoryWriter.Queued(jobs, s0.tickets, t::jobs)::inFlight)
         var s = StoryEngine.passStored(base, inputs(), PaidStoryWriter.Queued(jobs, base.tickets, t::jobs), t, ::mint).state
-        q.runOnce(TextSink { job, body, ours ->
+        q.runOnce(TextSink { job, text, ours ->
             if (!ours()) return@TextSink false
-            val r = PaidStoryWriter.receive(s, job, body, t.jobs(PaidStoryWriter.nodeOf(job.entitlementRef)!!), ::mint)
+            val r = PaidStoryWriter.receive(s, job, body(text), t.jobs(PaidStoryWriter.nodeOf(job.entitlementRef)!!), ::mint)
             if (r.state != s) { assertNull(StoryRules.problem(r.state)); assertNull(StoryRules.transitionProblem(s, r.state)); s = r.state }
-            r.handled
+            r.handled && ack
         }, only = PaidStoryWriter.sendable(s))
         s
     }
@@ -258,5 +258,67 @@ class PaidStoryWriterTest {
         q.runOnce(TextSink { _, _, _ -> true })
         assertEquals(sends, gw.state.sends)
         assertEquals(TextState.PLANNED, PaidStoryWriter.byNode(q.jobs(), history).getValue(node).state)
+    }
+
+    // ------------------------------------------------------------------------------ ChatGPT closeout F01 / F02 (D696)
+
+    private val badDraft = "{\"text\":\"x\",\"xp\":500}"
+    private fun refusals(s: StoryState, node: String) = s.tickets.count { it.node == node && it.state == StoryRules.TICKET_REFUSED }
+
+    @Test fun `F01 - a refused answer offered again after a crash before the queue's acknowledgement is a no-op, one refusal`() {
+        val store = TextStore.Memory(); val q = queue(store); val t = tries()
+        val s0 = world()
+        val node = beatsWithFacts(s0).first().id
+        // Pass 1 opens the ticket and the send delivers a draft the validator refuses; the story is saved, then the app
+        // dies before the queue notes the delivery (the sink's answer never reaches it).
+        var s = cycle(q, s0, t, body = { badDraft }, ack = false)
+        assertEquals(1, refusals(s, node))
+        val sends = gw.state.sends
+        val job = runBlocking { PaidStoryWriter.byNode(q.jobs(), history) }.getValue(node)
+        assertEquals(TextState.RECEIVED, job.state)
+        // Direct: the same answer again changes nothing (both with and without an open ticket).
+        val again = PaidStoryWriter.receive(s, job, badDraft, emptySet(), ::mint)
+        assertTrue(again.handled); assertEquals(s, again.state)
+        val good = MockGenGateway(MockGenGateway.Persist.Memory()).mockStory(PaidStoryWriter.brief(s, node)!!)
+        assertEquals(s, PaidStoryWriter.receive(s, job, good, emptySet(), ::mint).state)
+        // Restart: a new queue object on the same file offers the text again; it is acknowledged, nothing new is refused.
+        val q2 = TextQueue(store, gw, "com.hobbies.tracker.test", { history }, { 0L }, { t0 }, { "job_bb" + "%030x".format(++jobN) })
+        for (i in 1..3) s = cycle(q2, s, t, body = { badDraft })
+        assertEquals(1, refusals(s, node))
+        assertEquals(TextState.READY, runBlocking { PaidStoryWriter.byNode(q2.jobs(), history) }.getValue(node).state)
+        assertEquals(StoryRules.PLANNED, s.node(node)!!.state); assertNull(s.node(node)!!.src)
+        assertTrue(s.tickets.none { it.node == node && it.state == StoryRules.TICKET_OPEN })
+        assertEquals(sends, gw.state.sends)
+        assertNull(StoryRules.problem(s))
+    }
+
+    @Test fun `F02 - a refused beat is never reopened - queue lost, queue recreated, delivered job, recorded open ticket`() {
+        val q = queue(); val t = tries()
+        val s0 = world()
+        val node = beatsWithFacts(s0).first().id
+        var s = cycle(q, s0, t, body = { badDraft })
+        assertEquals(1, refusals(s, node))
+        val sends = gw.state.sends
+        val tickets = s.tickets.size
+        // Queue lost (a new phone or a trimmed file): planning skips the beat, no ticket, no send.
+        val lost = queue(prefix = "cc")
+        for (i in 1..3) s = cycle(lost, s, t)
+        assertTrue(runBlocking { PaidStoryWriter.byNode(lost.jobs(), history) }[node] == null)
+        assertEquals(tickets, s.tickets.size)
+        // The old queue still holds the delivered job: no redeliver, the writer won't ask, a send is not allowed.
+        val held = runBlocking { PaidStoryWriter.byNode(q.jobs(), history) }.getValue(node)
+        assertEquals(PaidStoryWriter.Prepared(0, 0, 0), runBlocking { PaidStoryWriter.prepare(q, s, t, PaidStoryWriter.MOCK_ROUTE, history) })
+        val jobs = runBlocking { PaidStoryWriter.byNode(q.jobs(), history) }
+        assertFalse(PaidStoryWriter.Queued(jobs, s.tickets, t::jobs).canAsk(s, node))
+        assertTrue(PaidStoryWriter.sendable(s)(held)) // a free re-read only: it lands as a no-op
+        assertFalse(PaidStoryWriter.sendable(s)(held.copy(sha256 = null)))
+        // An OPEN ticket next to the refusal (an older backup merged in, recorded here): not on its way, closed.
+        val extra = DeskTicket(mint(StoryRules.JOB), mint(StoryRules.ASSET), node, StoryRules.TICKET_OPEN)
+        val withOpen = s.copy(tickets = s.tickets + extra).sorted()
+        t.record(node, extra.job)
+        val closed = StoryDesk.closeOrphans(withOpen, PaidStoryWriter.Queued(jobs, withOpen.tickets, t::jobs)::inFlight)
+        assertEquals(StoryRules.TICKET_CANCELLED, closed.tickets.first { it.job == extra.job }.state)
+        assertEquals(sends, gw.state.sends)
+        assertEquals(1, refusals(s, node))
     }
 }

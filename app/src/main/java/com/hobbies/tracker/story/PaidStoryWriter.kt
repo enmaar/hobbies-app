@@ -94,6 +94,13 @@ object PaidStoryWriter {
         jobs.filter { it.kind == KIND && it.ordinal == 1 && it.history == history }.mapNotNull { j -> nodeOf(j.entitlementRef)?.let { it to j } }.toMap()
 
     /** A job that may still bring a text: asked or waiting, or delivered and not yet saved. */
+    /**
+     * Closeout F01/F02 (D696): a beat whose delivered draft the validator refused is finished for the paid route, in every
+     * step that reads the story (planning, a new ticket, a send, a delivery), whatever the queue holds: a lost, trimmed or
+     * STALE queue entry can't reopen it, and a refused answer offered again (a crash before the queue noted it) is a no-op.
+     */
+    fun refused(s: StoryState, nodeId: String): Boolean = s.tickets.any { it.node == nodeId && it.state == StoryRules.TICKET_REFUSED }
+
     fun live(j: TextJob?): Boolean = j != null && (j.state.askable || j.state == TextState.RECEIVED)
 
     /** The planned beats the writer would ask for, in the engine's own order. */
@@ -106,7 +113,10 @@ object PaidStoryWriter {
      */
     fun sendable(s: StoryState): (TextJob) -> Boolean {
         val open = s.tickets.filter { it.state == StoryRules.TICKET_OPEN }.map { it.node }.toSet()
-        return { j -> j.kind == KIND && j.ordinal == 1 && (nodeOf(j.entitlementRef) in open || j.sha256 != null) }
+        // F02: never a new (paid) send for a refused beat; an answer already delivered may be read again for free (it lands
+        // as a no-op, so the queue can note it and drop the text).
+        val done = s.tickets.filter { it.state == StoryRules.TICKET_REFUSED }.map { it.node }.toSet()
+        return { j -> j.kind == KIND && j.ordinal == 1 && (j.sha256 != null || nodeOf(j.entitlementRef).let { n -> n in open && n !in done }) }
     }
 
     data class Prepared(val planned: Int, val redelivered: Int, val refused: Int)
@@ -120,9 +130,10 @@ object PaidStoryWriter {
     suspend fun prepare(q: TextQueue, s: StoryState, tries: StoryEngine.Tries, route: String, history: String?, max: Int = StoryEngine.MAX_REQUESTS): Prepared {
         if (!s.active || s.scenesFrom <= 0 || history == null) return Prepared(0, 0, 0)
         val have = byNode(q.jobs(), history)
-        var planned = 0; var redelivered = 0; var refused = 0
+        var planned = 0; var redelivered = 0; var notPlanned = 0
         for (n in beats(s)) {
             if (planned + redelivered >= max) break
+            if (refused(s, n.id)) continue
             val j = have[n.id]
             if (j == null || j.state == TextState.STALE) {
                 // Review B-F5: a job left STALE while another save was loaded is planned again in its own save (same key).
@@ -133,16 +144,15 @@ object PaidStoryWriter {
                 when (q.plan(r, expectHistory = history)) {
                     is TextQueue.Planned.Added -> planned++
                     is TextQueue.Planned.Existing -> {}
-                    is TextQueue.Planned.Refused -> refused++
+                    is TextQueue.Planned.Refused -> notPlanned++
                 }
-            } else if (j.state == TextState.READY && n.src == null &&
-                s.tickets.none { it.node == n.id && it.state == StoryRules.TICKET_REFUSED }) {
+            } else if (j.state == TextState.READY && n.src == null) {
                 // Delivered and saved once, then lost by a restore: the same job, the same key, free from the server copy
                 // (no new paid try, so no try is counted for it; [receive] lands it even when no ticket is open).
                 if (q.redeliver(j.jobId) !is TextQueue.Planned.Refused) redelivered++
             }
         }
-        return Prepared(planned, redelivered, refused)
+        return Prepared(planned, redelivered, notPlanned)
     }
 
     /**
@@ -152,11 +162,12 @@ object PaidStoryWriter {
      */
     class Queued(private val jobs: Map<String, TextJob>, tickets: List<DeskTicket>, private val recorded: (node: String) -> Set<String> = { emptySet() }) : StoryEngine.Writer {
         private val nodeOfTicket = tickets.associate { it.job to it.node }
+        private val refusedNodes = tickets.filter { it.state == StoryRules.TICKET_REFUSED }.map { it.node }.toSet()
         /**
          * Review B-F3: a job that already delivered its text needs no ticket (its re-read is free and lands through
          * [receive]); a ticket would only use up a D596 try.
          */
-        override fun canAsk(s: StoryState, nodeId: String): Boolean = jobs[nodeId].let { live(it) && it!!.sha256 == null }
+        override fun canAsk(s: StoryState, nodeId: String): Boolean = !refused(s, nodeId) && jobs[nodeId].let { live(it) && it!!.sha256 == null }
         override fun write(s: StoryState, nodeId: String): String? = null
         /**
          * On its way = the ticket's try was recorded on THIS phone (D596) and its node's queue job can still deliver.
@@ -164,7 +175,7 @@ object PaidStoryWriter {
          * says, never adopted for a send; the node then asks again on a ticket of its own, counted first.
          */
         override fun inFlight(job: String): Boolean {
-            val node = nodeOfTicket[job] ?: return false
+            val node = nodeOfTicket[job]?.takeIf { it !in refusedNodes } ?: return false // F02: a refused beat waits for nothing
             val recordedHere = try { job in recorded(node) } catch (e: StoryError) { false }
             return recordedHere && live(jobs[node])
         }
@@ -185,11 +196,11 @@ object PaidStoryWriter {
     fun receive(s: StoryState, job: TextJob, body: String, outside: Set<String>, mint: (String) -> String): Received {
         val nodeId = nodeOf(job.entitlementRef) ?: return Received(s, true, null)
         val n = s.node(nodeId) ?: return Received(s, true, null)
-        if (n.state != StoryRules.PLANNED || n.src != null) return Received(s, true, StoryDesk.Outcome.DUPLICATE)
+        if (n.state != StoryRules.PLANNED || n.src != null || refused(s, nodeId)) return Received(s, true, StoryDesk.Outcome.DUPLICATE)
         var base = s
         val t = s.tickets.firstOrNull { it.node == nodeId && it.state == StoryRules.TICKET_OPEN } ?: run {
-            val refused = s.tickets.count { it.node == nodeId && it.state == StoryRules.TICKET_REFUSED }
-            if (refused >= StoryDesk.MAX_TRIES || s.tickets.any { it.job == job.jobId } || !StoryRules.isMinted(job.jobId, StoryRules.JOB)) {
+            // (A refused beat returned above: the paid route ends at its first refusal, D696.)
+            if (s.tickets.any { it.job == job.jobId } || !StoryRules.isMinted(job.jobId, StoryRules.JOB)) {
                 return Received(s, true, null)
             }
             DeskTicket(job.jobId, mint(StoryRules.ASSET), nodeId, StoryRules.TICKET_OPEN).also { base = StoryDesk.Desk(s.tickets).with(it).into(s).sorted() }
