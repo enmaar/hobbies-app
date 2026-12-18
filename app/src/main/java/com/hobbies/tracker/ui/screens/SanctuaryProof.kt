@@ -221,7 +221,9 @@ object SanctuaryProof {
 private fun SanctuaryPicture() {
     val ctx = LocalContext.current.applicationContext
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
-    val tun = SceneMotion.tuning(SanctuaryProof.style, motion) ?: return
+    // P6-12 (D711): battery saver on = fewer particles and light dots, half the frames.
+    val tun = com.hobbies.tracker.ui.fx.PowerSave.apply(SceneMotion.tuning(SanctuaryProof.style, motion) ?: return)
+    val fps = com.hobbies.tracker.ui.fx.PowerSave.fps
     val still = tun.speed == 0f
     val view = SanctuaryProof.view
     val sky = SanctuaryProof.skyNow()
@@ -239,13 +241,13 @@ private fun SanctuaryPicture() {
             }
         }
         var t by remember { mutableFloatStateOf(SanctuaryProof.motionT) }
-        LaunchedEffect(still) {
+        LaunchedEffect(still, fps) {
             SanctuaryProof.still = still
             if (still) { SanctuaryProof.settle(); return@LaunchedEffect }
             var last = 0L
             while (true) {
                 withFrameNanos { now ->
-                    if (SceneMotion.frameDue(now, last)) {
+                    if (SceneMotion.frameDue(now, last, fps)) {
                         val dt = if (last == 0L) 0f else ((now - last) / 1_000_000_000f).coerceAtMost(0.1f) * tun.speed
                         last = now
                         SanctuaryProof.advance(dt)
@@ -254,7 +256,7 @@ private fun SanctuaryPicture() {
                         if (SanctuaryProof.motionT.toInt() != (SanctuaryProof.motionT - dt).toInt()) SanctuaryProof.second++
                     }
                 }
-                kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
+                kotlinx.coroutines.delay(SceneMotion.frameSleepMs(fps))
             }
         }
         DisposableEffect(Unit) { onDispose { SanctuaryProof.shown = null; SanctuaryProof.shownView = null } }

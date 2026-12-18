@@ -67,6 +67,20 @@ object SceneMotion {
     const val FPS = 30
     /** How long the frame loop sleeps between frames: a little under one frame, then it waits for the next refresh. */
     const val FRAME_SLEEP_MS = 1000L / FPS - 6L
+    /** P6-12 (D711): the frame cap while Android's battery saver is on: half of [FPS], the same slow motion. */
+    const val SAVER_FPS = 15
+
+    /** The frame loop's sleep for a cap of [fps] frames per second (a little under one frame, like [FRAME_SLEEP_MS]). */
+    fun frameSleepMs(fps: Int): Long = 1000L / fps - 6L
+
+    /**
+     * P6-12 (D711): the scene while Android's battery saver is on. Fewer particles and light dots and softer rays: less
+     * drawing per frame, at half the frames ([SAVER_FPS]). The motion clock, the look baked into the layers (blur, haze,
+     * grade, tone) and the camera stay, so nothing rebuilds and the picture looks the same, only calmer. A still frame
+     * (speed 0) stays a still frame.
+     */
+    fun saver(t: SceneTuning): SceneTuning =
+        t.copy(particles = t.particles * 2 / 5, bokeh = 0, rays = t.rays * 0.5f)
     /** Parallax: far background, middle (home and hero) and front layers move this much of the camera drift. */
     const val FAR = 0.45f
     const val MID = 1f
@@ -200,6 +214,6 @@ object SceneMotion {
 
     private fun wrap(v: Float): Float { val m = v % 1f; return if (m < 0f) m + 1f else m }
 
-    /** Whether a new frame is due ([nowNs] and [lastNs] from the frame clock): caps the scene at [FPS]. */
-    fun frameDue(nowNs: Long, lastNs: Long): Boolean = lastNs == 0L || nowNs - lastNs >= 1_000_000_000L / FPS - 2_000_000L
+    /** Whether a new frame is due ([nowNs] and [lastNs] from the frame clock): caps the scene at [fps] ([FPS] by default). */
+    fun frameDue(nowNs: Long, lastNs: Long, fps: Int = FPS): Boolean = lastNs == 0L || nowNs - lastNs >= 1_000_000_000L / fps - 2_000_000L
 }
