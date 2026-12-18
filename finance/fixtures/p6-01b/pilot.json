@@ -1,0 +1,240 @@
+{
+ "note": "P6-01b pilot (D699 EUR 2 / 15 beats, D702): the 15 briefs the phone's PaidStoryWriter.brief builds on a synthetic story (invented titles and facts, no owner data). Pinned by app PilotBriefsTest; sent by the lab runner finance/lab-p6-01b.mjs.",
+ "briefs": [
+  {
+   "entitlement": "story:71000000000000000000000000000045",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "6",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_7100000000000000000000000000002b place The ninth bell: the smallest and oldest bell in the hill chapel",
+     "f2": "fact_7100000000000000000000000000002c character The harbour master: a broad woman whose brother's coat came back with the tide",
+     "f3": "fact_7100000000000000000000000000002d event The dimming: each winter more lanterns on the road go dark"
+    }
+   },
+   "hash": "98f08f72a9cbeaa13a72b77df3f1826059e55803f1d36a0af1ba49cb8ebf601d",
+   "target": "b.98f08f72a9cbeaa13a72b77df3f1826059e55803"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000044",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "5",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_71000000000000000000000000000029 place The Sunken Ford: a crossing whose stones sink a little with every step",
+     "f2": "fact_7100000000000000000000000000002a character The toll-woman: keeps the crossroads fire and counts the dead lanterns"
+    }
+   },
+   "hash": "28f6a6ba079803a21a5a6d56eaf2bf4ab8069bd022c42e472e0712c18e1673c2",
+   "target": "b.28f6a6ba079803a21a5a6d56eaf2bf4ab8069bd0"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000015",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "1",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_71000000000000000000000000000002 character Side tale: someone the hero meets there"
+    }
+   },
+   "hash": "b76f6f70341dd9b93499bf2b113f6b2baf735dcfc3ed7d6191bc6cd11aef7cb2",
+   "target": "b.b76f6f70341dd9b93499bf2b113f6b2baf735dcf"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000016",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "2",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_71000000000000000000000000000006 character Side tale: someone the hero meets there"
+    }
+   },
+   "hash": "f8fe1a728087b1851d6557ae258d750a6033fe5f8231bebccdd59a47a3e59a63",
+   "target": "b.f8fe1a728087b1851d6557ae258d750a6033fe5f"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000017",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "3",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_7100000000000000000000000000000a character Side tale: someone the hero meets there"
+    }
+   },
+   "hash": "4b74a2521e47b04064c5adfcb9cedb0621eee7df4a035805f1636213a60f6f0e",
+   "target": "b.4b74a2521e47b04064c5adfcb9cedb0621eee7df"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000043",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "4",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_71000000000000000000000000000028 character Morrow Vane: a ferryman who answers every question with another"
+    }
+   },
+   "hash": "41a1d10a1def37bf2c2b81aab6d5788ba11d1aba91c6ee6f19a5c55d263b1687",
+   "target": "b.41a1d10a1def37bf2c2b81aab6d5788ba11d1aba"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000046",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "7",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_7100000000000000000000000000002e character The orchard boy: winds the oldest tree so that his mother keeps breathing"
+    }
+   },
+   "hash": "8f86a6d87582cf548a48ce3ca79f9544d50af9bb4174897fc0c823ecb56d52df",
+   "target": "b.8f86a6d87582cf548a48ce3ca79f9544d50af9bb"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000001",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "1",
+     "form": "chapter",
+     "reach": "none"
+    }
+   },
+   "hash": "1c401fca976e8aae53e276ef6849e4cf859fa3524eaa3554d6fc0fba84785fae",
+   "target": "b.1c401fca976e8aae53e276ef6849e4cf859fa352"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000003",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "2",
+     "form": "chapter",
+     "reach": "none"
+    }
+   },
+   "hash": "467cf27e8596530548668cb1b619aabd457cc7f9083aafd8d61b07c0830eaf0b",
+   "target": "b.467cf27e8596530548668cb1b619aabd457cc7f9"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000004",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "3",
+     "form": "chapter",
+     "reach": "none"
+    }
+   },
+   "hash": "ac87594584be68bde97b75d5367b2d2839e7de1bcd74cfe144b52eddbadb86a4",
+   "target": "b.ac87594584be68bde97b75d5367b2d2839e7de1b"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000047",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "4",
+     "form": "chapter",
+     "reach": "12.500"
+    }
+   },
+   "hash": "1046d49c926fb0effde1acb878795f461dc05ef058bbdbd4a8b458bdbb117549",
+   "target": "b.1046d49c926fb0effde1acb878795f461dc05ef0"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000048",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "4",
+     "form": "chapter",
+     "reach": "48.000"
+    }
+   },
+   "hash": "9fac5c6694e69e7ba6e8a176eea6abc72e43034f8ca332d3cde6f8cdfbc6bcc1",
+   "target": "b.9fac5c6694e69e7ba6e8a176eea6abc72e43034f"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000049",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "4",
+     "form": "chapter",
+     "reach": "230.250"
+    }
+   },
+   "hash": "07612718e1a661d20ae1f683036a1b7e83e2b51b986e48fcc2413a66babbdd99",
+   "target": "b.07612718e1a661d20ae1f683036a1b7e83e2b51b"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000005",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "1",
+     "form": "chapter",
+     "reach": "none"
+    }
+   },
+   "hash": "1c401fca976e8aae53e276ef6849e4cf859fa3524eaa3554d6fc0fba84785fae",
+   "target": "b.1c401fca976e8aae53e276ef6849e4cf859fa352"
+  },
+  {
+   "entitlement": "story:71000000000000000000000000000009",
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "1",
+     "form": "chapter",
+     "reach": "none"
+    }
+   },
+   "hash": "1c401fca976e8aae53e276ef6849e4cf859fa3524eaa3554d6fc0fba84785fae",
+   "target": "b.1c401fca976e8aae53e276ef6849e4cf859fa352"
+  }
+ ]
+}
