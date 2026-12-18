@@ -456,6 +456,7 @@ test("usage is strict: strings, negatives, fractions, a wrong total, unknown det
     { cached_tokens: 0, cache_write_tokens: 0, cache_write_tokens_details: { ttl_7d_tokens: 0 } }, { cached_tokens: 0, cache_write_tokens: "0" },
     { cached_tokens: 0, cache_write_tokens: 0, cache_write_tokens_details: [] }]) eq(cost(real(d)), null, "held: " + JSON.stringify(d));
   eq(textRequest(route, { kind: "cardlist", v: 1, fields: { title: "Zorblax", media: "game" } }).prompt_cache_options.mode, "explicit", "no implicit cache writes are asked for");
+  eq(cost({ input_tokens: 60001, output_tokens: 2 }), "0.130017000", "input above the route's text_in maximum is priced at the long-context rates (2x in, 1.5x out)");
   // An answer with unattributable usage is held at the worst case, never settled as a small cost.
   const t = await paidSetup({ steps: [{ usage: { input_tokens: "9000", output_tokens: 1500 } }] });
   try {
