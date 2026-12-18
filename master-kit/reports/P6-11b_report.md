@@ -33,7 +33,23 @@
 R1 older data wins: online/backup marks checked whole; damaged online marks dropped (cosmetic, ranks stay reached).
 R2 crash mid-save: one atomic hero write; the safety copy is made before. R3 paid twice: nothing is paid. R4 loose
 import: `problem` on every restore and replacement; older files with the key refused. R5 ID stability: `asc:<n>` derived
-from the rank number, no new stored ids. R6 privacy: no private data. R7: see INDEPENDENT_REVIEW.md checklist.
+from the rank number, no new stored ids. R6 privacy: no private data. R7 stale action: every hero writer (the reward round
+included) rebuilds inside `HeroBook.update` from the current hero, so no writer drops `stable.ascend`; an ascension tap
+is bound to the token of the hero the card was drawn from and re-checked by rank under the lock.
+
+## Reviews (D110, RISKY: 2 internal + ChatGPT)
+Round 1 on `7efb2dc0`: A 8.5, B 8.4 (both BLOCK on the device step). Fixed in the follow-up commit:
+- Smoke `age` moved only the newest mark (broke the order) and the window step tested the wrong rule: `age` now moves
+  every mark; the window is tested on a re-taken newest opt-in; lift 66 so "taken 3 / reached 4" is visible; the badge
+  check also requires no `rank 4 of 5` (A-F1/F3, B-F1).
+- Undo reopened when the clock moved back: now measured by the real clock, a clock earlier than the mark refuses (B-F2).
+- Level 50/100/200 fixtures with all five ranks (A-F4, B-F3).
+- Tap token taken when the card is drawn (A-F2, B-F4); "Ascension available" hidden on a read-only hero, TalkBack says a
+  reached rank can be taken (B-F5).
+- Docs: R7 answer, wardrobe look variant deferred (A-F4).
+
+## Owner phone test
+RISKY batch: one short look in the next relaxed phone session (DEFERRED P6-11b-3); not a merge condition (D310).
 
 ## Deferred
 `DEFERRED.md` "P6-11b": village monument places, web display, owner phone look.

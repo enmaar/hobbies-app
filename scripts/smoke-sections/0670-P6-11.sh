@@ -27,8 +27,9 @@ done
 p611 "Hero shows the rank badge" "$(grep -c 'rank 3 of 5' smoke/p611-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 adb exec-out screencap -p > smoke/p611-hero.png
 # P6-11b (D685-D687, backup format 32): the opt-in ascension marks through the real store. The test hero is lifted to
-# level 52 for this part only (TEST ONLY) and written back exactly at the end. Looks only: nothing else in the hero moves.
-r=$(hook --es test_p611 "preview:,lift:52")
+# level 66 (rank 4 reached) for this part only (TEST ONLY) and written back exactly at the end. Looks only: nothing else
+# in the hero moves.
+r=$(hook --es test_p611 "preview:,lift:66")
 echo "$r" | grep -E "^(AVAILABLE|HELD|MARKS|PROBLEM)="
 p611 "lifted hero: rank 1 can be taken, none taken yet" "$(val "$r" AVAILABLE)/$(val "$r" HELD)" "1/0"
 h0=$(val "$r" HERO_HASH_BEFORE)
@@ -41,26 +42,30 @@ p611 "rank 1 taken after a checked safety copy" "$(val "$r" RESULT)/$(val "$r" H
 r=$(hook --es test_p611 "ascend:2,ascend:3")
 p611 "ranks 2 and 3 taken" "$(val "$r" HELD)/$(val "$r" ASC_TITLES)" "3/3"
 p611 "ascending changed nothing else in the hero (claims, gold, level, ledger)" "$(val "$r" OTHER_HASH)" "$(val "$r" OTHER_BEFORE)"
-r=$(hook --es test_p611 "ascend:4")
-p611 "rank 4 is not reached at level 52" "$(val "$r" RESULT)/$(val "$r" HELD)" "REFUSED/3"
 r=$(hook --es test_p611 "cancel:3")
 p611 "Undo inside the window adds a cancel mark" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" MARKS)/$(val "$r" CANCELS)" "SAVED/2/4/1"
-r=$(hook --es test_p611 "age,cancel:2")
-p611 "after the window the rank stays" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" UNDOABLE)" "REFUSED/2/none"
+r=$(hook --es test_p611 "ascend:3")
+p611 "the rank can be taken again" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" UNDOABLE)" "SAVED/3/3"
+r=$(hook --es test_p611 "age,cancel:3")
+p611 "after the window the rank stays" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" UNDOABLE)/$(val "$r" PROBLEM)" "REFUSED/3/none/none"
 r=$(hook --es test_p611 backup); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="
 p611 "backup is format $BACKUP_FORMAT_NOW, holds the marks, a format-31 app refuses it" "$(val "$r" BACKUP):$(val "$r" FILE_VERSION):$(val "$r" FILE_SAME):$(val "$r" OLDER_APP_REFUSES)" "ok:$BACKUP_FORMAT_NOW:true:true"
 r=$(hook --es test_p611 "touch,restore"); echo "$r" | grep -E "^(RESTORE|RESTORED_SAME|HELD|PROBLEM)="
-p611 "restore brings the marks back exactly" "$(val "$r" RESTORE):$(val "$r" RESTORED_SAME):$(val "$r" HELD):$(val "$r" PROBLEM)" "Restored:true:2:none"
-r=$(hook --es test_p611 "stale:3")
-p611 "a tap from before the restore saves nothing" "$(val "$r" RESULT)/$(val "$r" HELD)" "BLOCKED/2"
+p611 "restore brings the marks back exactly" "$(val "$r" RESTORE):$(val "$r" RESTORED_SAME):$(val "$r" HELD):$(val "$r" PROBLEM)" "Restored:true:3:none"
+r=$(hook --es test_p611 "stale:4")
+p611 "a tap from before the restore saves nothing" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" AVAILABLE)" "BLOCKED/3/4"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
 dump_ui p611b-hero > /dev/null
 for i in 1 2 3; do
-  grep -q 'rank 2 of 5' smoke/p611b-hero-ui.xml && break
+  grep -q 'rank 3 of 5' smoke/p611b-hero-ui.xml && break
   swipe_down_once 600 edge; sleep 2; dump_ui p611b-hero > /dev/null
 done
-p611 "Hero shows the rank taken (2), not the rank reached (3)" "$(grep -c 'rank 2 of 5' smoke/p611b-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
+p611 "Hero shows the rank taken (3), not the rank reached (4)" "$(grep -c 'rank 3 of 5' smoke/p611b-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'rank 4 of 5' smoke/p611b-hero-ui.xml)" "yes/0"
 adb exec-out screencap -p > smoke/p611b-hero.png
+r=$(hook --es test_p611 "ascend:4")
+p611 "rank 4 taken" "$(val "$r" RESULT)/$(val "$r" HELD)" "SAVED/4"
+r=$(hook --es test_p611 "ascend:5")
+p611 "rank 5 is not reached at level 66" "$(val "$r" RESULT)/$(val "$r" HELD)" "REFUSED/4"
 r=$(hook --es test_p611 "unlift,backup")  # a fresh newest backup of the real test hero for the later sections
 p611 "the test hero is written back exactly" "$(val "$r" UNLIFT)/$(val "$r" HERO_HASH)/$(val "$r" HELD)" "ok/$h0/0"
 r=$(hook --es test_p611 "off,preview:")

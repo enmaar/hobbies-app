@@ -10,8 +10,8 @@ package com.hobbies.tracker.rpg
  *
  * - **Append-only, never trimmed.** A cancel is a new mark (`cancel = true`); nothing is ever removed.
  * - **In order.** Rank n can be taken only when ranks 1..n-1 are held and rank n is reached.
- * - **Undo.** Only the highest held rank, only within [Surprises.UNDO_WINDOW_MS] of its opt-in mark (measured on the
- *   mark clock, so a clock moved back never reopens it). After that the rank stays for good. Taking it again later is
+ * - **Undo.** Only the highest held rank, only within [Surprises.UNDO_WINDOW_MS] of its opt-in mark by the real clock
+ *   (a clock earlier than the mark refuses, so moving the clock back never reopens it). After that the rank stays for good. Taking it again later is
  *   allowed (looks only, nothing re-pays).
  * - **Bounded.** At most [MAX_MARKS] marks; past that no new mark is written (the held ranks stay).
  * - Every restore and every online hero replacement checks the marks with [problem]; damaged online marks are left out
@@ -68,7 +68,9 @@ object Ascension {
         // The opt-in must be the newest mark (a later cancel of the same rank would make it a re-take, also fine: then
         // this mark is newest again) and still inside the window on the mark clock.
         if (st.stable.ascend.last() !== opt) return null
-        return if (markTime(st, now) - opt.at < Surprises.UNDO_WINDOW_MS) n else null
+        // Review B-F2: the real clock (as MediaCards' undo): a clock before the mark refuses, so moving it back never reopens Undo.
+        val age = now - opt.at
+        return if (age >= 0 && age < Surprises.UNDO_WINDOW_MS) n else null
     }
 
     /** Takes [rank] (the shown one): null = refused (not the next rank, not reached, no set-up hero, list full). */

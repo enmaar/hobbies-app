@@ -1153,4 +1153,5 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P6-11b (ascension marks, backup format 32, 2026-12-18; D685-D687)
 - P6-11b-1: the ascension monuments as village places `bld:mon-asc-<n>` (world catalog rule on held ranks, a monument look); today they are drawn in the Overview ranks card only. After the world switch-on batch merges (no parallel catalog edits).
 - P6-11b-2: web (and Claude) display of the held rank from the online hero row (`stable.ascend`, read only, rule 6): with P7-06 wave C.
+- P6-11b-4: an ascension look variant through the wardrobe (design §4 "look variant", paid art via gateway + G07): not built (D685 scope); with the paid-art work.
 - P6-11b-3: owner phone look (relaxed session): Settings › Home & moments › Ascension ranks on; Hero › Overview › Ascension ranks card (only from hobby level 30, so on the real hero later).

@@ -83,12 +83,16 @@ object RanksPreview {
 @Composable
 fun RankBadge(h: Hero) {
     val v = RanksPreview.held(h)
+    val readOnly by LocalContext.current.rpgStore.readOnly.collectAsState()
+    val avail = if (RanksPreview.level == null && !readOnly) Ascension.available(h.state) else null
     AscensionRanks.badge(v)?.let { badge ->
         Text(badge, color = C.Amber, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-            modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = AscensionRanks.spoken(v) })
+            modifier = Modifier.padding(top = 2.dp).semantics {
+                contentDescription = AscensionRanks.spoken(v) + (avail?.let { ". Rank $it reached, you can take it on Overview" } ?: "")
+            })
     }
     // P6-11b: a quiet fact, never a pop-up or a countdown (also not in the car or at bedtime: it is only a line).
-    if (RanksPreview.level == null) Ascension.available(h.state)?.let { n ->
+    avail?.let { n ->
         Text("Ascension available: ${AscensionRanks.ALL[n - 1].name} (Overview)", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
     }
 }
@@ -149,18 +153,21 @@ fun RanksOverviewCard(h: Hero, readOnly: Boolean = false) {
     val undo = if (preview || readOnly) null else Ascension.undoable(h.state, System.currentTimeMillis())
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // Review F2/F4: the tap is bound to the hero this card was drawn from (a restore or online copy since then voids it).
+    val token = remember(h.state) { ctx.rpgStore.identityToken() }
     fun tap(rank: Int, cancel: Boolean) {
         if (busy) return
         busy = true
         scope.launch {
             val store = ctx.rpgStore
-            val r = if (cancel) store.cancelAscend(store.identityToken(), rank) else store.ascend(store.identityToken(), rank)
+            val r = if (cancel) store.cancelAscend(token, rank) else store.ascend(token, rank)
             RanksPreview.lastResult = r.name
             msg = when (r) {
                 RpgStore.IdentityResult.SAVED -> if (cancel) "Ascension undone. You can take this rank again any time." else
                     "You ascended to ${AscensionRanks.ALL[rank - 1].name}. Undo is possible for 10 minutes."
                 RpgStore.IdentityResult.NO_BACKUP -> "Nothing changed: the safety copy could not be made."
                 RpgStore.IdentityResult.REFUSED -> if (cancel) "The Undo time has passed; the rank stays." else "Nothing changed: this rank can't be taken right now."
+                RpgStore.IdentityResult.BLOCKED -> "Nothing changed: your hero was just restored or updated. Have a look again."
                 else -> "Nothing changed. Try again in a moment."
             }
             busy = false

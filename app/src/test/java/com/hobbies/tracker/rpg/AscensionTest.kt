@@ -71,10 +71,27 @@ class AscensionTest {
         assertEquals(1, Ascension.undoable(st, t0 + 9 * min))
         assertNull(Ascension.undoable(st, t0 + 10 * min))
         assertNull(Ascension.cancel(st, 1, t0 + 11 * min))
-        // A clock moved back never makes a mark older than the last one (the mark clock only moves forward).
-        val back = Ascension.cancel(st, 1, t0 - 60 * min)!!
-        assertTrue(back.stable.ascend.last().at >= st.stable.ascend.last().at)
-        assertNull(Ascension.problem(back))
+        // A clock moved back never reopens (or allows) the Undo.
+        assertNull(Ascension.undoable(st, t0 - min))
+        assertNull(Ascension.cancel(st, 1, t0 - 60 * min))
+        // A cancel mark is never earlier than the marks before it (the mark clock only moves forward).
+        val ok = Ascension.cancel(st, 1, t0 + min)!!
+        assertTrue(ok.stable.ascend.last().at >= st.stable.ascend.first().at)
+        assertNull(Ascension.problem(ok))
+    }
+
+    @Test fun highLevelFixtures_level50_100_200_allFiveRanks_thenNothingMore() {
+        for (lvl in listOf(50, 100, 200)) {
+            var st = hero(lvl)
+            var t = t0
+            while (true) { val n = Ascension.available(st) ?: break; st = Ascension.ascend(st, n, t)!!; t += min }
+            val want = AscensionRanks.rankOf(lvl)
+            assertEquals("level $lvl", want, Ascension.held(st.stable))
+            assertNull(Ascension.ascend(st, want + 1, t))
+            assertNull(Ascension.problem(st))
+            assertEquals(other(hero(lvl)), other(st))
+        }
+        assertEquals(5, AscensionRanks.rankOf(200))
     }
 
     @Test fun noMarksWithoutASetUpHero_andTheListIsBounded() {

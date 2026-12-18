@@ -26,7 +26,7 @@ import java.security.MessageDigest
  *   ascend:<n> / cancel:<n>  the Overview card's taps (RpgStore.ascend / cancelAscend with a fresh token): RESULT
  *   stale:<n>          an ascend tap with a token from before a restore: RESULT (must be BLOCKED)
  *   failcopy           the next first-ascension safety copy fails (fail closed); nocopy forgets the copy made
- *   age                TEST ONLY: moves the newest mark 11 minutes back (the Undo window has passed)
+ *   age                TEST ONLY: moves every mark 11 minutes back, order kept (the Undo window has passed)
  *   backup             a real backup: FILE_VERSION, FILE_SAME (marks), OLDER_APP_REFUSES (format 31)
  *   touch              TEST ONLY: clears the marks locally (the restore must bring them back)
  *   restore            the newest backup through the real restore engine: RESTORE, RESTORED_SAME
@@ -96,7 +96,7 @@ object P611Hooks {
                 "nocopy" -> app.rpgStore.ascendCopyFor = null
                 "age" -> app.rpgStore.updateForTest { st ->
                     val m = st.stable.ascend
-                    if (m.isEmpty()) st else st.copy(stable = st.stable.copy(ascend = m.dropLast(1) + m.last().copy(at = m.last().at - 11 * 60_000L)))
+                    st.copy(stable = st.stable.copy(ascend = m.map { it.copy(at = it.at - 11 * 60_000L) }))
                 }
                 "backup" -> {
                     fun newest() = java.io.File(app.filesDir, "backups").listFiles()?.filter { it.name.matches(Regex("hobbies-.*\\.json")) }?.maxByOrNull { it.name }
