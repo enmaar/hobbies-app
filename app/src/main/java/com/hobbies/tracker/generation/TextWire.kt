@@ -84,8 +84,39 @@ object TextWire {
             "cardlist" -> if (f.keys == setOf("title", "media") && title()) null else "cardlist takes a title (at most 200 characters) and a known media type"
             "cardcheck" -> if (f.keys == setOf("title", "media", "draftKey", "draftSha") && title() && GenRules.SHA.matches(f.getValue("draftSha")) &&
                 DRAFT_KEY.matches(f.getValue("draftKey"))) null else "cardcheck takes title, media, draftKey (the draft's try-1 key) and draftSha"
+            "story" -> storyProblem(f)
             else -> "unknown brief kind"
         }
+    }
+
+    /** P6-01b (D695): the story recipe's fact kinds (StoryRules.FACT_KINDS, finance/recipes.mjs STORY_FACT_KINDS). */
+    val STORY_FACT_KINDS = setOf("character", "place", "faction", "magic", "artifact", "mystery", "event")
+    private val STORY_FACT = Regex("^(fact_[0-9a-f]{32}) (${STORY_FACT_KINDS.joinToString("|")}) (\\S.{0,239})$")
+    private val STORY_REACH = Regex("^(none|[0-9]{1,9}\\.[0-9]{3})$")
+    /** Review A-2: characters the two regex engines read differently (C1 controls, the BOM) are refused on both sides. */
+    private val STORY_ODD = Regex("[\\u0080-\\u009f\\ufeff]")
+    private val FACT_FIELD = Regex("^f[0-9]{1,2}$")
+    private val STORY_BEAT = Regex("^[1-9][0-9]{0,5}$")
+
+    /** The parts of a story brief's fact field `f<N>` (id, kind, text), or null (finance/recipes.mjs `storyFact`). */
+    fun storyFact(v: String): Triple<String, String, String>? = STORY_FACT.matchEntire(v)?.let {
+        val text = it.groupValues[3]
+        if (text.first().isWhitespace() || text.endsWith(' ') || "  " in text || STORY_ODD.containsMatchIn(text)) null else Triple(it.groupValues[1], it.groupValues[2], text)
+    }
+
+    /**
+     * P6-01b (D695, exactly finance/recipes.mjs RECIPES.story.fieldsProblem): `arc` main|side, `beat` 1-999999, `form`
+     * chapter|panels, `reach` none or a number with 3 decimals, then `f1`..`fN` (N 0-6, no gaps) each `<fact id> <kind> <text>`
+     * with distinct fact ids. Everything is built from the node alone (D598).
+     */
+    private fun storyProblem(f: Map<String, String>): String? {
+        val facts = f.keys.filter { FACT_FIELD.matches(it) }.sortedBy { it.drop(1).toInt() }
+        val bad = "story takes arc, beat, form, reach and f1..f6 facts"
+        if (f.keys != setOf("arc", "beat", "form", "reach") + facts || facts.size > 6 || facts != (1..facts.size).map { "f$it" }) return bad
+        if (f["arc"] !in setOf("main", "side") || !STORY_BEAT.matches(f.getValue("beat")) || f["form"] !in setOf("chapter", "panels") ||
+            !STORY_REACH.matches(f.getValue("reach"))) return bad
+        val parsed = facts.map { storyFact(f.getValue(it)) ?: return bad }
+        return if (parsed.map { it.first }.toSet().size != parsed.size) bad else null
     }
     /**
      * finance/recipes.mjs DRAFT_REF_RX (closeout F02): a check names its draft by the CANONICAL reference, the card list's

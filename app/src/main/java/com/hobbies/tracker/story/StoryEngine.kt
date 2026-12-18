@@ -25,7 +25,16 @@ object StoryEngine {
 
     /** Who writes a planned beat: the free mock now ([MockStoryWriter]); a model behind the gateway in P6-01b (D248). */
     fun interface Writer {
-        fun write(s: StoryState, nodeId: String): String
+        /**
+         * The writer's answer for [nodeId], or null when the request went to a queue and the text comes later (P6-01b
+         * [PaidStoryWriter.Queued], D696: the ticket stays OPEN and the text arrives through [PaidStoryWriter.receive]).
+         */
+        fun write(s: StoryState, nodeId: String): String?
+        /**
+         * P6-01b (D696): whether a ticket may be opened for [nodeId] now. The in-pass mock always may; the queued writer
+         * only for a node whose queue request already exists and can still deliver (enqueue before the ticket).
+         */
+        fun canAsk(s: StoryState, nodeId: String): Boolean = true
         /**
          * D597 (review fix): whether [job] is still on its way with this writer. A writer that answers inside the pass that
          * asks (the mock) has nothing on its way between passes. P6-01b's queued writer MUST answer from the P4-13 queue
@@ -84,6 +93,8 @@ object StoryEngine {
         val refused: Int,
         /** Fixed refusal codes of this pass (never story text). */
         val codes: List<String>,
+        /** P6-01b: requests handed to the queue in this pass (their texts arrive later). */
+        val queued: Int = 0,
     ) {
         /** The unlocks of this pass that are big-achievement scenes (what a reveal shows, P6-03). */
         fun scenes(): List<Pair<UnlockRecord, Node>> = unlocks.mapNotNull { u -> state.node(u.node)?.takeIf { it.kind == "SCENE" && it.arc == StoryRules.MAIN }?.let { u to it } }
@@ -123,9 +134,11 @@ object StoryEngine {
         var s = plan.state; var desk = desk0
         var stored = 0; var refused = 0; val codes = mutableListOf<String>()
         val todo = s.nodes.filter { it.state == StoryRules.PLANNED && it.kind != "SCENE" }.sortedWith(compareBy({ it.arc }, { it.position }, { it.id }))
-        var asked = 0
+        var asked = 0; var queued = 0
         for (n in todo) {
             if (asked >= MAX_REQUESTS) break
+            // P6-01b (D696): a queued writer opens a ticket only for a request the queue already holds.
+            if (n.id in desk.open.values || !writer.canAsk(s, n.id)) continue
             // D596: the outside count. A list that can't be read or written stops only the writer requests (fail closed for
             // money: no request goes out); the rest of the pass (unlocks, scenes, plans) still runs and is stored (review fix).
             val outside = try { tries.jobs(n.id) } catch (e: StoryError) { codes += e.code; continue }
@@ -134,6 +147,8 @@ object StoryEngine {
             try { tries.record(n.id, t.job) } catch (e: StoryError) { codes += e.code; continue }
             asked++
             val raw = try { writer.write(s, n.id) } catch (e: Exception) { "" }
+            // Queued (P6-01b): the ticket stays OPEN in this pass's desk; the text comes through the queue later.
+            if (raw == null) { desk = d1; queued++; continue }
             val r = StoryDesk.receive(s, d1, t.job, raw, emptyList(), mint)
             s = r.state; desk = r.desk
             when (r.outcome) { StoryDesk.Outcome.STORED -> stored++; StoryDesk.Outcome.REFUSED, StoryDesk.Outcome.GAVE_UP -> { refused++; codes += r.codes } ; else -> {} }
@@ -143,7 +158,7 @@ object StoryEngine {
         val s3 = desk.into(s3r).sorted()
         StoryRules.problem(s3)?.let { throw StoryError("engine:$it") }
         StoryRules.transitionProblem(s0, s3)?.let { throw StoryError("engine:$it") }
-        return Pass(s3, desk, (u1 + u2).sortedWith(compareBy({ it.at }, { it.id })), plan.added.size, stored, refused, codes.distinct().sorted())
+        return Pass(s3, desk, (u1 + u2).sortedWith(compareBy({ it.at }, { it.id })), plan.added.size, stored, refused, codes.distinct().sorted(), queued)
     }
 
     /**

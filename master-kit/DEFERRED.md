@@ -1166,6 +1166,13 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-11b-8 (ChatGPT F05, LOW): at the 60-mark limit the "Undo is possible for 10 minutes" / "take it again any time" wording can promise an action that is no longer offered; reword for the full list.
 - P6-11b-3: owner phone look (relaxed session): Settings › Home & moments › Ascension ranks on; Hero › Overview › Ascension ranks card (only from hobby level 30, so on the real hero later).
 
+## P6-01b paid story writer (2026-12-18, D695-D699; for the D248 pilot and the switch-on)
+- MUST before any paid story send: the D248 pilot envelope card (D699): amount, request count, the lab route approved for the pilot only; the pilot measures real input/output/latency and re-sizes `openai-lab-text-story` (now 20,000 in / 8,000 out, guessed) and decides its free-refusal list (empty now).
+- MUST before the real app writes paid stories: a lab or app runner for the pilot (none built here), the real app's text queue (`Generation.text` is null outside Hobbies Test), an app route on the app account with its own price card, and the switch-on card.
+- Hero and companion names in the prose (D695 sends none); a choice for a later story-format change.
+- The gateway's answer check does not repeat the phone's content-word and spoiler checks: a draft refused only on the phone ends that beat's paid route (fail closed). Measure the rate in the pilot.
+- Review A-3 / B-F4 (with the choice screen): wire `PaidStoryWriter.cancelNodes` next to `StoryEngine.chooseStored`; let `prepare` also cancel never-sent story jobs whose node is gone or CANCELLED (a stale read before a restore can plan one); they stay PLANNED and count toward the queue's 400-job limit until then.
+- Review B-F6 (for the owner's pilot card / ChatGPT): the brief sends each cited fact's FIRST non-draft version, which can be canon text of a beat nobody has read yet (a foreshadowed truth). It leaves the phone only to the writer (story text, no private data), but it is wider than "visible canon" in D246's wording; the phone's spoiler check still guards the reader.
 ## P6-12a (Phase 6 polish part a, 2026-12-18; D700-D702)
 - P6-12a-1 (LOW, for P7-10): the museum (`hall`) has no Continue bar, so +1 is one Back away instead of on the screen (the village views have it). A look choice for the integrated polish pass.
 - P6-12a-2 (LOW, review B F7, pre-existing): the Year in review lantern loop (`YearReviewScreen.kt`) wakes on every vsync (no frame sleep) and does not follow battery mode; VaultReveal/CinematicPlayer are short uncapped presentations. Cap with `SceneMotion.frameDue(…, PowerSave.fps)` + `frameSleepMs` in P6-12b or P7-10.
