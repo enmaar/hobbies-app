@@ -1,6 +1,6 @@
 # Media cards C: real card lists and pictures (DESIGN; D650–D659)
 
-Status: **DESIGN; owner card D650 posted (answer pending); C1 built save-free on the mock route** ([MEDIA_CARDS_C1.md](MEDIA_CARDS_C1.md)). Owner GO for part C 2026-12-17 ~09:45 UTC (via coordinator, on Opus).
+Status: **DESIGN; owner card D650 APPROVED 2026-12-18 07:59 UTC; C1 built save-free on the mock route** ([MEDIA_CARDS_C1.md](MEDIA_CARDS_C1.md)). Owner GO for part C 2026-12-17 ~09:45 UTC (via coordinator, on Opus).
 Builds on: [MEDIA_CARDS_design.md](MEDIA_CARDS_design.md) (D535–D539, D547 rarity method), part A (save, format 30,
 D630–D634, PR #223) and part B (screens, PR #209). Production stays switched off (D634) until the owner's switch-on card.
 

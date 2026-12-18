@@ -151,7 +151,15 @@ object MediaCHooks {
         line("OTHER_ASKABLE", q.jobs().count { it.history == h && it.state.askable })
         val first = MediaJobs.owned(app.rpgStore.state.value).firstOrNull { it.first in ids } ?: run { line("R1_REFUSED", "none-owned"); return }
         if (MediaJobs.due(q.jobs(), first.first, first.second, h) != 1) { line("R1_REFUSED", "already-planned"); return }
-        mock.clearScript() // steps another hook left unused must not answer this card's tries
+        // Script steps another hook left unused must not answer this card's tries: throwaway test jobs use them up first
+        // (the mock's own file is an owner-merge money file, so it gets no test-only clear).
+        var k = 0
+        while (mock.state.script.isNotEmpty() && k < 12) {
+            k++
+            q.plan(com.hobbies.tracker.generation.GenRequest("hero", "test.mediac.drain-$k-${System.currentTimeMillis()}", "ent_test:mediac:drain-$k", route = "mock-hero"))
+            q.runOnce()
+        }
+        line("LEFTOVER_SCRIPT", mock.state.script.size)
         mock.script("free_refusal", "free_refusal")
         q.plan(MediaJobs.request(first.first, first.second, 1)!!)
         repeat(3) { q.runOnce() }

@@ -182,8 +182,6 @@ class MockGenGateway(
     private fun put(s: State) { st = s; persist.save(json.encodeToString(State.serializer(), s)) }
 
     fun script(vararg steps: String) = synchronized(lock) { require(steps.all { it in STEPS }); put(st.copy(script = st.script + steps)) }
-    /** Test only: drops script steps an earlier test left unused (the next sends answer "ok"). */
-    fun clearScript() = synchronized(lock) { put(st.copy(script = emptyList())) }
     fun setDown(provider: String, down: Boolean) = synchronized(lock) { put(st.copy(down = if (down) st.down + provider else st.down - provider)) }
     /** The whole gateway unreachable (the phone's network is off): [ask] throws, nothing is booked. */
     fun setUnreachable(v: Boolean) = synchronized(lock) { put(st.copy(unreachable = v)) }
