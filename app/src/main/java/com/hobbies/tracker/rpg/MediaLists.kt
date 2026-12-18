@@ -95,15 +95,25 @@ object MediaLists {
         data class Bad(val why: String) : Parsed<Nothing>
     }
 
-    private val LINK = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,200}$")
+    private val LINK = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,192}$")
 
     private class Refused(val why: String) : Exception()
+
+    private val INVISIBLE = Regex("\\p{Cf}")
+    private val SPACES = Regex("[\\p{Z}\\s]+")
+
+    /**
+     * Review C2 (both reviewers): the gateway's recipe check refuses only control characters, so a paid answer may carry
+     * invisible format characters, line/paragraph separators or stray spaces. They are tidied here (removed, runs of
+     * spaces one, trimmed), never a reason to throw a paid answer away; control characters still refuse (as the recipe).
+     */
+    internal fun norm(t: String): String = SPACES.replace(INVISIBLE.replace(t, ""), " ").trim()
 
     private fun JsonObject.text(key: String, max: Int, empty: Boolean = false): String {
         val p = this[key] as? JsonPrimitive ?: throw Refused("a card without its $key")
         if (!p.isString) throw Refused("a card whose $key is not text")
-        val t = p.content
-        if (t.length > max || BAD.containsMatchIn(t) || t != t.trim() || (!empty && t.isEmpty())) throw Refused("a card with an invalid $key")
+        val t = norm(p.content)
+        if (t.length > max || BAD.containsMatchIn(t) || (!empty && t.isEmpty())) throw Refused("a card with an invalid $key")
         return t
     }
 
@@ -138,7 +148,9 @@ object MediaLists {
         val out = arr.map { e ->
             val o = e as? JsonObject ?: throw Refused("a card that isn't an object")
             o.exactly("name", "role", "scene", "tier", "at", "why", "sources")
-            val at = (o["at"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull() ?: throw Refused("a card without a whole story position")
+            // Review C2: a whole number as JavaScript sees one (`40` and `40.0` alike, as the recipe's Number.isInteger).
+            val at = (o["at"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.takeIf { it == Math.floor(it) && !it.isInfinite() }?.toInt()
+                ?: throw Refused("a card without a whole story position")
             if (at !in 0..100) throw Refused("a story position out of range")
             Entry(o.text("name", MAX_NAME), o.tier(), at, o.text("why", MediaCards.MAX_WHY), o.sources(),
                 o.text("role", MediaCards.MAX_ROLE, empty = true), o.text("scene", MediaCards.MAX_SCENE, empty = true))

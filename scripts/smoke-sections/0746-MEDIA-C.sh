@@ -17,6 +17,7 @@ mc "C2: every card has its back; spoilers only Legendary+ late (D656); no file l
 r=$(hook --es test_mediac "again"); mc "C2: a frozen list asks nothing again" "$(val "$r" ASKED)/$(val "$r" CHECKS)/$(val "$r" INSTALLED)/$(val "$r" SETS)" "0/0/0/1"
 r=$(hook --es test_mediac "lose"); mc "C2: the list leaves the save (as an older restore would)" "$(val "$r" SETS)" "0"
 r=$(hook --es test_mediac "back"); mc "C2: the same list comes back free, nothing bought again (M4)" "$([ "$(val "$r" REDELIVERED)" -ge 1 ] 2>/dev/null && echo yes || echo no)/$(val "$r" ASKED)/$(val "$r" CHECKS)/$(val "$r" SAME)/$(val "$r" SETS)/$(val "$r" KEPT)" "yes/0/0/true/1/0"; mc_ok "back" "$r"
+# C2: the mock list has 5-12 cards, so the start (0-20 %) may hold a single earned card (C1's fixed list held two).
 r=$(hook --es test_mediac "round"); mc "the start's cards are earned" "$([ "$(val "$r" OWNED)" -ge 1 ] 2>/dev/null && echo yes || echo no)" "yes"; mc_ok "round" "$r"
 r=$(hook --es test_mediac "refuse"); echo "MEDIA-C other askable jobs before the refusal: $(val "$r" OTHER_ASKABLE)"
 mc "one card's round 1 refused twice for free" "$(val "$r" R1_REFUSED)" "true"

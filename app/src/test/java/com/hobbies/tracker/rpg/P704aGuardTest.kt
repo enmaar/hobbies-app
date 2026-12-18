@@ -72,6 +72,9 @@ class P704aGuardTest {
     @Test fun ac1_everyFieldClassified_andTheEncodingMatchesTheFormatSnapshot() {
         val p = problems(heroFields, stableFields, HeroSections.hero.map { it.name }, HeroSections.stable.map { it.name }, HeroSections.HERO_FORMAT, hash, snapshot())
         assertTrue(p.joinToString("\n"), p.isEmpty())
+        // Review C2: a class reached only through a list or map is hashed too (MediaCard's back fields were invisible before).
+        val sig = signature(RpgState.serializer().descriptor)
+        assertTrue("MediaCard is in the hero's signature", sig.lines().any { it.startsWith("com.hobbies.tracker.rpg.MediaCard=") && "scene:" in it && "why:" in it })
         assertEquals(HeroSections.hero.map { it.name }.toSet().size, HeroSections.hero.size)
         assertEquals(HeroSections.stable.map { it.name }.toSet().size, HeroSections.stable.size)
     }

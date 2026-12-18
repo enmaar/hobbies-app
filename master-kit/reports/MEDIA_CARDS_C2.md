@@ -19,8 +19,8 @@ list pass runs on the free in-app mock text routes (`mock-cardlist`, `mock-cardc
 | `debug/.../MediaCHooks.kt`, `scripts/smoke-sections/0746-MEDIA-C.sh`, `0745-MEDIA-A.sh` | `list` / `again` / `lose` / `back` steps through the real pass; MEDIA-A's backup line reads the current format. |
 
 ## Evidence
-- Unit tests (executed locally, `./gradlew testDebugUnitTest`): **2674 tests, 0 failures** (14 skipped, as before). New or
-  rewritten: `MediaListsTest` (10), `MediaListJobsTest` (4: real text queue + mock gateway: list and check kept and settled,
+- Unit tests (executed locally, `./gradlew testDebugUnitTest`): **2680 tests, 0 failures** (14 skipped, as before). New or
+  rewritten: `MediaListsTest` (9), `MediaListJobsTest` (10: real text queue + mock gateway, and the pass against fake app ports: list and check kept and settled,
   check bound to the draft's canonical key and checksum, nothing paid twice, a lost draft redelivered free with the same
   text; a bad list ends with a refusal marker; nothing written once the save changed; damaged files deleted, cleanup by
   entitlement), `MediaCardsTest.backup_format31_…` (round trip, format-30 app refuses, card backs in a format-30 file
@@ -40,4 +40,22 @@ Real picture recipes (C-1, C-4), the worker path and the owner's "try again" tap
 (D654). See [DEFERRED.md](../DEFERRED.md) "Media cards C1" and "Media cards C2".
 
 ## Reviews
-(Filled in after the two internal reviews and the ChatGPT round.)
+Round 1: reviewer A 8.3, reviewer B 8.0 (no critical; production off, no money at risk). Fixed in this batch:
+- B-1 / A-2 (evidence): the pass is now `MediaListJobs.run(queue, files, ports)` and unit-tested against fake app ports
+  (one new list per pass, freeze, nothing asked again, cancelled = never asked by itself, restore stops the pass, a
+  blocked install keeps the files, an older restore gets the same list back free, inactive book, unaskable title, changed
+  title, another hero). The test hook passes only its own titles (`only`), so the fixture's started titles on the test
+  phone are left alone (the device expectations were unreachable before).
+- A-1 / B-2 (money): the phone reads answers at the recipe's own limits: invisible format characters, separators and stray
+  spaces are tidied instead of refusing a paid answer; `at` = a whole number as JavaScript sees one (`40.0`); control
+  characters still refuse (as the recipe). Links ≤ 200 in total.
+- A-3 / B-3 / B-4: only a lasting plan refusal (its grammar or recipe) marks a title; a passing one waits; no list is
+  asked while the card book is not active.
+- A-4: every plan, send and freeze checks that the hero, the restore and the save history are still the pass's.
+- B-5: the Hero screen runs one pass per visit (an install no longer chains the next ask).
+- A-6: matrix row 31 expects its own reason in a format-30 file and plants an EMPTY back key (refused by key).
+- A-7 / B-7: check files are cleaned with their list; a title whose media type changed ends with a marker.
+- A-10 / A-12 / B-8 / A-8: smoke spoiler check both ways and the lowered start count explained; the guard asserts MediaCard
+  is hashed; the back dialog shows the link's site; report counts corrected.
+Carried to DEFERRED "Media cards C2": C2-5 … C2-8 (marker reset with C3's tap, durable "ended" record, sink owner check,
+title re-check timing).

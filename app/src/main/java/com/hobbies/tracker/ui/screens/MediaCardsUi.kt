@@ -124,7 +124,7 @@ private fun MediaBack(s: MediaShelf.Slot, onClose: () -> Unit) {
                 Text(if (showWhy) s.card.why else if (s.card.why.isEmpty()) "No reason was saved for this card." else "The reason may tell the story: it shows once you own this card.",
                     color = C.Muted, fontSize = 13.sp)
                 if (showWhy) s.card.src.forEach { link ->
-                    Text(link.removePrefix("https://").take(60), color = C.Text, fontSize = 12.sp, maxLines = 1,
+                    Text("Source: " + link.removePrefix("https://").substringBefore('/').take(60), color = C.Text, fontSize = 12.sp, maxLines = 1,
                         modifier = Modifier.padding(top = 2.dp).clickable { runCatching { uri.openUri(link) } })
                 }
             }

@@ -1,7 +1,16 @@
 package com.hobbies.tracker.generation
 
+import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.rpg.Cards
+import com.hobbies.tracker.rpg.Ledger
+import com.hobbies.tracker.rpg.MediaCard
+import com.hobbies.tracker.rpg.MediaCards
 import com.hobbies.tracker.rpg.MediaLists
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.RpgStore.IdentityResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +24,8 @@ import java.nio.file.Files as NioFiles
 
 /**
  * Media cards C2 (design §8.5, D657): the list pass's pure parts and its sink against the real text queue and the in-app
- * mock gateway. Made-up titles only. The pass itself (Context, the store guard) is covered by the MEDIA-C smoke section.
+ * mock gateway. Made-up titles only. The pass ([MediaListJobs.run]) runs against fake app ports (state, titles, restore,
+ * the guarded install); the device run is the MEDIA-C smoke section.
  */
 class MediaListJobsTest {
     private val gw = MockGenGateway(MockGenGateway.Persist.Memory())
@@ -104,5 +114,125 @@ class MediaListJobsTest {
         files.forget(listOf(b))
         assertFalse(fb.exists())
         assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+
+    // ------------------------------------------------------------------ the pass (review C2: executed evidence)
+
+    private val t0 = System.currentTimeMillis() - 3_600_000L
+
+    private inner class App(var st: RpgState, var items: List<Item>) : MediaListJobs.Ports {
+        var restored = false
+        var installs = 0
+        override fun state() = st
+        override suspend fun items() = items
+        override fun still() = !restored
+        override suspend fun install(item: Long, cards: List<MediaCard>, ours: (RpgState) -> Boolean): IdentityResult {
+            if (restored) return IdentityResult.BLOCKED
+            if (!ours(st)) return IdentityResult.REFUSED
+            installs++
+            st = MediaCards.install(st, item, cards, System.currentTimeMillis()) ?: return IdentityResult.REFUSED
+            return IdentityResult.SAVED
+        }
+    }
+
+    private fun hero(seed: Long = 4242L): RpgState {
+        var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000_000, seed = seed, gold = 100)
+        st = Ledger.ensure(st, t0 - 6_000_000, "update")
+        return Cards.activate(st, t0 - 3_000_000)
+    }
+
+    private fun manga(id: Long, title: String = "MCC Tale $id", type: MediaType = MediaType.MANGA) =
+        Item(id = id, title = title, type = type, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 1, totalChapters = 100, startedAt = t0)
+
+    private fun pass(a: App) = runBlocking { MediaListJobs.run(q, files, a) }
+
+    @Test fun thePassAsksOneNewListAtATime_freezesIt_andNeverAsksAgain() {
+        val a = App(hero(), listOf(manga(1), manga(2)))
+        val p1 = pass(a)
+        assertEquals(1, p1.asked); assertEquals(1, p1.checks); assertEquals(1, p1.installed)
+        assertEquals(setOf(1L), a.st.cards.media.sets.keys)
+        assertTrue(a.st.cards.media.sets.getValue(1).cards.all { it.why.isNotEmpty() })
+        assertNull(MediaCards.problem(a.st))
+        assertEquals(2, gw.state.sends)
+        assertTrue("files deleted after the save", dir.listFiles().orEmpty().isEmpty())
+        val p2 = pass(a)
+        assertEquals(1, p2.asked); assertEquals(1, p2.installed); assertEquals(setOf(1L, 2L), a.st.cards.media.sets.keys)
+        val p3 = pass(a)
+        assertEquals(MediaListJobs.Pass(), p3)
+        assertEquals(4, gw.state.sends)
+    }
+
+    @Test fun aCancelledListIsNeverAskedAgainByItself() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        val ent = MediaListJobs.listEnt(4242L, 1L)
+        val j = (q.plan(TextRequest(MediaListJobs.LIST, ent, MediaLists.briefFields("MCC Tale 1", MediaType.MANGA)!!, MediaListJobs.LIST_ROUTE)) as TextQueue.Planned.Added).job
+        q.cancel(j.jobId)
+        assertTrue(MediaListJobs.dead(q.job(j.jobId)))
+        val p = pass(a); pass(a)
+        assertEquals(0, p.asked); assertEquals(0, gw.state.sends); assertTrue(a.st.cards.media.sets.isEmpty())
+        assertEquals(1, q.jobs().size)
+    }
+
+    @Test fun aRestoreStopsThePass_andABlockedInstallKeepsTheFilesForTheNextPass() {
+        val a = App(hero(), listOf(manga(1)))
+        a.restored = true
+        assertEquals(MediaListJobs.Pass(), pass(a))
+        assertEquals(0, gw.state.sends); assertTrue(runBlocking { q.jobs() }.isEmpty())
+        // The restore lands between the answers and the freeze: nothing is saved, nothing is lost or bought again.
+        a.restored = false
+        val blocking = object : MediaListJobs.Ports by a {
+            override suspend fun install(item: Long, cards: List<MediaCard>, ours: (RpgState) -> Boolean) = IdentityResult.BLOCKED
+        }
+        val p = runBlocking { MediaListJobs.run(q, files, blocking) }
+        assertEquals(0, p.installed); assertEquals(2, gw.state.sends)
+        assertEquals(2, dir.listFiles()!!.count { it.name.endsWith(".json") })
+        val p2 = pass(a)
+        assertEquals(0, p2.asked); assertEquals(1, p2.installed); assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun afterAnOlderRestoreTheSameListComesBackFree() {
+        val a = App(hero(), listOf(manga(1)))
+        pass(a)
+        val before = a.st.cards.media.sets.getValue(1).cards
+        a.st = MediaCards.wipe(a.st, System.currentTimeMillis(), setOf(1L))   // as an older restore without the list
+        assertTrue(a.st.cards.media.sets.isEmpty())
+        val p = pass(a)
+        assertEquals(0, p.asked); assertEquals(0, p.checks); assertTrue(p.redelivered >= 2); assertEquals(1, p.installed)
+        assertEquals(before, a.st.cards.media.sets.getValue(1).cards)
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun anotherHero_aChangedTitle_anInactiveBook_andAnUnaskableTitleEndCleanly() {
+        // Not active: nothing is asked.
+        val idle = App(RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 9_000_000, seed = 1L), listOf(manga(1)))
+        assertEquals(MediaListJobs.Pass(), pass(idle)); assertEquals(0, gw.state.sends)
+        // A title whose name has nothing left to send is marked once, never asked.
+        val blank = App(hero(), listOf(manga(5, title = "\u200B\u0007")))
+        assertEquals(1, pass(blank).refused); assertTrue(files.refused(MediaListJobs.listEnt(4242L, 5L)))
+        assertEquals(0, pass(blank).refused); assertEquals(0, gw.state.sends)
+        // The title became another media type before the freeze: it ends (marker), nothing is installed.
+        val a = App(hero(), listOf(manga(1)))
+        val switching = object : MediaListJobs.Ports by a {
+            var n = 0
+            override suspend fun items() = if (++n == 1) a.items else listOf(manga(1, type = MediaType.ANIME))
+        }
+        val p = runBlocking { MediaListJobs.run(q, files, switching) }
+        assertEquals(0, p.installed); assertEquals(1, p.refused); assertTrue(a.st.cards.media.sets.isEmpty())
+        // Another hero (another seed) is refused under the store's lock: its own list is asked for its own entitlement.
+        val other = App(hero(seed = 99L), listOf(manga(1)))
+        val wrong = object : MediaListJobs.Ports by other {
+            override suspend fun install(item: Long, cards: List<MediaCard>, ours: (RpgState) -> Boolean) =
+                if (ours(hero(seed = 4242L))) IdentityResult.SAVED else IdentityResult.REFUSED
+        }
+        assertEquals(1, runBlocking { MediaListJobs.run(q, files, wrong) }.refused)
+        assertTrue(files.refused(MediaListJobs.listEnt(99L, 1L)))
+    }
+
+    @Test fun aPaidAnswerWithStrayFormatCharactersIsTidied_notThrownAway() {
+        val ok = """{"v":1,"entries":[{"name":"Mcc A\u200D","role":" a role ","scene":"a\u2028scene","tier":"RARE","at":40.0,"why":"a reason\u00A0","sources":[]}]}"""
+        val e = (MediaLists.parseList(ok) as MediaLists.Parsed.Ok).value.single()
+        assertEquals("Mcc A", e.name); assertEquals("a role", e.role); assertEquals("a scene", e.scene); assertEquals(40, e.at); assertEquals("a reason", e.why)
+        assertTrue(MediaLists.parseList(ok.replace("40.0", "40.5")) is MediaLists.Parsed.Bad)
+        assertTrue(MediaLists.parseList(ok.replace("a reason", "a\u0007reason")) is MediaLists.Parsed.Bad)   // control characters: refused, as the recipe
     }
 }

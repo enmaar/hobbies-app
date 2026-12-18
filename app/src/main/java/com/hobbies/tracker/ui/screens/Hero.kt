@@ -152,7 +152,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx, com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)) }.onFailure { CrashLog.error(ctx, "wardrobe pump", it) } }
     }
     // Media cards C2 (design §8.5): Hobbies Test only (free mock text routes; the real app has no text queue until switch-on).
-    LaunchedEffect(st.cards.media.sets.size, calmNow) {
+    LaunchedEffect(calmNow) { // review C2: once per screen visit (an install must not chain the next ask)
         if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && !heroReadOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try { com.hobbies.tracker.generation.MediaListJobs.pass(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "media lists", e) }

@@ -109,7 +109,7 @@ object MediaCHooks {
         var p = MediaListJobs.Pass()
         repeat(if (cmd == "again") 1 else 4) {
             if (cmd != "again" && store.state.value.cards.media.sets.keys.any { it in ids }) return@repeat
-            val r = MediaListJobs.pass(app)
+            val r = MediaListJobs.pass(app, only = ids)
             p = MediaListJobs.Pass(p.asked + r.asked, p.checks + r.checks, p.installed + r.installed, p.refused + r.refused, p.redelivered + r.redelivered, r.waiting)
         }
         line("ASKED", p.asked); line("CHECKS", p.checks); line("INSTALLED", p.installed); line("REFUSED", p.refused)
@@ -119,7 +119,9 @@ object MediaCHooks {
         if (set != null) {
             line("CARDS", set.cards.size)
             line("BACKS", set.cards.count { it.why.isNotEmpty() })
-            line("SPOILERS_OK", set.cards.none { it.spoiler && (Rarity.valueOf(it.rarity).ordinal < Rarity.LEGENDARY.ordinal || it.step < 40) })
+            // D656 both ways: no spoiler below Legendary or before 40 %, and every Legendary+ card from 60 % on is one.
+            line("SPOILERS_OK", set.cards.none { it.spoiler && (Rarity.valueOf(it.rarity).ordinal < Rarity.LEGENDARY.ordinal || it.step < 40) } &&
+                set.cards.all { it.spoiler || Rarity.valueOf(it.rarity).ordinal < Rarity.LEGENDARY.ordinal || it.step < 60 })
             val print = set.cards.map { Triple(it.ord, it.name.hashCode(), it.rarity) }.toString()
             if (cmd == "list") listPrint = print
             if (cmd == "back") line("SAME", listPrint != null && print == listPrint)

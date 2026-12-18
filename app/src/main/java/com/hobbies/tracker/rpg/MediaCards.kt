@@ -557,7 +557,7 @@ object MediaCards {
 
     /** C2 (format 31): the card's back texts. Empty = not given (a v30 list); given = clean and in range. */
     private val TEXT_BAD = Regex("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]")
-    private val SRC = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,200}$")
+    private val SRC = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,192}$")
     const val MAX_WHY = 200
     const val MAX_ROLE = 120
     const val MAX_SCENE = 200

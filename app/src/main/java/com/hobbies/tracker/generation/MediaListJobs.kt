@@ -118,78 +118,121 @@ object MediaListJobs {
     data class Pass(val asked: Int = 0, val checks: Int = 0, val installed: Int = 0, val refused: Int = 0, val redelivered: Int = 0, val waiting: Int = 0)
 
     /**
-     * One pass: clean up, carry every title already under way, start at most one new list, run the queue, then freeze every
-     * title whose list and check are both kept. Safe to repeat and to interrupt anywhere.
+     * What the pass needs from the app (review C2: the pass is unit-tested against fakes). [still] is false once a restore,
+     * another hero or another save history replaced what the pass started with: from then on nothing is planned, sent or
+     * frozen. [install] freezes a list inside the store's guarded change; [ours] runs under the store's lock.
      */
-    suspend fun pass(c: Context, runs: Int = 3): Pass = lock.withLock {
+    interface Ports {
+        fun state(): RpgState
+        suspend fun items(): List<Item>
+        fun still(): Boolean
+        suspend fun install(item: Long, cards: List<com.hobbies.tracker.rpg.MediaCard>, ours: (RpgState) -> Boolean): IdentityResult
+    }
+
+    /** A plan refusal that will come again for the same request (its grammar or recipe), so the title is marked; others wait. */
+    private fun lasting(r: TextRequest) = TextQueue.problem(r) != null
+
+    /**
+     * One pass: clean up, carry every title already under way, start at most one new list, run the queue, then freeze every
+     * title whose list and check are both kept. Safe to repeat and to interrupt anywhere. [only] limits it to these titles
+     * (the test hook: other started titles on the test phone are left alone).
+     */
+    suspend fun pass(c: Context, runs: Int = 3, only: Set<Long>? = null): Pass = lock.withLock {
         if (!Generation.enabled || !MediaCards.approved) return Pass()
         val app = c.applicationContext
         val q = Generation.text(app) ?: return Pass()
         val store = app.rpgStore
         val token = store.identityToken() ?: return Pass()
-        val files = Files(File(app.noBackupFilesDir, "media-lists"))
-        var out = Pass()
+        val history = Generation.history(app) ?: return Pass()
+        val ports = object : Ports {
+            override fun state() = store.state.value
+            override suspend fun items() = app.repo.allItemsOnce().let { all -> if (only == null) all else all.filter { it.id in only } }
+            override fun still() = store.identityToken() == token && Generation.history(app) == history
+            override suspend fun install(item: Long, cards: List<com.hobbies.tracker.rpg.MediaCard>, ours: (RpgState) -> Boolean) = store.installMediaList(token, item, cards, ours)
+        }
+        run(q, Files(File(app.noBackupFilesDir, "media-lists")), ports, runs, cleanAll = only == null)
+    }
 
-        val st0 = store.state.value
-        val items = app.repo.allItemsOnce()
+    /** The pass itself (unit-tested). [cleanAll] = files of no current title are deleted (off for a limited test pass). */
+    internal suspend fun run(q: TextQueue, files: Files, ports: Ports, runs: Int = 3, cleanAll: Boolean = true): Pass {
+        val st0 = ports.state()
+        if (!com.hobbies.tracker.rpg.Cards.active(st0.cards) || !ports.still()) return Pass()   // review C2: never ask what can't be frozen
+        var out = Pass()
+        val items = ports.items()
         val ents = items.associate { it.id to listEnt(st0.seed, it.id) }
         val withList = st0.cards.media.sets.keys
-        // m5 + M3: files of titles that have a list (a crash after install) and of no title of this hero go.
-        files.forget(ents.filterKeys { it in withList }.values)
         val jobs0 = q.jobs()
-        val checkEnts = jobs0.filter { it.kind == CHECK }.map { it.entitlementRef }.toSet()
-        files.cleanUp(ents.filterKeys { it !in withList }.values.toSet() + checkEnts)
+        fun latestIn(jobs: List<TextJob>, kind: String, ent: String) = jobs.filter { it.kind == kind && it.entitlementRef == ent }.maxByOrNull { it.ordinal * 10 + it.attempt }
+        fun checkOf(jobs: List<TextJob>, ent: String) = latestIn(jobs, LIST, ent)?.sha256?.let { checkEnt(ent, it) }
+        // m5 + M3: files of titles that have a list (a crash after install), their checks too; with [cleanAll] every file
+        // of no title of this hero (review C2: a check file is kept only for a list still wanted).
+        val done = ents.filterKeys { it in withList }.values
+        files.forget(done + done.mapNotNull { checkOf(jobs0, it) })
+        if (cleanAll) {
+            val keep = ents.filterKeys { it !in withList }.values
+            files.cleanUp(keep.toSet() + keep.mapNotNull { checkOf(jobs0, it) })
+        }
 
-        fun latest(kind: String, ent: String) = jobs0.filter { it.kind == kind && it.entitlementRef == ent }.maxByOrNull { it.ordinal * 10 + it.attempt }
         fun blocked(i: Item): Boolean {
             val ent = ents.getValue(i.id)
-            val l = latest(LIST, ent)
-            val ch = l?.sha256?.let { latest(CHECK, checkEnt(ent, it)) }
+            val l = latestIn(jobs0, LIST, ent)
+            val ch = checkOf(jobs0, ent)?.let { latestIn(jobs0, CHECK, it) }
             return files.refused(ent) || dead(l) || dead(ch)
         }
         val candidates = MediaLists.wanted(st0, items, items.filter { blocked(it) }.map { it.id }.toSet())
         // Carried every pass: titles already asked. At most one NEW list per pass (oldest first).
-        val under = candidates.filter { latest(LIST, ents.getValue(it.id)) != null }
-        val fresh = candidates.firstOrNull { latest(LIST, ents.getValue(it.id)) == null }
-        if (fresh != null) {
+        val under = candidates.filter { latestIn(jobs0, LIST, ents.getValue(it.id)) != null }
+        val fresh = candidates.firstOrNull { latestIn(jobs0, LIST, ents.getValue(it.id)) == null }
+        if (fresh != null && ports.still()) {
             val ent = ents.getValue(fresh.id)
             val f = MediaLists.briefFields(fresh.title, fresh.type)
-            val r = f?.let { q.plan(TextRequest(LIST, ent, it, LIST_ROUTE)) }
-            if (r == null || r is TextQueue.Planned.Refused) { files.refuse(ent, "brief refused"); out = out.copy(refused = out.refused + 1) }
-            else out = out.copy(asked = out.asked + 1)
+            val req = f?.let { TextRequest(LIST, ent, it, LIST_ROUTE) }
+            val r = req?.let { q.plan(it) }
+            when {
+                req == null || (r is TextQueue.Planned.Refused && lasting(req)) -> { files.refuse(ent, "brief refused"); out = out.copy(refused = out.refused + 1) }
+                r is TextQueue.Planned.Refused -> {}   // review C2: a passing refusal (a full queue, a write) waits for the next pass
+                else -> out = out.copy(asked = out.asked + 1)
+            }
         }
+        val mine = under + listOfNotNull(fresh)
         for (step in 0 until runs) {
+            if (!ports.still()) return out
             // Checks for drafts that are kept and read clean (M5); lost answers come back free (M4).
-            for (i in under + listOfNotNull(fresh)) out = advance(q, files, ents.getValue(i.id), out)
-            if (q.jobs().none { it.state.askable || it.state == TextState.RECEIVED }) break
+            for (i in mine) out = advance(q, files, ents.getValue(i.id), out)
+            val ours = mine.map { ents.getValue(it.id) }.toSet()
+            val jobs = q.jobs()
+            if (jobs.none { (it.state.askable || it.state == TextState.RECEIVED) && (it.entitlementRef in ours || (it.kind == CHECK && ours.any { e -> checkOf(jobs, e) == it.entitlementRef })) }) break
+            if (!ports.still()) return out
             q.runOnce(sink(files))
         }
         // Freeze every title whose list and check are both kept.
         val jobs = q.jobs()
-        for (i in under + listOfNotNull(fresh)) {
+        for (i in mine) {
+            if (!ports.still()) return out
             val ent = ents.getValue(i.id)
             if (files.refused(ent)) continue
-            val l = jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal * 10 + it.attempt } ?: continue
+            val l = latestIn(jobs, LIST, ent) ?: continue
             val draftText = l.sha256?.let { files.read(files.kept(ent, TextWire.target(l.brief)), it) } ?: continue
             val draft = (MediaLists.parseList(draftText) as? MediaLists.Parsed.Ok)?.value ?: continue
             val cEnt = checkEnt(ent, l.sha256)
-            val ch = jobs.filter { it.kind == CHECK && it.entitlementRef == cEnt }.maxByOrNull { it.ordinal * 10 + it.attempt } ?: continue
+            val ch = latestIn(jobs, CHECK, cEnt) ?: continue
             val checkText = ch.sha256?.let { files.read(files.kept(cEnt, TextWire.target(ch.brief)), it) } ?: continue
             val verdicts = when (val p = MediaLists.parseCheck(checkText, draft)) {
                 is MediaLists.Parsed.Ok -> p.value
                 is MediaLists.Parsed.Bad -> { files.refuse(ent, "check refused"); out = out.copy(refused = out.refused + 1); continue }
             }
             val cards = MediaLists.cards(MediaLists.settle(draft, verdicts))
-            val item = app.repo.allItemsOnce().firstOrNull { it.id == i.id }
-            // M3: the title must still be there with the same media type as asked, and the list asked for THIS hero.
-            if (item == null || MediaLists.mediaOf(item.type) != l.fields["media"]) continue
-            when (store.installMediaList(token, i.id, cards) { s: RpgState -> listEnt(s.seed, i.id) == ent }) {
+            val item = ports.items().firstOrNull { it.id == i.id }
+            // M3: the title must still be there with the same media type as asked (else it ends: review C2), and the list
+            // asked for THIS hero (checked under the store's lock).
+            if (item == null || MediaLists.mediaOf(item.type) != l.fields["media"]) { files.refuse(ent, "title changed"); out = out.copy(refused = out.refused + 1); continue }
+            when (ports.install(i.id, cards) { s: RpgState -> listEnt(s.seed, i.id) == ent }) {
                 IdentityResult.SAVED -> { files.forget(listOf(ent, cEnt)); out = out.copy(installed = out.installed + 1) }
                 IdentityResult.REFUSED -> { files.refuse(ent, "install refused"); out = out.copy(refused = out.refused + 1) }
                 else -> {} // blocked (a restore) or failed: the next pass tries again with the kept files
             }
         }
-        out.copy(waiting = q.jobs().count { it.state.askable || it.state == TextState.RECEIVED })
+        return out.copy(waiting = q.jobs().count { it.state.askable || it.state == TextState.RECEIVED })
     }
 
     /** Plans the check of a kept draft, or redelivers an answer whose file was lost (free, the same text). */
@@ -210,8 +253,10 @@ object MediaListJobs {
         val ch = jobs.filter { it.kind == CHECK && it.entitlementRef == cEnt }.maxByOrNull { it.ordinal * 10 + it.attempt }
         if (ch == null) {
             val f = checkFields(l) ?: return out
-            if (q.plan(TextRequest(CHECK, cEnt, f, CHECK_ROUTE)) !is TextQueue.Planned.Refused) out = out.copy(checks = out.checks + 1)
-            else { files.refuse(ent, "check brief refused"); out = out.copy(refused = out.refused + 1) }
+            val req = TextRequest(CHECK, cEnt, f, CHECK_ROUTE)
+            if (q.plan(req) !is TextQueue.Planned.Refused) out = out.copy(checks = out.checks + 1)
+            else if (lasting(req)) { files.refuse(ent, "check brief refused"); out = out.copy(refused = out.refused + 1) }
+            // else a passing refusal: the next pass plans it again (review C2: the paid draft is not thrown away)
         } else if (ch.state == TextState.READY && files.read(files.kept(cEnt, TextWire.target(ch.brief)), ch.sha256) == null) {
             if (q.redeliver(ch.jobId) !is TextQueue.Planned.Refused) out = out.copy(redelivered = out.redelivered + 1)
         }

@@ -242,7 +242,8 @@ class BackupSectionMatrixTest {
                         val set = sets["1"]?.jsonObject ?: JsonObject(mapOf("item" to JsonPrimitive(1), "at" to JsonPrimitive(t0)))
                         val list = (set["cards"] as? kotlinx.serialization.json.JsonArray)?.toList()
                             ?: listOf(JsonObject(mapOf("ord" to JsonPrimitive(1), "name" to JsonPrimitive("Made-up card 1"), "rarity" to JsonPrimitive("COMMON"), "step" to JsonPrimitive(0), "route" to JsonPrimitive("EARNED"))))
-                        val first = JsonObject(list.first().jsonObject + ("why" to JsonPrimitive("A made-up reason.")))
+                        // By key: an EMPTY back (decodes as no back) is refused too in a format-30 file.
+                        val first = JsonObject(list.first().jsonObject + ("why" to JsonPrimitive(if (v == 30) "" else "A made-up reason.")))
                         val set2 = JsonObject(set + ("cards" to kotlinx.serialization.json.JsonArray(listOf(first) + list.drop(1))))
                         BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("cards" to JsonObject(cards + ("media" to JsonObject(media + ("sets" to JsonObject(sets + ("1" to set2)))))))), checksum = null))
                     }
@@ -252,7 +253,9 @@ class BackupSectionMatrixTest {
                 val i = inspect(d)
                 assertTrue("format $v carrying '${r.name}' (from ${r.since}) is refused: $i", i is Inspection.Problem)
                 // Refused for that section, not for something else (review: assert the reason).
-                val why = mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup").getValue(r.since)
+                // Row 31 in a format-30 file is refused by its own rule; older files already by row 30's (they hold a media block).
+                val why = if (r.since == 31 && v == 30) "media card backs" else
+                    mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup").getValue(r.since)
                 assertTrue("format $v, '${r.name}': ${(i as Inspection.Problem).reason}", i.reason.contains(why))
             }
         }
