@@ -27,7 +27,7 @@ review (rule 19). D730 (web), D731 (connector). Source: parity audit rows T27, F
   (1,661 checks PASS on the web branch).
 - `./gradlew testDebugUnitTest`: 2,772 tests, 0 failures (before the review fixes); P705dFixtureTest 3/3 after them.
 - Browser render of the Stats tab with the fixture data (Playwright, stubbed backend, no network): no page errors.
-- Connector: `scripts/connector-check.mjs` runs the real `index.ts` against a fake database (counts in the connector PR).
+- Connector PR: `scripts/connector-check.mjs` runs the real `index.ts` against a fake database that pages like the server: 36 checks PASS (What now smart/simple/empty, refusals, stats allow-list, Hall of fame, achievements from the phone status, 2,345 extra sessions counted whole, nothing written); the six `.ts` copies equal the web modules (web-parity-check 1,667 PASS); `supabase/tests/connector-db.test.mjs` on a throwaway PostgreSQL 16: 110 PASS, 0 FAIL (paged reads unchanged for the existing tools).
 
 ## Review (rule 19, LOW-RISK: one round, fixes applied)
 Two fresh-context reviewers: web **9.2 / 9.3**; connector **8.6 / 9.2** (the 8.6 = more than 1000 sessions read in
