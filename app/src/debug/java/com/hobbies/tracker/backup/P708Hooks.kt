@@ -44,6 +44,11 @@ object P708Hooks {
 
     private suspend fun round(app: Context) { repeat(2) { runCatching { app.rpgStore.process() } } }
 
+    // A targeted emulator run may start without a hero (no B03a): the reward round does nothing then, so make one first.
+    private suspend fun ensureHero(app: Context) {
+        if (app.rpgStore.state.value.cls == null) app.rpgStore.create(com.hobbies.tracker.rpg.HeroClass.MONK, "Import test")
+    }
+
     private fun fixture(app: Context, name: String): ByteArray {
         require(Regex("^[a-z0-9.-]{1,60}$").matches(name)) { "bad fixture name" }
         return app.assets.open("importx/$name").use { it.readBytes() }
@@ -75,6 +80,7 @@ object P708Hooks {
                     val t = s0.items.firstOrNull { Imports.dormant(it, byItem[it.id].orEmpty()) && !Imports.importedFinish(it) &&
                         it.status == com.hobbies.tracker.data.Status.ON_HOLD && it.shelf == null && Imports.frozenIds(it).isNotEmpty() }
                     if (t == null) { line("WAKE", "none"); continue }
+                    ensureHero(app)
                     round(app)
                     val h0 = heroNow(app)
                     val ok = app.repo.plusOne(t.id) != null
@@ -92,6 +98,7 @@ object P708Hooks {
                     val s0 = app.repo.snapshotNow()
                     val t = s0.items.firstOrNull { Imports.importedFinish(it) }
                     if (t == null) { line("FIN_DORMANT", "none"); continue }
+                    ensureHero(app)
                     round(app)
                     val h0 = heroNow(app)
                     // An edit that is not a log (a note) never wakes it, and the imported finish never pays.
