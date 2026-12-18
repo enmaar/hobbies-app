@@ -281,9 +281,10 @@ class TextQueue(
 
     /**
      * One pass: stale check, offer every received text to [sink], then ask the gateway about every due job, one job a
-     * request. Safe to repeat and safe to kill anywhere.
+     * request. Safe to repeat and safe to kill anywhere. [only] (media cards C2, ChatGPT F02) limits what this pass
+     * offers and sends to the caller's own eligible jobs; other jobs wait untouched (the stale check still covers all).
      */
-    suspend fun runOnce(sink: TextSink): Run = lock.withLock {
+    suspend fun runOnce(sink: TextSink, only: (TextJob) -> Boolean = { true }): Run = lock.withLock {
         var run = Run()
         val g0 = generation() ?: return run
         val h = history() ?: return run
@@ -295,13 +296,13 @@ class TextQueue(
                 run = run.copy(stale = run.stale + 1)
             }
             // Texts already delivered (also after a crash between receiving and saving): offered again.
-            for (j in all().filter { it.state == TextState.RECEIVED && it.history == h }) run = tally(run, offer(j, sink, ours))
+            for (j in all().filter { it.state == TextState.RECEIVED && it.history == h && only(it) }) run = tally(run, offer(j, sink, ours))
             // Review B-F4: a clock that was set back never ends a wait early; the wait is at most its own length from now.
             val t0 = now()
             for (j in all().filter { it.state.askable && it.history == h && it.notBefore > t0 + WAIT_AFTER_FREE_REFUSAL_MS }) {
                 write(all().map { if (it.jobId == j.jobId) sealed(it.copy(notBefore = t0 + WAIT_AFTER_FREE_REFUSAL_MS)) else it })
             }
-            val due = all().filter { it.state.askable && it.history == h && it.notBefore <= t0 }.sortedWith(compareBy({ it.createdAt }, { it.jobId }))
+            val due = all().filter { it.state.askable && it.history == h && it.notBefore <= t0 && only(it) }.sortedWith(compareBy({ it.createdAt }, { it.jobId }))
             for (j0 in due) {
                 if (!ours()) break
                 // Closeout F05/F06: the record is checked again right before it can spend (seal, target, frozen fields).

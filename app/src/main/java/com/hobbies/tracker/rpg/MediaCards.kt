@@ -21,6 +21,13 @@ data class MediaCard(
     val step: Int,
     val route: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val spoiler: Boolean = false,
+    /** Media cards C2 (format 31, D547 step 4): the settled tier reason, shown on the card's back. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val why: String = "",
+    /** C2: 0–2 https sources for the tier (shown on the back). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val src: List<String> = emptyList(),
+    /** C2: who the figure is and the scene to paint (kept for the later picture recipe; never shown as a spoiler). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val role: String = "",
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val scene: String = "",
 )
 
 /** A title's frozen list (written once, [MediaCards.install]); [item] = the title's id, [at] = when it was written. */
@@ -172,6 +179,13 @@ object MediaCards {
         // ChatGPT F03: the result must still be a hero its own backup check accepts (else nothing is written).
         return out.takeIf { candidateOk(st, it, now) }
     }
+
+    /**
+     * ChatGPT F06 (media cards C2): the list pass's freeze. Never replaces a title's frozen list, earned or not (a second
+     * answer for the same title is refused); otherwise exactly [install].
+     */
+    fun installNew(st: RpgState, item: Long, cards: List<MediaCard>, now: Long): RpgState? =
+        if (item in st.cards.media.sets) null else install(st, item, cards, now)
 
     // ------------------------------------------------------------------ steps
 
@@ -512,7 +526,7 @@ object MediaCards {
                     c.route == EARNED && c.step in 1..base && c.rarity != Rarity.DEITY.name -> MediaShelf.Route.SHOP
                     else -> MediaShelf.Route.valueOf(c.route)
                 }
-                MediaShelf.Card(cardOf(set.item, c.ord), c.name, Rarity.valueOf(c.rarity), c.step, route, c.spoiler)
+                MediaShelf.Card(cardOf(set.item, c.ord), c.name, Rarity.valueOf(c.rarity), c.step, route, c.spoiler, c.why, c.src)
             })
         }.sortedBy { it.title.lowercase() }
     }
@@ -540,12 +554,39 @@ object MediaCards {
             if (runCatching { Rarity.valueOf(c.rarity) }.isFailure) return "a media card of an unknown rarity"
             if (c.name.isBlank() || c.name.length > MAX_NAME || CTRL.containsMatchIn(c.name)) return "a media card with an invalid name"
             if (c.rarity == Rarity.DEITY.name && c.route != EARNED) return "a media card for sale that can't be sold"
+            textProblem(c)?.let { return it }
         }
         if (s.cards.count { it.rarity == Rarity.DEITY.name } > MAX_DEITY) return "a media card list with too many Deity cards"
         if (s.cards.count { it.rarity == Rarity.LEGENDARY.name } > MAX_LEGENDARY) return "a media card list with too many Legendary cards"
         if (routed(s.cards) != s.cards) return "a media card list with changed routes"
         return null
     }
+
+    /** C2 (format 31): the card's back texts. Empty = not given (a v30 list); given = clean and in range. */
+    private val TEXT_BAD = Regex("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]")
+    /** ChatGPT F03: the gateway's own link rule (finance/recipes.mjs `urlOk`) plus a valid host; shared by reading and saving. */
+    private val SRC = Regex("^https://([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(/[\\x21-\\x7e]*)?$")
+    const val MAX_LINK = 200
+
+    /** A source link the app keeps: https, a valid non-empty host (no user info, no port), printable ASCII, ≤ [MAX_LINK]. */
+    fun sourceOk(s: String): Boolean = s.length <= MAX_LINK && SRC.matches(s)
+
+    /** The link's host name, for display (null = not a valid source). */
+    fun sourceHost(s: String): String? = if (sourceOk(s)) SRC.matchEntire(s)!!.groupValues[1] else null
+    const val MAX_WHY = 200
+    const val MAX_ROLE = 120
+    const val MAX_SCENE = 200
+    const val MAX_SRC = 2
+
+    fun textProblem(c: MediaCard): String? {
+        fun bad(t: String, max: Int) = t.length > max || TEXT_BAD.containsMatchIn(t) || (t.isNotEmpty() && t.isBlank()) || t != t.trim()
+        if (bad(c.why, MAX_WHY) || bad(c.role, MAX_ROLE) || bad(c.scene, MAX_SCENE)) return "a media card with an invalid back text"
+        if (c.src.size > MAX_SRC || c.src.toSet().size != c.src.size || c.src.any { !sourceOk(it) }) return "a media card with an invalid source"
+        return null
+    }
+
+    /** C2: whether a card carries any format-31 field. */
+    fun hasBack(c: MediaCard) = c.why.isNotEmpty() || c.src.isNotEmpty() || c.role.isNotEmpty() || c.scene.isNotEmpty()
 
     /** ChatGPT F02: the most records a valid block can hold (every card earned or bought once, one drop per step). */
     const val MAX_ENTS = MAX_TITLES * (2 * MAX_CARDS + 6)

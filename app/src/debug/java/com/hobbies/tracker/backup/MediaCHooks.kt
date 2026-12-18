@@ -7,6 +7,7 @@ import com.hobbies.tracker.data.Status
 import com.hobbies.tracker.generation.GenState
 import com.hobbies.tracker.generation.Generation
 import com.hobbies.tracker.generation.MediaJobs
+import com.hobbies.tracker.generation.MediaListJobs
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.Cards
 import com.hobbies.tracker.rpg.MediaCards
@@ -16,14 +17,17 @@ import com.hobbies.tracker.rpgStore
 import java.io.File
 
 /**
- * Media cards C1 (D650–D655), Hobbies Test only: a made-up title ("MCC Saga") gets its list through the C1 pipeline (the
- * request texts, a strict reading of made-up mock answers, the D547 settle step with one re-ask, the caps) into part A's
- * [MediaCards.install], then its owned cards are painted on the free mock picture route ([MediaJobs.pump]). No AI and no
- * money: the "answers" are written here. KEY=value lines; never prints card names. Commands, in order:
+ * Media cards C1/C2 (D650–D657), Hobbies Test only: a made-up title ("MCC Saga") gets its list through the real C2 list
+ * pass ([MediaListJobs.pass]: `cardlist` + `cardcheck` on the free in-app mock text routes, strict reading, settle, caps,
+ * install, format 31 backs), then its owned cards are painted on the free mock picture route ([MediaJobs.pump]). No AI and
+ * no money. KEY=value lines; never prints card names. Commands, in order:
  *   reset    takes back this hook's title (by its saved id), removes it and its list
  *   add      adds the made-up manga (100 chapters) at chapter 1 (started): WANTED (it wants a list)
- *   list     the pipeline on mock answers: BRIEF_OK, ASKED (cards re-asked once), LIST, CARDS, DEITY, LEGENDARY, STEPS
- *   again    the same once more: LIST=exists (a list is written once)
+ *   list     list passes until it is frozen (at most 4): ASKED, CHECKS, INSTALLED, LIST (ok|none), CARDS, BACKS (cards with a
+ *            reason), SPOILERS_OK (D656), KEPT (files left: 0), WAITING
+ *   again    one more pass: ASKED=0, INSTALLED=0 (nothing asked again)
+ *   lose     M4: the list is taken out of the save (as an older restore would): SETS=0
+ *   back     passes again: REDELIVERED >= 1, SAME (the identical list comes back, free), ASKED=0
  *   round    one reward round (the start's cards are earned)
  *   refuse   review C1 (D655 on the device): the mock's budget is reset and other queued work drained first; then ONE owned
  *            card's round 1 is planned alone and the mock refuses both its tries for free: OTHER_ASKABLE, R1_REFUSED
@@ -39,13 +43,7 @@ object MediaCHooks {
     private fun made(c: Context): Set<Long> = runCatching { idsFile(c).readLines().mapNotNull { it.trim().toLongOrNull() }.toSet() }.getOrDefault(emptySet())
     private fun remember(c: Context, ids: Set<Long>) { idsFile(c).writeText(ids.sorted().joinToString("\n")) }
 
-    /** 14 made-up cards: 4 Deity (one too many) and 4 Legendary (cards 6, 8, 9, 10: one too many once a Deity steps down). */
-    private fun draft(): List<MediaLists.Entry> = (1..14).map { k ->
-        val tier = when { k >= 11 -> Rarity.DEITY; k >= 6 && k % 2 == 0 -> Rarity.LEGENDARY; k % 3 == 0 -> Rarity.RARE; else -> Rarity.COMMON }
-        MediaLists.Entry("MCC card $k", tier, ((k - 1) * 100) / 13, k == 12, "made-up reason $k", listOf("https://example.org/mcc/$k"))
-    }.let { d -> d.map { if (it.name == "MCC card 9") it.copy(tier = Rarity.LEGENDARY) else it } }
-
-    private fun answer(es: List<MediaLists.Entry>) = """{"cards":[${es.joinToString(",") { it.json().toString() }}]}"""
+    private var listPrint: String? = null
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -69,9 +67,10 @@ object MediaCHooks {
                     repo.save(repo.get(id)!!.copy(totalChapters = 100, chapter = 1, status = Status.ACTIVE, startedAt = now, lastActivityAt = now))
                 }
                 val ids = made(app)
-                line("WANTED", MediaLists.wanted(store.state.value, repo.allItemsOnce(), "today").count { it.id in ids })
+                line("WANTED", MediaLists.wanted(store.state.value, repo.allItemsOnce()).count { it.id in ids })
             }
-            "list", "again" -> list(app, mine().firstOrNull { it.title == TITLE }, ::line)
+            "list", "again", "back" -> list(app, cmd, made(app), ::line)
+            "lose" -> store.updateForTest { st -> MediaCards.wipe(st, System.currentTimeMillis(), made(app)) }
             "round" -> line("ROUND", store.process())
             "refuse" -> refuse(app, made(app), ::line)
             "paint", "repaint" -> {
@@ -100,59 +99,48 @@ object MediaCHooks {
         line("PROBLEM", Cards.problem(st) ?: "none")
         line("INVARIANT", Cards.invariant(st))
         val cloud = kotlinx.serialization.json.Json.encodeToString(com.hobbies.tracker.rpg.CardBook.serializer(), Cards.forCloud(st.cards))
-        line("CLOUD_CLEAN", Cards.forCloud(st.cards).media.empty && !cloud.contains("MCC card"))
+        line("CLOUD_CLEAN", Cards.forCloud(st.cards).media.empty && !cloud.contains("Mock figure") && !cloud.contains(TITLE))
         line("MADE", ids.size)
     }
 
-    private suspend fun list(app: Context, i: com.hobbies.tracker.data.Item?, line: (String, Any?) -> Unit) {
+    private suspend fun list(app: Context, cmd: String, ids: Set<Long>, line: (String, Any?) -> Unit) {
         val store = app.rpgStore
-        val repo = app.repo
-        if (i == null) { line("LIST", "no-title"); return }
-        val brief = MediaLists.draftBrief(i.title, i.type)
-        line("BRIEF_OK", brief.contains(TITLE) && brief.contains(MediaLists.GUIDE) && brief.length < 2_000)
-        // Mock answers: the check moves card 2 one tier up with a source (taken), card 3 one tier up without (kept),
-        // card 4 three tiers up (re-asked once; the re-ask settles it at Rare).
-        val d = (MediaLists.parse(answer(draft())) as? MediaLists.Parsed.Ok)?.entries ?: run { line("LIST", "bad-draft"); return }
-        val ch = d.mapIndexed { k, e ->
-            when (k) { 1 -> e.copy(tier = Rarity.RARE); 2 -> e.copy(tier = Rarity.VERY_RARE, src = emptyList()); 3 -> e.copy(tier = Rarity.EPIC); else -> e }
+        if (cmd == "list") calm(app, line)
+        var p = MediaListJobs.Pass()
+        repeat(if (cmd == "again") 1 else 4) {
+            if (cmd != "again" && store.state.value.cards.media.sets.keys.any { it in ids }) return@repeat
+            val r = MediaListJobs.pass(app, only = ids)
+            p = MediaListJobs.Pass(p.asked + r.asked, p.checks + r.checks, p.installed + r.installed, p.refused + r.refused, p.redelivered + r.redelivered, r.waiting)
         }
-        val check = (MediaLists.parse(answer(ch)) as? MediaLists.Parsed.Ok)?.entries ?: run { line("LIST", "bad-check"); return }
-        var settled = MediaLists.settle(d, check)
-        var asked = 0
-        if (settled is MediaLists.Settled.Ask) {
-            asked = settled.gaps.size
-            val re = settled.gaps.map { it.first.copy(tier = Rarity.RARE, why = "re-asked") }
-            val reask = (MediaLists.parse(answer(re), min = 1) as? MediaLists.Parsed.Ok)?.entries
-            settled = MediaLists.settle(d, check, reask)
+        line("ASKED", p.asked); line("CHECKS", p.checks); line("INSTALLED", p.installed); line("REFUSED", p.refused)
+        line("REDELIVERED", p.redelivered); line("WAITING", p.waiting)
+        val set = store.state.value.cards.media.sets.entries.firstOrNull { it.key in ids }?.value
+        line("LIST", if (set != null) "ok" else "none")
+        if (set != null) {
+            line("CARDS", set.cards.size)
+            line("BACKS", set.cards.count { it.why.isNotEmpty() })
+            // D656 both ways: no spoiler below Legendary or before 40 %, and every Legendary+ card from 60 % on is one.
+            line("SPOILERS_OK", set.cards.none { it.spoiler && (Rarity.valueOf(it.rarity).ordinal < Rarity.LEGENDARY.ordinal || it.step < 40) } &&
+                set.cards.all { it.spoiler || Rarity.valueOf(it.rarity).ordinal < Rarity.LEGENDARY.ordinal || it.step < 60 })
+            val print = set.cards.map { Triple(it.ord, it.name.hashCode(), it.rarity) }.toString()
+            if (cmd == "list") listPrint = print
+            if (cmd == "back") line("SAME", listPrint != null && print == listPrint)
         }
-        line("ASKED", asked)
-        val entries = (settled as? MediaLists.Settled.Done)?.entries ?: run { line("LIST", "not-settled"); return }
-        val cards = MediaLists.cards(entries)
-        line("CARDS", cards.size)
-        line("DEITY", cards.count { it.rarity == Rarity.DEITY.name })
-        line("LEGENDARY", cards.count { it.rarity == Rarity.LEGENDARY.name })
-        line("STEPS", cards.map { it.step }.distinct().sorted().joinToString("-"))
-        var r = "refused"
-        store.updateForTest { st ->
-            if (i.id in st.cards.media.sets) { r = "exists"; st } else MediaCards.install(st, i.id, cards, System.currentTimeMillis())?.also { r = "ok" } ?: st
-        }
-        MediaCards.publish(store.state.value, repo.allItemsOnce())
-        line("LIST", r)
+        line("KEPT", java.io.File(app.noBackupFilesDir, "media-lists").listFiles()?.count { !it.name.endsWith(".refused") } ?: 0)
     }
 
-    private suspend fun refuse(app: Context, ids: Set<Long>, line: (String, Any?) -> Unit) {
-        val q = Generation.get(app) ?: run { line("R1_REFUSED", "no-queue"); return }
-        val mock = Generation.mock(app) ?: run { line("R1_REFUSED", "no-mock"); return }
-        // Earlier sections may have lowered the mock's ceiling, marked a provider down or left work queued.
+    /**
+     * Earlier sections may have lowered the mock's ceiling, marked a provider down, left work queued or left script steps
+     * unused (which would answer this hook's asks): reset, drain, and use the steps up with throwaway test jobs (the mock's
+     * own file is an owner-merge money file, so it gets no test-only clear).
+     */
+    private suspend fun calm(app: Context, line: (String, Any?) -> Unit) {
+        val q = Generation.get(app) ?: return
+        val mock = Generation.mock(app) ?: return
         mock.setCeiling(2000); mock.setUnreachable(false)
         listOf("mock-provider", "mock-provider-b").forEach { mock.setDown(it, false) }
         val h = Generation.history(app)
         repeat(4) { if (q.jobs().any { it.history == h && it.state.askable }) q.runOnce() }
-        line("OTHER_ASKABLE", q.jobs().count { it.history == h && it.state.askable })
-        val first = MediaJobs.owned(app.rpgStore.state.value).firstOrNull { it.first in ids } ?: run { line("R1_REFUSED", "none-owned"); return }
-        if (MediaJobs.due(q.jobs(), first.first, first.second, h) != 1) { line("R1_REFUSED", "already-planned"); return }
-        // Script steps another hook left unused must not answer this card's tries: throwaway test jobs use them up first
-        // (the mock's own file is an owner-merge money file, so it gets no test-only clear).
         var k = 0
         while (mock.state.script.isNotEmpty() && k < 12) {
             k++
@@ -160,6 +148,16 @@ object MediaCHooks {
             q.runOnce()
         }
         line("LEFTOVER_SCRIPT", mock.state.script.size)
+    }
+
+    private suspend fun refuse(app: Context, ids: Set<Long>, line: (String, Any?) -> Unit) {
+        val q = Generation.get(app) ?: run { line("R1_REFUSED", "no-queue"); return }
+        val mock = Generation.mock(app) ?: run { line("R1_REFUSED", "no-mock"); return }
+        val h = Generation.history(app)
+        calm(app, line)
+        line("OTHER_ASKABLE", q.jobs().count { it.history == h && it.state.askable })
+        val first = MediaJobs.owned(app.rpgStore.state.value).firstOrNull { it.first in ids } ?: run { line("R1_REFUSED", "none-owned"); return }
+        if (MediaJobs.due(q.jobs(), first.first, first.second, h) != 1) { line("R1_REFUSED", "already-planned"); return }
         mock.script("free_refusal", "free_refusal")
         q.plan(MediaJobs.request(first.first, first.second, 1)!!)
         repeat(3) { q.runOnce() }
