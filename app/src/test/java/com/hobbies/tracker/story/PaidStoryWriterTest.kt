@@ -8,6 +8,7 @@ import com.hobbies.tracker.generation.TextSink
 import com.hobbies.tracker.generation.TextState
 import com.hobbies.tracker.generation.TextStore
 import com.hobbies.tracker.generation.TextWire
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,8 +47,27 @@ class PaidStoryWriterTest {
         StoryEngine.passStored(w, inputs(), PaidStoryWriter.Queued(emptyMap(), emptyList()), StoryEngine.Tries.NONE, ::mint).state.also { assertTrue(it.tickets.isEmpty()) }
     }
     private fun world(): StoryState = planned
-    /** [world] plus one planned panel beat that cites two facts (a character and a place). */
-    private fun withFactBeat(): StoryState = StoryRules.plan(world(), Node(mint(StoryRules.NODE), StoryRules.MAIN, 40, "PANELS", StoryRules.PANELS,
+    /** F05: a story the planner started from nothing (its side facts are the planner's own sentence), beats planned, no tickets. */
+    private val fresh: StoryState by lazy {
+        StoryEngine.passStored(StoryEngine.switchOn(StoryState(), t0), inputs(), PaidStoryWriter.Queued(emptyMap(), emptyList()), StoryEngine.Tries.NONE, ::mint).state
+    }
+    /**
+     * F05: the synthetic world's two facts were hand-made (P5-01), so their wording has no proven source and is never sent.
+     * Here they stand for facts a writer draft brought in: their beats get the desk's stored provenance (a `src` and its
+     * STORED ticket), exactly as [StoryDesk.receive] leaves a written beat.
+     */
+    private fun asWriterCanon(s0: StoryState, vararg nodes: String): StoryState {
+        var s = s0
+        for (id in nodes) {
+            val job = mint(StoryRules.JOB)
+            s = s.copy(tickets = s.tickets + DeskTicket(job, mint(StoryRules.ASSET), id, StoryRules.TICKET_STORED),
+                nodes = s.nodes.map { if (it.id == id) it.copy(src = Src(job, DraftCheck.VERSION)) else it })
+        }
+        return s.sorted().also { assertNull(StoryRules.problem(it)) }
+    }
+
+    /** [world] plus one planned panel beat that cites two facts (a character and a place), both from writer drafts. */
+    private fun withFactBeat(): StoryState = StoryRules.plan(asWriterCanon(world(), SyntheticWorld.T1, SyntheticWorld.M1), Node(mint(StoryRules.NODE), StoryRules.MAIN, 40, "PANELS", StoryRules.PANELS,
         StoryRules.PLANNED, 1, deps = listOf(SyntheticWorld.M4A), facts = listOf(SyntheticWorld.F_HERMIT, SyntheticWorld.F_ROAD)))
 
     /** One reconcile as Story.reconcile runs it: prepare, close orphans, the pass, then the queue run with the sink. */
@@ -98,9 +118,10 @@ class PaidStoryWriterTest {
         assertEquals(setOf("arc", "beat", "form", "reach") + nd.facts.indices.map { "f${it + 1}" }, b.fields.keys)
         assertNull(TextWire.recipeProblem(b))
         nd.facts.forEachIndexed { i, id ->
-            val v = s.facts.first { it.id == id }.versions.first { it.vis != StoryRules.DRAFT }
-            assertTrue(b.fields.getValue("f${i + 1}").startsWith("$id "))
-            assertTrue(b.fields.getValue("f${i + 1}").endsWith(v.text.replace(Regex("\\s+"), " ").trim().take(DraftCheck.MAX_FACT).trim()))
+            val f = s.facts.first { it.id == id }
+            val v = f.versions.first { it.vis != StoryRules.DRAFT }
+            assertEquals(PaidStoryWriter.FactSource.WRITER, PaidStoryWriter.factSource(s, f))
+            assertEquals("$id ${f.kind} " + v.text.replace(Regex("\\s+"), " ").trim().take(DraftCheck.MAX_FACT).trim(), b.fields.getValue("f${i + 1}"))
         }
         // A later version of a cited fact (a revision after the request) does not change the brief: fact versions are append-only.
         val f = s.facts.first { it.id == nd.facts.first() }
@@ -320,5 +341,208 @@ class PaidStoryWriterTest {
         assertEquals(StoryRules.TICKET_CANCELLED, closed.tickets.first { it.job == extra.job }.state)
         assertEquals(sends, gw.state.sends)
         assertEquals(1, refusals(s, node))
+    }
+
+    // ------------------------------------------------------------------------------ F05 (D701, D703): fact provenance
+
+    @Test fun `F05 - a brief sends fact wording only from a proven source - planner sentence without the title id, or a stored writer draft`() {
+        val s = fresh
+        // The planner's side facts (one per title): sent as the fixed wording, never with the title's local id number.
+        val side = s.facts.filter { it.versions.first().text.startsWith("Side tale ") }
+        assertEquals(titles.size, side.size)
+        for (f in side) {
+            assertEquals(PaidStoryWriter.FactSource.PLANNER, PaidStoryWriter.factSource(s, f))
+            assertEquals(PaidStoryWriter.PLANNER_WORDING, PaidStoryWriter.sentWording(s, f))
+        }
+        // Hand-made facts (no provenance): never sent; a beat citing one is not a paid beat.
+        val raw = world()
+        for (id in listOf(SyntheticWorld.F_HERMIT, SyntheticWorld.F_ROAD)) assertNull(PaidStoryWriter.factSource(raw, raw.facts.first { it.id == id }))
+        val cites = StoryRules.plan(raw, Node(mint(StoryRules.NODE), StoryRules.MAIN, 40, "PANELS", StoryRules.PANELS, StoryRules.PLANNED, 1,
+            deps = listOf(SyntheticWorld.M4A), facts = listOf(SyntheticWorld.F_HERMIT)))
+        assertNull(PaidStoryWriter.brief(cites, cites.nodes.first { it.position == 40 }.id))
+        // The planner sentence for ANOTHER title's arc, or edited by one character: not the planner's (no proof).
+        val f0 = side.first(); val by = s.node(f0.versions.first().by)!!
+        val otherArc = s.copy(facts = s.facts.map { if (it.id == f0.id) it.copy(versions = listOf(it.versions.first().copy(text = StoryPlanner.sideFact(424242L)))) else it })
+        assertNull(PaidStoryWriter.factSource(otherArc, otherArc.facts.first { it.id == f0.id }))
+        val edited = s.copy(facts = s.facts.map { if (it.id == f0.id) it.copy(versions = listOf(it.versions.first().copy(text = it.versions.first().text + "!"))) else it })
+        assertNull(PaidStoryWriter.factSource(edited, edited.facts.first { it.id == f0.id }))
+        assertTrue(by.arc != StoryRules.MAIN)
+        // A writer fact whose beat lost its provenance (revised: `src` cleared) or whose stored ticket is gone: not sent.
+        val w = withFactBeat()
+        val writerFact = w.facts.first { it.id == SyntheticWorld.F_HERMIT }
+        assertEquals(PaidStoryWriter.FactSource.WRITER, PaidStoryWriter.factSource(w, writerFact))
+        val noSrc = w.copy(nodes = w.nodes.map { if (it.id == SyntheticWorld.T1) it.copy(src = null) else it })
+        assertNull(PaidStoryWriter.factSource(noSrc, writerFact))
+        val notStored = w.copy(tickets = w.tickets.map { if (it.node == SyntheticWorld.T1) it.copy(state = StoryRules.TICKET_REFUSED) else it })
+        assertNull(PaidStoryWriter.factSource(notStored, writerFact))
+    }
+
+    @Test fun `F05 D703 - a foreshadowed truth (a draft first) and a fact from a scene never leave the phone`() {
+        val s0 = withFactBeat()
+        val seed = s0.nodes.first { it.state == StoryRules.PLANNED && it.arc != StoryRules.MAIN }.id
+        val reveal = s0.nodes.first { it.state == StoryRules.PLANNED && it.arc == StoryRules.MAIN && it.id != seed }.id
+        val fid = mint(StoryRules.FACT)
+        val s = asWriterCanon(StoryPlanner.foreshadow(s0, fid, "a hint", "the hidden truth", seed, reveal))
+        assertNull(PaidStoryWriter.factSource(s, s.facts.first { it.id == fid }))
+        // Even when the revealing beat was written by the writer: the canon version is v2 (after a draft), not sent.
+        val written = asWriterCanon(s, reveal)
+        assertNull(PaidStoryWriter.factSource(written, written.facts.first { it.id == fid }))
+        // A fact introduced by a scene node (scene texts carry the hero's and a title's names): never sent.
+        val sceneId = mint(StoryRules.NODE)
+        val pos = s0.nodes.filter { it.arc == StoryRules.MAIN }.maxOf { it.position } + 1
+        val withNode = StoryRules.prepare(StoryRules.plan(s0, Node(sceneId, StoryRules.MAIN, pos, "SCENE", StoryRules.SCENE, StoryRules.PLANNED, 1)), sceneId, "Ilse and Cinder at the gate.", emptyList())
+        val sf = Fact(mint(StoryRules.FACT), "place", listOf(FactVersion(1, "Somewhere", sceneId, StoryRules.CANON)))
+        val withScene = asWriterCanon(withNode.copy(facts = (withNode.facts + sf).sortedBy { it.id }), sceneId)
+        assertEquals("SCENE", withScene.node(sceneId)!!.kind)
+        assertNull(PaidStoryWriter.factSource(withScene, sf))
+    }
+
+    @Test fun `F05 - over the real fact sources (planner, desk-stored writer facts) every brief sent holds no title, hero, companion or item id`() {
+        val q = queue(); val t = tries()
+        // The writer brings two new facts with each draft (the paid writer's own canon), so later beats cite writer facts too.
+        var k = 0
+        val withFacts: (String) -> String = { body ->
+            val o = kotlinx.serialization.json.Json.parseToJsonElement(body).let { it as kotlinx.serialization.json.JsonObject }
+            kotlinx.serialization.json.JsonObject(o + ("facts" to kotlinx.serialization.json.Json.parseToJsonElement(
+                "[{\"kind\":\"place\",\"text\":\"Writer place ${++k}: a ruined mill\"}]"))).toString()
+        }
+        var s = fresh
+        for (i in 1..6) s = cycle(q, s, t, body = withFacts)
+        val sent = runBlocking { q.jobs() }.filter { it.kind == PaidStoryWriter.KIND }
+        assertTrue("story jobs were planned", sent.size >= 3)
+        val forbidden = listOf("Ilse", "Cinder", "Made-up Tale") + titles.map { it.toString() } + listOf("Side tale 9")
+        for (j in sent) for ((key, v) in j.fields) for (x in forbidden) assertFalse("$key carries $x", v.contains(x))
+        // Every fact any brief cites has a proven source.
+        val cited = sent.flatMap { j -> j.fields.filterKeys { Regex("f[0-9]").matches(it) }.values.map { it.substringBefore(' ') } }.toSet()
+        for (id in cited) assertTrue(PaidStoryWriter.factSource(s, s.facts.first { it.id == id }) != null)
+        assertTrue("the planner's facts were cited", s.facts.any { f -> f.id in cited && PaidStoryWriter.factSource(s, f) == PaidStoryWriter.FactSource.PLANNER })
+        assertTrue("the writer's drafts brought facts in", s.facts.any { PaidStoryWriter.factSource(s, it) == PaidStoryWriter.FactSource.WRITER })
+    }
+
+    // ------------------------------------------------------------------------------ F04 (D700): right before dispatch
+
+    /** A planned beat with its queue job and an OPEN ticket recorded on this phone, as a pass leaves it before the send. */
+    private fun ready(q: TextQueue, t: StoryEngine.Tries, s0: StoryState, node: String): Pair<StoryState, TextJob> = runBlocking {
+        val (d, tk) = StoryDesk.request(s0, StoryDesk.Desk(s0.tickets), node, ::mint)!!
+        t.record(node, tk.job)
+        val p = q.plan(PaidStoryWriter.request(s0, node, PaidStoryWriter.MOCK_ROUTE)!!, history)
+        val j = (p as? TextQueue.Planned.Added)?.job ?: (p as TextQueue.Planned.Existing).job
+        d.into(s0).sorted() to j
+    }
+
+    @Test fun `F04 - the dispatch check refuses a cancelled, written, refused, unrecorded, re-briefed or other-route beat, and allows the waiting one`() {
+        val q = queue(); val t = tries()
+        val s0 = world()
+        val node = beatsWithFacts(s0).first().id
+        val (s, j) = ready(q, t, s0, node)
+        val rec = t::jobs
+        assertTrue(PaidStoryWriter.dispatchable(s, j, rec, PaidStoryWriter.MOCK_ROUTE))
+        // The beat was cancelled (another branch chosen) / written / refused.
+        assertFalse(PaidStoryWriter.dispatchable(s.copy(nodes = s.nodes.map { if (it.id == node) it.copy(state = StoryRules.CANCELLED) else it }), j, rec, PaidStoryWriter.MOCK_ROUTE))
+        assertFalse(PaidStoryWriter.dispatchable(s.copy(nodes = s.nodes.filter { it.id != node }), j, rec, PaidStoryWriter.MOCK_ROUTE))
+        assertFalse(PaidStoryWriter.dispatchable(s.copy(tickets = s.tickets + DeskTicket(mint(StoryRules.JOB), mint(StoryRules.ASSET), node, StoryRules.TICKET_REFUSED)), j, rec, PaidStoryWriter.MOCK_ROUTE))
+        // The OPEN ticket is gone (closed as an orphan, cancelled by a choice), or it was never recorded on this phone.
+        assertFalse(PaidStoryWriter.dispatchable(s.copy(tickets = s.tickets.map { it.copy(state = StoryRules.TICKET_CANCELLED) }), j, rec, PaidStoryWriter.MOCK_ROUTE))
+        assertFalse(PaidStoryWriter.dispatchable(s, j, { emptySet() }, PaidStoryWriter.MOCK_ROUTE))
+        assertFalse(PaidStoryWriter.dispatchable(s, j, { throw StoryError("tries:io") }, PaidStoryWriter.MOCK_ROUTE))
+        // Another question (fields changed) or another route: not this beat's request.
+        assertFalse(PaidStoryWriter.dispatchable(s, j.copy(fields = j.fields + ("beat" to "99")), rec, PaidStoryWriter.MOCK_ROUTE))
+        assertFalse(PaidStoryWriter.dispatchable(s, j, rec, "openai-lab-text-story"))
+        // Another kind or ordinal is never a story send; a text delivered before is a free re-read.
+        assertFalse(PaidStoryWriter.dispatchable(s, j.copy(kind = "cardlist"), rec, PaidStoryWriter.MOCK_ROUTE))
+        assertFalse(PaidStoryWriter.dispatchable(s, j.copy(ordinal = 2), rec, PaidStoryWriter.MOCK_ROUTE))
+        assertTrue(PaidStoryWriter.dispatchable(s.copy(nodes = s.nodes.map { if (it.id == node) it.copy(state = StoryRules.CANCELLED) else it }), j.copy(sha256 = "a".repeat(64)), rec, PaidStoryWriter.MOCK_ROUTE))
+    }
+
+    @Test fun `F04 - a beat cancelled after the pass's snapshot is held at dispatch, nothing sent, and its job is cancelled next pass`() = runBlocking {
+        val q = queue(); val t = tries()
+        val s0 = world()
+        val node = beatsWithFacts(s0).first().id
+        val (s, j) = ready(q, t, s0, node)
+        val only = PaidStoryWriter.sendable(s)           // the pass's filter, from the snapshot before the choice
+        assertTrue(only(j))
+        val now = s.copy(nodes = s.nodes.map { if (it.id == node) it.copy(state = StoryRules.CANCELLED) else it }) // the choice lands
+        val sends = gw.state.sends
+        val r = q.runOnce(TextSink { _, _, _ -> true }, only = only, dispatch = { job -> PaidStoryWriter.dispatchable(now, job, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
+        assertEquals(sends, gw.state.sends)
+        assertEquals(1, r.held)
+        assertEquals(TextState.PLANNED, q.job(j.jobId)!!.state)
+        assertFalse(q.job(j.jobId)!!.sent)
+        // Review A-3: the next prepare cancels the never-sent request of the gone beat (nothing was sent: nothing booked).
+        val p = PaidStoryWriter.prepare(q, now, t, PaidStoryWriter.MOCK_ROUTE, history)
+        assertEquals(1, p.cancelled)
+        assertEquals(TextState.CANCELLED, q.job(j.jobId)!!.state)
+        assertEquals(sends, gw.state.sends)
+    }
+
+    @Test fun `F04 - a choice tapped during a running pass stops the pass before its next send, then cancels the other branch's request`() = runBlocking {
+        val q0Gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var asks = 0
+        val slow = object : com.hobbies.tracker.generation.GenGateway by gw {
+            override suspend fun ask(jobBatch: String): String { asks++; if (asks == 1) q0Gate.await(); return gw.ask(jobBatch) }
+        }
+        val q = TextQueue(TextStore.Memory(), slow, "com.hobbies.tracker.test", { history }, { 0L }, { t0 }, { "job_dd" + "%030x".format(++jobN) })
+        val t = tries()
+        val s0 = world()
+        val beats = beatsWithFacts(s0).take(2).map { it.id }
+        assertEquals(2, beats.size)
+        val (s1, ja) = ready(q, t, s0, beats[0])
+        val (s2, jb) = ready(q, t, s1, beats[1])
+        var story = s2
+        val sends = gw.state.sends
+        val pass = launch {
+            q.runOnce(TextSink { _, _, _ -> true }, only = PaidStoryWriter.sendable(story),
+                dispatch = { job -> PaidStoryWriter.dispatchable(story, job, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
+        }
+        while (asks == 0) kotlinx.coroutines.yield()             // the first job is on its way (its answer waits)
+        var chosenWhilePass = false
+        val choice = launch {
+            PaidStoryWriter.choose(q, history) {
+                chosenWhilePass = pass.isActive
+                story = story.copy(nodes = story.nodes.map { if (it.id == beats[1]) it.copy(state = StoryRules.CANCELLED) else it })
+                StoryEngine.Chosen(story, StoryDesk.Desk(story.tickets), listOf(beats[1]), emptyList())
+            }.let { (c, cancelled) -> assertTrue(c != null); assertEquals(listOf(jb.jobId), cancelled) }
+        }
+        repeat(5) { kotlinx.coroutines.yield() }
+        assertTrue("the choice waits for the pass", choice.isActive)
+        q0Gate.complete(Unit)
+        pass.join(); choice.join()
+        assertFalse("the choice never ran inside a pass", chosenWhilePass)
+        assertEquals("only the first job was asked", 1, asks)
+        assertEquals(sends + 1, gw.state.sends)
+        assertEquals(TextState.CANCELLED, q.job(jb.jobId)!!.state)
+        assertFalse(q.job(jb.jobId)!!.sent)
+        assertTrue(q.job(ja.jobId)!!.state == TextState.READY)
+        // A later pass sends nothing for the cancelled branch.
+        q.runOnce(TextSink { _, _, _ -> true }, only = PaidStoryWriter.sendable(story),
+            dispatch = { job -> PaidStoryWriter.dispatchable(story, job, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
+        assertEquals(sends + 1, gw.state.sends)
+    }
+
+    @Test fun `review M1 - a never-sent request whose beat now asks another question is cancelled, its ticket closed, nothing sent`() = runBlocking {
+        val q = queue(); val t = tries()
+        val s0 = withFactBeat()
+        val node = s0.nodes.first { it.kind == "PANELS" && it.position == 40 }.id
+        val (s, j) = ready(q, t, s0, node)
+        // The writer fact's beat is revised (src cleared): the beat's brief no longer exists in that form.
+        val revised = s.copy(nodes = s.nodes.map { if (it.id == SyntheticWorld.T1) it.copy(src = null) else it })
+        assertFalse(PaidStoryWriter.dispatchable(revised, j, t::jobs, PaidStoryWriter.MOCK_ROUTE))
+        val sends = gw.state.sends
+        // Not while another save is loaded (review L1): nothing is cancelled.
+        assertEquals(0, PaidStoryWriter.prepare(q, revised, t, PaidStoryWriter.MOCK_ROUTE, history, stillOurs = { false }).cancelled)
+        assertEquals(TextState.PLANNED, q.job(j.jobId)!!.state)
+        assertEquals(1, PaidStoryWriter.prepare(q, revised, t, PaidStoryWriter.MOCK_ROUTE, history).cancelled)
+        assertEquals(TextState.CANCELLED, q.job(j.jobId)!!.state)
+        val jobs = PaidStoryWriter.byNode(q.jobs(), history)
+        val closed = StoryDesk.closeOrphans(revised, PaidStoryWriter.Queued(jobs, revised.tickets, t::jobs)::inFlight)
+        assertTrue(closed.tickets.none { it.node == node && it.state == StoryRules.TICKET_OPEN })
+        assertEquals(sends, gw.state.sends)
+        // A request that was sent once is never cancelled from prepare (the journal answers it).
+        val (s2, j2) = ready(q, t, s0, s0.nodes.first { it.state == StoryRules.PLANNED && it.kind != "SCENE" && it.id != node && PaidStoryWriter.brief(s0, it.id) != null }.id)
+        q.runOnce(TextSink { _, _, _ -> false }, only = PaidStoryWriter.sendable(s2), dispatch = { PaidStoryWriter.dispatchable(s2, it, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
+        val gone = s2.copy(nodes = s2.nodes.map { if (it.id == PaidStoryWriter.nodeOf(j2.entitlementRef)) it.copy(state = StoryRules.CANCELLED) else it })
+        assertTrue(q.job(j2.jobId)!!.sent)
+        PaidStoryWriter.prepare(q, gone, t, PaidStoryWriter.MOCK_ROUTE, history)
+        assertTrue(q.job(j2.jobId)!!.state != TextState.CANCELLED)
     }
 }
