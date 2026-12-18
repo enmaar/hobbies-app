@@ -1059,6 +1059,9 @@ async function takeLinkSession() {
     // Review F1: the server's answer decides, not the link's own words: another account is signed out here at once.
     ok = SignIn.sameAccount(data?.user, pendingEmail, link.access_token);
     if (!ok) { await sb.auth.signOut({ scope: "local" }); toast(SignIn.REFUSED_TEXT.other_email); }
+  } catch {
+    // Fix check: a damaged link token makes the library throw; the page must still start (login screen, plain message).
+    toast("That sign-in link didn't work. Send a new one.");
   } finally {
     const last = authHeld.last;
     authHeld = null;
