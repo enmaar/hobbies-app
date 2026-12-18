@@ -16,7 +16,7 @@ r=$(hook --es test_p602a "close,clean"); db0=$(val "$r" CANON_DB)
 r=$(hook --es test_p602a tamper)
 p602a "a pack with one changed byte is refused, nothing shown" "$(val "$r" REFUSALS):$(val "$r" SHOWN):$(val "$r" LOADS)" "1:false:0"
 r=$(hook --es test_p602a fixture); echo "$r" | grep -E "^(ANSWER|READY|CHAPTERS|PANELS|SCRIPTED|WAITING|SPEAKER_SHOWN|NOVEL_PARAS)="
-p602a "the fixture loads: one chapter, six scripted panels, all kept, no speaker id shown" "$(val "$r" ANSWER):$(val "$r" READY):$(val "$r" CHAPTERS):$(val "$r" PANELS):$(val "$r" SCRIPTED):$(val "$r" WAITING):$(val "$r" SPEAKER_SHOWN)" "loaded:6:1:6:6:0:0"
+p602a "the fixture loads: one chapter, six script panels (five with words, panel 2 is silent), all kept, no speaker id shown" "$(val "$r" ANSWER):$(val "$r" READY):$(val "$r" CHAPTERS):$(val "$r" PANELS):$(val "$r" SCRIPTED):$(val "$r" WAITING):$(val "$r" SPEAKER_SHOWN)" "loaded:6:1:6:5:0:0"
 p602a "the novel page is the scene's prose (nine paragraphs)" "$(val "$r" NOVEL_PARAS)" "9"
 hook --es test_p602a "open:manga" > /dev/null; sleep 4
 r=$(hook --es test_p602a get)
