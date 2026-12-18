@@ -903,6 +903,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - The `rgn:` kind stays out of the D128 record registry (D410 pick 3: static place ids, never saved); the P6-06p row above is closed that way.
 - (Fix verifiers, lows) The Sanctuary search/family/status filters were shared between the demo and the live list: cleared on each switch since D672. The hook's fixed ROWS count was removed (the device run compares SANCT_ROWS with SAVE_ROWS). `RegionsLive.ready` has no unit test, and on a revisit the last save's regions show for one frame before the new read lands (same data unless the save changed while away).
 
+## World switch-on prep (D670-D672), 2026-12-18 (reviews 9.3 / 9.3)
+- An Undo of a finish keeps the region open until the next reward round withdraws the record (`Runs.reconcile`); self-heals.
+- Home's flat preview fixes the weather at build time: a Home kept open past midnight shows yesterday's weather until the next rebuild. On views wider than 1080 px the flat picture is upscaled (cosmetic).
+
 ## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
 - (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
 - After 20 newer protections a protected surprise's mark is gone and its redo is a plain duplicate (the frozen card itself is kept in the mark since the ChatGPT closeout, F03). Neither favours the player nor moves counters.

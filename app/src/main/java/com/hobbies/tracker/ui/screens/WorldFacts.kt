@@ -32,19 +32,20 @@ object WorldFacts {
 
     /**
      * P6-06 (D411; D670): the regions' facts read from the save (pure, read only): switched-on moments (all but [off]),
-     * the titles ever finished per moment family and the validated story chapters past the spoiler wall (the same count
+     * the titles finished per moment family and the validated story chapters past the spoiler wall (the same count
      * the village uses). A title counts once (by id) if it is Finished now OR has a kept completion record that was not
-     * taken back ([records], B21 history): a re-read, a deleted title or a later replay never locks its region again,
-     * while an Undo of the finish (a withdrawn record, status no longer Finished) does.
+     * taken back ([records], B21 history): a replay (its old run's record is final) or a deleted title never locks its region again,
+     * while an Undo or a status correction away from Finished (the record is withdrawn at the next reward round) does.
      */
     fun regions(items: List<Item>, off: Set<com.hobbies.tracker.data.Moment>, chapters: Int,
                 records: List<com.hobbies.tracker.rpg.CompletionRecord> = emptyList()): com.hobbies.tracker.world.Regions.Facts {
         val now = items.filter { it.status == com.hobbies.tracker.data.Status.FINISHED }.map { it.id to it.moment }
         val kept = records.filter { !it.withdrawn }.map { it.itemId to it.moment }
-        // One moment per title: the title's current moment if it still exists, else its newest record's.
+        // One moment per title: the title's current moment if it still exists, else its newest record's
+        // (history is newest first, so the first entry per id wins).
         val byItem = LinkedHashMap<Long, com.hobbies.tracker.data.Moment>()
         val current = items.associate { it.id to it.moment }
-        (kept + now).forEach { (id, m) -> byItem[id] = current[id] ?: m }
+        (now + kept).forEach { (id, m) -> byItem.putIfAbsent(id, current[id] ?: m) }
         return com.hobbies.tracker.world.Regions.Facts(
             com.hobbies.tracker.data.Moment.entries.toSet() - off,
             byItem.values.groupingBy { it }.eachCount(),

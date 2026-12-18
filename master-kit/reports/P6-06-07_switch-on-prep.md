@@ -10,8 +10,9 @@ DEFERRED rows that had to be fixed before the real app switches the world on.
 
 ## What it does
 - **Regions remember earlier finishes (D670; DEFERRED P6-06+07 A-F4).** A region's finished count now also counts titles with a
-  kept B21 completion record (`Runs.history`), not only titles that are Finished right now. A re-read, a deleted title or a
-  replay no longer locks a region again. An Undo of the finish (a withdrawn record) still takes the count back. Each title
+  kept B21 completion record (`Runs.history`), not only titles that are Finished right now. A replay (the old run's record is
+  final) or a deleted title no longer locks a region again. An Undo or a status correction away from Finished (the record is
+  withdrawn at the next reward round) still takes the count back. Each title
   counts once, under its current moment (or the record's moment if the title is gone).
 - **Home's village preview is one flat picture (D671; DEFERRED P6-05 memory row).** The still Home frame is drawn once into one
   view-sized bitmap. The map layers (about 20 MB at 1080 px) are dropped straight after, instead of staying in memory while
@@ -24,7 +25,7 @@ DEFERRED rows that had to be fixed before the real app switches the world on.
 ## Acceptance
 | Check | Evidence |
 |---|---|
-| Earlier finishes keep regions open; Undo doesn't | `RegionsTest.liveFactsRememberEarlierFinishes` (re-read, deleted title, finished-now-and-in-history counted once, withdrawn record, moved title) |
+| Earlier finishes keep regions open; Undo doesn't | `RegionsTest.liveFactsRememberEarlierFinishes` (replay, deleted title under two moments, finished-now-and-in-history counted once, withdrawn record, moved title) |
 | The old rule still holds without history | same test (no records = only Finished now) + `liveFactsComeFromTheSave` |
 | Nothing written | `RegionsTest.liveRegionsDriverWritesNothing`, `SanctuaryFromSaveTest` static check (unchanged, green) |
 | Home preview kept as one picture | smoke `P6-05`: `PREVIEW_FLAT` == `PREVIEW_BUILDS` after the preview is switched on |
@@ -34,7 +35,9 @@ Unit tests: 2,717, 0 failed (local `./gradlew testDebugUnitTest`). Hook guard OK
 `[smoke][smoke-only:P6-05,P6-06]` on the PR head (CI is the evidence of record).
 
 ## Review
-See the PR body (two fresh-context reviewers, one round).
+Two fresh-context reviewers, one round (D199): **9.3 / 9.3**, no HIGH or MED. Applied: newest record's moment for a gone title
+(code matched its comment the wrong way round), realistic replay fixture (`final`), D670 wording (replay, not any re-read),
+`crew` rebuild key only for the preview. Other lows in DEFERRED "World switch-on prep".
 
 ## Owner steps
 None now. The world stays in Hobbies Test until the owner's look approval (G06/G22).

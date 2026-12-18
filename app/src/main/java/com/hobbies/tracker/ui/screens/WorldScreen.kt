@@ -329,7 +329,7 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
         .semantics { contentDescription = if (preview) "Small village picture. Opens the village." else if (mode == WorldLive.Mode.MAP) "Village map. Every place is also in the list below." else "Village. Tap to walk there. Every place is also in the list below." }) {
         // Sized to the view (DEFERRED P6-05p: smaller layers than the proof's fixed 1080 px).
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(240, 1080)
-        val layers by produceState<Any?>(null, mode, sky, map, strip, wPx, crew) {
+        val layers by produceState<Any?>(null, mode, sky, map, strip, wPx, if (preview) crew else null) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching<Any> {
                     if (mode == WorldLive.Mode.MAP) {
