@@ -260,13 +260,19 @@ private fun lanternAt(i: Int): Offset {
 private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit) {
     val motion = LocalMotion.current
     var t by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(motion) {
+    // P6-12b (D713, DEFERRED P6-12a-2): half the frames with Android's battery saver, like the other living scenes.
+    val fps = com.hobbies.tracker.ui.fx.PowerSave.fps
+    LaunchedEffect(motion, fps) {
         if (motion == MotionLevel.OFF) return@LaunchedEffect
         val speed = if (motion == MotionLevel.CALM) 0.4f else 1f
         var last = 0L
-        // Capped like the Hero scene (SceneMotion.FPS), so the page never redraws faster than it needs to.
-        while (true) withFrameNanos { n ->
-            if (com.hobbies.tracker.rpg.SceneMotion.frameDue(n, last)) { if (last != 0L) t += (n - last) / 1e9f * speed; last = n }
+        // Capped like the Hero scene (SceneMotion.FPS), and the loop sleeps between frames so it is not woken on every
+        // screen refresh (60-120 Hz) just to skip it.
+        while (true) {
+            withFrameNanos { n ->
+                if (com.hobbies.tracker.rpg.SceneMotion.frameDue(n, last, fps)) { if (last != 0L) t += (n - last) / 1e9f * speed; last = n }
+            }
+            kotlinx.coroutines.delay(com.hobbies.tracker.rpg.SceneMotion.frameSleepMs(fps))
         }
     }
     val max = (r.months.maxOfOrNull { it.total } ?: 0).coerceAtLeast(1)
