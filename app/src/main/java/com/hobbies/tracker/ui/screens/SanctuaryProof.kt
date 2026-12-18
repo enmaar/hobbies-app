@@ -114,13 +114,16 @@ object SanctuaryProof {
         if (live === snap) return
         val first = live == null
         live = snap; liveRev++
-        if (first) { selected = null; note = null; open(view) }
+        // D672: switching between the demo and the live list starts with clear filters (they were shared).
+        if (first) { selected = null; note = null; clearFilters(); open(view) }
     }
 
     @Synchronized fun useDemo() {
         if (live == null) return
-        live = null; liveRev++; selected = null; note = null; open(view)
+        live = null; liveRev++; selected = null; note = null; clearFilters(); open(view)
     }
+
+    private fun clearFilters() { query = ""; family = null; state = null }
 
     fun all(): List<Demo> = snapshot().all
     fun trips(): List<SanctuaryLayout.Trip> = snapshot().trips

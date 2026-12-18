@@ -12,7 +12,7 @@ import com.hobbies.tracker.world.World
 /**
  * P6-05 living world (route `world`), Hobbies Test only. KEY=value lines. The hook drives the same controller as taps
  * and list rows; made-up facts stay in memory (never written). Reading the save is read only.
- *   test_p605 get   : LIVE, MODE, SHOWN, ERROR, CATALOG_ERROR, BUILDS, PREVIEW_BUILDS, PREVIEW, FRAMES, LOOP_TICKS, STILL,
+ *   test_p605 get   : LIVE, MODE, SHOWN, ERROR, CATALOG_ERROR, BUILDS, PREVIEW_BUILDS, PREVIEW_FLAT, PREVIEW, FRAMES, LOOP_TICKS, STILL,
  *                     FACTS (save|test), HOME_TIER, SAVE_HOME, KILLS, CHAPTERS_OK, OPEN, LOCKED, LOCKED_NAMED, LOCKED_ENTRY,
  *                     WORLD_IDS, MANIFEST, CREW, ENTITIES, LISTED, DRAWN_IDS, ALL_REACHABLE, DRAWN, CULLED, SELECTED, SELECTED_ROW,
  *                     MAP_ZOOM, HERO_X, TARGET, CAM, WALKING, AVG_MS, P95_MS, MAX_MS, STAT_FRAMES, FILTERED
@@ -78,6 +78,7 @@ object P605Hooks {
             line("CATALOG_ERROR", WorldLive.catalogError ?: "none")
             line("BUILDS", WorldLive.builds)
             line("PREVIEW_BUILDS", WorldLive.previewBuilds)
+            line("PREVIEW_FLAT", WorldLive.previewFlat) // D671: each Home preview is kept as one flat bitmap
             line("PREVIEW", WorldPrefs.preview)
             line("FRAMES", WorldLive.frames)
             line("LOOP_TICKS", WorldLive.loopTicks)

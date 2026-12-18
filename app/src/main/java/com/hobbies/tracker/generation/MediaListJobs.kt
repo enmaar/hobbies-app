@@ -315,8 +315,22 @@ object MediaListJobs {
         for (i in retryable(q, files, st, items, h)) {
             val ent = listEnt(st.seed, i.id)
             val jobs = q.jobs().filter { it.history == h }
-            val l = jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal } ?: continue
             val m = runCatching { files.marker(ent).readText() }.getOrNull()
+            val l = jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal }
+            if (l == null) {
+                // DEFERRED C3a-1 (C3b-1): the queue file was lost or trimmed, so no job is left to ask again. The tap plans
+                // the title's frozen brief (its own file) as ordinal 1 again: the same key, so the journal answers what it
+                // already has for free (a delivered text, or an ended request that ends here again) and never sells it
+                // twice; a try that never reached the journal is bought now, for the first time, on this tap. Each later
+                // tap then moves one ordinal on through [TextQueue.requeue], below. No brief file (a title started before
+                // C3a): nothing can be asked; known limit (DEFERRED C3a-1).
+                val f = files.brief(ent) ?: continue
+                if (!mayAsk(LIST_ROUTE)) continue
+                if (q.plan(TextRequest(LIST, ent, f, LIST_ROUTE), expectHistory = h) is TextQueue.Planned.Added) {
+                    files.marker(ent).delete(); files.endedFile(ent).delete(); n += i.id
+                }
+                continue
+            }
             val c = l.sha256?.let { sha -> jobs.filter { it.kind == CHECK && it.entitlementRef == checkEnt(ent, sha) }.maxByOrNull { it.ordinal } }
             // Review C3a: a crash after an earlier tap's requeue but before its files went: the newer request is already
             // under way, so only the leftover marker / ended record go (nothing is asked again).
