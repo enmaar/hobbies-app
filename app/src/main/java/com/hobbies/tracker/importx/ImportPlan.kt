@@ -135,6 +135,8 @@ data class ImportPlan(
             val byLink = items.filter { it.linkSource == "steam" && !it.linkId.isNullOrBlank() }.groupBy { it.linkId!! }
             val byKey = items.groupBy { family(it.type) + "|" + norm(it.title) }
             val byId = items.associateBy { it.id }
+            // P7-08 (§3.3 match order 1): a title an earlier import brought from the same source entry.
+            val byImport = items.mapNotNull { i -> Imports.baseOf(i)?.let { b -> (b.src.name + "|" + b.ext) to i } }.groupBy({ it.first }, { it.second })
             fun creatorOk(a: String?, b: String?) = a.isNullOrBlank() || b.isNullOrBlank() || norm(a) == norm(b)
 
             val first = all.map { r ->
@@ -142,6 +144,8 @@ data class ImportPlan(
                 val hits: List<Item> = when {
                     // (1) the app's own file: the same title number with the same title and type (same-save reimport).
                     r.portable != null && byId[r.portable.id]?.let { it.title == r.portable.title && it.type == r.portable.type } == true -> listOf(byId.getValue(r.portable.id))
+                    // (1b) the same source entry imported before (any title of that earlier import).
+                    byImport[r.source.name + "|" + ImportCommit.ext(r.externalId)] != null -> byImport.getValue(r.source.name + "|" + ImportCommit.ext(r.externalId))
                     // (2) the same link (Steam app id; file sources make no network lookups).
                     r.source == ImportSource.STEAM && byLink[r.externalId] != null -> byLink.getValue(r.externalId)
                     // (3) the same normalised title in the same type family, and the same creator when both have one.

@@ -20,7 +20,9 @@ import kotlinx.serialization.json.jsonObject
 object CloudRows {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }
     // B17/B18: "quote", "shelf" and "favorite" are only written once set, so it is added by name (a quote online is a known field, never "extra").
-    private val itemKeys: Set<String> by lazy { json.encodeToJsonElement(Item.serializer(), Item(title = "", type = com.hobbies.tracker.data.MediaType.GAME, moment = com.hobbies.tracker.data.Moment.DECK)).jsonObject.keys + "quote" + "shelf" + "favorite" + "length" + "tags" }
+    private val itemKeys: Set<String> by lazy { json.encodeToJsonElement(Item.serializer(), Item(title = "", type = com.hobbies.tracker.data.MediaType.GAME, moment = com.hobbies.tracker.data.Moment.DECK)).jsonObject.keys + "quote" + "shelf" + "favorite" + "length" + "tags" + IMPORT_KEYS }
+    /** P7-08 (D351): the title's import marker, known only as text (written only once set, like the quote). */
+    private val IMPORT_KEYS = setOf("importId", "importBase")
     private val logKeys: Set<String> by lazy { json.encodeToJsonElement(LogEntry.serializer(), LogEntry(itemId = 0, moment = com.hobbies.tracker.data.Moment.DECK, type = com.hobbies.tracker.data.MediaType.GAME, minutes = 0, units = 0.0, kind = "PLUS")).jsonObject.keys }
 
     private fun withExtra(known: JsonObject, extra: String?): JsonObject {
@@ -81,10 +83,12 @@ object CloudRows {
         val o = withoutNullId(e.jsonObject)
         // B22: "tags" is known only as text. A row whose "tags" is something else (another client's list, say) keeps it as
         // an unknown field, sent back unchanged, instead of making the whole title unreadable.
-        val tags = o["tags"]
-        val tagsText = tags == null || tags is JsonNull || (tags is JsonPrimitive && tags.isString)
-        val known = if (tagsText) itemKeys else itemKeys - "tags"
-        val data = if (tagsText) o - "extra" else o - "extra" - "tags"
+        fun text(k: String) = o[k].let { v -> v == null || v is JsonNull || (v is JsonPrimitive && v.isString) }
+        // P7-08: the same for the import marker; a marker that isn't text is kept as an unknown field, sent back unchanged,
+        // and the title stays dormant for good (Imports.isImported sees it in `extra`: fail closed, it never pays).
+        val odd = (listOf("tags") + IMPORT_KEYS).filterNot(::text).toSet()
+        val known = itemKeys - odd
+        val data = JsonObject(o - "extra" - odd)
         json.decodeFromJsonElement(Item.serializer(), JsonObject(data)).copy(id = id, extra = extraOf(o, known))
     }.getOrNull()
 

@@ -114,6 +114,7 @@ import java.io.File
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
  *   P7-01 proof: test_p701 <steps> (Discover page: reset, load, refresh, offline, cat:, like, dislike:, clear, get; see P701Hooks)
  *   P7-08p: test_p708 <steps> (history import preview + export files: reset, fixture:, big, cancel, export, assets, get; see P708pHooks)
+ *   P7-08: test_p708s <steps> (confirmed import on the real save: import:, stale, wake, finplus, undo, pack, get; see P708Hooks)
  *   P7-04a: test_p704a <steps> (hero contract, format gate and display row on the real hero: view, newer, bad, same; see P704aHooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
@@ -449,6 +450,8 @@ object TestHooks {
         "test_p514b" to { app, arg, out -> P514bHooks.step(app, arg, out) },
         // P7-08p (D485): history import preview and the export files, synthetic fixtures only (see P708pHooks).
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
+        // P7-08 (D720-D724): the confirmed import, wake, undo and asset pack add on the real save (see P708Hooks).
+        "test_p708s" to { app, arg, out -> P708Hooks.step(app, arg, out) },
         // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
         // Media cards B (D571): fills the switched-off media shelves with made-up titles (see MediaCardsHooks).

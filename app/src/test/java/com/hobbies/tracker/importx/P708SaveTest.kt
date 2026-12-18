@@ -1,0 +1,284 @@
+package com.hobbies.tracker.importx
+
+import com.hobbies.tracker.backup.BackupCheck
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.Inspection
+import com.hobbies.tracker.cloud.CloudRows
+import com.hobbies.tracker.data.DbMigrationCopy
+import com.hobbies.tracker.data.FakeProgressStore
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.LogEntry
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.ProgressOps
+import com.hobbies.tracker.data.Snapshot
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.rpg.Rpg
+import com.hobbies.tracker.rpg.RewardRound
+import com.hobbies.tracker.rpg.RpgEvent
+import com.hobbies.tracker.rpg.RpgState
+import com.hobbies.tracker.rpg.Runs
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.TimeZone
+
+/**
+ * P7-08 (D351, D720-D724): the save part of the history import, on synthetic data through the real reward round. The
+ * golden rule: importing history changes no reward and no count; waking a title pays only the new progress; an imported
+ * finish never pays; undo removes only untouched titles; the marker survives backups and online rows and fails closed.
+ */
+class P708SaveTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private var oldZone: TimeZone? = null
+    @Before fun utc() { oldZone = TimeZone.getDefault(); TimeZone.setDefault(TimeZone.getTimeZone("UTC")) }
+    @After fun back() { oldZone?.let { TimeZone.setDefault(it) } }
+
+    private val hour = 3_600_000L
+    private val day = 24 * hour
+    private val t0 = 1_796_040_000_000L // Monday 2026-11-30 12:00 UTC
+    private val imp = "imp_" + "0123456789abcdef".repeat(2)
+
+    inner class Phone(items: List<Item>, logs: List<LogEntry> = emptyList()) {
+        var now = t0
+        val db = FakeProgressStore(items, logs)
+        val ops = ProgressOps(db) { now }
+        var st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 20 * day, seed = 4242L, gold = 2000)
+        private fun date(): LocalDate = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+        fun snap() = Snapshot(db.items.values.toList(), db.logs.values.toList(), true, 0, emptySet(), asOf = date()).let { it.copy(savedDays = Rpg.savedDays(it, st, true, now)) }
+        fun process(): List<RpgEvent> {
+            val (h, ev) = RewardRound.prepare(st, snap(), emptySet(), true, now)
+            val base = h.state
+            if (ev.isEmpty() && h.level == base.lastLevel) { st = base; return ev }
+            st = RewardRound.pay(base, ev, now, false) { _, _ -> null }.state.copy(lastLevel = h.level)
+            return ev
+        }
+        fun hero() = Rpg.hero(snap(), st, emptySet(), true, now)
+        /** The XP the titles earned (before missed-day costs and level floors, which a new active day also moves). */
+        fun raw() = com.hobbies.tracker.rpg.Stable.rawXp(hero().state.stable)
+        fun add(i: Item) { db.items[i.id] = i }
+    }
+
+    private fun own() = listOf(
+        Item(id = 1, title = "Own Manga", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 10, totalChapters = 100, addedAt = t0 - 10 * day),
+        Item(id = 2, title = "Own Book", type = MediaType.AUDIOBOOK, moment = Moment.CAR, status = Status.FINISHED, minutesLeft = 0, totalMinutes = 600,
+            addedAt = t0 - 15 * day, finishedAt = t0 - 2 * day, rating = 4),
+    )
+    private fun ownLogs() = listOf(
+        LogEntry(id = 1, itemId = 1, moment = Moment.QUICK, type = MediaType.MANGA, at = t0 - 3 * day, minutes = 30, units = 5.0, kind = "PLUS"),
+        LogEntry(id = 2, itemId = 2, moment = Moment.CAR, type = MediaType.AUDIOBOOK, at = t0 - 2 * day, minutes = 600, units = 600.0, kind = "FINISH"),
+    )
+
+    private fun base(ch: Int = 0, fin: Boolean = false, t: Long = t0 - hour, fp: String = "0123456789abcdef") =
+        Imports.Base(t, ImportSource.MAL, "manga:${ch}x", ch = ch, fin = fin, fp = fp)
+
+    /** An imported manga at chapter [ch] (of 200), finished or not, with a correct untouched fingerprint. */
+    private fun imported(id: Long, ch: Int, fin: Boolean = false, t: Long = t0 - hour): Item {
+        val i0 = Item(id = id, title = "Imported $id", type = MediaType.MANGA, moment = Moment.QUICK, status = if (fin) Status.FINISHED else Status.ON_HOLD,
+            chapter = ch, totalChapters = 200, addedAt = t - 400 * day, finishedAt = if (fin) t - 30 * day else null, rating = 5, importId = imp)
+        return i0.copy(importBase = Imports.encode(base(ch, fin, t, Imports.editFp(i0))))
+    }
+
+    // ------------------------------------------------------------------ the golden rule
+
+    @Test fun importingHistoryPaysNothingAndCountsNothing() {
+        val p = Phone(own(), ownLogs())
+        p.process(); p.now += hour; p.process()
+        val before = p.hero(); val raw0 = p.raw(); val gold = p.st.gold; val runs = p.st.stable.runs; val snap0 = p.snap()
+        // A big import: unfinished at chapter 150, finished at 200, and an untouched one at 0.
+        p.add(imported(10, 150)); p.add(imported(11, 200, fin = true)); p.add(imported(12, 0))
+        p.now += hour
+        val ev = p.process()
+        assertTrue("an import pays nothing: $ev", ev.isEmpty())
+        val after = p.hero()
+        assertEquals(raw0, p.raw(), 0.0); assertEquals(before.xp, after.xp); assertEquals(before.level, after.level); assertEquals(before.stats, after.stats)
+        assertEquals(gold, p.st.gold); assertEquals(runs, p.st.stable.runs)
+        // Counts that feed achievements and the year review stay as they were.
+        val snap1 = p.snap()
+        assertEquals(snap0.finished(), snap1.finished()); assertEquals(snap0.rated(), snap1.rated())
+        // Nothing of the imported titles was recorded as a run (their run 1 is never recorded).
+        assertTrue(listOf("10", "11", "12").none { p.st.stable.runs[it]?.records.orEmpty().isNotEmpty() })
+        assertTrue(Runs.killId(11, 1) !in p.st.claimed)
+    }
+
+    @Test fun wakingPaysOnlyTheNewProgress() = runBlocking {
+        val p = Phone(own(), ownLogs())
+        p.add(imported(10, 150)); p.process()
+        val raw0 = p.raw()
+        // A control phone: the same title, not imported, at the same place (its earlier progress already counted).
+        val c = Phone(own(), ownLogs()); c.add(imported(10, 150).copy(importId = null, importBase = null)); c.process()
+        val cRaw0 = c.raw()
+        assertTrue("the control counted the 150 chapters, the import did not", cRaw0 > raw0)
+        p.now += hour; c.now += hour
+        assertTrue(p.ops.plus(10, null) is ProgressOps.Result.Done)
+        assertTrue(c.ops.plus(10, null) is ProgressOps.Result.Done)
+        val ev = p.process(); val cev = c.process()
+        val i = p.db.items[10]!!
+        assertFalse("a +1 wakes it", Imports.dormant(i, p.db.logs.values.toList()))
+        val gain = p.raw() - raw0
+        assertTrue("the +1 pays something", gain > 0)
+        assertEquals("the wake pays what one chapter pays on an own title", c.raw() - cRaw0, gain, 1e-6)
+        fun boss(l: List<RpgEvent>) = l.map { it.id }.filter { it.startsWith("drop:") || it.startsWith("kill:") }
+        assertEquals("and the same boss rewards", boss(cev), boss(ev))
+        // The imported part's run-1 drops were claimed without pay in the waking round.
+        val frozen = Imports.frozenIds(i)
+        assertTrue(frozen.isNotEmpty() && frozen.all { it in p.st.claimed })
+        assertTrue(ev.none { it.id in frozen })
+    }
+
+    @Test fun anImportedFinishNeverPays_newTimeCountsAsTime() = runBlocking {
+        val p = Phone(own(), ownLogs())
+        p.add(imported(11, 200, fin = true)); p.process()
+        val raw0 = p.raw()
+        p.now += hour
+        p.db.logs[99] = LogEntry(id = 99, itemId = 11, moment = Moment.QUICK, type = MediaType.MANGA, at = p.now, minutes = 40, units = 3.0, kind = "PLUS")
+        val ev = p.process()
+        // Still history: its 200 imported chapters, its finish and its boss never pay ...
+        assertTrue(Imports.dormant(p.db.items[11]!!, p.db.logs.values.toList()))
+        assertTrue(ev.none { it.id.startsWith("drop:11") || it.id.startsWith("kill:11") })
+        // ... only the 40 new minutes count, as logged time always does.
+        val c = Phone(own(), ownLogs()); c.process(); val cRaw0 = c.raw(); c.now += hour
+        c.db.logs[99] = LogEntry(id = 99, itemId = 77, moment = Moment.QUICK, type = MediaType.MANGA, at = c.now, minutes = 40, units = 3.0, kind = "PLUS")
+        c.process()
+        assertEquals(c.raw() - cRaw0, p.raw() - raw0, 1e-6)
+        // A re-finish later than the import ends the imported finish (a new finish of its own).
+        assertFalse(Imports.importedFinish(p.db.items[11]!!.copy(finishedAt = p.now)))
+    }
+
+    @Test fun aLengthChangeNeverPaysTheImportedPart() {
+        val p = Phone(own(), ownLogs())
+        p.add(imported(10, 150)); p.process()
+        val xp0 = p.hero().xp
+        p.add(p.db.items[10]!!.copy(totalChapters = 400)); p.now += hour
+        assertTrue(p.process().isEmpty()); assertEquals(xp0, p.hero().xp)
+        // Woken, the imported part stays out at the title's length now.
+        val w = p.db.items[10]!!
+        assertEquals(Rpg.doneMinutes(Imports.atImport(w, Imports.baseOf(w)!!)), Imports.importedMinutes(w), 0.0)
+        assertEquals(0.0, Rpg.legacyMinutes(w, 0.0), 0.0)
+    }
+
+    @Test fun aDamagedMarkerIsDormantForGood() {
+        val p = Phone(own(), ownLogs())
+        val q = Phone(own(), ownLogs()); q.process(); val qRaw0 = q.raw()
+        p.add(imported(10, 150).copy(importBase = "v1;t=garbage")); p.process()
+        val raw0 = p.raw()
+        assertEquals("its 150 chapters never count", qRaw0, raw0, 0.0)
+        p.db.logs[99] = LogEntry(id = 99, itemId = 10, moment = Moment.QUICK, type = MediaType.MANGA, at = t0 + hour, minutes = 40, units = 3.0, kind = "PLUS")
+        p.now += 2 * hour
+        val ev = p.process()
+        assertTrue(Imports.dormant(p.db.items[10]!!, p.db.logs.values.toList()))
+        assertTrue(ev.none { it.id.startsWith("drop:10") || it.id.startsWith("kill:10") })
+        assertEquals(Double.MAX_VALUE, Imports.importedMinutes(p.db.items[10]!!), 0.0)
+        // An online row with a marker this phone can't read as text: kept in extra, still imported, still dormant.
+        val odd = Item(id = 5, title = "x", type = MediaType.MANGA, moment = Moment.QUICK, extra = "{\"importId\":5}")
+        assertTrue(Imports.isImported(odd)); assertTrue(Imports.dormant(odd, emptyList()))
+    }
+
+    // ------------------------------------------------------------------ the marker
+
+    @Test fun theMarkerIsStrict() {
+        val b = base(12, fp = "00000000000000ff")
+        assertEquals(b, Imports.parse(Imports.encode(b)))
+        val good = Imports.encode(b)
+        for (bad in listOf(good.replace("ch=12", "ch=012"), good.replace("v1;", "v2;"), good.replace("pct=0", "pct=101"),
+            good + ";x=1", good.replace(";fin=0", ";fin=2"), good.replace("src=MAL", "src=NOPE"), good.replace("t=", "x="),
+            good.replace("ext=manga:12x", "ext=a b"), good.replace("fp=00000000000000ff", "fp=XYZ"), "", "v1")) assertNull(bad, Imports.parse(bad))
+        val i = imported(10, 5)
+        assertNotNull(Imports.baseOf(i)); assertTrue(Imports.markerOk(i))
+        assertNull(Imports.baseOf(i.copy(importId = "imp_short"))); assertFalse(Imports.markerOk(i.copy(importId = "bad")))
+        assertFalse(Imports.markerOk(i.copy(importBase = null))); assertTrue(Imports.markerOk(i.copy(importId = null, importBase = null)))
+    }
+
+    @Test fun undoRemovesOnlyUntouchedTitles() {
+        val i = imported(10, 5)
+        assertTrue(Imports.untouched(i, emptyList()))
+        assertFalse("an edit keeps it", Imports.untouched(i.copy(note = "mine"), emptyList()))
+        assertFalse("any log keeps it", Imports.untouched(i, listOf(LogEntry(id = 1, itemId = 10, moment = Moment.QUICK, type = MediaType.MANGA, at = t0, minutes = 0, units = 0.0, kind = "PLUS"))))
+        val s = Imports.summaries(listOf(i, imported(11, 1).copy(note = "x"), own()[0]), emptyList())
+        assertEquals(1, s.size); assertEquals(2, s[0].titles); assertEquals(1, s[0].untouched)
+    }
+
+    @Test fun pickingNeverWritesAMatch() {
+        val today = LocalDate.of(2026, 12, 1)
+        val csv = File(listOf(File("src/debug/assets/importx"), File("app/src/debug/assets/importx")).first { it.isDirectory }, "goodreads.csv")
+        val parsed = (ImportFiles.read(csv.inputStream(), today) as ImportFiles.Read).parsed
+        val plan = ImportPlan.build(parsed, emptyList(), emptyList())
+        val defaults = ImportCommit.picked(plan, emptySet())
+        assertEquals(plan.rows.indices.filter { plan.rows[it].kind == RowKind.NEW && plan.rows[it].ticked }.toSet(), defaults)
+        val titles = ImportCommit.titles(plan, defaults, imp, t0)
+        assertEquals(defaults.size, titles.size)
+        assertTrue(titles.all { Imports.markerOk(it) && it.importId == imp && Imports.untouched(it, emptyList()) && Imports.dormant(it, emptyList()) })
+        assertTrue(titles.none { it.status == Status.ACTIVE || it.status == Status.UP_NEXT })
+        assertTrue(titles.all { (it.finishedAt ?: 0) <= t0 && it.addedAt <= t0 })
+        // The same file again after the import: every imported title is already there (same source and id).
+        val withIds = titles.mapIndexed { n, t -> t.copy(id = 100L + n) }
+        val again = ImportPlan.build(parsed, withIds, emptyList())
+        assertEquals(0, again.rows.count { it.kind == RowKind.NEW && it.ticked })
+        // A MATCH row can never be ticked into the import.
+        val m = again.rows.indices.firstOrNull { again.rows[it].kind == RowKind.MATCH }
+        if (m != null) assertFalse(m in ImportCommit.picked(again, setOf(m)))
+    }
+
+    // ------------------------------------------------------------------ backups, online rows, migration copy
+
+    @Test fun backupsCarryTheMarkerAndRefuseBadOnes() {
+        val i = imported(10, 5)
+        val st = RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 20 * day, seed = 4242L)
+        val d = BackupFormat.make(listOf(i), emptyList(), st, com.hobbies.tracker.backup.PortableSettings(dailyGoal = 3), true, "p708", t0, emptyMap())
+        assertEquals(33, d.version)
+        val text = BackupFormat.encode(d)
+        val ok = BackupCheck.inspect(text, true)
+        assertTrue("$ok", ok is Inspection.Ok)
+        assertEquals(i, (ok as Inspection.Ok).data.items.single())
+        val broken = BackupFormat.encode(BackupFormat.seal(d.copy(items = listOf(i.copy(importBase = "v1;nope")), checksum = null)))
+        assertTrue((BackupCheck.inspect(broken, true) as Inspection.Problem).reason.contains("broken import mark"))
+        val old = BackupFormat.encode(BackupFormat.seal(d.copy(version = 32, checksum = null)))
+        assertTrue((BackupCheck.inspect(old, true) as Inspection.Problem).reason.contains("format 32"))
+    }
+
+    @Test fun onlineRowsKeepTheMarker_andAnOddOneFailsClosed() {
+        val i = imported(10, 5)
+        val row = CloudRows.item(i)
+        assertEquals(i, CloudRows.itemOf(row, 10))
+        val odd = JsonObject(row.jsonObject + ("importId" to JsonPrimitive(7)))
+        val got = CloudRows.itemOf(odd, 10)!!
+        assertNull(got.importId)
+        assertTrue(Imports.isImported(got)); assertTrue(Imports.dormant(got, emptyList()))
+    }
+
+    @Test fun theMigrationCopyIsMadeOnceBeforeAnUpgrade() {
+        fun sqlite(f: File, v: Int) { val b = ByteArray(4096); "SQLite format 3\u0000".toByteArray().copyInto(b); b[60] = (v ushr 24).toByte(); b[61] = (v ushr 16).toByte(); b[62] = (v ushr 8).toByte(); b[63] = v.toByte(); f.writeBytes(b) }
+        val dir = tmp.newFolder("databases"); val root = tmp.newFolder("nb")
+        val db = File(dir, "hobbies.db"); sqlite(db, 7); File(dir, "hobbies.db-wal").writeText("wal")
+        assertEquals(7, DbMigrationCopy.version(db))
+        assertTrue(DbMigrationCopy.beforeOpen(db, root, 8))
+        val copy = File(DbMigrationCopy.copyDir(root, 8), "hobbies.db")
+        assertTrue(copy.readBytes().contentEquals(db.readBytes()))
+        assertEquals("wal", File(DbMigrationCopy.copyDir(root, 8), "hobbies.db-wal").readText())
+        // Never replaced: a second call keeps the first copy.
+        sqlite(db, 7); db.appendBytes(byteArrayOf(1))
+        assertTrue(DbMigrationCopy.beforeOpen(db, root, 8))
+        assertEquals(4096L, copy.length())
+        // Already at the new version, a new install, or not a database: no copy.
+        val root2 = tmp.newFolder("nb2")
+        sqlite(db, 8); assertFalse(DbMigrationCopy.beforeOpen(db, root2, 8))
+        assertFalse(DbMigrationCopy.beforeOpen(File(dir, "none.db"), root2, 8))
+        File(dir, "junk.db").writeText("x".repeat(200)); assertFalse(DbMigrationCopy.beforeOpen(File(dir, "junk.db"), root2, 8))
+        assertTrue(root2.list()!!.isEmpty())
+    }
+}

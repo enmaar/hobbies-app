@@ -160,6 +160,19 @@ data class Item(
      * so the removal also reaches the online profile.
      */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val tags: String? = null,
+    // Added in database version 8 (P7-08, D351/D720)
+    /**
+     * P7-08 (D351): the history import this title came from (`imp_<32 hex>`, one per import), or null for every title
+     * made in Hobbies. Set once when the title is imported and never changed by this app; left out of backups and online
+     * rows while null, so older seals and rows stay exactly as they were.
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val importId: String? = null,
+    /**
+     * P7-08 (D351/D720): what the title was like when it was imported ([com.hobbies.tracker.importx.Imports.Base]), a short
+     * versioned text. While the title is dormant (no new progress since the import) it is left out of every reward and
+     * count; after that only progress above this point pays. Null with [importId].
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val importBase: String? = null,
 ) {
     /** B18: where this title is in the library (derived from the status and, for ON_HOLD, the shelf). */
     val place: Place

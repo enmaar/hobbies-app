@@ -15,10 +15,10 @@ import java.io.File
 import java.lang.reflect.Proxy
 
 /**
- * P4-02 (AM-06 check 1, AM-07): the JVM half of the direct Room v2 -> v7 proof. The emulator half (test_legacy_room in
- * scripts/smoke.sh) runs the real migrations on Android's SQLite and lets Room validate the v7 schema; here:
- * the chain 2 -> 7 is complete, every step only ADDS (no drop, delete, update or rename can lose a record), the columns
- * it adds are exactly the v7 schema minus the v2 schema, and the synthetic fixture is built from the exported v2 schema.
+ * P4-02 (AM-06 check 1, AM-07): the JVM half of the direct Room v2 -> v8 proof (v7 until P7-08). The emulator half (test_legacy_room in
+ * scripts/smoke.sh) runs the real migrations on Android's SQLite and lets Room validate the v8 schema; here:
+ * the chain 2 -> 8 is complete, every step only ADDS (no drop, delete, update or rename can lose a record), the columns
+ * it adds are exactly the v8 schema minus the v2 schema, and the synthetic fixture is built from the exported v2 schema.
  */
 class LegacyRoomStaticTest {
     private val root = FixtureManifest.root()
@@ -40,17 +40,17 @@ class LegacyRoomStaticTest {
         return seen
     }
 
-    private val steps = listOf(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
+    private val steps = listOf(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
 
-    @Test fun theChainFromProductionV2ToV7IsComplete_andEverySchemaIsExported() {
-        assertEquals((2..6).map { it to it + 1 }, steps.map { it.startVersion to it.endVersion })
-        for (v in 2..7) assertEquals(v, schema(v)["version"]!!.jsonPrimitive.content.toInt())
-        // The app's database is version 7 (the last exported schema).
-        assertTrue(File(root, "app/src/main/java/com/hobbies/tracker/data/Db.kt").readText().contains("version = 7, exportSchema = true"))
-        assertTrue(!File(root, "app/schemas/com.hobbies.tracker.data.AppDatabase/8.json").exists())
+    @Test fun theChainFromProductionV2ToV8IsComplete_andEverySchemaIsExported() {
+        assertEquals((2..7).map { it to it + 1 }, steps.map { it.startVersion to it.endVersion })
+        for (v in 2..8) assertEquals(v, schema(v)["version"]!!.jsonPrimitive.content.toInt())
+        // The app's database is version 8 (P7-08: import marks; the last exported schema).
+        assertTrue(File(root, "app/src/main/java/com/hobbies/tracker/data/Db.kt").readText().contains("version = 8, exportSchema = true"))
+        assertTrue(!File(root, "app/schemas/com.hobbies.tracker.data.AppDatabase/9.json").exists())
     }
 
-    @Test fun everyStepOnlyAdds_andTheAddedColumnsAreExactlyV7MinusV2() {
+    @Test fun everyStepOnlyAdds_andTheAddedColumnsAreExactlyV8MinusV2() {
         val allowed = Regex("""^\s*(ALTER TABLE \w+ ADD COLUMN \w+ \w+|CREATE (UNIQUE )?INDEX IF NOT EXISTS .+|CREATE TABLE IF NOT EXISTS .+)$""", RegexOption.IGNORE_CASE)
         val forbidden = Regex("""\b(DROP|DELETE|UPDATE|RENAME|REPLACE|INSERT)\b""", RegexOption.IGNORE_CASE)
         val added = mutableMapOf<String, MutableList<String>>()
@@ -61,7 +61,7 @@ class LegacyRoomStaticTest {
             Regex("""ALTER TABLE (\w+) ADD COLUMN (\w+)""", RegexOption.IGNORE_CASE).find(sql)?.let { added.getOrPut(it.groupValues[1]) { mutableListOf() } += it.groupValues[2] }
             Regex("""CREATE TABLE IF NOT EXISTS `?(\w+)`?""", RegexOption.IGNORE_CASE).find(sql)?.let { createdTables += it.groupValues[1] }
         }
-        val v2 = columns(schema(2)); val v7 = columns(schema(7))
+        val v2 = columns(schema(2)); val v7 = columns(schema(8))
         for ((table, cols) in v2) {
             val v7names = v7.getValue(table).map { it.first }
             // Every v2 column is still there, in the same place, with the same NOT NULL rule.

@@ -97,7 +97,8 @@ object CompletionRules {
             val k = key(i.id, i.finishedAt!!)
             if (k in known) continue
             known += k; seen += k
-            if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS || backfilled(i)) continue
+            // P7-08 (D351/D720): an imported finish is history, recorded quietly (never a Boss defeated recap).
+            if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS || backfilled(i) || com.hobbies.tracker.importx.Imports.importedFinish(i)) continue
             recaps += Recap(i.id, i.finishedAt, i.moment, bedtime = i.moment == Moment.BEDTIME || quietAt(i.finishedAt), again = i.id in st.shownItems)
         }
         // B21 final closeout C02: each kind of question has its own rules ([keep]).

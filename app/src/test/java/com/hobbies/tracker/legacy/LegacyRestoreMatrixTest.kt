@@ -120,6 +120,9 @@ class LegacyRestoreMatrixTest {
             // P6-11b: format 31 (card backs) is now an older format too; 32 (ascension marks) is today's. These contents carry
             // no ascension marks (a format-31 file with them is refused: AscensionTest, BackupSectionMatrixTest).
             "v31 (relabelled current contents)" to relabel(current, 31),
+            // P7-08: format 32 (ascension marks) is now an older format too; 33 (title import marks) is today's. These
+            // contents carry no import marks (a format-32 file with one is refused: BackupSectionMatrixTest, P708SaveTest).
+            "v32 (relabelled current contents)" to relabel(current, 32),
             CUR to BackupFormat.encode(current),
         )
     }
@@ -143,7 +146,7 @@ class LegacyRestoreMatrixTest {
             assertFalse("$name: no restore notes left", File(dir, RestoreEngine.JOURNAL).exists())
         }
         assertEquals((1..BackupFormat.CURRENT).toSet(), seen)
-        assertEquals(32, BackupFormat.CURRENT) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P4-12a: 14 (pictures); P4-14b: 15 (marks); P5-01: 16 (story); P5-02b: 17 (saved quests, goals)
+        assertEquals(33, BackupFormat.CURRENT) // P7-08: 33 (import marks); P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P4-12a: 14 (pictures); P4-14b: 15 (marks); P5-01: 16 (story); P5-02b: 17 (saved quests, goals)
         // Committed fixtures were read as they are (never resealed or rewritten).
         assertEquals(FixtureManifest.expected(), FixtureManifest.actual())
     }

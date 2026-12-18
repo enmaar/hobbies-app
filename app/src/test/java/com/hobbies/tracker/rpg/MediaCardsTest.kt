@@ -235,7 +235,7 @@ class MediaCardsTest {
         assertNull(MediaCards.problem(st))
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(32, ok.data.version) // P6-11b: 32
+        assertEquals(33, ok.data.version) // P7-08: 33 (import marks) // P6-11b: 32
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-30 app refuses it", BackupCheck.inspect(text, true, current = 30) is Inspection.Ok)
         val d30 = BackupFormat.seal(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0).copy(version = 30, checksum = null))
@@ -258,7 +258,7 @@ class MediaCardsTest {
         st = noted((MediaCards.buy(st, MediaCards.offer(st, 2, 40)!!, 40, t0 + 2 * min) as MediaCards.Result.Ok).st, t0 + 2 * min)
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(32, ok.data.version) // P6-11b: 32
+        assertEquals(33, ok.data.version) // P7-08: 33 (import marks) // P6-11b: 32
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-29 app refuses it", BackupCheck.inspect(text, true, current = 29) is Inspection.Ok)
         fun refused(s: RpgState, version: Int = 31): Boolean {

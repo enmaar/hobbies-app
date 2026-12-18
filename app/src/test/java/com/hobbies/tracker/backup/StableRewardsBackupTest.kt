@@ -127,7 +127,7 @@ class StableRewardsBackupTest {
         )
         val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(32, ok.data.version) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18
+        assertEquals(33, ok.data.version) // P7-08: 33 (import marks); P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18
         assertEquals(src.hero, BackupFormat.decodeHero(ok.data.rpg!!))
         val target = Stores(emptyList(), emptyList(), RpgState(heroClass = "KNIGHT", gold = 5))
         assertTrue(engine(target).restore(ok.data) is RestoreResult.Restored)
@@ -186,7 +186,7 @@ class StableRewardsBackupTest {
         val text = BackupFormat.encode(BackupFormat.make(src.items, src.logs, src.hero, src.settings, true, "test", t0))
         // B03b raised the format to 5 (new day-rule fields), B04b to 6 (operations). The guarantees below are unchanged:
         // build 101 refuses the current format, the new reader still reads every older one, and a later format is refused.
-        assertEquals(32, BackupFormat.decode(text).version) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals); P5-01: 16 (story); P4-14b: 15 (marks); P4-12a: 14 (pictures); B17 closeout: 7, B18: 8 (shelf, favourite), B20: 9 (length), B21: 10 (runs), B22: 11 (tags), P4-03: 12 (kobo), P4-07: 13 (ledger)
+        assertEquals(33, BackupFormat.decode(text).version) // P7-08: 33 (import marks); P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17 (saved quests, goals); P5-01: 16 (story); P4-14b: 15 (marks); P4-12a: 14 (pictures); B17 closeout: 7, B18: 8 (shelf, favourite), B20: 9 (length), B21: 10 (runs), B22: 11 (tags), P4-03: 12 (kobo), P4-07: 13 (ledger)
         // The reader of build 101 (verbatim copy) refuses it at the first check. In that app a restore only starts after
         // this check says Ok (Backups.inspectFile -> preview -> restore), so nothing on the phone changes.
         val old = com.hobbies.tracker.backup.build101.BackupCheck.inspect(text, true)
@@ -204,7 +204,7 @@ class StableRewardsBackupTest {
         assertTrue("a v4 file from the B03a builds still opens", BackupCheck.inspect(v4, true) is Inspection.Ok)
         // (The current format is 8 since B18, so the "later" format is now 9.)
         val later = BackupFormat.encode(BackupFormat.seal(BackupFormat.decode(text).copy(version = BackupFormat.CURRENT + 1, checksum = null)))
-        assertEquals(33, BackupFormat.CURRENT + 1) // P6-11b: 32 (+1 = 33); Media cards C2: 31 (+1 = 32); Media cards A: 30 (+1 = 31); P6-09: 29 (+1 = 30); P6-04a: 28; P6-01a turn 2: 27; P5-14b: 26; P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16; P4-14b: 15; B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
+        assertEquals(34, BackupFormat.CURRENT + 1) // P7-08: 33 (+1 = 34); P6-11b: 32 (+1 = 33); Media cards C2: 31 (+1 = 32); Media cards A: 30 (+1 = 31); P6-09: 29 (+1 = 30); P6-04a: 28; P6-01a turn 2: 27; P5-14b: 26; P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17; P5-01: 16; P4-14b: 15; B22 raised the format to 11, P4-03 to 12, P4-07 to 13, P4-12a to 14
         assertFalse(BackupCheck.inspect(later, true) is Inspection.Ok)
     }
 

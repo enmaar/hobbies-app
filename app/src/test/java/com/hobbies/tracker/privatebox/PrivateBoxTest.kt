@@ -135,7 +135,7 @@ class PrivateBoxCryptoTest {
     @Test fun pointerTravelsInExtrasWithoutAFormatBump() {
         val p = BoxPointer("a".repeat(32), "k".repeat(32), 7, "f".repeat(64))
         val d = BackupFormat.make(emptyList(), emptyList(), RpgState(), PortableSettings.from(Settings()), true, "t", 1L, BackupFormat.privateBoxExtras(p))
-        assertEquals(32, d.version) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
+        assertEquals(33, d.version) // P7-08: 33 (import marks) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2); P5-14b: 26 (card packs; 25 = paid picture import); P5-11: 24; P5-08a: 23; P5-06a: 22; P5-05a: 21; P5-04a: 20; P5-03b: 19; P5-03a: 18; P5-02b: 17
         val back = BackupFormat.decode(BackupFormat.encode(d))
         assertEquals(p, BackupFormat.privateBoxOf(back))
         assertEquals(d.checksum, BackupFormat.checksumOf(back))

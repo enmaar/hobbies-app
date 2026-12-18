@@ -106,6 +106,7 @@ object Portable {
                 totalChapters = i.totalChapters, minutesLeft = i.minutesLeft, totalMinutes = i.totalMinutes, hoursPlayed = i.hoursPlayed,
                 percent = i.percent, season = i.season, episode = i.episode, seasonEpisodes = i.seasonEpisodes,
                 episodeMinutes = i.episodeMinutes, loggedMinutes = minutes[i.id] ?: 0,
+                importedFrom = Imports.baseOf(i)?.let { b -> b.src.name + ":" + b.ext },
                 runs = records[i.id].orEmpty().filter { !it.withdrawn }.sortedBy { it.run }
                     .map { PortableRun(it.run, it.startedAt, it.finishedAt, it.progress, it.rating) },
             )

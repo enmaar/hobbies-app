@@ -137,7 +137,7 @@ class AscensionTest {
         st = Ascension.cancel(st, 2, t0 + 2 * min)!!
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(32, ok.data.version)
+        assertEquals(33, ok.data.version) // P7-08: 33 (import marks)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-31 app refuses the file", BackupCheck.inspect(text, true, current = 31) is Inspection.Ok)
         val relabelled = BackupFormat.encode(BackupFormat.seal(ok.data.copy(version = 31, checksum = null)))
