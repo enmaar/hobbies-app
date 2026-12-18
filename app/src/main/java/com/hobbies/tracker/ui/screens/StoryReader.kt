@@ -215,6 +215,7 @@ internal object StoryArt {
 // ================================================================================================ the list page
 
 fun LazyListScope.storyReaderItems() {
+    storySampleItems()  // P6-02a: Hobbies Test only (the real app adds nothing)
     item { StoryShelf() }
 }
 
@@ -429,18 +430,18 @@ private fun MangaPanel(p: Reader.Panel, artVersion: Int, modifier: Modifier) {
     val img = remember(p.asset, artVersion) { p.asset?.let { StoryArt.get(it) } }
     SideEffect {
         StoryReader.panelsShown++; StoryReader.lastAlt = p.alt
-        if (p.asset != null) { if (img != null) StoryReader.picturesShown++ else StoryReader.pendingShown++ }
+        if (p.asset != null || p.waiting) { if (img != null) StoryReader.picturesShown++ else StoryReader.pendingShown++ }
     }
     Column(modifier.semantics(mergeDescendants = true) {}) {
         when {
-            p.asset == null -> Unit
-            img != null -> Image(img, p.label, Modifier.fillMaxWidth().aspectRatio(img.width / img.height.toFloat()).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
-            else -> PictureOnItsWay(p.label)
+            p.asset == null && !p.waiting -> Unit
+            img != null -> Image(img, p.pictureLabel, Modifier.fillMaxWidth().aspectRatio(img.width / img.height.toFloat()).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+            else -> PictureOnItsWay(p.pictureLabel)
         }
         p.caption?.let { cap ->
             // D253: the words are the app's own text (scales with the app text size, read by TalkBack), never in the picture.
             Text(cap, color = Color(0xFF2A2233), fontSize = 16.sp, lineHeight = 23.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic,
-                modifier = Modifier.fillMaxWidth().padding(top = if (p.asset == null) 0.dp else 6.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = if (p.asset == null && !p.waiting) 0.dp else 6.dp)
                     .background(Color(0xFFF5ECD7), RoundedCornerShape(4.dp)).border(1.5.dp, Color(0xFF2A2233), RoundedCornerShape(4.dp)).padding(10.dp))
         }
     }
