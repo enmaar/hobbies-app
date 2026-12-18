@@ -12,10 +12,11 @@
 // refusal `status:code`, entry/verdict counts. Never a title, a name, a body, a message, the key or a list: the
 // delivered texts go to the output folder only, which the workflow encrypts to the lab viewing key.
 import { createHash } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { runBatch, logicalKey, loadRoutes } from "./product.mjs";
 import { openaiText } from "./openai-text.mjs";
 import { LAB_ACCOUNT } from "./openai-images.mjs";
-import { briefTarget, draftRef } from "./recipes.mjs";
+import { briefTarget, draftRef, textFromAnswer } from "./recipes.mjs";
 
 export const VARIANT = "media-c3b-rehearsal";
 export const ROUTES = Object.freeze({ cardlist: "openai-lab-text-cardlist", cardcheck: "openai-lab-text-cardcheck" });
@@ -94,6 +95,16 @@ export const listBrief = (t) => ({ kind: "cardlist", v: 1, fields: { title: t.ti
 export const checkBrief = (t, listJob, draftSha) => ({ kind: "cardcheck", v: 1,
   fields: { title: t.title, media: t.media, draftKey: draftRef(listJob.logicalKey), draftSha } });
 
+/**
+ * Review B1: why a request did not run, only when it is one of the gateway's or journal's own fixed sentences (they
+ * never carry a brief value); anything else (a provider or network error text) is reported as "other".
+ */
+export function safeReason(reason) {
+  if (typeof reason !== "string") return null;
+  if (reason.startsWith("gateway error") || !/^[A-Za-z0-9 ,;.'()_:-]{1,200}$/.test(reason) || TITLES.some((t) => reason.includes(t.title))) return "other";
+  return reason;
+}
+
 /** Whether an earlier run already touched this key (any try, any state): then it is never asked again. */
 async function touched(db, key) {
   const s = (await db.query("select fin.job_status($1) as s", [key])).rows[0].s;
@@ -129,6 +140,8 @@ export function measuringFetch(fetchImpl = globalThis.fetch) {
   const pending = new Set(), calls = [];
   const f = async (url, init) => {
     const rec = { n: calls.length + 1 }; calls.push(rec);
+    // Review A3: the request's own size (the adapter's ownBytes rule) against text_in; search content comes on top.
+    try { const q = JSON.parse(init.body); rec.ownBytes = new TextEncoder().encode(q.instructions + q.input + JSON.stringify(q.text?.format ?? {})).length; } catch { rec.ownBytes = null; }
     let done; const tracked = new Promise((r) => { done = r; }); pending.add(tracked);
     const t0 = Date.now();
     try {
@@ -145,6 +158,9 @@ export function measuringFetch(fetchImpl = globalThis.fetch) {
           rec.response = b?.status;
           rec.message = (b?.output ?? []).filter((o) => o?.type === "message").map((o) => o.status);
           rec.content = (b?.output ?? []).filter((o) => o?.type === "message").flatMap((o) => (o.content ?? []).map((c) => c?.type));
+          // Kept in memory only (never logged): a failed answer is checked again locally and saved encrypted (review A2).
+          Object.defineProperty(rec, "raw", { enumerable: false, value: (b?.output ?? []).filter((o) => o?.type === "message")
+            .flatMap((o) => (o.content ?? []).filter((c) => c?.type === "output_text").map((c) => c.text)).join("") });
         } else {
           // Only the error's type and code (never its message: it may echo a key tail or the request).
           rec.error = { type: typeof b?.error?.type === "string" ? b.error.type.slice(0, 60) : null, code: typeof b?.error?.code === "string" ? b.error.code.slice(0, 60) : null };
@@ -173,6 +189,7 @@ export async function rehearse(ctx) {
   const routes = ctx.routes ?? loadRoutes();
   const store = new Map();
   const keepNow = async (sha, b) => { store.set(sha, b); if (ctx.keep) await ctx.keep(sha, b); };
+  const storeGet = async (s) => store.get(s) ?? null;
   const log = ctx.log ?? (() => {});
   const approvals = { [ROUTES.cardlist]: approval, [ROUTES.cardcheck]: approval };
   const run = (job, apiKey) => runBatch({ app: APP, history: HISTORY, jobs: [job], wire: 2 }, { db: ctx.db, routes, approvals,
@@ -184,18 +201,32 @@ export async function rehearse(ctx) {
     const r = (await run(job, apiKey))[0];
     const call = ctx.fetchImpl.sent() > before ? ctx.fetchImpl.calls[ctx.fetchImpl.calls.length - 1] : null;
     const body = r.text?.body ?? null;
-    const rec = { label, kind, answer: r.answer, charged: r.charged ?? null, call, numbers: body ? textNumbers(kind, body) : null, sha: r.text?.sha256 ?? null };
+    const rec = { label, kind, answer: r.answer, charged: r.charged ?? null, call, numbers: body ? textNumbers(kind, body) : null, sha: r.text?.sha256 ?? null,
+      reason: r.answer === "DELIVERED" ? null : safeReason(r.reason) };
+    // Review A2: a billed answer that failed the recipe: its problem (the recipe's own fixed words) and the raw text,
+    // saved to the encrypted output folder only.
+    if (r.answer === "FAILED_OUTPUT" && call?.raw) {
+      const extra = kind === "cardcheck" ? { draft: (await storeGet(job.brief.fields.draftSha))?.toString("utf8") ?? "" } : undefined;
+      try { rec.problem = safeReason(textFromAnswer(kind, call.raw, extra).problem ?? "passes locally"); } catch { rec.problem = "other"; }
+      if (ctx.keep) { const b = Buffer.from(call.raw, "utf8"); await ctx.keep(createHash("sha256").update(b).digest("hex"), b); }
+    }
     results.push(rec);
-    log(`${label} ${kind}: ${r.answer}${r.charged ? " (billed)" : ""}${call ? `; status ${call.status ?? "none"}, ${call.ms} ms` : "; nothing sent"}`);
+    log(`${label} ${kind}: ${r.answer}${r.charged ? " (billed)" : ""}${call ? `; status ${call.status ?? "none"}, ${call.ms} ms` : "; nothing sent"}${rec.reason ? `; ${rec.reason}` : ""}${rec.problem ? `; recipe: ${rec.problem}` : ""}`);
     return { r, rec };
   };
   const clear = (a) => a === "DELIVERED" || a === "FAILED_OUTPUT";
   await ctx.db.query("select fin.sweep()");
+  // Review A1 / B4: the rehearsal runs ONCE. If an earlier run asked anything (finished, stopped or held), nothing is
+  // sent now, so a stop stays a stop (a "re-run failed jobs" never sends what came after it).
+  const firstKeys = [...TITLES.map((t, i) => jobOf(listBrief(t), i + 1).logicalKey), jobOf(WRONG_KEY_BRIEF, 0).logicalKey];
+  for (const k of firstKeys) if (await touched(ctx.db, k)) {
+    log("an earlier run already asked (or stopped); this rehearsal runs once: nothing is sent. Tell Claude.");
+    return { results, stopped: true, earlier: true };
+  }
   let stopped = false;
   for (let i = 0; i < TITLES.length && !stopped; i++) {
     const t = TITLES[i], label = `title ${i + 1}`;
     const lj = jobOf(listBrief(t), i + 1);
-    if (await touched(ctx.db, lj.logicalKey)) { log(`${label}: asked in an earlier run; skipped`); results.push({ label, kind: "cardlist", answer: "EARLIER_RUN" }); continue; }
     const { r } = await step(label, "cardlist", lj, ctx.apiKey);
     if (!clear(r.answer)) { stopped = true; break; }
     if (r.answer !== "DELIVERED") continue;   // a billed failure is data; this title has no list to check
@@ -204,18 +235,28 @@ export async function rehearse(ctx) {
   }
   if (stopped) log("an unclear answer: the rehearsal stops here (nothing after it is sent; the fake-key call is not made)");
   else {
-    const wj = jobOf(WRONG_KEY_BRIEF, 0);
-    if (await touched(ctx.db, wj.logicalKey)) log("fake-key call: made in an earlier run; skipped");
-    else await step("fake key", "cardlist", wj, FAKE_KEY);
+    await step("fake key", "cardlist", jobOf(WRONG_KEY_BRIEF, 0), FAKE_KEY);
   }
   return { results, stopped };
 }
 
 /** The numbers table for the log (one line per call; no names, no text). */
-export function summary(results) {
-  return results.filter((r) => r.call || r.numbers).map((r) => {
+export function summary(results, routes = loadRoutes()) {
+  return results.filter((r) => r.call || r.numbers || r.reason).map((r) => {
     const c = r.call ?? {};
-    return `${r.label} ${r.kind}: ${JSON.stringify({ answer: r.answer, charged: r.charged, status: c.status, ms: c.ms, usage: c.usage, output: c.output,
-      response: c.response, message: c.message, content: c.content, error: c.error, network: c.network, unreadable: c.unreadable, numbers: r.numbers })}`;
+    // Review B3: any measured amount above the lab route's own maximum (the money margin may hide it from the journal).
+    const max = Object.fromEntries((routes.routes.find((x) => x.id === ROUTES[r.kind])?.dims ?? []).map((d) => [d.name, Number(d.max)]));
+    const overMax = [["text_in", c.usage?.input], ["text_out", c.usage?.output], ["web_search", c.output?.web_search_call]]
+      .filter(([n, v]) => typeof v === "number" && v > max[n]).map(([n]) => n);
+    return `${r.label} ${r.kind}: ${JSON.stringify({ answer: r.answer, charged: r.charged, reason: r.reason, problem: r.problem, status: c.status, ms: c.ms,
+      ownBytes: c.ownBytes, usage: c.usage, overMax, output: c.output, response: c.response, message: c.message, content: c.content, error: c.error,
+      network: c.network, unreadable: c.unreadable, numbers: r.numbers })}`;
   });
+}
+
+/** Review B1: the lab account's money state after the run (numbers and states only). */
+export async function moneyState(db) {
+  const b = (await db.query("select * from fin.v_balance where account = 'INITIAL/LAB'")).rows[0] ?? {};
+  const pick = (k) => (k in b ? String(b[k]) : undefined);
+  return { committed_cents: pick("committed_cents"), held_cents: pick("held_cents"), reserved_cents: pick("reserved_cents"), spent_cents: pick("spent_cents"), frozen: pick("frozen") };
 }

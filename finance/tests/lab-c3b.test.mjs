@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import { loadRoutes, checkRoutes } from "../product.mjs";
-import { approveEnvelope, envelopeId, rehearse, measuringFetch, summary, TITLES, ROUTES, FAKE_KEY, ENVELOPE, repeatsAfterTidy, textNumbers } from "../lab-c3b.mjs";
+import { approveEnvelope, envelopeId, rehearse, measuringFetch, summary, safeReason, TITLES, ROUTES, FAKE_KEY, ENVELOPE, repeatsAfterTidy, textNumbers } from "../lab-c3b.mjs";
 
 const KEY = "sk-test-" + "y".repeat(40);
 const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
@@ -66,8 +66,9 @@ test("the D680 envelope: exact words, written once, fixed limits; the rehearsal 
     const id = await approveEnvelope(j.admin, { ownerWords: WORDS, source: "owner card 2026-12-18 13:30 UTC" });
     await rejects(approveEnvelope(j.admin, { ownerWords: WORDS, source: "again" }), /already written/, "a second envelope is refused");
     eq(await envelopeId(db), id, "the exact envelope is found");
-    // Worst case of one request (USD 0.32 at 1.16) fits the per-request limit; 7 of them fit the amount.
-    const worst = (200000 * 0.000001 + 16000 * 0.000005 + 4 * 0.01) / 1.16 * 100;
+    // Review B2: the journal's own worst case (x1.05 margin, x1.21 VAT) of one request at 1.16 fits the per-request limit;
+    // 7 of them fit the amount.
+    const worst = (200000 * 0.000001 + 16000 * 0.000005 + 4 * 0.01) * 1.05 * 1.21 / 1.16 * 100;
     ok(worst <= ENVELOPE.maxRequestCents, "one worst case fits the per-request limit");
     ok(Math.ceil(worst) * ENVELOPE.maxRequests <= ENVELOPE.amountCents, "7 worst cases fit EUR 3");
   } finally { await j.close(); }
@@ -98,8 +99,10 @@ test("a clean run: 3 lists + 3 checks + 1 fake-key call (held), numbers only in 
     const committed = Number((await j.admin.query("select committed_cents c from fin.v_balance where account = 'INITIAL/LAB'")).rows[0].c);
     ok(committed <= 300, "never more than EUR 3 committed");
     const f2 = measuringFetch(fake().fetchImpl);
-    await go(db, f2, () => {});
-    eq(f2.sent(), 0, "a rerun sends nothing (each question once ever)");
+    const again = await go(db, f2, () => {});
+    eq(f2.sent(), 0, "a rerun sends nothing (it runs once)");
+    eq(again.earlier, true, "and says an earlier run asked");
+    ok(summary(out.results).every((l) => l.includes('"overMax":[]')), "nothing above the maxima");
   } finally { await j.close(); }
 });
 
@@ -113,6 +116,26 @@ test("a billed failure goes on (no check for that title); an unclear answer stop
     eq(out.results[1].label, "title 2", "title 1 has no check; title 2 goes on");
     eq(out.stopped, true, "the 500 stops the run");
     eq(f.sent(), 4, "nothing after the unclear answer, no fake-key call");
+    eq(out.results[0].problem, "not a card list", "the recipe's own problem words are recorded for a billed failure");
+    // Review A1: a re-run after a stop sends nothing (not title 3, not the fake-key call).
+    const f2 = measuringFetch(fake().fetchImpl);
+    const again = await go(db, f2, () => {});
+    eq(f2.sent(), 0, "a re-run after a stop sends nothing");
+    eq(again.earlier, true, "it says an earlier run stopped");
+  } finally { await j.close(); }
+});
+
+test("review B2: at a low exchange rate the worst case is above the per-request limit: the journal refuses and nothing is sent", async () => {
+  const { j, db } = await setup();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS, source: "owner card 2026-12-18 13:30 UTC" });
+    const f = measuringFetch(fake().fetchImpl);
+    const lines = [];
+    const out = await rehearse({ db, apiKey: KEY, fetchImpl: f, fx: { rate: "1.0100", date: todayStr() }, env: labEnv, log: (s) => lines.push(s), routes: loadRoutes() });
+    eq(f.sent(), 0, "nothing sent");
+    eq(out.stopped, true, "stopped");
+    ok(/per-request|maximum/.test(out.results[0].reason ?? ""), "the journal's fixed reason is shown: " + out.results[0].reason);
+    eq(safeReason("gateway error: something " + TITLES[0].title), "other", "a free-text error is never logged");
   } finally { await j.close(); }
 });
 

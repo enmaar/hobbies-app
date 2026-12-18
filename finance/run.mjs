@@ -272,6 +272,7 @@ async function generateC3b() {
   try {
     out = await c3b.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl, fx, env: process.env, log: say,
       keep: async (sha, b) => writeFileSync(`${outDir}/t-${sha.slice(0, 12)}.json`, b) });
+    try { say(`lab account after the run: ${JSON.stringify(await c3b.moneyState(c))}`); } catch { say("lab account state: not readable by this role"); }
   } finally {
     if (fetchImpl.pending.size) {
       say(`waiting for ${fetchImpl.pending.size} late answer(s)`);
@@ -284,7 +285,7 @@ async function generateC3b() {
   say(`ECB rate used: ${fx.rate} USD per EUR (${fx.date})`);
   for (const line of c3b.summary(out.results)) say("measured " + line);
   say(`requests sent this run: ${fetchImpl.sent()}`);
-  if (fetchImpl.sent() === 0) throw new Error("nothing was sent this run: the rehearsal already ran (each question is asked once). Tell Claude.");
+  if (out.earlier || fetchImpl.sent() === 0) throw new Error("nothing was sent this run: the rehearsal already ran (it runs once). Tell Claude.");
   if (out.stopped) throw new Error("the rehearsal stopped at an unclear answer (see the lines above); nothing after it was sent. Tell Claude.");
 }
 
