@@ -335,7 +335,9 @@ class MockGenGateway(
                 val agree = pick(h, i, 5) != 0
                 add(buildJsonObject {
                     put("name", e.jsonObject.getValue("name").jsonPrimitive.content)
-                    put("tier", if (agree) tier else TIERS[maxOf(0, TIERS.indexOf(tier) - 1)]); put("agree", agree)
+                    // Closeout F09: a disagreeing verdict always names ANOTHER tier (one lower; COMMON goes up to RARE), like recipes.mjs.
+                    val idx = TIERS.indexOf(tier)
+                    put("tier", if (agree) tier else TIERS[if (idx > 0) idx - 1 else 1]); put("agree", agree)
                     put("why", "mock check (no real lookup)"); put("sources", buildJsonArray { })
                 })
             } })
@@ -356,7 +358,7 @@ class MockGenGateway(
         if (!TextWire.DRAFT_KEY.matches(key) || b.app != app) return null
         val target = TextWire.target(TextBrief("cardlist", mapOf("title" to f.getValue("title"), "media" to f.getValue("media"))))
         if (!key.startsWith("gen:cardlist:$target:") || !key.contains(":${b.history}:")) return null
-        val sibling = if (key.contains(":t1#")) key.replace(":t1#", ":t2#") else key.replace(":t2#", ":t1#")
+        val sibling = key.replace(":t1#", ":t2#")   // the key is the canonical try-1 reference (closeout F02); try 2 may have delivered
         val r = listOfNotNull(st.records[key], st.records[sibling]).firstOrNull { it.text && it.outcome == "settled" && it.sha == f.getValue("draftSha") } ?: return null
         val bytes = persist.bytes(r.sha!!) ?: return null
         return if (sha(bytes) == r.sha) bytes.toString(Charsets.UTF_8) else null

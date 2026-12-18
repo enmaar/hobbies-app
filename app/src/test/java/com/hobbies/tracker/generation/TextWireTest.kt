@@ -5,6 +5,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -116,5 +117,61 @@ class TextWireTest {
         // The hash is of the fields in name order: the order they were given in never matters.
         assertEquals(TextWire.briefHash(TextBrief("cardlist", linkedMapOf("title" to "x", "media" to "game"))),
             TextWire.briefHash(TextBrief("cardlist", linkedMapOf("media" to "game", "title" to "x"))))
+    }
+
+    // ------------------------------------------------------------------------------------- ChatGPT closeout (8.3)
+
+    @Test fun `closeout F08 - the shared negative briefs are refused here exactly as by the gateway, the good ones pass`() {
+        val bad = Json.parseToJsonElement(fixture("bad-briefs.json")).jsonArray
+        assertTrue(bad.size >= 8)
+        for (c in bad) {
+            val b = c.jsonObject.getValue("brief").jsonObject
+            val brief = TextBrief(b.getValue("kind").jsonPrimitive.content, b.getValue("fields").jsonObject.mapValues { it.value.jsonPrimitive.content },
+                b.getValue("v").jsonPrimitive.content.toInt())
+            val why = c.jsonObject.getValue("why").jsonPrimitive.content
+            assertNotNull(why, TextWire.briefProblem(brief) ?: TextWire.recipeProblem(brief))
+            // The queue always writes version 1: every other bad brief can't even be planned.
+            if (brief.v == 1) assertNotNull(why, TextQueue.problem(TextRequest(brief.kind, "ml:" + "a".repeat(32), brief.fields, "mock-cardlist")))
+        }
+        for (c in Json.parseToJsonElement(fixture("briefs.json")).jsonArray) {
+            val b = c.jsonObject.getValue("brief").jsonObject
+            val brief = TextBrief(b.getValue("kind").jsonPrimitive.content, b.getValue("fields").jsonObject.mapValues { it.value.jsonPrimitive.content })
+            assertNull(TextWire.briefProblem(brief) ?: TextWire.recipeProblem(brief))
+        }
+    }
+
+    @Test fun `closeout F02 - a draft is named by its canonical try-1 key, whichever try delivered it`() {
+        val t1 = "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1"
+        val t2 = t1.replace(":t1#", ":t2#")
+        assertEquals(t1, TextWire.draftRef(t1)); assertEquals(t1, TextWire.draftRef(t2))
+        assertTrue(TextWire.DRAFT_KEY.matches(t1)); assertFalse(TextWire.DRAFT_KEY.matches(t2))
+        assertNull(TextWire.draftRef(t1.replace("gen:cardlist:", "gen:hero:"))); assertNull(TextWire.draftRef("$t1 "))
+        val f = mapOf("title" to "Title", "media" to "game", "draftSha" to "0".repeat(64))
+        assertNull(TextWire.recipeProblem(TextBrief("cardcheck", f + ("draftKey" to t1))))
+        assertNotNull(TextWire.recipeProblem(TextBrief("cardcheck", f + ("draftKey" to t2))))
+    }
+
+    @Test fun `closeout F09 - the mock check's agreement always matches its tier, a COMMON entry that disagrees names RARE`() {
+        val gw = MockGenGateway(MockGenGateway.Persist.Memory())
+        val tiers = listOf("COMMON", "RARE", "VERY_RARE", "EPIC", "LEGENDARY", "DEITY")
+        var disagreed = 0
+        for (n in 0 until 200) {
+            val entries = (0 until 6).map { i -> """{"name":"N$i","tier":"${if (i == 0) tiers[n % 6] else tiers[(n + i) % 4]}"}""" }
+            val draft = """{"v":1,"entries":[${entries.joinToString(",")}]}"""
+            val b = TextBrief("cardcheck", mapOf("title" to "Mock title $n", "media" to "game", "draftKey" to "x", "draftSha" to "0".repeat(64)))
+            val d = Json.parseToJsonElement(draft).jsonObject.getValue("entries").jsonArray
+            Json.parseToJsonElement(gw.mockCardCheck(b, draft)).jsonObject.getValue("verdicts").jsonArray.forEachIndexed { i, v ->
+                val agree = v.jsonObject.getValue("agree").jsonPrimitive.content.toBoolean()
+                assertEquals(agree, v.jsonObject.getValue("tier").jsonPrimitive.content == d[i].jsonObject.getValue("tier").jsonPrimitive.content)
+                assertEquals(d[i].jsonObject.getValue("name"), v.jsonObject.getValue("name"))
+                if (!agree) disagreed++
+            }
+        }
+        assertTrue(disagreed > 0)
+        val common = """{"v":1,"entries":[${(0 until 30).joinToString(",") { """{"name":"C$it","tier":"COMMON"}""" }}]}"""
+        val b = TextBrief("cardcheck", mapOf("title" to "Mock title 0", "media" to "game", "draftKey" to "x", "draftSha" to "0".repeat(64)))
+        val v = Json.parseToJsonElement(gw.mockCardCheck(b, common)).jsonObject.getValue("verdicts").jsonArray.map { it.jsonObject }
+        assertTrue(v.any { it.getValue("agree").jsonPrimitive.content == "false" })
+        assertTrue(v.filter { it.getValue("agree").jsonPrimitive.content == "false" }.all { it.getValue("tier").jsonPrimitive.content == "RARE" })
     }
 }

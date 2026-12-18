@@ -30,6 +30,10 @@ class TextQueueTest {
 
     private inner class Lossy(val inner: GenGateway) : GenGateway by inner {
         var asks = 0
+        var cancels = 0
+        /** Closeout F07 tests: runs while the gateway is answering a cancel (a restore landing meanwhile). */
+        var duringCancel: (() -> Unit)? = null
+        override suspend fun cancel(logicalKey: String): Cancelled { cancels++; val r = inner.cancel(logicalKey); duringCancel?.invoke(); return r }
         override suspend fun ask(jobBatch: String): String { asks++; val r = inner.ask(jobBatch); if (crashOnAsk) { crashOnAsk = false; throw IOException("app killed (test)") }; return r }
     }
     private val lossy = Lossy(gw)
@@ -475,9 +479,13 @@ class TextQueueTest {
         val late = added(q.plan(list("Late Title", "ml:" + "e".repeat(32))))
         assertEquals(1, run().deferred)
         assertEquals(TextState.DEFERRED, job(late.jobId).state)
-        // A brief the recipe does not know (a 201-character title) refuses the whole request: nothing is booked.
+        // A brief the recipe does not know (a 201-character title): the phone never writes it (closeout F08: the same
+        // recipe check on both sides), and a batch carrying one anyway is refused whole by the gateway: nothing is booked.
         val long = tj(4, "x".repeat(201)).let { TextWire.Job(it.money(), it.brief) }
-        assertTrue(runCatching { gw.ask(TextWire.jobBatch("com.hobbies.tracker.test", h, listOf(long))) }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { TextWire.jobBatch("com.hobbies.tracker.test", h, listOf(long)) }.exceptionOrNull() is IllegalArgumentException)
+        val ok4 = tj(4, "x".repeat(200)).let { TextWire.Job(it.money(), it.brief) }
+        val forced = TextWire.jobBatch("com.hobbies.tracker.test", h, listOf(ok4)).replace("x".repeat(200), "x".repeat(201))
+        assertTrue(runCatching { gw.ask(forced) }.exceptionOrNull() is IOException)
         assertEquals(1, gw.state.sends)
     }
 
@@ -497,5 +505,133 @@ class TextQueueTest {
         assertFalse((q.plan(list("Other $title")) as TextQueue.Planned.Refused).reason.contains("Zzyzx"))
         assertFalse(persist.text!!.contains("Zzyzx"))
         assertEquals(TextState.FAILED, job(b.jobId).state)
+    }
+
+    // ------------------------------------------------------------------------------------- ChatGPT closeout (8.3)
+
+    /** Replaces one stored entry (as a damaged or edited file would), keeping its old seal. */
+    private fun corrupt(jobId: String, f: (TextJob) -> TextJob) {
+        val m = store as TextStore.Memory
+        m.jobs = m.jobs.map { if (it.jobId == jobId) f(it) else it }
+        q = queue()
+    }
+
+    @Test fun `closeout F05 - a valid-looking change to any spending field or the state leaves the entry out, and it never sends`() = runBlocking {
+        val base = added(q.plan(list()))
+        val variants: List<Pair<String, (TextJob) -> TextJob>> = listOf(
+            "ordinal" to { j -> j.copy(ordinal = 2) },
+            "entitlement" to { j -> j.copy(entitlementRef = "ml:" + "b".repeat(32)) },
+            "history" to { j -> j.copy(history = GenKeys.historyId(1_700_000_000_001L, 7L)) },
+            "attempt" to { j -> j.copy(attempt = 2) },
+            "route" to { j -> j.copy(route = "mock-cardcheck") },
+            "createdAt" to { j -> j.copy(createdAt = j.createdAt + 1) },
+            "charged" to { j -> j.copy(charged = true) },
+            "seal" to { j -> j.copy(seal = "0".repeat(64)) },
+            "no seal" to { j -> j.copy(seal = "") },
+        )
+        val clean = (store as TextStore.Memory).jobs
+        for ((what, f) in variants) {
+            (store as TextStore.Memory).jobs = clean
+            corrupt(base.jobId, f)
+            assertTrue(what, q.jobs().isEmpty())
+            assertEquals(what, 0, run().asked)
+            assertEquals(what, 0, gw.state.sends)
+        }
+        // A cancelled (never sent) job edited back to PLANNED: the owner's cancel is never undone into a purchase.
+        (store as TextStore.Memory).jobs = clean; q = queue()
+        assertTrue(q.cancel(base.jobId) is TextQueue.CancelResult.Done)
+        corrupt(base.jobId) { it.copy(state = TextState.PLANNED) }
+        assertTrue(q.jobs().isEmpty()); assertEquals(0, run().asked); assertEquals(0, gw.state.sends)
+        // States that can't go together are left out even with a fresh seal.
+        for (bad in listOf(base.copy(state = TextState.RECEIVED), base.copy(state = TextState.READY), base.copy(state = TextState.DISPATCHED, sent = false),
+            base.copy(state = TextState.PLANNED, body = "{}"), base.copy(sha256 = "not a checksum"))) {
+            assertFalse(bad.toString(), TextQueue.valid(TextQueue.sealed(bad)))
+        }
+        assertTrue(TextQueue.valid(TextQueue.sealed(base)))
+    }
+
+    @Test fun `closeout F05 - a job id or a request that appears twice is left out entirely`() = runBlocking {
+        val a = added(q.plan(list()))
+        val m = store as TextStore.Memory
+        m.jobs = m.jobs + m.jobs.single()
+        q = queue()
+        assertTrue(q.jobs().isEmpty()); assertEquals(0, run().asked)
+        m.jobs = listOf(TextQueue.sealed(a), TextQueue.sealed(a.copy(jobId = "job_" + "f".repeat(32))))
+        q = queue()
+        assertTrue(q.jobs().isEmpty()); assertEquals(0, run().asked); assertEquals(0, gw.state.sends)
+    }
+
+    @Test fun `closeout F05 - the file is read entry by entry, never coerced - an unknown state, a wrong type or a missing seal drops only that entry`() = runBlocking {
+        val dir = Files.createTempDirectory("textq5").toFile()
+        val f = File(dir, "gen-text.json")
+        store = TextStore.FileBacked(f); q = queue()
+        val a = added(q.plan(list("Alpha Road")))
+        val b = added(q.plan(list("Beta Road", "ml:" + "c".repeat(32))))
+        val text = f.readText()
+        assertTrue(text.contains("\"seal\""))
+        q = queue(); assertEquals(2, q.jobs().size)
+        // An unknown state (a newer build's) is no longer turned into a dispatchable one: that entry is left out.
+        f.writeText(text.replaceFirst("\"state\":\"PLANNED\"", "\"state\":\"SOME_NEW_STATE\""))
+        q = queue(); assertEquals(listOf(b.jobId), q.jobs().map { it.jobId })
+        // A wrong type in one entry.
+        f.writeText(text.replaceFirst("\"ordinal\":1", "\"ordinal\":\"x\""))
+        q = queue(); assertEquals(listOf(b.jobId), q.jobs().map { it.jobId })
+        // A missing seal.
+        f.writeText(text.replaceFirst(Regex("\"seal\":\"[0-9a-f]{64}\""), "\"seal\":\"\""))
+        q = queue(); assertEquals(listOf(b.jobId), q.jobs().map { it.jobId })
+        assertEquals(1, run().asked); assertEquals(1, gw.state.sends)
+        assertNotEquals(a.jobId, b.jobId)
+        dir.deleteRecursively(); Unit
+    }
+
+    @Test fun `closeout F06 - the caller's map is copied and frozen, the kept map can't be changed, the key never moves`() = runBlocking {
+        val fields = linkedMapOf("title" to "The Lantern Road", "media" to "game")
+        val j = added(q.plan(TextRequest("cardlist", ent, fields, "mock-cardlist")))
+        val key = j.logicalKey
+        fields["title"] = "Another Title"
+        fields["media"] = "anime"
+        assertEquals("The Lantern Road", job(j.jobId).fields["title"])
+        assertEquals(key, job(j.jobId).logicalKey)
+        @Suppress("UNCHECKED_CAST")
+        assertTrue(runCatching { (job(j.jobId).fields as MutableMap<String, String>)["title"] = "Changed" }.exceptionOrNull() is UnsupportedOperationException)
+        assertTrue(runCatching { (q.jobs().single().fields as MutableMap<String, String>).clear() }.exceptionOrNull() is UnsupportedOperationException)
+        // The same through a loaded file (the decoder's own maps are frozen too).
+        val dir = Files.createTempDirectory("textq6").toFile()
+        store = TextStore.FileBacked(File(dir, "gen-text.json")); q = queue()
+        val k = added(q.plan(list()))
+        q = queue()
+        assertTrue(runCatching { (job(k.jobId).fields as MutableMap<String, String>)["title"] = "Changed" }.exceptionOrNull() is UnsupportedOperationException)
+        assertEquals(1, run().ready)
+        assertEquals(gw.mockCardList(TextBrief("cardlist", mapOf("title" to "The Lantern Road", "media" to "game"))), saved.values.single())
+        dir.deleteRecursively(); Unit
+    }
+
+    @Test fun `closeout F07 - cancel only for the loaded save, never during a restore, and nothing is written when the save changes meanwhile`() = runBlocking {
+        val j = added(q.plan(list()))
+        gw.script("timeout")
+        run()   // sent, no answer: the try is held (NEEDS_REVIEW, sent) and a cancel asks the gateway
+        assertTrue(job(j.jobId).sent); assertEquals(TextState.NEEDS_REVIEW, job(j.jobId).state)
+        val mine = history
+        // Another save is loaded: refused, the gateway is not asked.
+        history = GenKeys.historyId(1_700_000_000_001L, 7L)
+        assertTrue(q.cancel(j.jobId) is TextQueue.CancelResult.Refused)
+        assertEquals(0, lossy.cancels)
+        // A restore is running: refused.
+        history = mine; gen = null
+        assertTrue(q.cancel(j.jobId) is TextQueue.CancelResult.Refused)
+        assertEquals(0, lossy.cancels)
+        gen = 0L
+        // A restore lands while the gateway answers the cancel: nothing is written for the save that is gone.
+        val before = job(j.jobId)
+        lossy.duringCancel = { gen = 1L }
+        assertTrue(q.cancel(j.jobId) is TextQueue.CancelResult.Refused)
+        assertEquals(1, lossy.cancels)
+        assertEquals(before.state, job(j.jobId).state)
+        lossy.duringCancel = null
+        // Its own save's next pass reads the journal's answer for the same key: cancelled, nothing sent again.
+        gen = 0L
+        run()
+        assertEquals(TextState.CANCELLED, job(j.jobId).state)
+        assertEquals(1, gw.state.sends)
     }
 }

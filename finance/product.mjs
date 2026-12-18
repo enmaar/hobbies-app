@@ -16,7 +16,7 @@ import { Gateway } from "./gateway.mjs";
 import { MOCK_PROVIDER_ACCOUNT } from "./mock-provider.mjs";
 import { requestProblem, APP_ACCOUNT } from "./openai-images.mjs";
 import { decodePng, cutoutProblem } from "./png.mjs";
-import { isRecipe, RECIPES, briefProblem, briefTarget, textFromAnswer, storedText, textRouteProblem, MAX_TEXT_JOBS, TEXT_MIME } from "./recipes.mjs";
+import { isRecipe, RECIPES, briefProblem, briefTarget, textFromAnswer, storedText, textRouteProblem, MAX_TEXT_JOBS, TEXT_MIME, DRAFT_REF_RX } from "./recipes.mjs";
 
 /** The free mock providers (a second one stands in for "another provider" in the outage / fallback tests). */
 export const MOCK_ACCOUNTS = Object.freeze([MOCK_PROVIDER_ACCOUNT, "mock-provider-b"]);
@@ -203,7 +203,7 @@ export function textMock(route, script = [], store = new Map()) {
           const usage = { cost: step.cost ?? "0.03", currency: "USD" };
           switch (step.kind) {
             case "ok": {
-              const t = textFromAnswer(route.recipe, JSON.stringify(RECIPES[route.recipe].mock(job.brief, extra)));
+              const t = textFromAnswer(route.recipe, JSON.stringify(RECIPES[route.recipe].mock(job.brief, extra)), extra);
               if (t.problem) return { kind: "charged_failure", requestId, usage };
               await store.set(t.sha256, t.bytes);
               return { kind: "answer", requestId, usage, outputSha256: t.sha256 };
@@ -342,22 +342,20 @@ async function deliverText(ctx, j, st, want, r, kind) {
     provider: route.provider_account ?? null, model: route.model ?? null, promptVersion: RECIPES[kind].promptVersion } });
 }
 
-const DRAFT_KEY_RX = /^gen:cardlist:(b\.[0-9a-f]{40}):[0-9a-f]{16}:(h[0-9a-f]{24}):[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:t[12]#[0-9]{1,6}$/;
-
 /**
  * P5-PICb2 (design §4, design check H2): the draft a `cardcheck` job names, from the gateway's OWN bucket, only when it
- * is this title's delivered card list: the draft key is a cardlist key of the same save history whose target is the
- * brief hash of this check's own title and media; the journal booked the checksum for that key or its other try; the
- * bytes hash to it and are a valid list. Anything else is a final refusal before anything is reserved.
+ * is this title's delivered card list: the draft key is the CANONICAL reference (the try-1 cardlist key, closeout F02:
+ * one draft = one spending key, whichever try delivered it) of the same save history whose target is the brief hash of
+ * this check's own title and media; the journal booked the checksum for try 1 or try 2 of that list; the bytes hash to
+ * it and are a valid list. Anything else is a final refusal before anything is reserved.
  */
 async function draftFor(ctx, batch, j) {
   const f = j.brief.fields;
-  const m = DRAFT_KEY_RX.exec(f.draftKey);
+  const m = DRAFT_REF_RX.exec(f.draftKey);
   const gone = { refuse: "the draft is gone or is not this title's" };
   if (!m || m[2] !== batch.history || m[1] !== briefTarget({ kind: "cardlist", v: 1, fields: { title: f.title, media: f.media } })) return gone;
-  const other = f.draftKey.replace(/:t([12])#(\d+)$/, (_, t, o) => `:t${t === "1" ? 2 : 1}#${o}`);
   let booked = false;
-  for (const k of [f.draftKey, other]) {
+  for (const k of [f.draftKey, f.draftKey.replace(/:t1#(\d+)$/, ":t2#$1")]) {
     const s = await status(ctx, k);
     if (s && s.job?.app === batch.app && s.attempts.some((a) => PAID.includes(a.state) && [a.output_sha256, a.late_sha256].includes(f.draftSha))) booked = true;
   }

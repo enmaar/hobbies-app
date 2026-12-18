@@ -7,6 +7,7 @@ import com.hobbies.tracker.generation.TextQueue
 import com.hobbies.tracker.generation.TextRequest
 import com.hobbies.tracker.generation.TextSink
 import com.hobbies.tracker.generation.TextState
+import com.hobbies.tracker.generation.TextWire
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -61,7 +62,7 @@ object PicB2Hooks {
             cmd == "check" -> {
                 val d = q().latest("cardlist", ent("cardlist"))
                 line("PLAN", if (d?.sha256 == null) "nodraft" else planned(q().plan(TextRequest("cardcheck", ent("cardcheck"),
-                    mapOf("title" to title(), "media" to "game", "draftKey" to d.logicalKey, "draftSha" to d.sha256!!), "mock-cardcheck"))))
+                    mapOf("title" to title(), "media" to "game", "draftKey" to TextWire.draftRef(d.logicalKey)!!, "draftSha" to d.sha256!!), "mock-cardcheck"))))
             }
             cmd == "run" -> {
                 val no = noSave; noSave = false

@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import java.io.File
 import java.io.IOException
 
@@ -58,7 +59,7 @@ data class TextJob(
     val route: String, val ordinal: Int = 1,
     /** The paid try, 1 or 2. */
     val attempt: Int = 1,
-    /** A state a newer build wrote reads as NEEDS_REVIEW (asked again, never sent twice). */
+    /** Closeout F05: an unknown state (a newer build's) is no longer coerced: that entry is left out on its own. */
     val state: TextState = TextState.NEEDS_REVIEW,
     val createdAt: Long = 0, val updatedAt: Long = 0,
     val profile: String = "std", val identityVersion: Int = 1, val canonVersion: Int = 1,
@@ -80,6 +81,12 @@ data class TextJob(
     val target: String = "",
     /** Answers for this job that could not be read (damaged on the way); after [TextQueue.MAX_BAD_ANSWERS] it ends. */
     val badAnswers: Int = 0,
+    /**
+     * Closeout F05: a checksum over the job's whole spending identity and state ([TextQueue.sealOf]), written by the queue
+     * on every change. An entry whose seal does not match (a damaged or edited file, also a valid-looking one) is left out:
+     * it can never start a send.
+     */
+    val seal: String = "",
 ) {
     /** D668: never the fields (a title) or the text itself in a log line or an error text. */
     override fun toString() = "TextJob($jobId, $kind, $state, t$attempt #$ordinal)"
@@ -109,7 +116,7 @@ interface TextStore {
      * starts empty: the consumer plans its requests again, gets the same keys and the journal answers what it has.
      */
     class FileBacked(private val file: File) : TextStore {
-        @Serializable private data class Doc(val v: Int = 1, val jobs: List<TextJob> = emptyList())
+        @Serializable private data class Doc(val v: Int = 1, val jobs: List<JsonElement> = emptyList())
 
         override fun load(): List<TextJob> {
             if (!file.isFile) return emptyList()
@@ -120,15 +127,17 @@ interface TextStore {
                 if (!file.renameTo(aside)) file.delete()
                 return emptyList()
             }
-            return doc.jobs
+            // Closeout F05: entry by entry, never coerced. An entry with an unknown state, a wrong type or a missing seal is
+            // left out on its own (the queue then also checks its seal); the others still load.
+            return doc.jobs.mapNotNull { e -> runCatching { json.decodeFromJsonElement(TextJob.serializer(), e) }.getOrNull() }
         }
 
         override fun save(jobs: List<TextJob>) {
             file.parentFile?.mkdirs()
-            LocalFiles.writeAtomic(file, json.encodeToString(Doc.serializer(), Doc(1, jobs)))
+            LocalFiles.writeAtomic(file, json.encodeToString(Doc.serializer(), Doc(1, jobs.map { json.encodeToJsonElement(TextJob.serializer(), it) })))
         }
 
-        private companion object { val json = Json { ignoreUnknownKeys = true; coerceInputValues = true } }
+        private companion object { val json = Json { ignoreUnknownKeys = true; encodeDefaults = true } }
     }
 }
 
@@ -193,7 +202,15 @@ class TextQueue(
         val unreachable: Boolean = false, val rejected: String? = null,
     )
 
-    private fun all(): List<TextJob> = cache ?: store.load().filter { valid(it) }.also { cache = it }
+    /**
+     * Closeout F05/F06: only entries that pass [valid] (seal included), with their fields frozen; a job id or a request
+     * (kind, entitlement, history, ordinal) that appears twice is left out entirely (the journal still answers the key).
+     */
+    private fun all(): List<TextJob> = cache ?: store.load().map { it.copy(fields = frozen(it.fields)) }.filter { valid(it) }.let { list ->
+        val ids = list.groupingBy { it.jobId }.eachCount()
+        val reqs = list.groupingBy { listOf(it.kind, it.entitlementRef, it.history, it.ordinal.toString()) }.eachCount()
+        list.filter { ids.getValue(it.jobId) == 1 && reqs.getValue(listOf(it.kind, it.entitlementRef, it.history, it.ordinal.toString())) == 1 }
+    }.also { cache = it }
 
     /** Writes the whole list; a failed write forgets the in-memory copy so memory never runs ahead of the file. */
     private fun write(jobs: List<TextJob>) {
@@ -201,7 +218,7 @@ class TextQueue(
     }
 
     private fun put(j: TextJob): TextJob {
-        val u = j.copy(updatedAt = now(), reason = GenRules.safeText(j.reason))
+        val u = sealed(j.copy(updatedAt = now(), reason = GenRules.safeText(j.reason)))
         val cur = all()
         write(if (cur.any { it.jobId == u.jobId }) cur.map { if (it.jobId == u.jobId) u else it } else cur + u)
         return u
@@ -228,7 +245,9 @@ class TextQueue(
      */
     suspend fun plan(r: TextRequest): Planned = lock.withLock { planLocked(r) }
 
-    private fun planLocked(r: TextRequest): Planned {
+    private fun planLocked(r0: TextRequest): Planned {
+        // Closeout F06: the caller's map is copied and frozen FIRST; only the frozen copy is checked and kept.
+        val r = r0.copy(fields = frozen(r0.fields))
         problem(r)?.let { return Planned.Refused(it) }
         val h = history() ?: return Planned.Refused("no save history yet (create the hero first)")
         try {
@@ -280,11 +299,17 @@ class TextQueue(
             // Review B-F4: a clock that was set back never ends a wait early; the wait is at most its own length from now.
             val t0 = now()
             for (j in all().filter { it.state.askable && it.history == h && it.notBefore > t0 + WAIT_AFTER_FREE_REFUSAL_MS }) {
-                write(all().map { if (it.jobId == j.jobId) it.copy(notBefore = t0 + WAIT_AFTER_FREE_REFUSAL_MS) else it })
+                write(all().map { if (it.jobId == j.jobId) sealed(it.copy(notBefore = t0 + WAIT_AFTER_FREE_REFUSAL_MS)) else it })
             }
             val due = all().filter { it.state.askable && it.history == h && it.notBefore <= t0 }.sortedWith(compareBy({ it.createdAt }, { it.jobId }))
             for (j0 in due) {
                 if (!ours()) break
+                // Closeout F05/F06: the record is checked again right before it can spend (seal, target, frozen fields).
+                if (!valid(j0)) {
+                    put(j0.copy(state = TextState.FAILED, reason = "its record was damaged; nothing was sent"))
+                    run = run.copy(failed = run.failed + 1)
+                    continue
+                }
                 // Record before send: if this write fails, nothing leaves the phone.
                 val j = put(j0.copy(state = TextState.DISPATCHED, reason = null, sent = true))
                 val text = try {
@@ -390,9 +415,16 @@ class TextQueue(
     suspend fun cancel(jobId: String): CancelResult = lock.withLock {
         val j = all().firstOrNull { it.jobId == jobId } ?: return CancelResult.Refused("unknown job")
         if (j.state.final || j.state == TextState.RECEIVED) return CancelResult.Refused("this job is ${j.state}; it can't be cancelled")
+        // Closeout F07: like requeue/redeliver, only a job of the save that is loaded now, and never while a restore runs.
+        val g0 = generation() ?: return CancelResult.Refused("a restore is running; try again after it")
+        val h = history()
+        if (h == null || j.history != h) return CancelResult.Refused("this job belongs to another save history")
         val outcome = if (!j.sent) Cancelled.NOTHING_SENT else try { gateway.cancel(j.logicalKey) } catch (e: IOException) {
             return CancelResult.Refused("the gateway is unreachable; try again later")
         }
+        // A restore or another save landed while the gateway answered: nothing is written for a save that is gone. The
+        // journal already has the cancel; the job's own save reads it on its next pass (the same key answers CANCELLED).
+        if (generation() != g0 || history() != h) return CancelResult.Refused("the save changed while cancelling; its next pass reads the journal's answer")
         if (outcome == Cancelled.ALREADY_DELIVERED) return CancelResult.Refused("its text was already delivered; it is kept")
         val sent = outcome == Cancelled.CANCELLED
         val why = when {
@@ -444,12 +476,34 @@ class TextQueue(
             else -> TextBrief(r.kind, r.fields).let { TextWire.briefProblem(it) ?: TextWire.recipeProblem(it) }
         }
 
-        /** A job read from the file is used only when it could have been planned here (a damaged entry is left out). */
+        /** A frozen copy of a fields map (closeout F06): nobody else holds the inner map, and nobody can change it. */
+        internal fun frozen(m: Map<String, String>): Map<String, String> = java.util.Collections.unmodifiableMap(LinkedHashMap(m))
+
+        /**
+         * Closeout F05: the seal of a job: sha256 over every field that decides what is asked, under which money key and
+         * in which state (the brief by its hash; the body is covered by its own sha256 and size). Not a secret: it finds a
+         * damaged or edited entry, also one that still looks valid, so it can never start a send.
+         */
+        internal fun sealOf(j: TextJob): String = GenKeys.sha256Hex(listOf("hobbies-text-job:v1", j.jobId, j.kind, TextWire.briefHash(j.brief),
+            j.entitlementRef, j.history, j.route, j.ordinal, j.attempt, j.state.name, j.createdAt, j.profile, j.identityVersion, j.canonVersion,
+            j.intent ?: "-", j.charged, j.sha256 ?: "-", j.bytes, j.spentCents, j.notBefore, j.sent, j.target, j.badAnswers, j.body != null)
+            .joinToString("\n"))
+        internal fun sealed(j: TextJob): TextJob = j.copy(seal = sealOf(j))
+
+        /**
+         * A job read from the file is used only when it could have been planned here and every field is as the queue
+         * wrote it (closeout F05: the seal, plus states that fit together); a damaged entry is left out.
+         */
         internal fun valid(j: TextJob): Boolean =
             GenRules.JOB_ID.matches(j.jobId) && GenRules.HISTORY.matches(j.history) && j.attempt in 1..GenRules.MAX_ATTEMPTS &&
                 j.profile == "std" && j.identityVersion == 1 && j.canonVersion == 1 &&
                 problem(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal)) == null &&
-                j.target == TextWire.target(j.brief) && j.badAnswers >= 0 &&
-                (j.state != TextState.RECEIVED || (j.body != null && j.sha256 != null))
+                j.target == TextWire.target(j.brief) && j.badAnswers >= 0 && j.bytes >= 0 && j.spentCents >= 0 &&
+                (j.sha256 == null || GenRules.SHA.matches(j.sha256)) &&
+                (j.state != TextState.RECEIVED || (j.body != null && j.sha256 != null)) &&
+                (j.state != TextState.READY || j.sha256 != null) &&
+                (j.body == null || j.state == TextState.RECEIVED || j.state == TextState.STALE) &&
+                (j.state != TextState.DISPATCHED || j.sent) &&
+                j.seal == sealOf(j)
     }
 }

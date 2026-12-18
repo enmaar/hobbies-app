@@ -72,9 +72,10 @@ object TextWire {
     val MEDIA = setOf("game", "anime", "manga", "series", "audiobook", "book", "film")
 
     /**
-     * Review B-F1: what the gateway's recipe table (finance/recipes.mjs) asks of the two kinds this app plans. A brief
-     * that fails here would be refused by the gateway with its whole request, so it is never planned. Null for a kind
-     * this build does not know (the gateway decides).
+     * Review B-F1 + closeout F08: exactly what the gateway's recipe table (finance/recipes.mjs `fieldsProblem`) asks of a
+     * brief. A brief that fails here would be refused by the gateway with its whole request, so it is never planned and a
+     * batch carrying one is refused at parse. A kind with no recipe is refused too (the same as the gateway's
+     * "unknown brief kind"); the shared negative fixture finance/fixtures/p5-picb2/bad-briefs.json pins both sides.
      */
     fun recipeProblem(b: TextBrief): String? {
         val f = b.fields
@@ -82,12 +83,18 @@ object TextWire {
         return when (b.kind) {
             "cardlist" -> if (f.keys == setOf("title", "media") && title()) null else "cardlist takes a title (at most 200 characters) and a known media type"
             "cardcheck" -> if (f.keys == setOf("title", "media", "draftKey", "draftSha") && title() && GenRules.SHA.matches(f.getValue("draftSha")) &&
-                DRAFT_KEY.matches(f.getValue("draftKey"))) null else "cardcheck takes title, media, draftKey and draftSha"
-            else -> null
+                DRAFT_KEY.matches(f.getValue("draftKey"))) null else "cardcheck takes title, media, draftKey (the draft's try-1 key) and draftSha"
+            else -> "unknown brief kind"
         }
     }
-    /** finance/product.mjs DRAFT_KEY_RX: a card list's logical key. */
-    val DRAFT_KEY = Regex("^gen:cardlist:(b\\.[0-9a-f]{40}):[0-9a-f]{16}:(h[0-9a-f]{24}):[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:t[12]#[0-9]{1,6}$")
+    /**
+     * finance/recipes.mjs DRAFT_REF_RX (closeout F02): a check names its draft by the CANONICAL reference, the card list's
+     * try-1 key, whichever try delivered it; so one draft (and one question about it) always has one spending key.
+     */
+    val DRAFT_KEY = Regex("^gen:cardlist:(b\\.[0-9a-f]{40}):[0-9a-f]{16}:(h[0-9a-f]{24}):[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:t1#[0-9]{1,6}$")
+    private val DRAFT_KEY_ANY = Regex("^(gen:cardlist:b\\.[0-9a-f]{40}:[0-9a-f]{16}:h[0-9a-f]{24}:[0-9]{1,6}:[0-9]{1,6}:[a-z0-9-]{1,32}:)t[12](#[0-9]{1,6})$")
+    /** The canonical draft reference of a card list key of either try (recipes.mjs `draftRef`), or null. */
+    fun draftRef(key: String): String? = DRAFT_KEY_ANY.matchEntire(key)?.let { it.groupValues[1] + "t1" + it.groupValues[2] }
     /** D666/D668: a brief job's entitlement is an opaque id (a short prefix and a hash), never a readable title. */
     val ENTITLEMENT = Regex("^[a-z]{2,12}:[0-9a-f]{16,64}$")
 
@@ -105,6 +112,7 @@ object TextWire {
     data class Result(val base: GenResult, val text: GenText?)
 
     private fun bound(j: Job): String? = briefProblem(j.brief)
+        ?: recipeProblem(j.brief)   // closeout F08: the recipe's own fields, the same on both sides
         ?: (if (j.job.category != j.brief.kind) "the category is not the brief's kind" else null)
         ?: (if (j.job.targetAsset != target(j.brief)) "the target is not this brief" else null)
         ?: (if (!ENTITLEMENT.matches(j.job.entitlementRef)) "a brief job's entitlement is an opaque id" else null)

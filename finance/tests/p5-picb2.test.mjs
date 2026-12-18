@@ -6,7 +6,7 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { freshJournal, test, run, eq, ok, approve } from "./harness.mjs";
+import { freshJournal, test, run, eq, ok, approve, rejects } from "./harness.mjs";
 import { exportRows, verifyExport, compareWithLive } from "../verify.mjs";
 import { logicalKey, loadRoutes, runBatch, checkRoutes, parseJobBatch, resultBatch, textMock, productMock, cancelJob } from "../product.mjs";
 import { handle, canonical, REAL_APP } from "../app-gateway.mjs";
@@ -14,7 +14,7 @@ import { Gateway, Crash } from "../gateway.mjs";
 import { APP_ACCOUNT } from "../openai-images.mjs";
 import { openaiText, costFromTextUsage, freeRefusal, textRequest, searchCalls } from "../openai-text.mjs";
 import { briefHash, briefTarget, briefProblem, briefShapeProblem, RECIPES, textFromAnswer, storedText, cardlistProblem, cardcheckProblem,
-  textRouteProblem, MAX_TEXT, MAX_TEXT_JOBS, BRIEF } from "../recipes.mjs";
+  textRouteProblem, MAX_TEXT, MAX_TEXT_JOBS, BRIEF, draftRef, DRAFT_REF_RX, TIERS } from "../recipes.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (n) => readFileSync(join(here, "..", "fixtures", "p5-picb2", n), "utf8");
@@ -81,10 +81,10 @@ function fakeResponses(steps = []) {
     const s = q.shift() ?? {};
     const status = s.status ?? 200;
     const headers = { get: (k) => (k === "x-request-id" && s.noRequestId !== true ? "req_" + randomBytes(6).toString("hex") : null) };
-    if (status !== 200) return { ok: false, status, headers, json: async () => ("errorBody" in s ? s.errorBody : { error: { code: s.code ?? null, message: "provider words about " + TITLE } }) };
+    if (status !== 200) return { ok: false, status, headers, json: async () => ("errorBody" in s ? s.errorBody : { error: { type: s.type ?? "invalid_request_error", code: s.code ?? null, message: "provider words about " + TITLE } }) };
     const content = s.refusal ? [{ type: "refusal", refusal: "no" }] : [{ type: "output_text", text: s.text ?? JSON.stringify(s.list ?? goodList()), annotations: [] }];
     return { ok: true, status, headers, json: async () => ({ id: "resp_x", status: s.respStatus ?? "completed",
-      output: [...Array.from({ length: s.searches ?? 2 }, () => ({ type: "web_search_call", action: { type: "search", query: "secret query " + TITLE } })), { type: "message", content }],
+      output: [...Array.from({ length: s.searches ?? 2 }, () => ({ type: "web_search_call", action: { type: "search", query: "secret query " + TITLE } })), ...(s.extraOutput ?? []), { type: "message", status: s.msgStatus ?? "completed", content }],
       usage: s.usage ?? USAGE }) };
   };
   return { fetchImpl, calls };
@@ -277,15 +277,26 @@ test("paid adapter: a LISTED provider refusal (429, 401, a listed 400 code) is r
   } finally { await t.j.close(); }
 });
 
-test("free-refusal list: only exact status:code or status:* entries, only with a parsed provider error; the shipped paid text routes are NOT approved", async () => {
+test("free-refusal list: only exact status:code or status:* entries, only with a real provider error AND a request id (closeout F01); the shipped paid text routes are NOT approved", async () => {
   const r = { text: { free_refusals: ["429:*", "400:moderation_blocked"] } };
-  eq(freeRefusal(r, 429, { error: { code: "rate_limit_exceeded" } }), true, "429:*");
-  eq(freeRefusal(r, 429, { error: {} }), true, "429:* needs only a parsed error object");
-  eq(freeRefusal(r, 429, null), false, "no body: not free"); eq(freeRefusal(r, 429, { error: "text" }), false, "a non-object error: not free");
-  eq(freeRefusal(r, 400, { error: { code: "moderation_blocked" } }), true, "a listed code");
-  eq(freeRefusal(r, 400, { error: { code: "invalid_prompt" } }), false, "another code"); eq(freeRefusal(r, 400, { error: { code: null } }), false, "no code");
-  eq(freeRefusal(r, 500, { error: { code: "moderation_blocked" } }), false, "another status");
-  eq(freeRefusal({ text: { free_refusals: [] } }, 429, { error: {} }), false, "an empty list frees nothing");
+  const ID = "req_abc123def";
+  const err = (o) => ({ error: { message: "provider words", ...o } });
+  eq(freeRefusal(r, 429, err({ type: "requests", code: "rate_limit_exceeded" }), ID), true, "429:*");
+  eq(freeRefusal(r, 429, err({ type: "requests" }), ID), true, "429:* with a type and no code");
+  // Closeout F01: an empty or partial error object, or no valid request id, is ambiguous evidence: never free.
+  eq(freeRefusal(r, 429, { error: {} }, ID), false, "F01: an empty error object is not evidence");
+  eq(freeRefusal(r, 429, { error: { type: "requests" } }, ID), false, "F01: no message");
+  eq(freeRefusal(r, 429, { error: { message: "  ", type: "requests" } }, ID), false, "F01: a blank message");
+  eq(freeRefusal(r, 429, { error: { message: "words" } }, ID), false, "F01: neither type nor code");
+  eq(freeRefusal(r, 429, err({ type: "requests" }), null), false, "F01: no request id");
+  eq(freeRefusal(r, 429, err({ type: "requests" }), ""), false, "F01: an empty request id");
+  eq(freeRefusal(r, 429, err({ type: "requests" }), "req id\n"), false, "F01: a request id with odd characters");
+  eq(freeRefusal(r, 429, err({ type: "requests" })), false, "F01: request id left out");
+  eq(freeRefusal(r, 429, null, ID), false, "no body: not free"); eq(freeRefusal(r, 429, { error: "text" }, ID), false, "a non-object error: not free");
+  eq(freeRefusal(r, 400, err({ code: "moderation_blocked" }), ID), true, "a listed code");
+  eq(freeRefusal(r, 400, err({ code: "invalid_prompt" }), ID), false, "another code"); eq(freeRefusal(r, 400, err({ type: "x", code: null }), ID), false, "no code");
+  eq(freeRefusal(r, 500, err({ code: "moderation_blocked" }), ID), false, "another status");
+  eq(freeRefusal({ text: { free_refusals: [] } }, 429, err({ type: "requests" }), ID), false, "an empty list frees nothing");
   for (const id of ["openai-app-text-cardlist", "openai-app-text-cardcheck"]) {
     const x = ROUTES.routes.find((q) => q.id === id);
     eq(x.approved, false, id + " ships not approved (D667)"); eq(x.paid, true, "paid"); eq(textRouteProblem(x), null, "well-formed");
@@ -488,10 +499,10 @@ test("cardcheck: the draft comes from the gateway's own bucket, only when it is 
     const check = (fields, o = {}) => job({ kind: "cardcheck", v: 1, fields: { title: brief.fields.title, media: "game", draftKey: draft.logicalKey, draftSha: d.text.sha256, ...fields } }, o);
     const good = check({});
     const a = (await runBatch(batch([good]), t.ctx))[0];
-    eq(a.answer, "DELIVERED", "checked"); eq(cardcheckProblem(JSON.parse(a.text.body)), null, "a valid check");
+    eq(a.answer, "DELIVERED", "checked"); eq(cardcheckProblem(JSON.parse(a.text.body), { draft: d.text.body }), null, "a valid check of this draft");
     eq(JSON.parse(a.text.body).verdicts.length, JSON.parse(d.text.body).entries.length, "one verdict per draft entry");
-    // The other try's key is accepted too (try 2 can deliver try 1's text, so the phone may hold either key).
-    eq((await runBatch(batch([check({ draftKey: draft.logicalKey.replace(":t1#", ":t2#") }, { ordinal: 2 })]), t.ctx))[0].answer, "DELIVERED", "the sibling try's key works");
+    // Closeout F02: a check names its draft only by the canonical (try-1) reference; the try-2 key is not a draft reference.
+    eq(briefProblem(check({ draftKey: draft.logicalKey.replace(":t1#", ":t2#") }).brief), "bad draft key", "a try-2 key is not a draft reference");
     const sends = t.calls();
     const refused = async (j, why) => { const r = (await runBatch(batch([j]), t.ctx))[0]; eq(r.answer, "REFUSED", why); eq(r.reason, "the draft is gone or is not this title's", why + " (reason)"); eq(r.intent, null, why + ": nothing reserved"); };
     await refused(check({ title: TITLE + " another title" }), "another title's draft");
@@ -682,7 +693,7 @@ test("paid adapter, second check: the draft travels inside the request; a reques
     eq(a.answer, "DELIVERED", "the list");
     const c = t.paid({ kind: "cardcheck", v: 1, fields: { title: b.fields.title, media: "game", draftKey: d.logicalKey, draftSha: a.text.sha256 } });
     const r = (await runBatch(realBatch([c]), t.ctx))[0];
-    eq(r.answer, "DELIVERED", "the check"); eq(cardcheckProblem(JSON.parse(r.text.body)), null, "valid");
+    eq(r.answer, "DELIVERED", "the check"); eq(cardcheckProblem(JSON.parse(r.text.body), { draft: a.text.body }), null, "valid against its draft");
     eq(t.fake.calls.length, 2, "two provider calls"); ok(t.fake.calls[1].body.input.includes(a.text.body), "the draft is in the request");
     eq(t.fake.calls[1].body.text.format.name, "card_check", "with the check's schema");
     // Above half of text_in: free, nothing sent. CJK counts in bytes, not characters.
@@ -723,6 +734,143 @@ test("strict edges (review A-F2, F8, F9, F10): limits told to the model, unusabl
   try { parseJobBatch(wire([slug])); } catch (e) { m2 = e.message; }
   ok(/opaque id/.test(m2 ?? ""), "a readable entitlement on a brief job is refused");
   eq(parseJobBatch(wire([job(listBrief())])).jobs.length, 1, "an opaque one passes");
+});
+
+// ------------------------------------------------------------------------------------------------ ChatGPT closeout (8.3)
+
+test("closeout F01: an error without real evidence (empty error object, no message, no type/code, no or bad request id) is HELD at the worst case, never released; a real listed refusal still releases", async () => {
+  const cases = [
+    { status: 429, errorBody: { error: {} }, noRequestId: true },
+    { status: 429, errorBody: { error: {} } },
+    { status: 429, errorBody: { error: { type: "requests" } } },
+    { status: 429, errorBody: { error: { message: "slow down" } } },
+    { status: 429, type: "requests", noRequestId: true },
+  ];
+  for (const c of cases) {
+    const t = await paidSetup({ steps: [c] });
+    try {
+      const k = t.paid(listBrief());
+      const r = (await runBatch(realBatch([k]), t.ctx))[0];
+      eq(r.answer, "UNCERTAIN", "held: " + JSON.stringify(c)); ok((await t.committed()) > 0, "the worst case stays committed");
+      const st = (await t.j.admin.query("select state from fin.v_attempt order by id desc limit 1")).rows[0].state;
+      eq(st, "HELD", "the attempt is HELD, not RELEASED"); eq(t.fake.calls.length, 1, "one send");
+      eq((await runBatch(realBatch([again(k, { attempt: 2 })]), t.ctx))[0].answer, "UNCERTAIN", "try 2 never starts"); eq(t.fake.calls.length, 1, "no second send");
+      await t.sound();
+    } finally { await t.j.close(); }
+  }
+  // A genuine listed refusal (real error object + request id) still releases, and a local pre-send refusal stays free.
+  const t = await paidSetup({ steps: [{ status: 429, type: "requests", code: "rate_limit_exceeded" }] });
+  try {
+    const r = (await runBatch(realBatch([t.paid(listBrief())]), t.ctx))[0];
+    eq(r.answer, "FAILED_OUTPUT", "a real listed refusal ends the try"); eq(r.charged, false, "for free"); eq(await t.committed(), 0, "released");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F02: one draft = one check key, whichever try delivered it and whichever job or phone asks; ONE provider call (real journal)", async () => {
+  const t = await mockSetup([{ kind: "bad_output" }]);
+  try {
+    const brief = listBrief();
+    const l1 = job(brief);
+    eq((await runBatch(batch([l1]), t.ctx))[0].answer, "FAILED_OUTPUT", "try 1 of the list failed (billed)");
+    const l2 = again(l1, { attempt: 2 });
+    const d = (await runBatch(batch([l2]), t.ctx))[0];
+    eq(d.answer, "DELIVERED", "try 2 delivered the list");
+    eq(draftRef(l2.logicalKey), l1.logicalKey, "the canonical reference of the try-2 key is the try-1 key");
+    eq(draftRef(l1.logicalKey), l1.logicalKey, "and of the try-1 key itself");
+    ok(DRAFT_REF_RX.test(l1.logicalKey) && !DRAFT_REF_RX.test(l2.logicalKey), "only the try-1 form is a reference");
+    const ent = "ml:" + randomBytes(16).toString("hex");
+    const fields = (ref) => ({ title: brief.fields.title, media: "game", draftKey: draftRef(ref), draftSha: d.text.sha256 });
+    // Phone A holds the try-2 key (it got the list there); phone B (same save, restored) holds the try-1 key.
+    const a = job({ kind: "cardcheck", v: 1, fields: fields(l2.logicalKey) }, { entitlementRef: ent });
+    const b = job({ kind: "cardcheck", v: 1, fields: fields(l1.logicalKey) }, { entitlementRef: ent });
+    eq(a.logicalKey, b.logicalKey, "the same spending key"); ok(a.jobId !== b.jobId, "two job ids");
+    const ra = (await runBatch(batch([a]), t.ctx))[0], rb = (await runBatch(batch([b]), t.ctx))[0];
+    eq(ra.answer, "DELIVERED", "phone A"); eq(rb.answer, "DELIVERED", "phone B gets the same result"); eq(rb.text.sha256, ra.text.sha256, "same text");
+    eq(t.mocks["mock-cardcheck"].calls, 1, "ONE provider call for the check");
+    // The old, non-canonical form is refused at the wire, before anything is reserved.
+    const old = job({ kind: "cardcheck", v: 1, fields: { ...fields(l1.logicalKey), draftKey: l2.logicalKey } }, { entitlementRef: ent });
+    ok(old.logicalKey !== a.logicalKey, "(the try-2 key as reference would have been ANOTHER spending key: the defect)");
+    await rejects(Promise.resolve().then(() => parseJobBatch(wire([old]))), /bad draft key/, "a try-2 draft key is refused at parse");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F03: malformed or unknown output items and an incomplete message inside a completed response are never an answer; unknown usage stays HELD", async () => {
+  const q = { usage: USAGE };
+  for (const [extraOutput, why] of [[[null], "a null item"], [[5], "a number item"], [[{ type: "weird_billable_tool_call" }], "an unknown item kind"], [[{ notype: 1 }], "an item without a type"]]) {
+    eq(searchCalls({ output: [...extraOutput, { type: "message" }] }), null, why + ": searches not countable");
+    eq(costFromTextUsage({ dims: [] }, { ...q, output: [...extraOutput] }), null, why + ": cost unknown");
+    const t = await paidSetup({ steps: [{ extraOutput }] });
+    try {
+      const r = (await runBatch(realBatch([t.paid(listBrief())]), t.ctx))[0];
+      ok(r.answer !== "DELIVERED", why + ": not delivered");
+      const st = (await t.j.admin.query("select state from fin.v_attempt order by id desc limit 1")).rows[0].state;
+      eq(st, "HELD", why + ": held at the worst case (usage unknown)"); eq(t.store.m.size, 0, why + ": nothing stored");
+      await t.sound();
+    } finally { await t.j.close(); }
+  }
+  ok(searchCalls({ output: [{ type: "reasoning" }, { type: "web_search_call" }, { type: "message" }] }) === 1, "known kinds still count");
+  const t = await paidSetup({ steps: [{ msgStatus: "incomplete" }, { msgStatus: undefined }] });
+  try {
+    const k = t.paid(listBrief());
+    const r = (await runBatch(realBatch([k]), t.ctx))[0];
+    eq(r.answer, "FAILED_OUTPUT", "an incomplete message is a billed failure"); eq(r.charged, true, "billed"); eq(t.store.m.size, 0, "nothing stored");
+    eq((await runBatch(realBatch([again(k, { attempt: 2 })]), t.ctx))[0].answer, "DELIVERED", "a completed message on try 2 delivers");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F04: a check must match its draft exactly: one verdict per entry, in order, same names, agree exactly when the tier is the draft's", async () => {
+  const l = goodList(3); const draft = JSON.stringify(l);
+  const v = l.entries.map((e) => ({ name: e.name, tier: e.tier, agree: true, why: "t", sources: [] }));
+  const P = (verdicts, extra = { draft }) => cardcheckProblem({ v: 1, verdicts }, extra);
+  eq(P(v), null, "a matching check");
+  eq(P([v[0], v[1], { ...v[2], tier: "EPIC", agree: false }]), null, "a disagreeing verdict with another tier");
+  ok(P(v, {}) !== null, "no draft: refused"); ok(P(v, { draft: "{" }) !== null, "a broken draft: refused");
+  ok(P([{ ...v[0], name: "Somebody Else" }, v[1], v[2]]) !== null, "an unrelated name");
+  ok(P([v[0], v[1]]) !== null, "a missing verdict"); ok(P([...v, { ...v[0], name: "Extra" }]) !== null, "an extra verdict");
+  ok(P([v[1], v[0], v[2]]) !== null, "out of the draft's order");
+  ok(P([{ ...v[0], tier: "RARE", agree: true }, v[1], v[2]]) !== null, "agree with another tier");
+  ok(P([{ ...v[0], agree: false }, v[1], v[2]]) !== null, "disagree with the same tier");
+  ok(textFromAnswer("cardcheck", JSON.stringify({ v: 1, verdicts: v })).problem, "textFromAnswer without the draft refuses a check");
+  eq(textFromAnswer("cardcheck", JSON.stringify({ v: 1, verdicts: v }), { draft }).problem, undefined, "and accepts it with the draft");
+  // Through the paid adapter: an unrelated verdict set from the provider is a billed failure, never DELIVERED.
+  const bad = { v: 1, verdicts: goodList().entries.map((e, i) => ({ name: "Other " + i, tier: e.tier, agree: true, why: "t", sources: [] })) };
+  const t = await paidSetup({ steps: [{}, { text: JSON.stringify(bad) }] });
+  try {
+    const b = listBrief(); const d = t.paid(b);
+    const a = (await runBatch(realBatch([d]), t.ctx))[0];
+    const c = t.paid({ kind: "cardcheck", v: 1, fields: { title: b.fields.title, media: "game", draftKey: d.logicalKey, draftSha: a.text.sha256 } });
+    const r = (await runBatch(realBatch([c]), t.ctx))[0];
+    eq(r.answer, "FAILED_OUTPUT", "an unrelated check is not delivered"); eq(r.charged, true, "billed");
+    await t.sound();
+  } finally { await t.j.close(); }
+});
+
+test("closeout F08: the shared negative briefs (bad-briefs.json) are refused here and on the phone; the good briefs pass", async () => {
+  const bad = JSON.parse(fixture("bad-briefs.json"));
+  ok(bad.length >= 8, "enough cases");
+  for (const c of bad) ok(briefProblem(c.brief) !== null, "refused: " + c.why);
+  for (const f of JSON.parse(fixture("briefs.json"))) eq(briefProblem(f.brief), null, "accepted: " + f.brief.kind);
+});
+
+test("closeout F09: the mock check's agreement always matches its tier (a COMMON entry that disagrees names another tier), and passes the F04 check", async () => {
+  let disagreed = 0;
+  for (let n = 0; n < 200; n++) {
+    const b = { kind: "cardcheck", v: 1, fields: { title: "Mock title " + n, media: "game", draftKey: "x", draftSha: "0".repeat(64) } };
+    const l = goodList(6);
+    l.entries.forEach((e, i) => { e.tier = i === 0 ? TIERS[n % 6] : TIERS[(n + i) % 4]; });   // every tier, inside the caps
+    const draft = JSON.stringify(l);
+    const m = RECIPES.cardcheck.mock(b, { draft });
+    m.verdicts.forEach((v, i) => { eq(v.agree, v.tier === l.entries[i].tier, "agree matches the tier"); if (!v.agree) disagreed++; });
+    eq(cardcheckProblem(m, { draft }), null, "the mock passes the check");
+  }
+  ok(disagreed > 0, "some verdicts disagree");
+  const b = { kind: "cardcheck", v: 1, fields: { title: "Mock title 0", media: "game", draftKey: "x", draftSha: "0".repeat(64) } };
+  const l = goodList(30); for (const e of l.entries) e.tier = "COMMON";
+  const m = RECIPES.cardcheck.mock(b, { draft: JSON.stringify(l) });
+  ok(m.verdicts.some((v) => !v.agree), "a COMMON entry can disagree"); ok(m.verdicts.filter((v) => !v.agree).every((v) => v.tier === "RARE"), "and then names RARE");
 });
 
 await run("p5-picb2.test.mjs");
