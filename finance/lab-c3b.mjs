@@ -19,6 +19,14 @@ import { LAB_ACCOUNT } from "./openai-images.mjs";
 import { briefTarget, draftRef, textFromAnswer } from "./recipes.mjs";
 
 export const VARIANT = "media-c3b-rehearsal";
+/**
+ * Part 2 (2026-12-18): part 1 (run #67) asked title 1's list; the answer was good but its usage reported prompt-cache
+ * writes, which the strict parser can't price, so it is HELD (correct). With the adapter fix (explicit cache mode, a
+ * zero write count is priced) part 2 asks titles 2 and 3 (list + check each) and the fake-key call, inside the same D680
+ * envelope: 5 more requests (6 of 7 in all). Part 1 is retired (its first key is asked; it would send nothing).
+ */
+export const VARIANT_2 = "media-c3b-rehearsal-2";
+export const PART_TITLES = Object.freeze({ [VARIANT]: [0, 1, 2], [VARIANT_2]: [1, 2] });
 export const ROUTES = Object.freeze({ cardlist: "openai-lab-text-cardlist", cardcheck: "openai-lab-text-cardcheck" });
 export const MODEL = "gpt-6.1-terra";
 export const DECISION = Object.freeze({ id: "D680", words: "Yes, up to €3" });
@@ -152,7 +160,9 @@ export function measuringFetch(fetchImpl = globalThis.fetch) {
         if (res.status === 200) {
           const u = b?.usage ?? {};
           rec.usage = { input: u.input_tokens, cached: u.input_tokens_details?.cached_tokens, output: u.output_tokens,
-            reasoning: u.output_tokens_details?.reasoning_tokens, total: u.total_tokens, keys: Object.keys(u).sort() };
+            reasoning: u.output_tokens_details?.reasoning_tokens, total: u.total_tokens, keys: Object.keys(u).sort(),
+            inKeys: Object.keys(u.input_tokens_details ?? {}).sort(), outKeys: Object.keys(u.output_tokens_details ?? {}).sort(),
+            cacheWrite: u.input_tokens_details?.cache_write_tokens, cacheWriteDetails: u.input_tokens_details?.cache_write_tokens_details };
           const kinds = {}; for (const o of b?.output ?? []) kinds[o?.type] = (kinds[o?.type] ?? 0) + 1;
           rec.output = kinds;
           rec.response = b?.status;
@@ -185,6 +195,8 @@ export function measuringFetch(fetchImpl = globalThis.fetch) {
  * nothing after it is sent. The fake-key call comes last and only when nothing stopped the run.
  */
 export async function rehearse(ctx) {
+  const part = PART_TITLES[ctx.variant ?? VARIANT];
+  if (!part) throw new Error("unknown rehearsal part");
   const approval = await envelopeId(ctx.db);
   const routes = ctx.routes ?? loadRoutes();
   const store = new Map();
@@ -218,13 +230,14 @@ export async function rehearse(ctx) {
   await ctx.db.query("select fin.sweep()");
   // Review A1 / B4: the rehearsal runs ONCE. If an earlier run asked anything (finished, stopped or held), nothing is
   // sent now, so a stop stays a stop (a "re-run failed jobs" never sends what came after it).
-  const firstKeys = [...TITLES.map((t, i) => jobOf(listBrief(t), i + 1).logicalKey), jobOf(WRONG_KEY_BRIEF, 0).logicalKey];
+  const firstKeys = [...part.map((i) => jobOf(listBrief(TITLES[i]), i + 1).logicalKey), jobOf(WRONG_KEY_BRIEF, 0).logicalKey];
   for (const k of firstKeys) if (await touched(ctx.db, k)) {
     log("an earlier run already asked (or stopped); this rehearsal runs once: nothing is sent. Tell Claude.");
     return { results, stopped: true, earlier: true };
   }
   let stopped = false;
-  for (let i = 0; i < TITLES.length && !stopped; i++) {
+  for (const i of part) {
+    if (stopped) break;
     const t = TITLES[i], label = `title ${i + 1}`;
     const lj = jobOf(listBrief(t), i + 1);
     const { r } = await step(label, "cardlist", lj, ctx.apiKey);

@@ -13,7 +13,7 @@
 //                                                   unchanged (else rolls back). Moves no money; safe to run twice.
 //   variant p5-picb-rehearsal (D527): approve writes the one fixed EUR 0.50 envelope (owner words only); generate runs
 //                                                   the rehearsal (4 transparent pictures of a generic item, <= 6 requests)
-//   variant media-c3b-rehearsal (D680): approve writes the one fixed EUR 3 envelope (owner words + source); generate runs
+//   variant media-c3b-rehearsal(-2) (D680; part 2 after the cache-write fix): approve writes the one fixed EUR 3 envelope (owner words + source); generate runs
 //                                                   the text wire's measuring rehearsal (6 questions + 1 fake-key call, 1 try each)
 //
 // install/selfcheck/export never use a provider (--provider other than "mock" is refused). Only `generate` reaches the
@@ -157,7 +157,7 @@ async function cmdExport() {
 /** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), "p5-08p" (D313, the companion pieces)
  * or "p5-08p-epic" (D315, the epic repaint per D314). */
 const companionVariant = () => ({ "p5-08p": "first", "p5-08p-epic": "epic" })[variant()] ?? null;
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES, REHEARSAL, c3b.VARIANT].includes(v)) throw new Error("unknown run variant"); return v; };
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES, REHEARSAL, c3b.VARIANT, c3b.VARIANT_2].includes(v)) throw new Error("unknown run variant"); return v; };
 /** P5-04b (D196): the hero rounds; approve with any of them writes the one shared hero envelope. */
 const HERO_VARIANTS = ["p5-04b-c1", "p5-04b-c2", "p5-04b-c3", "p5-04b-s1", "p5-04b-s2"];
 const heroVariant = () => (HERO_VARIANTS.includes(variant()) ? variant().slice(7) : null);
@@ -270,7 +270,7 @@ async function generateC3b() {
   const fetchImpl = c3b.measuringFetch();
   let out;
   try {
-    out = await c3b.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl, fx, env: process.env, log: say,
+    out = await c3b.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl, fx, env: process.env, log: say, variant: variant(),
       keep: async (sha, b) => writeFileSync(`${outDir}/t-${sha.slice(0, 12)}.json`, b) });
     try { say(`lab account after the run: ${JSON.stringify(await c3b.moneyState(c))}`); } catch { say("lab account state: not readable by this role"); }
   } finally {
@@ -291,7 +291,7 @@ async function generateC3b() {
 
 async function cmdApprove() {
   if (variant() === REHEARSAL) return approveRehearsal();
-  if (variant() === c3b.VARIANT) return approveC3b();
+  if (variant() === c3b.VARIANT || variant() === c3b.VARIANT_2) return approveC3b();
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
   const c = await client(ownerConfig());
   try {
@@ -313,7 +313,7 @@ async function cmdApprove() {
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
   if (variant() === REHEARSAL) return generateRehearsal();
-  if (variant() === c3b.VARIANT) return generateC3b();
+  if (variant() === c3b.VARIANT || variant() === c3b.VARIANT_2) return generateC3b();
   const pv = paidVariant();
   if (pv) return generatePaid(pv);
   const hv = heroVariant();

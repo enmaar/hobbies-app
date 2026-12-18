@@ -340,7 +340,7 @@ test("paid adapter delivers: one request with exactly the route's maxima, settle
     eq(sent.body.max_output_tokens, 6000, "output maximum from the route"); eq(sent.body.max_tool_calls, 4, "search maximum from the route"); eq(sent.body.store, false, "not stored at the provider");
     eq(sent.body.model, "gpt-6.1-terra", "model from the route"); eq(sent.body.tools[0].type, "web_search", "web search tool"); eq(sent.body.tools[0].search_context_size, "low", "small search context");
     ok(sent.body.input.includes(brief.fields.title), "the title goes to the provider"); ok(/^[0-9a-zA-Z_:#.-]{8,}$/.test(sent.headers["Idempotency-Key"]), "an idempotency key");
-    eq(Object.keys(sent.body).sort().join(), "input,instructions,max_output_tokens,max_tool_calls,model,reasoning,store,text,tools", "nothing else is sent");
+    eq(Object.keys(sent.body).sort().join(), "input,instructions,max_output_tokens,max_tool_calls,model,prompt_cache_options,reasoning,store,text,tools", "nothing else is sent");
     // 9000 in * $1/M + 1500 out * $5/M + 3 searches * $0.01 = $0.0465 -> with margin, VAT and the rate a few cents.
     eq(costFromTextUsage(t.route, { usage: USAGE, output: [{ type: "web_search_call" }, { type: "web_search_call" }, { type: "web_search_call" }] }), "0.046500000", "cost from usage");
     ok(a.receipt.spentCents >= 4 && a.receipt.spentCents <= 6, "settled from usage: " + a.receipt.spentCents);
@@ -448,6 +448,14 @@ test("usage is strict: strings, negatives, fractions, a wrong total, unknown det
     eq(cost(bad), null, "refused: " + JSON.stringify(bad));
   }
   eq(costFromTextUsage(route, { usage: { input_tokens: 1, output_tokens: 1 } }), null, "no output list: searches unknown");
+  // Media cards C3b rehearsal: the real shape reports cache writes. Zero writes are priced; any write is held.
+  const real = (d) => ({ input_tokens: 9198, input_tokens_details: d, output_tokens: 2251, output_tokens_details: { reasoning_tokens: 68 }, total_tokens: 11449 });
+  eq(cost(real({ cached_tokens: 0, cache_write_tokens: 0 })), "0.030453000", "the rehearsal's real shape with no cache writes is priced");
+  eq(cost(real({ cached_tokens: 0, cache_write_tokens: 0, cache_write_tokens_details: { ttl_30m_tokens: 0, ttl_12h_tokens: 0 } })), "0.030453000", "zero write details too");
+  for (const d of [{ cached_tokens: 0, cache_write_tokens: 1 }, { cached_tokens: 0, cache_write_tokens: 0, cache_write_tokens_details: { ttl_12h_tokens: 5 } },
+    { cached_tokens: 0, cache_write_tokens: 0, cache_write_tokens_details: { ttl_7d_tokens: 0 } }, { cached_tokens: 0, cache_write_tokens: "0" },
+    { cached_tokens: 0, cache_write_tokens: 0, cache_write_tokens_details: [] }]) eq(cost(real(d)), null, "held: " + JSON.stringify(d));
+  eq(textRequest(route, { kind: "cardlist", v: 1, fields: { title: "Zorblax", media: "game" } }).prompt_cache_options.mode, "explicit", "no implicit cache writes are asked for");
   // An answer with unattributable usage is held at the worst case, never settled as a small cost.
   const t = await paidSetup({ steps: [{ usage: { input_tokens: "9000", output_tokens: 1500 } }] });
   try {

@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import { loadRoutes, checkRoutes } from "../product.mjs";
-import { approveEnvelope, envelopeId, rehearse, measuringFetch, summary, safeReason, TITLES, ROUTES, FAKE_KEY, ENVELOPE, repeatsAfterTidy, textNumbers } from "../lab-c3b.mjs";
+import { approveEnvelope, envelopeId, rehearse, measuringFetch, summary, safeReason, VARIANT_2, TITLES, ROUTES, FAKE_KEY, ENVELOPE, repeatsAfterTidy, textNumbers } from "../lab-c3b.mjs";
 
 const KEY = "sk-test-" + "y".repeat(40);
 const labEnv = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: KEY };
@@ -31,7 +31,7 @@ function fake(steps = []) {
     if (s.status && s.status !== 200) return { ok: false, status: s.status, headers, json: async () => ({ error: { type: "server_error", code: null, message: "x" } }), clone() { return this; } };
     const isCheck = body.text?.format?.name === "cardcheck" || JSON.stringify(body).includes("verdicts");
     const text = s.text ?? JSON.stringify(isCheck ? check() : list());
-    const res = { id: "resp_x", status: "completed", output: [{ type: "web_search_call", action: { type: "search", query: "q" } }, { type: "message", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: USAGE };
+    const res = { id: "resp_x", status: "completed", output: [{ type: "web_search_call", action: { type: "search", query: "q" } }, { type: "message", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: s.usage ?? USAGE };
     return { ok: true, status: 200, headers, json: async () => res, clone() { return this; } };
   };
   return { fetchImpl, seen };
@@ -136,6 +136,31 @@ test("review B2: at a low exchange rate the worst case is above the per-request 
     eq(out.stopped, true, "stopped");
     ok(/per-request|maximum/.test(out.results[0].reason ?? ""), "the journal's fixed reason is shown: " + out.results[0].reason);
     eq(safeReason("gateway error: something " + TITLES[0].title), "other", "a free-text error is never logged");
+  } finally { await j.close(); }
+});
+
+test("part 2: after part 1 held title 1's list (cache writes in its usage), titles 2-3 and the fake-key call run once from the same envelope", async () => {
+  const { j, db } = await setup();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS, source: "owner card 2026-12-18 13:30 UTC" });
+    const writes = { ...USAGE, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 9000 } };
+    const f1 = measuringFetch(fake([{ usage: writes }]).fetchImpl);
+    const p1 = await go(db, f1, () => {});
+    eq(p1.results[0].answer, "UNCERTAIN", "a cache-write answer is held (its cost is unknown)");
+    eq(f1.sent(), 1, "part 1 stopped after title 1");
+    const real = { ...USAGE, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } };
+    const f2 = measuringFetch(fake([{ usage: real }, { usage: real }, { usage: real }, { usage: real }]).fetchImpl);
+    const lines = [];
+    const p2 = await rehearse({ db, apiKey: KEY, fetchImpl: f2, fx: { rate: "1.1600", date: todayStr() }, env: labEnv, log: (x) => lines.push(x), routes: loadRoutes(), variant: VARIANT_2 });
+    eq(f2.sent(), 5, "titles 2-3 (list + check) and the fake-key call");
+    eq(p2.results.filter((r) => r.answer === "DELIVERED").length, 4, "4 delivered with the real usage shape");
+    eq(p2.results[0].label, "title 2", "starts at title 2");
+    ok(p2.results[0].call.usage.inKeys.includes("cache_write_tokens"), "detail keys are measured");
+    const f3 = measuringFetch(fake().fetchImpl);
+    await rehearse({ db, apiKey: KEY, fetchImpl: f3, fx: { rate: "1.1600", date: todayStr() }, env: labEnv, routes: loadRoutes(), variant: VARIANT_2 });
+    eq(f3.sent(), 0, "part 2 runs once");
+    const committed = Number((await j.admin.query("select committed_cents c from fin.v_balance where account = 'INITIAL/LAB'")).rows[0].c);
+    ok(committed <= 300, "inside EUR 3");
   } finally { await j.close(); }
 });
 
