@@ -34,6 +34,9 @@ import java.io.File
  *   paint    one picture pass: JOBS, READY, GENTLE (round 2 jobs), PICTURES (owned cards with a painted picture),
  *            ALL_PAINTED, ONE_EACH (one job per card, plus at most its one gentle round)
  *   repaint  one more pass: the same lines (JOBS unchanged = nothing asked again)
+ *   fail     C3a (D659): a second made-up title ("MCC Saga Two") is asked, its list request is cancelled before it is sent;
+ *            two passes: ASKED=0 (never asked again by itself), ENDED=true, RETRYABLE=1
+ *   retry    the owner's "Try again" for it: RETRIED=1, then passes: INSTALLED=1, RETRYABLE=0
  * Always printed last: ON, SETS, OWNED, PROBLEM, INVARIANT, CLOUD_CLEAN, MADE.
  */
 object MediaCHooks {
@@ -70,6 +73,7 @@ object MediaCHooks {
                 line("WANTED", MediaLists.wanted(store.state.value, repo.allItemsOnce()).count { it.id in ids })
             }
             "list", "again", "back" -> list(app, cmd, made(app), ::line)
+            "fail", "retry" -> failRetry(app, cmd, ::line)
             "lose" -> store.updateForTest { st -> MediaCards.wipe(st, System.currentTimeMillis(), made(app)) }
             "round" -> line("ROUND", store.process())
             "refuse" -> refuse(app, made(app), ::line)
@@ -127,6 +131,39 @@ object MediaCHooks {
             if (cmd == "back") line("SAME", listPrint != null && print == listPrint)
         }
         line("KEPT", java.io.File(app.noBackupFilesDir, "media-lists").listFiles()?.count { !it.name.endsWith(".refused") } ?: 0)
+    }
+
+    private suspend fun failRetry(app: Context, cmd: String, line: (String, Any?) -> Unit) {
+        val q = Generation.text(app) ?: run { line("RETRIED", "no-queue"); return }
+        val h = Generation.history(app) ?: return
+        val store = app.rpgStore
+        val repo = app.repo
+        val files = MediaListJobs.Files(File(app.noBackupFilesDir, "media-lists"))
+        val two = "MCC Saga Two"
+        var id = repo.allItemsOnce().firstOrNull { it.id in made(app) && it.title == two }?.id
+        if (cmd == "fail" && id == null) {
+            id = repo.add(two, MediaType.MANGA, Moment.QUICK, someday = true)
+            remember(app, made(app) + id)
+            val now = System.currentTimeMillis()
+            repo.save(repo.get(id)!!.copy(totalChapters = 100, chapter = 1, status = Status.ACTIVE, startedAt = now, lastActivityAt = now))
+        }
+        val only = setOfNotNull(id)
+        if (only.isEmpty()) { line("RETRIED", "none"); return }
+        var asked = 0
+        if (cmd == "fail") {
+            asked += MediaListJobs.pass(app, runs = 0, only = only).asked
+            val ent = MediaListJobs.listEnt(store.state.value.seed, id!!)
+            q.jobs().filter { it.history == h && it.entitlementRef == ent && it.kind == MediaListJobs.LIST && !it.state.final }.forEach { q.cancel(it.jobId) }
+            repeat(2) { asked += MediaListJobs.pass(app, only = only).asked }
+            line("ASKED_AFTER_CANCEL", asked - 1)
+            line("ENDED", files.ended(ent))
+        } else {
+            line("RETRIED", MediaListJobs.retry(q, files, store.state.value, repo.allItemsOnce().filter { it.id in only }, h))
+            var inst = 0
+            repeat(4) { if (store.state.value.cards.media.sets.keys.none { it == id }) inst += MediaListJobs.pass(app, only = only).installed }
+            line("INSTALLED", inst)
+        }
+        line("RETRYABLE", MediaListJobs.retryable(q, files, store.state.value, repo.allItemsOnce().filter { it.id in only }, h).size)
     }
 
     /**
