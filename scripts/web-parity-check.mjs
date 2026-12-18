@@ -169,6 +169,13 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
   check("three-way: another title", opsb.threeWay({ id: 1 }, { id: 1 }, { id: 2 }), null);
 }
 
+// P7-05d (D731): the Claude connector's What now, stats, achievements and Hall of fame are exact copies of the web's
+// modules (first line = its header; local imports end in .ts instead of .js).
+for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame"]) {
+  const ts = readFileSync(new URL(`../supabase/functions/hobbies-mcp/${m}.ts`, import.meta.url), "utf8");
+  const js = readFileSync(new URL(`../web/${m}.js`, import.meta.url), "utf8");
+  check(`connector ${m}.ts is web/${m}.js`, ts.slice(ts.indexOf("\n") + 1), js.replace(/(from "\.\/[a-z]+)\.js"/g, '$1.ts"'));
+}
 // P7-05d (D730): achievements and Hall of fame (test-fixtures/p7-05d/web-cases-4.json; the phone runs P705dFixtureTest).
 {
   const f4 = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05d/web-cases-4.json", import.meta.url), "utf8"));
