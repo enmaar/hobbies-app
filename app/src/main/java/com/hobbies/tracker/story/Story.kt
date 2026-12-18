@@ -58,13 +58,21 @@ object Story {
         val seen = c.repo.allItemsOnce().mapNotNull { i ->
             StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) }
         }
-        lock.withLock {
+        // P6-01b (D696): the queued writer (Hobbies Test device checks only; the real app has no text queue). Its queue
+        // requests are planned BEFORE the pass that opens their tickets, outside the story lock (the queue's text sink
+        // takes the story lock, so the two are never held the other way round).
+        val paid = if (inputs != null && PaidStoryWriter.on) com.hobbies.tracker.generation.Generation.text(c) else null
+        val history = com.hobbies.tracker.generation.Generation.history(c)
+        if (paid != null) PaidStoryWriter.prepare(paid, lock.withLock { store(c).read() }, StoryTries.of(c), PaidStoryWriter.MOCK_ROUTE, history)
+        val queued = paid?.let { PaidStoryWriter.byNode(it.jobs(), history) }
+        val events = lock.withLock {
             if (guard.active || guard.generation != gen) return@withLock emptyList()
             val st = store(c)
             val old = st.read()
             // D597: an open writer request with no job on its way (restored from an older backup, or left by an older
-            // build) is closed as CANCELLED first, in this same write; never sent again blindly.
-            val writer = StoryEngine.MockStoryWriter
+            // build) is closed as CANCELLED first, in this same write; never sent again blindly. P6-01b: with the queued
+            // writer, "on its way" is the queue's answer (D696).
+            val writer = if (queued != null) PaidStoryWriter.Queued(queued, old.tickets) else StoryEngine.MockStoryWriter
             val base = StoryDesk.closeOrphans(old, writer::inFlight)
             // P6-01a turn 2 (D447): with the engine on, the whole pass (reconcile, scenes, plan, mock writer through the
             // validator, reconcile) is stored in this one write; text, `src`, tickets and unlocks land together or not at all.
@@ -76,6 +84,37 @@ object Story {
             if (new != old) st.write(new)
             events
         }
+        // P6-01b: send only the requests whose ticket is open now (D596: their try is already counted) and hand delivered
+        // texts to the story through the validator ([textSink]).
+        if (paid != null && !guard.active && guard.generation == gen) {
+            paid.runOnce(textSink(c, gen), only = PaidStoryWriter.sendable(lock.withLock { store(c).read() }))
+        }
+        events
+    }
+
+    /**
+     * P6-01b (D696): where a delivered story text lands: on its node's OPEN ticket, through [StoryDesk.receive] (the
+     * validator), in one story.db write, only for the save it was asked for (the queue's own check plus the restore
+     * guard's generation). Idempotent: a text for a node already written, or no longer planned, is a no-op.
+     */
+    private fun textSink(c: Context, gen: Long) = com.hobbies.tracker.generation.TextSink { job, body, stillOurs ->
+        if (job.kind != PaidStoryWriter.KIND) return@TextSink false
+        val node = PaidStoryWriter.nodeOf(job.entitlementRef) ?: return@TextSink true
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        try {
+            lock.withLock {
+                if (guard.active || guard.generation != gen || !stillOurs() || !exists(c)) return@withLock false
+                val st = store(c)
+                val s = st.read()
+                val outside = StoryTries.of(c).jobs(node)
+                val r = PaidStoryWriter.receive(s, job, body, outside) { kind -> Ids.minted(kind) }
+                if (r.state != s) {
+                    if (StoryRules.problem(r.state) != null || StoryRules.transitionProblem(s, r.state) != null) return@withLock false
+                    st.write(r.state)
+                }
+                r.handled
+            }
+        } catch (e: StoryError) { false }
     }
 
     /**

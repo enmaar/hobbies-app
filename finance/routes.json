@@ -43,6 +43,9 @@
     { "id": "mock-cardcheck", "version": 1, "category": "cardcheck", "profile": "std", "provider_account": "mock-provider", "model": "mock-text-1",
       "quote_version": "mock-1", "quote_date": "2026-12-17", "fee": "0", "dims": [{ "name": "text", "price": "0.03", "max": "1" }],
       "recipe": "cardcheck", "paid": false, "approved": true },
+    { "id": "mock-story", "version": 1, "category": "story", "profile": "std", "provider_account": "mock-provider", "model": "mock-text-1",
+      "quote_version": "mock-1", "quote_date": "2026-12-18", "fee": "0", "dims": [{ "name": "text", "price": "0.03", "max": "1" }],
+      "recipe": "story", "paid": false, "approved": true },
     { "id": "openai-app-text-cardlist", "version": 1, "category": "cardlist", "profile": "std", "provider_account": "openai:hobbies-app", "model": "gpt-6.1-terra",
       "quote_version": "openai-2026-12-17", "quote_date": "2026-12-17", "fee": "0",
       "dims": [{ "name": "text_in", "price": "0.000001", "max": "60000" }, { "name": "text_out", "price": "0.000005", "max": "6000" }, { "name": "web_search", "price": "0.01", "max": "4" }],
@@ -54,6 +57,12 @@
       "dims": [{ "name": "text_in", "price": "0.000001", "max": "60000" }, { "name": "text_out", "price": "0.000005", "max": "6000" }, { "name": "web_search", "price": "0.01", "max": "4" }],
       "recipe": "cardcheck", "text": { "reasoning": "low", "search_context": "low", "free_refusals": ["401:*", "429:*"] },
       "price_basis": "P5-PICb2 PROPOSAL, NOT approved (D667): the same prices and limits as openai-app-text-cardlist; approved only with its own owner card after the rehearsal",
+      "paid": true, "approved": false },
+    { "id": "openai-lab-text-story", "version": 1, "category": "story", "profile": "std", "provider_account": "openai:hobbies-lab", "model": "gpt-6.1-terra",
+      "quote_version": "openai-2026-12-17", "quote_date": "2026-12-17", "fee": "0",
+      "dims": [{ "name": "text_in", "price": "0.000001", "max": "20000" }, { "name": "text_out", "price": "0.000005", "max": "8000" }, { "name": "web_search", "price": "0.01", "max": "0" }],
+      "recipe": "story", "text": { "reasoning": "low", "search_context": "low", "free_refusals": [] },
+      "price_basis": "P6-01b PROPOSAL, NOT approved (D698, D248 pilot): the lab account, no web search; OpenAI prices read 2026-12-17 (gpt-6.1-terra $1 in / $5 out per million tokens). Worst case $0.02 + $0.04 = $0.06 a try. Approved only with the owner's D248 pilot envelope card; the pilot measures real input, output and latency and re-sizes the maxima; the free-refusal list stays empty until then",
       "paid": true, "approved": false }
   ]
 }

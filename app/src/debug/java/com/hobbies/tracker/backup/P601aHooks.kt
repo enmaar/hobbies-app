@@ -26,11 +26,13 @@ import com.hobbies.tracker.story.StoryShadow
  *                               world on the first three titles); SEEDED=true|false
  *   test_p601a store:orphan   : D597: a planned beat with an OPEN request no job answers (as an older backup brings
  *                               back), written straight to story.db; ORPHAN=true|false. The next store:run closes it.
+ *   test_p601a store:paid:on|off : P6-01b (D696): the queued writer on the free mock story route, or the in-pass mock
+ *   test_p601a store:paid:forget : the text queue's file is deleted (a new phone; the mock journal keeps every key)
  *   test_p601a store:get      : the stored report
  * Stored report: S_ON, S_VERSION (story.db rows' version, 0 = none), S_PLANNED, S_PREPARED, S_READ, S_OWED, S_SCENES,
  * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies),
  * S_CANCELLED (cancelled requests), TRY_LINES / TRY_MAX (D596: this phone's try list outside every backup: lines, most
- * tries of one beat).
+ * tries of one beat); P_ON, P_JOBS, P_READY, P_OPEN (story text jobs), P_SENDS (the mock gateway's paid sends so far).
  */
 object P601aHooks {
     /** story.db as it was right before and right after the hook's own last step (the real Story.reconcile may change it
@@ -70,6 +72,11 @@ object P601aHooks {
                 "run" -> Story.reconcile(c)
                 "failcopy" -> Story.failNextCopyForTest = true
                 "orphan" -> line("ORPHAN", Story.seedOrphanForTest(c))
+                // P6-01b (D696): the queued writer on the free mock route (`mock-story`), or back to the in-pass mock.
+                "paid:on" -> com.hobbies.tracker.story.PaidStoryWriter.onForTest = true
+                "paid:off" -> com.hobbies.tracker.story.PaidStoryWriter.onForTest = false
+                // A new phone: the text queue's file is gone (the journal still knows every key).
+                "paid:forget" -> com.hobbies.tracker.generation.Generation.forgetTextForTest(c, file = true)
                 "v1" -> {
                     val app = c.applicationContext
                     val ids = app.repo.allItemsOnce().map { it.id }.sorted()
@@ -88,7 +95,18 @@ object P601aHooks {
         line("S_OPEN", r.openTickets); line("S_SRC", r.withSrc); line("S_REFUSED", r.refused); line("S_VALID", r.valid)
         line("S_LEAK", r.leak); line("S_ERROR", error); line("STORY_DB", Story.exists(c))
         line("S_CANCELLED", r.cancelled); line("TRY_LINES", r.tryLines); line("TRY_MAX", r.tryMax)
+        paidLines(c, line)
         line("COPIES", Backups.dir(c).listFiles().orEmpty().count { it.name.startsWith("before-${Story.SAFETY_TAG}-") })
+    }
+
+    /** P6-01b: the story text jobs (numbers only) and the mock gateway's sends so far. */
+    private suspend fun paidLines(c: Context, line: (String, Any?) -> Unit) {
+        val q = com.hobbies.tracker.generation.Generation.text(c)
+        val jobs = q?.jobs().orEmpty().filter { it.kind == com.hobbies.tracker.story.PaidStoryWriter.KIND }
+        line("P_ON", com.hobbies.tracker.story.PaidStoryWriter.on)
+        line("P_JOBS", jobs.size); line("P_READY", jobs.count { it.state == com.hobbies.tracker.generation.TextState.READY })
+        line("P_OPEN", jobs.count { !it.state.final })
+        line("P_SENDS", com.hobbies.tracker.generation.Generation.mock(c)?.state?.sends ?: -1)
     }
 
     /**

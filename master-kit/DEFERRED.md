@@ -1165,3 +1165,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-11b-7 (ChatGPT F04, LOW): a clock rolled back into an Undo window that had already passed can reopen Undo until real time passes it again; looks only.
 - P6-11b-8 (ChatGPT F05, LOW): at the 60-mark limit the "Undo is possible for 10 minutes" / "take it again any time" wording can promise an action that is no longer offered; reword for the full list.
 - P6-11b-3: owner phone look (relaxed session): Settings › Home & moments › Ascension ranks on; Hero › Overview › Ascension ranks card (only from hobby level 30, so on the real hero later).
+
+## P6-01b paid story writer (2026-12-18, D695-D699; for the D248 pilot and the switch-on)
+- MUST before any paid story send: the D248 pilot envelope card (D699): amount, request count, the lab route approved for the pilot only; the pilot measures real input/output/latency and re-sizes `openai-lab-text-story` (now 20,000 in / 8,000 out, guessed) and decides its free-refusal list (empty now).
+- MUST before the real app writes paid stories: a lab or app runner for the pilot (none built here), the real app's text queue (`Generation.text` is null outside Hobbies Test), an app route on the app account with its own price card, and the switch-on card.
+- Hero and companion names in the prose (D695 sends none); a choice for a later story-format change.
+- The gateway's answer check does not repeat the phone's content-word and spoiler checks: a draft refused only on the phone ends that beat's paid route (fail closed). Measure the rate in the pilot.

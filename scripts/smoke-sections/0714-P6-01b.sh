@@ -1,0 +1,50 @@
+# shellcheck shell=bash
+# Sourced by scripts/smoke.sh in file-name order (see scripts/smoke-sections/README.md).
+if smoke_want "P6-01b"; then
+step "P6-01b: the queued story writer on the free mock route (D695-D699), Hobbies Test"
+# D696: a beat's text job is in the queue before its ticket, sent only with an open ticket (its try counted first), stored
+# through the validator; one mock send per delivered beat. D598: a restore that rewinds story.db and a new phone (queue
+# file gone) ask the same keys and get the delivered texts back without a new send. Numbers only (no story text, no ids).
+p601c_fail=0
+p601c() { if [ "$2" = "$3" ]; then echo "P6-01b ok: $1"; else echo "P6-01b FAILED: $1 (got '$2', expected '$3')"; p601c_fail=$((p601c_fail + 1)); fi; }
+p601c_settle() {
+  settled=no; prev=""
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    r=$(hook --es test_p601a store:run)
+    cur="$(val "$r" S_PLANNED):$(val "$r" S_PREPARED):$(val "$r" S_SRC):$(val "$r" S_OPEN):$(val "$r" P_READY):$(val "$r" P_SENDS)"
+    if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur
+  done
+}
+r=$(hook --es test_p601a store:on:all)
+p601c "the stored engine is on" "$(val "$r" S_ON):$(val "$r" S_ERROR)" "true:none"
+r=$(hook --es test_p601a store:paid:on)
+p601c "the queued writer is on (mock route)" "$(val "$r" P_ON):$(val "$r" P_SENDS)" "true:$(val "$r" P_SENDS)"
+p601c_settle
+p601c "passes settle with the queued writer" "$settled:$(val "$r" S_VALID):$(val "$r" S_OPEN)" "yes:ok:0"
+r=$(hook --es test_p601a store:orphan)
+p601c "a new planned beat (with a stale open request) is on the phone" "$(val "$r" ORPHAN):$(val "$r" S_VALID)" "true:ok"
+r=$(hook --es test_p501 backup); p601c "backup made (the beat planned, no text yet)" "$(val "$r" BACKUP)" "ok"
+r=$(hook --es test_p601a store:get)
+src0=$(val "$r" S_SRC); ready0=$(val "$r" P_READY); sends0=$(val "$r" P_SENDS)
+p601c_settle
+src1=$(val "$r" S_SRC); ready1=$(val "$r" P_READY); sends1=$(val "$r" P_SENDS)
+p601c "the beat is written through the queue: one send per delivered job, nothing open, valid, no error" \
+  "$([ "$src1" -gt "$src0" ] && echo yes || echo no):$((sends1 - sends0)):$(val "$r" S_OPEN):$(val "$r" S_VALID):$(val "$r" S_ERROR):$([ "$(val "$r" TRY_MAX)" -le 2 ] && echo yes || echo no)" \
+  "yes:$((ready1 - ready0)):0:ok:none:yes"
+hook --es test_p501 touch > /dev/null
+r=$(hook --es test_p501 restore); p601c "exact restore of the backup (story rewound)" "$(val "$r" RESTORE)" "Restored"
+p601c_settle
+p601c "after the restore the text comes back from the queue: same beats written, no new send, valid" \
+  "$(val "$r" S_SRC):$(val "$r" P_SENDS):$(val "$r" S_OPEN):$(val "$r" S_VALID)" "$src1:$sends1:0:ok"
+r=$(hook --es test_p601a store:paid:forget)
+hook --es test_p501 touch > /dev/null
+r=$(hook --es test_p501 restore); p601c "restore again, now with the queue file gone (a new phone)" "$(val "$r" RESTORE)" "Restored"
+p601c_settle
+p601c "a new phone asks the same keys: same beats written, no new send, valid" \
+  "$(val "$r" S_SRC):$(val "$r" P_SENDS):$(val "$r" S_OPEN):$(val "$r" S_VALID):$(val "$r" S_ERROR)" "$src1:$sends1:0:ok:none"
+r=$(hook --es test_p601a store:paid:off); p601c "the queued writer is off again" "$(val "$r" P_ON)" "false"
+r=$(hook --es test_plus_one 1); p601c "core: +1 after the queued writer" "$(val "$r" PLUS)" "ok"
+check p601c
+echo "P6-01b device checks failed: $p601c_fail"
+crashes=$((crashes + p601c_fail))
+fi
