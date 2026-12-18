@@ -626,6 +626,41 @@ class P704cSyncDbTest {
         assertEquals("Newer", a.local.hero!!["name"]!!.jsonPrimitive.content)
     }
 
+    /**
+     * ChatGPT re-check C01: the settings (DataStore, outside the save's transaction) were written, then the recovery failed
+     * with no hero swap (online hero absent or from a newer app): the barrier stays, across a restart; the retry finishes.
+     */
+    private fun prefsWrittenThenFailure(url: String, hero: String) = runBlocking {
+        val user = newUser(url)
+        val a = Dev(url, user, "phoneA")
+        (1L..3).forEach { a.local.store.items[it] = item(it, if (it == 1L) Status.ACTIVE else Status.UP_NEXT) }
+        a.local.store.logs[1] = log(1, 1)
+        if (hero != "absent") a.local.makeHero()
+        a.local.prefsObj = JsonObject(a.local.prefsObj + ("dailyGoal" to JsonPrimitive(5)))
+        assertEquals(Outcome.Done, a.sync())
+        if (hero == "gated") repair(url, user, newerFormat())
+        val b = Dev(url, user, "phoneB")
+        b.store.s = SyncState(userId = user)
+        b.local.applyPrefsFailsAfterWrite = true
+        val r = b.engine.recoverOnline(user, b.engine.preview { null })
+        assertTrue(r.toString(), r is SyncEngine.Choice.Failed)
+        assertEquals("the settings did change here", 5, b.local.prefsObj["dailyGoal"]!!.jsonPrimitive.content.toInt())
+        assertEquals("barrier kept: the settings write isn't rolled back", "recovery", b.engine.state.needs)
+        assertFalse((r as SyncEngine.Choice.Failed).message.contains("Nothing was changed"))
+        b.local.applyPrefsFailsAfterWrite = false
+        b.restart()
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        val r2 = b.engine.recoverOnline(user, b.engine.preview { null })
+        assertTrue(r2.toString(), r2 is SyncEngine.Choice.Done)
+        assertNull(b.engine.state.needs)
+        assertEquals(listOf("recover"), b.local.safety)
+        assertEquals("Title 2", title(b, 2))
+    }
+    @Test fun cC01_prefsWrittenThenFailure_noOnlineHero_guarded() = prefsWrittenThenFailure(guarded, "absent")
+    @Test fun cC01_prefsWrittenThenFailure_noOnlineHero_plain() = prefsWrittenThenFailure(plain, "absent")
+    @Test fun cC01_prefsWrittenThenFailure_newerFormatHero_guarded() = prefsWrittenThenFailure(guarded, "gated")
+    @Test fun cC01_prefsWrittenThenFailure_newerFormatHero_plain() = prefsWrittenThenFailure(plain, "gated")
+
     // ------------------------------------------------------------------ the P7-04a phone flows on the guarded server
 
     @Test fun guarded_normalWritesAndTheViewStillWork() = runBlocking {

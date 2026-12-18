@@ -1381,11 +1381,13 @@ class SyncEngine(
             // failed), the titles and sessions just replaced are rolled back (the transaction fails), the settings are not
             // touched, this phone claims nothing and adopts nothing, and the same recovery can simply be tried again. (A
             // hero whose online fields equal this one's would otherwise pass the check below without being replaced.)
+            var prefsTouched = false // ChatGPT re-check C01: settings live outside the save's transaction
             val problem = try { local.exclusive {
                 local.replaceAll(items, logs)
                 if (hero != null && !gated && !local.replaceHero(hero)) throw HeroNotReplaced()
                 // Closeout F03: the whole profile replaces this phone's save: a settings row from before P4-03 (or none)
                 // means Kobo off, as on the web and in Claude.
+                prefsTouched = true
                 local.applyPrefs(prefs ?: JsonObject(emptyMap()), complete = true)
                 compare(online, skipHero = gated)
             } } catch (e: HeroNotReplaced) {
@@ -1396,9 +1398,10 @@ class SyncEngine(
             catch (e: Exception) {
                 // Internal review B-F2: anything failing after the hero was swapped (settings, the check) leaves titles
                 // rolled back but the online hero in place: syncing pauses for a recovery, the backup from before is kept.
-                // Closeout check N2: without a hero swap the transaction rolled everything back: a first try's barrier is
-                // lifted again (as for HeroNotReplaced) and the message says nothing was changed.
-                if ((hero == null || gated) && before.recovering == null) { save(state.copy(needs = before.needs, recovering = null)); started = false }
+                // Closeout check N2: without a hero swap, and before any settings were written (ChatGPT re-check C01: the
+                // settings are not rolled back with the save's transaction), everything was rolled back: a first try's
+                // barrier is lifted again (as for HeroNotReplaced) and the message says nothing was changed.
+                if ((hero == null || gated) && !prefsTouched && before.recovering == null) { save(state.copy(needs = before.needs, recovering = null)); started = false }
                 throw e
             }
             problem?.let {
@@ -1637,6 +1640,16 @@ class SyncEngine(
          * Round 3 (review A2 F4): [seenFloors] of the state file as saved by FileStateStore: its temporary file when the
          * main one is missing (a save cut short between its two renames); null when a file is there but can't be read.
          */
+        /**
+         * ChatGPT re-check C02: the safety copy an unfinished recovery keeps ([SyncState.recovering]) in the saved sync
+         * state (or its temporary file), so pruning old safety copies never removes it. Null when none or unreadable.
+         */
+        fun recoveringIn(file: java.io.File): String? {
+            val use = if (file.exists()) file else java.io.File(file.path + ".tmp").takeIf { it.exists() } ?: return null
+            val text = runCatching { use.readText() }.getOrNull() ?: return null
+            return runCatching { CloudRows.json.decodeFromString(SyncState.serializer(), text).recovering }.getOrNull()
+        }
+
         fun seenFloorsIn(file: java.io.File): Pair<Long, Long>? {
             val use = if (file.exists()) file else java.io.File(file.path + ".tmp").takeIf { it.exists() } ?: return 0L to 0L
             val text = runCatching { use.readText() }.getOrNull() ?: return null

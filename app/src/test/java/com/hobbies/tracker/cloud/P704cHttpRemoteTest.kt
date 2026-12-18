@@ -59,4 +59,23 @@ class P704cHttpRemoteTest {
         val old = remote { _, _ -> Http.Response(404, """{"code":"PGRST202"}""", emptyMap()) }
         try { old.claimHero("phoneB", 2, HeroClaim(1, "e", 5)); fail() } catch (e: MissingFunction) { assertTrue(e is ServerError) }
     }
+
+    /** ChatGPT re-check C02: the safety copy kept by an unfinished recovery is found in the saved sync state (never pruned). */
+    @Test fun c02_recoveringCopyIsReadFromTheSavedState_soPruningKeepsIt() {
+        val dir = kotlin.io.path.createTempDirectory("p704c").toFile()
+        val f = java.io.File(dir, "cloud_sync_state.json")
+        org.junit.Assert.assertNull(SyncEngine.recoveringIn(f))
+        val text = CloudRows.json.encodeToString(SyncState.serializer(), SyncState(userId = "u", needs = "recovery", recovering = "before-recover-1.json"))
+        java.io.File(f.path + ".tmp").writeText(text)
+        assertEquals("a save cut short between its renames", "before-recover-1.json", SyncEngine.recoveringIn(f))
+        f.writeText(text)
+        assertEquals("before-recover-1.json", SyncEngine.recoveringIn(f))
+        f.writeText("{broken")
+        org.junit.Assert.assertNull(SyncEngine.recoveringIn(f))
+        // Even the newest 3 of the group would otherwise drop it: four newer copies, the oldest is the barrier's.
+        val files = (1..5).map { java.io.File(dir, "before-recover-$it.json").apply { writeText("x") } }
+        val dropped = com.hobbies.tracker.system.Backup.pruneOld(files).map { it.name }
+        assertTrue(dropped.toString(), "before-recover-1.json" in dropped) // so Backups.pruneLocal must (and does) exclude it
+        dir.deleteRecursively()
+    }
 }

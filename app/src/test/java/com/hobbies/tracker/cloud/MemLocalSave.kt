@@ -53,9 +53,12 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override suspend fun outbox(): List<OutboxEntry> = store.outbox.toList()
     override suspend fun outboxDone(seq: Long) { store.outbox.removeAll { it.seq == seq } }
     override suspend fun prefs(): JsonObject = JsonObject(prefsObj + com.hobbies.tracker.data.UiPrefs.toSyncFields(ui))
+    /** P7-04c ChatGPT re-check C01: the settings are written (outside the save's transaction, like DataStore), then it fails. */
+    var applyPrefsFailsAfterWrite = false
     override suspend fun applyPrefs(o: JsonObject, complete: Boolean) {
         prefsObj = JsonObject(prefsObj + o.filterKeys { it in prefsObj.keys || it == "dailyGoal" })
         ui = com.hobbies.tracker.data.UiPrefs.fromSyncFields(o, ui, complete)
+        if (applyPrefsFailsAfterWrite) error("settings write failed half-way")
     }
     override fun heroHasClass(): Boolean = hero?.get("heroClass")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
     /** P4-14b re-review: runs once when the hero is next read for sending (a change landing exactly then). */
