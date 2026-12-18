@@ -260,7 +260,8 @@ private fun lanternAt(i: Int): Offset {
 private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit) {
     val motion = LocalMotion.current
     var t by remember { mutableFloatStateOf(0f) }
-    // P6-12b (D713, DEFERRED P6-12a-2): half the frames with Android's battery saver, like the other living scenes.
+    // P6-12b (D713, DEFERRED P6-12a-2): half the frames and fewer rays/fireflies with Android's battery saver, like the
+    // other living scenes.
     val fps = com.hobbies.tracker.ui.fx.PowerSave.fps
     LaunchedEffect(motion, fps) {
         if (motion == MotionLevel.OFF) return@LaunchedEffect
@@ -298,7 +299,7 @@ private fun YearPath(r: YearReview.Review, selected: Int, onPick: (Int) -> Unit)
                     val brushes = PathBrushes(size)
                     onDrawBehind {
                         farLayers(t, brushes)
-                        nearLayers(t, glow, selected, brushes)
+                        nearLayers(t, glow, selected, brushes, com.hobbies.tracker.ui.fx.PowerSave.on)
                         YearPage.frames++
                         YearPage.lit = glow.count { it > 0f }
                     }
@@ -368,10 +369,11 @@ private fun DrawScope.farLayers(t: Float, b: PathBrushes) {
     drawRect(b.haze)
 }
 
-private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int, b: PathBrushes) {
+private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int, b: PathBrushes, saver: Boolean = false) {
     val w = b.w; val h = b.h; val k = b.k; val o = b.moon
     // Light rays from the moon, falling down to the left (slow sway).
-    for (n in 0 until 4) {
+    // P6-12b (D713): battery saver thins rays and fireflies like SceneMotion.saver (rays ×0.5, particles ×2/5).
+    for (n in 0 until (if (saver) 2 else 4)) {
         val a = 2.0f + n * 0.22f + 0.03f * sin(t * 0.4f + n)
         val len = w * 1.4f
         val p = b.ray.apply {
@@ -406,7 +408,7 @@ private fun DrawScope.nearLayers(t: Float, glow: List<Float>, selected: Int, b: 
         if (i + 1 == selected) drawCircle(Color(0xCCFFF1D0), 15f * k, lamp, style = Stroke(width = 2f * k))
     }
     // Fireflies.
-    for (n in 0 until 14) {
+    for (n in 0 until (if (saver) 14 * 2 / 5 else 14)) {
         val fx = ((n * 73) % 100) / 100f
         val fy = 0.45f + ((n * 37) % 40) / 100f
         val p = Offset(w * (fx + 0.02f * sin(t * 0.7f + n)), h * (fy + 0.03f * sin(t * 0.9f + n * 2f)))

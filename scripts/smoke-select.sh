@@ -150,7 +150,7 @@ smoke_self_test() {
   smoke_select "x [smoke-only:P4-7]" > /dev/null; t "an unknown name stops the run" "$?" "2"
   smoke_select "x [smoke-only:]" > /dev/null; t "an empty list stops the run" "$?" "2"
   smoke_select "docs: [smoke-only:<sections>] [smoke]" > /dev/null; t "a placeholder in the message stops the run (CI run 48417377623)" "$?" "2"
-  # D164: the shards of a full run (six since D435).
+  # D164: the shards of a full run (six since D435, seven since D714).
   local sec n hits union="" missing="" twice="" grp
   smoke_shard_check > /dev/null; t "the shard lists name only real sections, each once" "$?" "0"
   for sec in $(smoke_sections); do
