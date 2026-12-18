@@ -69,6 +69,7 @@ import com.hobbies.tracker.ui.components.PageScaffold
 import com.hobbies.tracker.ui.components.SwitchRow
 import com.hobbies.tracker.ui.components.TextAction
 import com.hobbies.tracker.ui.fx.MotionLevel
+import com.hobbies.tracker.ui.fx.PowerSave
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.Space
 import com.hobbies.tracker.world.World
@@ -116,6 +117,11 @@ object WorldLive {
     // Hobbies Test hook numbers.
     val stats = VillageMotion.FrameStats()
     @Volatile var frames: Long = 0; internal set
+    /** P6-12 (D701): the frame cap the loop runs at now (Hobbies Test hook reads it). */
+    @Volatile var fps: Int = SceneMotion.FPS; internal set
+    /** P6-12 (D701): the particles and light dots of the last drawn frame (Hobbies Test hook reads them). */
+    @Volatile var drawnParticles: Int = -1; internal set
+    @Volatile var drawnBokeh: Int = -1; internal set
     @Volatile var loopTicks: Long = 0; internal set
     @Volatile var shown: VillageScene.Layers? = null; internal set
     @Volatile var shownMap: VillageMapScene.Layers? = null; internal set
@@ -319,7 +325,9 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
     val full = SceneMotion.tuning(style, MotionLevel.FULL) ?: return
     // A still frame in calm hours, car and bedtime too (design §3.1, D187/D188): the same light, nothing moves.
     val still = motion != MotionLevel.FULL
-    val tun = if (still) full.copy(speed = 0f) else full
+    // P6-12 (D701): battery saver on = fewer particles and light dots, half the frames (no rebuild, same look).
+    val tun = PowerSave.apply(if (still) full.copy(speed = 0f) else full)
+    val fps = PowerSave.fps
     val sky = WorldLive.skyNow()
     val mode = if (preview) WorldLive.Mode.MAP else WorldLive.mode
     val strip = remember(v) { WorldLive.stripPlaces(v) }
@@ -345,13 +353,14 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
             }
         }
         var t by remember { mutableFloatStateOf(WorldLive.motionT) }
-        if (!preview) LaunchedEffect(tun.speed) {
+        if (!preview) LaunchedEffect(tun.speed, fps) {
             WorldLive.still = still
+            WorldLive.fps = fps
             if (still) { WorldLive.settle(); return@LaunchedEffect }
             var last = 0L
             while (true) {
                 withFrameNanos { now ->
-                    if (SceneMotion.frameDue(now, last)) {
+                    if (SceneMotion.frameDue(now, last, fps)) {
                         val dt = if (last == 0L) 0f else ((now - last) / 1_000_000_000f).coerceAtMost(0.1f) * tun.speed
                         last = now
                         WorldLive.advance(dt)
@@ -360,7 +369,7 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
                         t = WorldLive.motionT
                     }
                 }
-                kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
+                kotlinx.coroutines.delay(SceneMotion.frameSleepMs(fps))
             }
         }
         if (!preview) DisposableEffect(Unit) { onDispose { WorldLive.shown = null; WorldLive.shownMap = null } }
@@ -391,6 +400,7 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
                         }
                     }
                     n.restore()
+                    if (!preview && L === layers) { WorldLive.drawnParticles = tun.particles; WorldLive.drawnBokeh = tun.bokeh }
                     if (!preview && L === layers) WorldLive.stats.add((System.nanoTime() - start) / 1_000_000f)
                 }
                 if (!preview && L === layers) {

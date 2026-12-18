@@ -203,4 +203,32 @@ class SceneMotionTest {
         // Small: never more than about 10 % of the range.
         for (v in dark + light.map { it - 255f }) assertTrue(kotlin.math.abs(v) <= 26f)
     }
+
+    // P6-12 (D701): battery saver = fewer particles and light dots, softer rays, half the frames; the look stays.
+    @Test fun batterySaverIsCalmerWithTheSameLook() {
+        for (s in listOf(SceneStyle.GENTLE, SceneStyle.LIVELY, SceneStyle.CINEMATIC)) {
+            for (level in listOf(MotionLevel.FULL, MotionLevel.CALM, MotionLevel.OFF)) {
+                val t = SceneMotion.tuning(s, level)!!
+                val b = SceneMotion.saver(t)
+                assertTrue(b.particles <= t.particles * 2 / 5 && b.particles < t.particles.coerceAtLeast(1))
+                assertEquals(0, b.bokeh)
+                assertTrue(b.rays <= t.rays * 0.5f + 1e-6f)
+                // Nothing that is baked into the layers or moves the clock changes: no rebuild, a still frame stays still.
+                assertEquals(t.copy(particles = b.particles, bokeh = 0, rays = b.rays), b)
+                assertEquals(t.speed, b.speed)
+            }
+        }
+    }
+
+    @Test fun batterySaverHalvesTheFrameCap() {
+        assertEquals(SceneMotion.FPS / 2, SceneMotion.SAVER_FPS)
+        assertEquals(SceneMotion.FRAME_SLEEP_MS, SceneMotion.frameSleepMs(SceneMotion.FPS))
+        val ms = 1_000_000L
+        // 30 fps: a frame every ~33 ms; 15 fps: not before ~65 ms.
+        assertTrue(SceneMotion.frameDue(1_000 * ms + 33 * ms, 1_000 * ms))
+        assertFalse(SceneMotion.frameDue(1_000 * ms + 33 * ms, 1_000 * ms, SceneMotion.SAVER_FPS))
+        assertTrue(SceneMotion.frameDue(1_000 * ms + 66 * ms, 1_000 * ms, SceneMotion.SAVER_FPS))
+        assertTrue(SceneMotion.frameDue(5 * ms, 0L, SceneMotion.SAVER_FPS)) // the first frame is always due
+        assertTrue(SceneMotion.frameSleepMs(SceneMotion.SAVER_FPS) > SceneMotion.FRAME_SLEEP_MS)
+    }
 }

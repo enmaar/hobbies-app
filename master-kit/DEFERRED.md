@@ -1165,3 +1165,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-11b-7 (ChatGPT F04, LOW): a clock rolled back into an Undo window that had already passed can reopen Undo until real time passes it again; looks only.
 - P6-11b-8 (ChatGPT F05, LOW): at the 60-mark limit the "Undo is possible for 10 minutes" / "take it again any time" wording can promise an action that is no longer offered; reword for the full list.
 - P6-11b-3: owner phone look (relaxed session): Settings › Home & moments › Ascension ranks on; Hero › Overview › Ascension ranks card (only from hobby level 30, so on the real hero later).
+
+## P6-12a (Phase 6 polish part a, 2026-12-18; D700-D702)
+- P6-12a-1 (LOW, for P7-10): the museum (`hall`) has no Continue bar, so +1 is one Back away instead of on the screen (the village views have it). A look choice for the integrated polish pass.
