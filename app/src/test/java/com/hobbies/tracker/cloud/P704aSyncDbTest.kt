@@ -53,9 +53,9 @@ class P704aSyncDbTest {
         var beforeHeroWrite: (suspend () -> Unit)? = null
         /** Runs once right before the writer claim (race injection between a recovery's read and its claim). */
         var duringClaim: (suspend () -> Unit)? = null
-        override suspend fun claimHero(device: String, expectedGen: Int): JsonObject {
+        override suspend fun claimHero(device: String, expectedGen: Int, bound: HeroClaim?): JsonObject {
             duringClaim?.let { duringClaim = null; it() }
-            return db.claimHero(device, expectedGen)
+            return db.claimHero(device, expectedGen, bound)
         }
         override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject {
             if (writes.any { it.jsonObject["kind"]?.jsonPrimitive?.content == "rpg" }) beforeHeroWrite?.invoke()

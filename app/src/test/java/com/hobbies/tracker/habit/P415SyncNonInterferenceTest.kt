@@ -64,7 +64,7 @@ class P415SyncNonInterferenceTest {
         override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject {
             rec("write $writes $atomic $opId $opHash $epoch $device $heroGen"); return real.write(writes, atomic, opId, opHash, epoch, device, heroGen)
         }
-        override suspend fun claimHero(device: String, expectedGen: Int): JsonObject { rec("claimHero $device $expectedGen"); return real.claimHero(device, expectedGen) }
+        override suspend fun claimHero(device: String, expectedGen: Int, bound: com.hobbies.tracker.cloud.HeroClaim?): JsonObject { rec("claimHero $device $expectedGen"); return real.claimHero(device, expectedGen, bound) }
         override suspend fun stage(restoreId: String, rows: JsonArray): JsonObject { rec("stage $restoreId $rows"); return real.stage(restoreId, rows) }
         override suspend fun commit(restoreId: String, expectedRev: Long, expectedCount: Int, newEpoch: String, device: String): JsonObject {
             rec("commit $restoreId $expectedRev $expectedCount $newEpoch $device"); return real.commit(restoreId, expectedRev, expectedCount, newEpoch, device)

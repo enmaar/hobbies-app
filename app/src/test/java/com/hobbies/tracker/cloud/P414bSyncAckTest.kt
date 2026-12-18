@@ -40,9 +40,9 @@ class P414bSyncAckTest {
             duringStage?.let { duringStage = null; it() }
             return real.stage(restoreId, rows)
         }
-        override suspend fun claimHero(device: String, expectedGen: Int): JsonObject {
+        override suspend fun claimHero(device: String, expectedGen: Int, bound: HeroClaim?): JsonObject {
             duringClaim?.let { duringClaim = null; it() }
-            return real.claimHero(device, expectedGen)
+            return real.claimHero(device, expectedGen, bound)
         }
         override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject {
             if (writes.any { (it as? JsonObject)?.get("kind")?.jsonPrimitive?.contentOrNull == "rpg" }) duringHeroWrite?.let { duringHeroWrite = null; it() }
