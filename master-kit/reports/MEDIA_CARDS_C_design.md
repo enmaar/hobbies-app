@@ -120,7 +120,9 @@ test and the P5-PICb rehearsal: owner-merged `lab` branch, owner Approve tap, la
 Steps, in order (each its own PR; nothing merges into `main`):
 1. **C3b-1 (LOW-RISK, mock, auto-merge): DEFERRED C3a-1.** "Try again" on a title whose queue file was lost plans from
    the title's frozen brief file (`<ent>.brief`) with the next ordinal the queue allows, instead of showing a dead row.
-   Unit test + MEDIA-C smoke line. No money.
+   Unit test + MEDIA-C smoke line. No money. **Built 2026-12-18:** the tap plans the frozen brief as ordinal 1 again
+   (same key, so the journal answers what it has for free); unit tests `c3b1_*` in `MediaListJobsTest` (the emulator
+   section runs unchanged: losing the queue file is a unit-test case).
 2. **C3b-2 (lab, owner merges + owner taps): the measuring rehearsal** (MUSTs in DEFERRED "P5-PICb2"). Lab PR: copy
    integration's `finance/openai-text.mjs` + text recipes to `lab`, a lab twin of each text route with **wide measuring
    maxima** (`text_in` 200,000, `text_out` 16,000, `web_search` 4: worst ≈ EUR 0.35 per request), **one try per request**
