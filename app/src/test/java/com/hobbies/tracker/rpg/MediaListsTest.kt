@@ -79,7 +79,7 @@ class MediaListsTest {
             "missing role" to good.replaceFirst("\"role\":\"a made-up role 1\",", ""),
             "name too long" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(name = "x".repeat(61)) else x }),
             "name control" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(name = "a\u0007b") else x }),
-            "name control" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(name = "a\u0007b") else x }),
+            "name tab" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(name = "a\tb") else x }),
             "name only spaces" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(name = " \u200B ") else x }),
             "why empty" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(why = "") else x }),
             "why too long" to list(draft().mapIndexed { i, x -> if (i == 0) x.copy(why = "y".repeat(201)) else x }),

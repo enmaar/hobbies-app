@@ -771,7 +771,7 @@ class RpgStore(private val context: Context) {
         val c = book.update { st ->
             if (!markGuard.still(token)) { blocked = true; return@update st }
             if (!ours(st)) { refused = true; return@update st }
-            MediaCards.install(st, item, cards, System.currentTimeMillis()) ?: run { refused = true; st }
+            MediaCards.installNew(st, item, cards, System.currentTimeMillis()) ?: run { refused = true; st }   // ChatGPT F06
         }
         if (c.saved) publishMedia()
         return when {

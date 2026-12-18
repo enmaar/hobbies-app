@@ -31,7 +31,10 @@ class MediaListJobsTest {
     private val gw = MockGenGateway(MockGenGateway.Persist.Memory())
     private var n = 0
     private var clock = 1_000L
-    private val q = TextQueue(TextStore.Memory(), gw, "com.hobbies.tracker.test", { GenKeys.historyId(1_700_000_000_000L, -42L) }, { 0L }, { clock }, { "job_" + "%032x".format(++n) })
+    private val histA = GenKeys.historyId(1_700_000_000_000L, -42L)
+    private val histB = GenKeys.historyId(1_700_000_500_000L, -43L)
+    private var hist: String? = histA
+    private val q = TextQueue(TextStore.Memory(), gw, "com.hobbies.tracker.test", { hist }, { 0L }, { clock }, { "job_" + "%032x".format(++n) })
     private val dir: File = NioFiles.createTempDirectory("media-lists").toFile()
     private val files = MediaListJobs.Files(dir)
     private val sink = MediaListJobs.sink(files)
@@ -126,11 +129,12 @@ class MediaListJobsTest {
         override fun state() = st
         override suspend fun items() = items
         override fun still() = !restored
+        override fun history() = hist
         override suspend fun install(item: Long, cards: List<MediaCard>, ours: (RpgState) -> Boolean): IdentityResult {
             if (restored) return IdentityResult.BLOCKED
             if (!ours(st)) return IdentityResult.REFUSED
             installs++
-            st = MediaCards.install(st, item, cards, System.currentTimeMillis()) ?: return IdentityResult.REFUSED
+            st = MediaCards.installNew(st, item, cards, System.currentTimeMillis()) ?: return IdentityResult.REFUSED
             return IdentityResult.SAVED
         }
     }
@@ -234,5 +238,107 @@ class MediaListJobsTest {
         assertEquals("Mcc A", e.name); assertEquals("a role", e.role); assertEquals("a scene", e.scene); assertEquals(40, e.at); assertEquals("a reason", e.why)
         assertTrue(MediaLists.parseList(ok.replace("40.0", "40.5")) is MediaLists.Parsed.Bad)
         assertTrue(MediaLists.parseList(ok.replace("a reason", "a\u0007reason")) is MediaLists.Parsed.Bad)   // control characters: refused, as the recipe
+    }
+
+    // ------------------------------------------------------------------ ChatGPT closeout F01–F06
+
+    private fun listReq(ent: String, title: String = "MCC Tale 1") = TextRequest(MediaListJobs.LIST, ent, MediaLists.briefFields(title, MediaType.MANGA)!!, MediaListJobs.LIST_ROUTE)
+    private fun others(sink: TextSink = TextSink { _, _, _ -> true }) = runBlocking { q.runOnce(sink) }   // a pass of another consumer / save
+
+    @Test fun f01_aPendingListComesBackAfterAtoBtoA_sameJobSameKey_noNewPurchase() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        val j = (q.plan(listReq(MediaListJobs.listEnt(4242L, 1L))) as TextQueue.Planned.Added).job
+        hist = histB; others()
+        assertEquals(TextState.STALE, q.job(j.jobId)!!.state)
+        hist = histA
+        val p = pass(a)
+        assertEquals(0, p.asked); assertEquals(1, p.installed)
+        val back = q.jobs().filter { it.kind == MediaListJobs.LIST }
+        assertEquals(listOf(j.jobId), back.map { it.jobId }); assertEquals(j.logicalKey, back.single().logicalKey); assertEquals(1, back.single().ordinal)
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun f01_aReceivedListAndAPendingCheckComeBackAfterAtoBtoA_withoutBeingBoughtAgain() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        val ent = MediaListJobs.listEnt(4242L, 1L)
+        val j = (q.plan(listReq(ent)) as TextQueue.Planned.Added).job
+        others(TextSink { _, _, _ -> false })   // delivered, not saved: RECEIVED with its text
+        assertEquals(TextState.RECEIVED, q.job(j.jobId)!!.state)
+        hist = histB; others(); hist = histA
+        assertEquals(TextState.STALE, q.job(j.jobId)!!.state)
+        assertEquals(1, pass(a).installed)
+        assertEquals(2, gw.state.sends)   // the list once, its check once
+        // A pending check survives A→B→A too.
+        val b = App(hero(), listOf(manga(2)))
+        val ent2 = MediaListJobs.listEnt(4242L, 2L)
+        val l2 = (q.plan(listReq(ent2, "MCC Tale 2")) as TextQueue.Planned.Added).job
+        q.runOnce(MediaListJobs.sink(files)) { it.jobId == l2.jobId }
+        val done = q.job(l2.jobId)!!
+        val c2 = (q.plan(TextRequest(MediaListJobs.CHECK, MediaListJobs.checkEnt(ent2, done.sha256!!), MediaListJobs.checkFields(done)!!, MediaListJobs.CHECK_ROUTE)) as TextQueue.Planned.Added).job
+        hist = histB; others(); hist = histA
+        assertEquals(TextState.STALE, q.job(c2.jobId)!!.state)
+        val p = pass(b)
+        assertEquals(0, p.asked); assertEquals(0, p.checks); assertEquals(1, p.installed)
+        assertEquals(c2.logicalKey, q.job(c2.jobId)!!.logicalKey)
+        assertEquals(4, gw.state.sends)
+    }
+
+    @Test fun f02_thePassSendsOnlyItsOwnJobs_notAFinishedTitleOrAnotherHooks() = runBlocking {
+        val hook = (q.plan(listReq("ml:" + "b".repeat(32), "MCC Hook")) as TextQueue.Planned.Added).job
+        val gone = (q.plan(listReq(MediaListJobs.listEnt(4242L, 9L), "MCC Gone")) as TextQueue.Planned.Added).job   // title 9 finished/deleted
+        val a = App(hero(), listOf(manga(1)))
+        assertEquals(1, pass(a).installed)
+        assertEquals(TextState.PLANNED, q.job(hook.jobId)!!.state); assertEquals(TextState.PLANNED, q.job(gone.jobId)!!.state)
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun f03_oneStrictSourceRule_forReadingSavingAndShowing() {
+        val ok = "https://wiki.example.org/mcc/page?x=1"
+        assertTrue(MediaCards.sourceOk(ok)); assertEquals("wiki.example.org", MediaCards.sourceHost(ok))
+        for (bad in listOf("https://", "https:///x", "https://.org/x", "https://user@example.org/x", "https://u:p@example.org", "https://example.org:8080/x",
+                "http://example.org", "https://exa mple.org", "https://-x.org", "https://example.org/" + "a".repeat(190), "https://example.org/\u00e9"))
+            assertFalse(bad, MediaCards.sourceOk(bad))
+        // An invalid AI link is dropped and can't justify a one-tier change.
+        val list = (MediaLists.parseList("""{"v":1,"entries":[{"name":"Mcc A","role":"r","scene":"s","tier":"RARE","at":10,"why":"w","sources":[]}]}""") as MediaLists.Parsed.Ok).value
+        val check = (MediaLists.parseCheck("""{"v":1,"verdicts":[{"name":"Mcc A","tier":"EPIC","agree":false,"why":"w","sources":["https://user@evil.example/x"]}]}""", list) as MediaLists.Parsed.Ok).value
+        assertTrue(check.single().src.isEmpty())
+        assertEquals(com.hobbies.tracker.rpg.Rarity.RARE, MediaLists.settle(list, check).single().tier)
+        // A saved (backup) card with an invalid link is refused.
+        val cards = MediaLists.cards(MediaLists.settle(list, check)).map { it.copy(src = listOf("https://user@evil.example/x")) }
+        assertNull(MediaCards.install(hero(), 1, cards, System.currentTimeMillis()))
+    }
+
+    @Test fun f04_rawControlCharactersRefuseBeforeTidying() {
+        for (esc in listOf("\\n", "\\r", "\\t", "\\u0007")) {
+            val text = """{"v":1,"entries":[{"name":"Mcc${esc}A","role":"r","scene":"s","tier":"RARE","at":10,"why":"w","sources":[]}]}"""
+            assertTrue(esc, MediaLists.parseList(text) is MediaLists.Parsed.Bad)
+        }
+        val tidy = """{"v":1,"entries":[{"name":" Mcc\u200DA ","role":"r","scene":"a\u2028b","tier":"RARE","at":10,"why":"w\u00A0","sources":[]}]}"""
+        val e = (MediaLists.parseList(tidy) as MediaLists.Parsed.Ok).value.single()
+        assertEquals("MccA", e.name); assertEquals("a b", e.scene); assertEquals("w", e.why)
+    }
+
+    @Test fun f05_aSavedRefusalDeletesTheTitlesAnswers_aFailedOneKeepsThem() {
+        val ent = MediaListJobs.listEnt(1L, 1L); val cEnt = MediaListJobs.checkEnt(ent, "0".repeat(64))
+        val other = MediaListJobs.listEnt(1L, 2L)
+        files.write(files.kept(ent, "b.x"), "draft"); files.write(files.kept(cEnt, "b.y"), "check"); files.write(files.kept(other, "b.z"), "keep")
+        assertTrue(files.refuse(ent, "check refused", cEnt))
+        assertTrue(files.refused(ent)); assertFalse(files.kept(ent, "b.x").exists()); assertFalse(files.kept(cEnt, "b.y").exists())
+        assertTrue(files.kept(other, "b.z").exists())
+        // The marker can't be written (its name is taken by a folder): nothing is deleted.
+        files.write(files.kept(other, "b.w"), "draft2")
+        files.marker(other).mkdirs(); java.io.File(files.marker(other), "x").writeText("x")   // a non-empty folder: rename and delete both fail
+        assertFalse(files.refuse(other, "check refused"))
+        assertTrue(files.kept(other, "b.w").exists()); assertTrue(files.kept(other, "b.z").exists())
+    }
+
+    @Test fun f06_aFrozenListIsNeverReplaced_evenUnearned() {
+        val list = (1..5).map { MediaCard(it, "Mcc card $it", "COMMON", 0, "EARNED", why = "w") }
+        val st = MediaCards.installNew(hero(), 1, list, System.currentTimeMillis())!!
+        assertTrue(st.cards.media.ents.isEmpty())   // nothing earned yet
+        assertNull(MediaCards.installNew(st, 1, list.map { it.copy(name = it.name + "x") }, System.currentTimeMillis()))
+        assertEquals(list.map { it.name }, st.cards.media.sets.getValue(1).cards.map { it.name })
+        // The general install keeps its own rule (an unearned list may still be replaced there).
+        assertNotNull(MediaCards.install(st, 1, list.map { it.copy(name = it.name + "x") }, System.currentTimeMillis()))
     }
 }

@@ -78,7 +78,16 @@ object MediaListJobs {
             return String(b, Charsets.UTF_8)
         }
 
-        fun refuse(listEnt: String, why: String) = write(marker(listEnt), why.take(80))
+        /**
+         * The title's lasting refusal. ChatGPT F05: once the marker is written, the title's kept answers (its draft, and
+         * [checkEnt]'s check) are deleted; if the marker can't be written they stay (the next pass can still use them).
+         */
+        fun refuse(listEnt: String, why: String, checkEnt: String? = null): Boolean {
+            if (!write(marker(listEnt), why.take(80))) return false
+            val names = listOfNotNull(listEnt, checkEnt).map { fileKey(it) }.toSet()
+            dir.listFiles()?.forEach { f -> if (f.name.substringBefore('.') in names && f.name != marker(listEnt).name) f.delete() }
+            return true
+        }
 
         /** Every kept file or marker whose entitlement is not in [keep] goes (m5: another hero's, a finished title's). */
         fun cleanUp(keep: Set<String>) {
@@ -126,6 +135,8 @@ object MediaListJobs {
         fun state(): RpgState
         suspend fun items(): List<Item>
         fun still(): Boolean
+        /** The save history this pass works for (ChatGPT F01: only its own jobs count, revive and run). */
+        fun history(): String?
         suspend fun install(item: Long, cards: List<com.hobbies.tracker.rpg.MediaCard>, ours: (RpgState) -> Boolean): IdentityResult
     }
 
@@ -148,6 +159,7 @@ object MediaListJobs {
             override fun state() = store.state.value
             override suspend fun items() = app.repo.allItemsOnce().let { all -> if (only == null) all else all.filter { it.id in only } }
             override fun still() = store.identityToken() == token && Generation.history(app) == history
+            override fun history() = history
             override suspend fun install(item: Long, cards: List<com.hobbies.tracker.rpg.MediaCard>, ours: (RpgState) -> Boolean) = store.installMediaList(token, item, cards, ours)
         }
         run(q, Files(File(app.noBackupFilesDir, "media-lists")), ports, runs, cleanAll = only == null)
@@ -161,7 +173,10 @@ object MediaListJobs {
         val items = ports.items()
         val ents = items.associate { it.id to listEnt(st0.seed, it.id) }
         val withList = st0.cards.media.sets.keys
-        val jobs0 = q.jobs()
+        val h = ports.history() ?: return Pass()
+        // ChatGPT F01: only this save history's jobs (another history's job for the same entitlement is not ours).
+        suspend fun ownJobs() = q.jobs().filter { it.history == h }
+        val jobs0 = ownJobs()
         fun latestIn(jobs: List<TextJob>, kind: String, ent: String) = jobs.filter { it.kind == kind && it.entitlementRef == ent }.maxByOrNull { it.ordinal * 10 + it.attempt }
         fun checkOf(jobs: List<TextJob>, ent: String) = latestIn(jobs, LIST, ent)?.sha256?.let { checkEnt(ent, it) }
         // m5 + M3: files of titles that have a list (a crash after install), their checks too; with [cleanAll] every file
@@ -198,15 +213,18 @@ object MediaListJobs {
         for (step in 0 until runs) {
             if (!ports.still()) return out
             // Checks for drafts that are kept and read clean (M5); lost answers come back free (M4).
-            for (i in mine) out = advance(q, files, ents.getValue(i.id), out)
-            val ours = mine.map { ents.getValue(it.id) }.toSet()
-            val jobs = q.jobs()
-            if (jobs.none { (it.state.askable || it.state == TextState.RECEIVED) && (it.entitlementRef in ours || (it.kind == CHECK && ours.any { e -> checkOf(jobs, e) == it.entitlementRef })) }) break
+            for (i in mine) out = advance(q, files, ents.getValue(i.id), h, out)
+            // ChatGPT F02: the queue offers and sends only this pass's own jobs (its titles' lists and their checks).
+            val jobs = ownJobs()
+            val listEnts = mine.map { ents.getValue(it.id) }.toSet()
+            val eligible = listEnts + listEnts.mapNotNull { checkOf(jobs, it) }
+            val own: (TextJob) -> Boolean = { j -> j.history == h && ((j.kind == LIST && j.entitlementRef in listEnts) || (j.kind == CHECK && j.entitlementRef in eligible)) }
+            if (jobs.none { own(it) && (it.state.askable || it.state == TextState.RECEIVED) }) break
             if (!ports.still()) return out
-            q.runOnce(sink(files))
+            q.runOnce(sink(files), own)
         }
         // Freeze every title whose list and check are both kept.
-        val jobs = q.jobs()
+        val jobs = ownJobs()
         for (i in mine) {
             if (!ports.still()) return out
             val ent = ents.getValue(i.id)
@@ -219,28 +237,37 @@ object MediaListJobs {
             val checkText = ch.sha256?.let { files.read(files.kept(cEnt, TextWire.target(ch.brief)), it) } ?: continue
             val verdicts = when (val p = MediaLists.parseCheck(checkText, draft)) {
                 is MediaLists.Parsed.Ok -> p.value
-                is MediaLists.Parsed.Bad -> { files.refuse(ent, "check refused"); out = out.copy(refused = out.refused + 1); continue }
+                is MediaLists.Parsed.Bad -> { files.refuse(ent, "check refused", cEnt); out = out.copy(refused = out.refused + 1); continue }
             }
             val cards = MediaLists.cards(MediaLists.settle(draft, verdicts))
             val item = ports.items().firstOrNull { it.id == i.id }
             // M3: the title must still be there with the same media type as asked (else it ends: review C2), and the list
             // asked for THIS hero (checked under the store's lock).
-            if (item == null || MediaLists.mediaOf(item.type) != l.fields["media"]) { files.refuse(ent, "title changed"); out = out.copy(refused = out.refused + 1); continue }
+            if (item == null || MediaLists.mediaOf(item.type) != l.fields["media"]) { files.refuse(ent, "title changed", cEnt); out = out.copy(refused = out.refused + 1); continue }
             when (ports.install(i.id, cards) { s: RpgState -> listEnt(s.seed, i.id) == ent }) {
                 IdentityResult.SAVED -> { files.forget(listOf(ent, cEnt)); out = out.copy(installed = out.installed + 1) }
-                IdentityResult.REFUSED -> { files.refuse(ent, "install refused"); out = out.copy(refused = out.refused + 1) }
+                IdentityResult.REFUSED -> { files.refuse(ent, "install refused", cEnt); out = out.copy(refused = out.refused + 1) }
                 else -> {} // blocked (a restore) or failed: the next pass tries again with the kept files
             }
         }
-        return out.copy(waiting = q.jobs().count { it.state.askable || it.state == TextState.RECEIVED })
+        return out.copy(waiting = ownJobs().count { it.state.askable || it.state == TextState.RECEIVED })
     }
 
+    /**
+     * ChatGPT F01: a job of this save history that went STALE while another history was loaded (A→B→A) comes back through
+     * the queue's own recovery: the same request again (its frozen fields, route and ordinal), so the same job and key,
+     * never a new purchase. A text it still holds is offered again.
+     */
+    private suspend fun revive(q: TextQueue, j: TextJob): Boolean =
+        j.state == TextState.STALE && q.plan(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal)) is TextQueue.Planned.Existing
+
     /** Plans the check of a kept draft, or redelivers an answer whose file was lost (free, the same text). */
-    private suspend fun advance(q: TextQueue, files: Files, ent: String, out0: Pass): Pass {
+    private suspend fun advance(q: TextQueue, files: Files, ent: String, h: String, out0: Pass): Pass {
         var out = out0
         if (files.refused(ent)) return out
-        val jobs = q.jobs()
+        val jobs = q.jobs().filter { it.history == h }
         val l = jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal * 10 + it.attempt } ?: return out
+        if (revive(q, l)) return out
         if (l.state != TextState.READY) return out
         val draftText = files.read(files.kept(ent, TextWire.target(l.brief)), l.sha256)
         if (draftText == null) {
@@ -255,8 +282,10 @@ object MediaListJobs {
             val f = checkFields(l) ?: return out
             val req = TextRequest(CHECK, cEnt, f, CHECK_ROUTE)
             if (q.plan(req) !is TextQueue.Planned.Refused) out = out.copy(checks = out.checks + 1)
-            else if (lasting(req)) { files.refuse(ent, "check brief refused"); out = out.copy(refused = out.refused + 1) }
+            else if (lasting(req)) { files.refuse(ent, "check brief refused", cEnt); out = out.copy(refused = out.refused + 1) }
             // else a passing refusal: the next pass plans it again (review C2: the paid draft is not thrown away)
+        } else if (revive(q, ch)) {
+            // ChatGPT F01: the check came back in its own history.
         } else if (ch.state == TextState.READY && files.read(files.kept(cEnt, TextWire.target(ch.brief)), ch.sha256) == null) {
             if (q.redeliver(ch.jobId) !is TextQueue.Planned.Refused) out = out.copy(redelivered = out.redelivered + 1)
         }

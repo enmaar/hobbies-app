@@ -59,3 +59,15 @@ Round 1: reviewer A 8.3, reviewer B 8.0 (no critical; production off, no money a
   is hashed; the back dialog shows the link's site; report counts corrected.
 Carried to DEFERRED "Media cards C2": C2-5 … C2-8 (marker reset with C3's tap, durable "ended" record, sink owner check,
 title re-check timing).
+
+## ChatGPT review (8.4) and closeout
+| # | Fix | Test (MediaListJobsTest unless named) |
+|---|---|---|
+| F01 | The pass reads only its own save history's jobs; a STALE list or check of this history comes back through `TextQueue.plan` with its frozen fields, route and ordinal (same job, same key, no purchase). | `f01_…AtoBtoA_sameJobSameKey…`, `f01_…ReceivedListAndAPendingCheck…` |
+| F02 | `TextQueue.runOnce(sink, only)`: offers and sends only the pass's own eligible jobs (its titles' lists and their checks); default unchanged for other callers. | `f02_thePassSendsOnlyItsOwnJobs…` |
+| F03 | One source rule `MediaCards.sourceOk` (https, valid host, no user info or port, printable ASCII, ≤ 200) for reading, saving and showing (`sourceHost`); invalid AI links are dropped (so can't move a tier); an invalid saved link refuses. | `f03_oneStrictSourceRule…` |
+| F04 | Raw control characters (escaped LF, CR, tab too) refuse before tidying; invisible/spacing cleanup kept. | `f04_…`, `MediaListsTest` |
+| F05 | A written refusal marker deletes the title's kept draft and check; a failed marker write deletes nothing. | `f05_…` |
+| F06 | `RpgStore.installMediaList` freezes through `MediaCards.installNew`: never replaces an existing list, earned or not; `install` unchanged. | `f06_aFrozenListIsNeverReplaced…` |
+Pre-paid-switch blockers recorded in DEFERRED (durable ended history, brief recovery, explicit paid authorization, generation-bound dispatch, expired redelivery). No format change; format-31 gate, hero format 4 and settlement unchanged.
+

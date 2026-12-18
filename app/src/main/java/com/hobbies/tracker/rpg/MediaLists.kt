@@ -95,10 +95,10 @@ object MediaLists {
         data class Bad(val why: String) : Parsed<Nothing>
     }
 
-    private val LINK = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,192}$")
 
     private class Refused(val why: String) : Exception()
 
+    private val CONTROL = Regex("[\\x00-\\x1f\\x7f]")
     private val INVISIBLE = Regex("\\p{Cf}")
     private val SPACES = Regex("[\\p{Z}\\s]+")
 
@@ -112,6 +112,8 @@ object MediaLists {
     private fun JsonObject.text(key: String, max: Int, empty: Boolean = false): String {
         val p = this[key] as? JsonPrimitive ?: throw Refused("a card without its $key")
         if (!p.isString) throw Refused("a card whose $key is not text")
+        // ChatGPT F04: a raw control character (an escaped LF, CR or tab too) refuses before any tidying, as the recipe.
+        if (CONTROL.containsMatchIn(p.content)) throw Refused("a card with a control character in its $key")
         val t = norm(p.content)
         if (t.length > max || BAD.containsMatchIn(t) || (!empty && t.isEmpty())) throw Refused("a card with an invalid $key")
         return t
@@ -127,7 +129,7 @@ object MediaLists {
     private fun JsonObject.sources(): List<String> {
         val a = this["sources"] as? JsonArray ?: throw Refused("a card without its sources")
         if (a.size > 2) throw Refused("a card with too many sources")
-        return a.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { s -> LINK.matches(s) } }.distinct()
+        return a.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { s -> MediaCards.sourceOk(s) } }.distinct()   // ChatGPT F03: the shared rule
     }
 
     private fun JsonObject.exactly(vararg keys: String) { if (this.keys != keys.toSet()) throw Refused("a card with other fields") }

@@ -180,6 +180,13 @@ object MediaCards {
         return out.takeIf { candidateOk(st, it, now) }
     }
 
+    /**
+     * ChatGPT F06 (media cards C2): the list pass's freeze. Never replaces a title's frozen list, earned or not (a second
+     * answer for the same title is refused); otherwise exactly [install].
+     */
+    fun installNew(st: RpgState, item: Long, cards: List<MediaCard>, now: Long): RpgState? =
+        if (item in st.cards.media.sets) null else install(st, item, cards, now)
+
     // ------------------------------------------------------------------ steps
 
     /** The step a title has reached now (null = not started): 100 when finished, else the highest 20 % mark of its progress. */
@@ -557,7 +564,15 @@ object MediaCards {
 
     /** C2 (format 31): the card's back texts. Empty = not given (a v30 list); given = clean and in range. */
     private val TEXT_BAD = Regex("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]")
-    private val SRC = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,192}$")
+    /** ChatGPT F03: the gateway's own link rule (finance/recipes.mjs `urlOk`) plus a valid host; shared by reading and saving. */
+    private val SRC = Regex("^https://([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)(/[\\x21-\\x7e]*)?$")
+    const val MAX_LINK = 200
+
+    /** A source link the app keeps: https, a valid non-empty host (no user info, no port), printable ASCII, ≤ [MAX_LINK]. */
+    fun sourceOk(s: String): Boolean = s.length <= MAX_LINK && SRC.matches(s)
+
+    /** The link's host name, for display (null = not a valid source). */
+    fun sourceHost(s: String): String? = if (sourceOk(s)) SRC.matchEntire(s)!!.groupValues[1] else null
     const val MAX_WHY = 200
     const val MAX_ROLE = 120
     const val MAX_SCENE = 200
@@ -566,7 +581,7 @@ object MediaCards {
     fun textProblem(c: MediaCard): String? {
         fun bad(t: String, max: Int) = t.length > max || TEXT_BAD.containsMatchIn(t) || (t.isNotEmpty() && t.isBlank()) || t != t.trim()
         if (bad(c.why, MAX_WHY) || bad(c.role, MAX_ROLE) || bad(c.scene, MAX_SCENE)) return "a media card with an invalid back text"
-        if (c.src.size > MAX_SRC || c.src.toSet().size != c.src.size || c.src.any { !SRC.matches(it) }) return "a media card with an invalid source"
+        if (c.src.size > MAX_SRC || c.src.toSet().size != c.src.size || c.src.any { !sourceOk(it) }) return "a media card with an invalid source"
         return null
     }
 
