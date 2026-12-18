@@ -191,11 +191,29 @@ test("routes: mock-story is free and approved; the paid story route is the lab a
   eq(textRouteProblem({ ...p, dims: p.dims.map((d) => d.name === "text_in" ? { ...d, max: "3999" } : d) }), "text maxima out of range", "below the no-search floor");
   eq(textRouteProblem({ ...p, dims: p.dims.map((d) => d.name === "web_search" ? { ...d, max: "1" } : d) }), "text maxima out of range", "web search needs 20,000 in");
   // The largest request the story recipe can build (six 240-character facts of 3-byte letters) fits the input maximum in UTF-8 bytes.
-  const big = { arc: "side", beat: "999999", form: "panels", reach: "999999999.999" };
+  const big = { arc: "side", beat: "999999", form: "chapter", reach: "999999999.999" };
   for (let i = 1; i <= 6; i++) big["f" + i] = `fact_${String(i).padStart(32, "0")} character ${"\u16a0".repeat(240)}`;
   const req = textRequest(p, { v: 2, kind: "story", fields: big });
   const own = Buffer.byteLength(req.instructions + req.input + JSON.stringify(req.text.format));
   ok(own <= 8000, "largest story request is " + own + " bytes, within the input maximum");
+});
+
+test("D704 adapter: a no-search route sends its own request up to the whole input maximum and refuses above it for free (nothing sent)", async () => {
+  const t = await paidSetup([{}]);
+  try {
+    const f = { arc: "side", beat: "999999", form: "chapter", reach: "999999999.999" };
+    for (let i = 1; i <= 6; i++) f["f" + i] = `fact_${String(i).padStart(32, "0")} character ${"\u16a0".repeat(240)}`;
+    const j1 = job({ kind: "story", v: 1, fields: f }, { route: "t-story" });
+    const maxima = (r) => Object.fromEntries(r.dims.map((d) => [d.name, d.max]));
+    const own = (() => { const q = textRequest(t.route, j1.brief); return Buffer.byteLength(q.instructions + q.input + JSON.stringify(q.text.format)); })();
+    ok(own > 4000 && own <= 8000, "the largest story request (" + own + " bytes) is above half and within the whole input maximum");
+    const sent = await openaiText(t.route, j1, {}, t.store, { apiKey: KEY, fetchImpl: t.fake.fetchImpl }).send({ idemKey: "k1", model: t.route.model, maxima: maxima(t.route) });
+    ok(sent.kind !== "free_refusal", "sent: above half of 8,000 is fine without web search"); eq(t.fake.calls.length, 1, "one send");
+    const tight = { ...t.route, dims: t.route.dims.map((d) => (d.name === "text_in" ? { ...d, max: "4000" } : d)) };
+    eq(textRouteProblem(tight), null, "4,000 in is a valid no-search route");
+    const refused = await openaiText(tight, j1, {}, t.store, { apiKey: KEY, fetchImpl: t.fake.fetchImpl }).send({ idemKey: "k2", model: tight.model, maxima: maxima(tight) });
+    eq(refused.kind, "free_refusal", "above the whole input maximum: refused for free"); eq(t.fake.calls.length, 1, "nothing more sent");
+  } finally { await t.j.close(); }
 });
 
 await run("p6-01b.test.mjs");

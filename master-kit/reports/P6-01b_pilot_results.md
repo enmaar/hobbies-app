@@ -12,7 +12,7 @@
 
 ## D704 sizing (owner card 2026-12-18 19:58 UTC "Roomy: 4,000 in / 3,000 out")
 - `openai-lab-text-story` v2: `text_out` 3,000 (3.7× the largest beat), `text_in` 8,000.
-- Why 8,000 and not 4,000: `openai-text.mjs` refuses before sending when our own request (instructions + input + schema, in UTF-8 bytes) is above its limit. The largest request the story recipe can build (six 240-character facts in 3-byte letters) is 7,226 bytes, so 4,000 would refuse big beats for free and leave them stuck. Input costs $1 per million tokens, so 8,000 adds less than half a cent to the worst case.
+- Why 8,000 and not 4,000: `openai-text.mjs` refuses before sending when our own request (instructions + input + schema, in UTF-8 bytes) is above its limit. The largest request the story recipe can build (six 240-character facts in 3-byte letters) is 7,227 bytes, so 4,000 would refuse big beats for free and leave them stuck. Input costs $1 per million tokens, so 8,000 adds less than half a cent to the worst case.
 - Worst case a try: 8,000 × $0.000001 + 3,000 × $0.000005 = **$0.023** (was $0.06). That keeps the "about 2 cents" of the owner's pick.
 - Rule change: a route without web search may use its whole input maximum for its own request (with search, half stays reserved for search results) and must declare at least 4,000 in (with search, 20,000 as before).
 - Not approved yet: switching the paid story writer on stays its own owner step (release, D654-style card).
