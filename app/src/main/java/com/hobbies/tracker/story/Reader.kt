@@ -10,16 +10,23 @@ package com.hobbies.tracker.story
  *   earned that are still being written), which the wall shows on purpose.
  * - Manga panels are the node's pictures in order, with the text drawn by the app over them (D253): paragraph i goes
  *   with picture i, extra paragraphs join the last panel, a text with no pictures is one caption card per paragraph.
+ * - P6-02a (same-scene reader, D516): a node with a D241 panel script reads as that script instead: one panel per
+ *   script entry, its caption and spoken lines as the panel's words, a panel not drawn yet as "picture on its way".
+ *   The novel stays the node's prose: the same scene twice, as text and as manga.
  */
 object Reader {
     const val MAIN_TITLE = "The main story"
     const val SIDE_TITLE = "A side story"
 
-    data class Panel(val asset: String?, val caption: String?, val number: Int, val of: Int) {
+    /** [waiting] = a panel-script picture not drawn yet (no asset id): shown as "picture on its way" (P6-02a). */
+    /** [picture] = the script's validated alt text: read by TalkBack with the picture, never drawn (P6-02a review B-M1). */
+    data class Panel(val asset: String?, val caption: String?, val number: Int, val of: Int, val waiting: Boolean = false, val picture: String? = null) {
         /** The fixed label TalkBack reads for the panel's picture (its words are read from the caption text itself). */
-        val label: String get() = if (asset != null) "Story picture $number of $of" else "Story text $number of $of"
+        val label: String get() = if (asset != null || waiting) "Story picture $number of $of" else "Story text $number of $of"
         /** The label and the panel's own unlocked words, never a name from outside it (test hook evidence). */
         val alt: String get() = listOfNotNull(label, caption).joinToString(". ")
+        /** What TalkBack says for the picture itself: the fixed label, then the script's alt text when there is one. */
+        val pictureLabel: String get() = listOfNotNull(label, picture).joinToString(". ")
     }
 
     data class Chapter(
@@ -31,9 +38,11 @@ object Reader {
         val assets: List<String>,
         val revised: Boolean,
         val isNew: Boolean,
+        /** D241 panel script (P6-02a); empty = pair [paragraphs] with [assets]. */
+        val script: List<com.hobbies.tracker.story.Panel> = emptyList(),
     ) {
         val label: String get() = "Chapter $number"
-        val panels: List<Panel> get() = panels(paragraphs, assets)
+        val panels: List<Panel> get() = if (script.isNotEmpty()) scripted(script) else panels(paragraphs, assets)
     }
 
     data class Shelf(val arc: String, val title: String, val chapters: List<Chapter>)
@@ -52,7 +61,9 @@ object Reader {
         val shelves = v.nodes.groupBy { it.arc }.map { (arc, nodes) ->
             val title = if (arc == StoryRules.MAIN) MAIN_TITLE else arcTitle(arc)?.takeIf { it.isNotBlank() } ?: SIDE_TITLE
             val chapters = nodes.sortedWith(compareBy({ it.position }, { it.id })).mapIndexed { i, n ->
-                Chapter(n.id, arc, i + 1, n.kind, paragraphs(n.text), n.assets, n.revised, n.id !in seen)
+                // P6-02a: with a panel script, the chapter's pictures are the script's, in panel order.
+                val assets = if (n.panels.isNotEmpty()) n.panels.mapNotNull { it.asset } else n.assets
+                Chapter(n.id, arc, i + 1, n.kind, paragraphs(n.text), assets, n.revised, n.id !in seen, n.panels)
             }
             Shelf(arc, title, chapters)
         }.sortedWith(compareBy({ it.arc != StoryRules.MAIN }, { it.title.lowercase() }, { it.arc }))
@@ -78,6 +89,18 @@ object Reader {
             }
             Panel(a, cap, i + 1, n)
         }
+    }
+
+    /**
+     * P6-02a (D516): the panels of a D241 script, in order. Words = the caption, then each spoken line in quotes, no
+     * speaker name (as in a printed manga the picture shows who speaks, and a character id never reaches the screen).
+     * The script's alt text (checked by the validator like every shown text) is never drawn; TalkBack reads it with the
+     * picture (design §3.2 / AC3).
+     */
+    fun scripted(script: List<com.hobbies.tracker.story.Panel>): List<Panel> = script.mapIndexed { i, p ->
+        val words = listOf(p.caption.trim()).filter { it.isNotEmpty() } +
+            p.lines.map { it.text.trim() }.filter { it.isNotEmpty() }.map { "\u201C$it\u201D" }
+        Panel(p.asset, words.joinToString("\n").ifEmpty { null }, i + 1, script.size, waiting = p.asset == null, picture = p.alt.trim().ifEmpty { null })
     }
 
     /**
