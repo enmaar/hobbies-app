@@ -23,6 +23,8 @@ import { outMoments } from "./look.js";
 // P7-05a3/c closeout (F02-F04): the editor saves only what you changed, on the confirmed title, in the same profile.
 import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
 // P7-05b (Wave B, D465): Undo of the last +1, corrections as SET, your own length, a safe top-of-Up-next insert.
+// P7-09f (D715): a sign-in link is taken only when this browser asked for it.
+import * as SignIn from "./signin.js";
 import { undoOpen, planTop, editSpec, needsOp, undoOperation, editOperation, isManualLength, typedMinutes, MAX_LENGTH_MINUTES } from "./opsb.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
@@ -33,7 +35,8 @@ if (!cfg.supabaseUrl || !cfg.supabaseKey) {
   throw new Error("Missing config");
 }
 
-const sb = createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, detectSessionInUrl: true, flowType: "implicit" } });
+// P7-09f (D715): Supabase never reads sign-in links on its own; takeLinkSession (below) decides.
+const sb = createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, detectSessionInUrl: false, flowType: "implicit" } });
 const SOURCE = "web";
 
 // ------------------------------------------------------------------ app model (same as the phone)
@@ -932,7 +935,8 @@ function renderLogin(sentTo) {
       const email = document.getElementById("email").value.trim(); if (!email.includes("@")) return;
       const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
       if (error) return toast(error.message);
-      localStorage.setItem("hobbies-pending", email);
+      localStorage.setItem(SignIn.PENDING_KEY, email);
+      localStorage.setItem(SignIn.PENDING_AT_KEY, String(Date.now()));
       renderLogin(email);
     };
     document.getElementById("send").onclick = send;
@@ -960,7 +964,7 @@ function renderLogin(sentTo) {
     };
     document.getElementById("verify").onclick = verify;
     document.getElementById("code").onkeydown = (e) => e.key === "Enter" && verify();
-    document.getElementById("back").onclick = () => { localStorage.removeItem("hobbies-pending"); renderLogin(); };
+    document.getElementById("back").onclick = () => { clearPending(); renderLogin(); };
   }
 }
 
@@ -1020,14 +1024,51 @@ document.addEventListener("change", async (e) => {
 
 // ------------------------------------------------------------------ start
 
+// Review F1: while a sign-in link's account is being checked, auth events wait (nothing loads or goes live for it).
+let authHeld = null;
 sb.auth.onAuthStateChange((event, session) => {
+  if (authHeld) { authHeld.last = [event, session]; return; }
+  onAuth(event, session);
+});
+function onAuth(event, session) {
   const was = state.session?.user?.id;
   state.session = session;
-  if (!session) { if (channel) sb.removeChannel(channel); channel = null; const p = localStorage.getItem("hobbies-pending"); renderLogin(p || undefined); return; }
-  localStorage.removeItem("hobbies-pending");
+  if (!session) { if (channel) sb.removeChannel(channel); channel = null; const p = localStorage.getItem(SignIn.PENDING_KEY); renderLogin(p || undefined); return; }
+  clearPending();
   if (session.user.id !== was) { state.loaded = false; loadAll().finally(() => { state.loaded = true; render(); }); goLive(); }
   else if (event === "TOKEN_REFRESHED") sb.realtime.setAuth(session.access_token);
-});
+}
+
+function clearPending() { localStorage.removeItem(SignIn.PENDING_KEY); localStorage.removeItem(SignIn.PENDING_AT_KEY); }
+
+// P7-09f (D715): a sign-in link's session (in the address's #fragment) is taken only for a sign-in started in this
+// browser within the hour, for that same email, while signed out. The tokens never stay in the address bar.
+async function takeLinkSession() {
+  const link = SignIn.readLinkHash(location.hash);
+  if (!link) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  const { data: { session: current } } = await sb.auth.getSession();
+  const d = SignIn.decide({ link, pendingEmail: localStorage.getItem(SignIn.PENDING_KEY), pendingAt: localStorage.getItem(SignIn.PENDING_AT_KEY), now: Date.now(), signedIn: !!current });
+  if (!d.accept) { toast(SignIn.REFUSED_TEXT[d.why] || SignIn.REFUSED_TEXT.link_error); return; }
+  const pendingEmail = localStorage.getItem(SignIn.PENDING_KEY);
+  authHeld = { last: null };
+  let ok = false;
+  try {
+    const { data, error } = await sb.auth.setSession({ access_token: link.access_token, refresh_token: link.refresh_token });
+    if (error) { toast("That sign-in link didn't work. Send a new one."); return; }
+    // Review F1: the server's answer decides, not the link's own words: another account is signed out here at once.
+    ok = SignIn.sameAccount(data?.user, pendingEmail, link.access_token);
+    if (!ok) { await sb.auth.signOut({ scope: "local" }); toast(SignIn.REFUSED_TEXT.other_email); }
+  } catch {
+    // Fix check: a damaged link token makes the library throw; the page must still start (login screen, plain message).
+    toast("That sign-in link didn't work. Send a new one.");
+  } finally {
+    const last = authHeld.last;
+    authHeld = null;
+    if (ok && last) onAuth(...last);
+  }
+}
+await takeLinkSession();
 
 const { data: { session } } = await sb.auth.getSession();
-if (!session) renderLogin(localStorage.getItem("hobbies-pending") || undefined);
+if (!session) renderLogin(localStorage.getItem(SignIn.PENDING_KEY) || undefined);
