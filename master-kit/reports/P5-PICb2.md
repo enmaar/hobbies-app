@@ -96,6 +96,8 @@ switches. Every finding was fixed and got its own test (server suite 22 → 26 t
 Deferred, not fixed (DEFERRED "P5-PICb2"): A-F6 (a listed refusal that arrives after the gateway's own timeout freezes
 the journal: conservative), A-F11 (an identical text bought again inherits the old object's 30-day clock), the lost-file
 six-hour wait, a sink that calls the queue waits for itself (documented in the code).
+**Fix check (fresh verifier, 2026-12-18): 9.2.** Every finding fixed; 29 of 30 reverted fixes make a test fail; emulator run on the final code green (core set + `P5-PICB2` 12/12 + `P5-PIC`). Five new lows went to DEFERRED.
+
 **Owner to confirm at merge (reviewer A's process note):** D664 (which refusals free the money) and D668 (what leaves
 the phone) are a money and a privacy rule. They take effect only when a paid text route is approved; the free-refusal
 list is approved with that route's card.
