@@ -107,3 +107,56 @@ Design check (fresh reviewer, 7.5: no critical, M1–M5 + m1–m6): all taken be
    for spoiler cards). Never for a hidden or spoiler-back card.
 7. **Carried, not in C2:** C-1/C-4 (picture refusal rule, list-bound picture key: the picture recipe batch), C-2 (worker
    path, owner's retry button: C3, before switch-on).
+
+## 9. C3b plan (2026-12-18; owner card 13:04 UTC "Yes, plan it now": plan + money card, no spending)
+C3a (D659) built the safeguards mock-only. C3b is what is left before a real paid card list: measure, price, approve,
+switch on. **No spending and no server change happen without the owner cards below.**
+
+**Key fact:** Hobbies Test never charges (`Generation` has no real gateway in the test build) and the real app only
+gets one at the final release (`REAL_GATEWAY_URL` is empty, `main` is untouched). So the **first real paid list in the
+app happens at release**; before that, the only real calls are an owner-approved **lab rehearsal** (like the FF7 picture
+test and the P5-PICb rehearsal: owner-merged `lab` branch, owner Approve tap, lab account).
+
+Steps, in order (each its own PR; nothing merges into `main`):
+1. **C3b-1 (LOW-RISK, mock, auto-merge): DEFERRED C3a-1.** "Try again" on a title whose queue file was lost plans from
+   the title's frozen brief file (`<ent>.brief`) with the next ordinal the queue allows, instead of showing a dead row.
+   Unit test + MEDIA-C smoke line. No money.
+2. **C3b-2 (lab, owner merges + owner taps): the measuring rehearsal** (MUSTs in DEFERRED "P5-PICb2"). Lab PR: copy
+   integration's `finance/openai-text.mjs` + text recipes to `lab`, a lab twin of each text route with **wide measuring
+   maxima** (`text_in` 200,000, `text_out` 16,000, `web_search` 4: worst ≈ EUR 0.35 per request), **one try per request**
+   (no second try in the lab), variant `media-c3b-rehearsal` with **6 requests**: 3 public, well-known titles chosen by
+   Claude (not from the owner's library; names may sit in lab code like the FF7 test), each one `cardlist` + one
+   `cardcheck`, plus **one wrong-key call** with an obviously fake constant key (expected free: rejected before
+   processing; held at worst case until reconciliation proves it). 7 reservations × ≈ EUR 0.35 ≈ EUR 2.45 →
+   envelope = **money card D680, recommended up to EUR 3** (inside the lab's own ceiling; typical real cost ≈ EUR 0.30).
+   An answer above even these maxima settles the real amount and freezes the lab journal: an expected, safe rehearsal
+   outcome (it is what the rehearsal is for), not a failure. It records per request only states and numbers (public
+   logs): input/output/reasoning tokens, web searches, latency against the 110 s limit, the usage shape, message
+   `status`, exact echo of draft names (V3), refusal `status:code` (never a body or key tail), recipe-check failures
+   (A-F2), the `cardcheck` input share (its "over half of `text_in`" refusal), repeated names after tidying (C2-9), and
+   whether a listed refusal can arrive late (A-F6). Then a **reconciliation run** (`lab-reconcile`, `reconcile_total`
+   with the owner's OpenAI usage figure) releases the held wrong-key call only if it was really free. Lab queue rule
+   applies (no other lab run queued).
+3. **C3b-3 (owner-merged, money): price + route card D681.** From the rehearsal: re-size `text_in` / `text_out` /
+   `web_search` maxima with margin, set the real worst case and typical cost per title, propose `free_refusals`
+   (`401:*`, `429:*` only if the rehearsal showed them unbilled; a content-policy 400 stays HELD), and the owner's
+   confirmation of **D664** (free-refusal rule) and **D668** (only the title and media type leave the phone). PR flips
+   the two `openai-app-text-*` routes to `approved: true` (finance/ = owner merge).
+4. **C3b-4 (owner, server):** redeploy `pictures-gateway` from the repo with the approved routes, still switched off
+   (`PICTURES_PAID=0`); the OpenAI project key and `APP_APPROVALS` are owner secrets set at go-live (P7-13 runbook).
+   Live Supabase changes only with the owner's explicit OK (rule 8).
+5. **C3b-5 (code, reviewed; owner-merged because it touches the gateway keying): the real app's text queue.** Today
+   `Generation.text` is null in the real app and `keyOf` knows only picture jobs (DEFERRED P5-PICb2): wire a real-app
+   `TextQueue` on `HttpGenGateway` with text keys, name the real `cardlist`/`cardcheck` routes in `MediaListJobs`, and
+   set `PAID_APPROVED = true` (still behind `MediaCards.APPROVED = false` (D634), so nothing runs; D659's "raised with
+   D653/D654" means: raised in code now, effective only with D654). `REAL_GATEWAY_URL` is set by the release/go-live
+   step (owner).
+6. **D654 switch-on card (owner):** lifts D634 (`MediaCards.APPROVED = true`). Takes effect in the release build, together
+   with the go-live secrets (OpenAI project key, `PICTURES_PAID=1`, the app envelope `APP_APPROVALS`); real lists then fall
+   under the owner's monthly AI cap (EUR 10–20 after go-live, D306; asks only near the cap).
+
+Worst case per title in the app today (unmeasured, current route maxima): 2 questions × 2 tries × ≈ EUR 0.16 ≈ EUR 0.64; typical ≈ EUR 0.03–0.05 per
+question. Step 3 replaces these with measured numbers. Pictures stay on the mock route (picture recipes batch: C-1, C-4).
+
+**Owner cards:** D680 (now): rehearsal envelope (this replaces §6's D653: a lab envelope now, because the real app has no paid calls before the release; the real app's lists then run under the monthly AI cap, a change from D650/D658's "first real run inside an envelope" that the card states). D681 (after the rehearsal): prices, route approval, D664/D668.
+D682 (with step 4): redeploy OK. D654 (last): switch-on. D683–D684 reserved.
