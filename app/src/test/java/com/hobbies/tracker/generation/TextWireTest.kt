@@ -174,4 +174,24 @@ class TextWireTest {
         assertTrue(v.any { it.getValue("agree").jsonPrimitive.content == "false" })
         assertTrue(v.filter { it.getValue("agree").jsonPrimitive.content == "false" }.all { it.getValue("tier").jsonPrimitive.content == "RARE" })
     }
+
+    // ------------------------------------------------------------------ P6-01b (D695, D697): the story recipe, shared fixture
+
+    @Test fun `story fixtures - hashes, targets, the exact mock answer and the refused briefs agree with the gateway`() {
+        val f = Json.parseToJsonElement(listOf(File("../finance/fixtures/p6-01b/story.json"), File("finance/fixtures/p6-01b/story.json")).first { it.exists() }.readText()).jsonObject
+        val gw = MockGenGateway(MockGenGateway.Persist.Memory())
+        for (g in f.getValue("good").jsonArray) {
+            val o = g.jsonObject
+            val b = o.getValue("brief").jsonObject
+            val brief = TextBrief(b.getValue("kind").jsonPrimitive.content, b.getValue("fields").jsonObject.mapValues { it.value.jsonPrimitive.content })
+            assertNull(TextWire.briefProblem(brief)); assertNull(TextWire.recipeProblem(brief))
+            assertEquals(o.getValue("hash").jsonPrimitive.content, TextWire.briefHash(brief))
+            assertEquals(o.getValue("target").jsonPrimitive.content, TextWire.target(brief))
+            assertEquals(o.getValue("mock").jsonPrimitive.content, gw.mockStory(brief))
+        }
+        for (b in f.getValue("bad").jsonArray) {
+            val brief = TextBrief("story", b.jsonObject.mapValues { it.value.jsonPrimitive.content })
+            assertTrue(b.toString(), TextWire.briefProblem(brief) != null || TextWire.recipeProblem(brief) != null)
+        }
+    }
 }

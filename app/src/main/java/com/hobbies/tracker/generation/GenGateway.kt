@@ -194,6 +194,8 @@ class MockGenGateway(
         val TEXT_ROUTES = listOf(
             Route("mock-cardlist", "cardlist", "mock-provider", "mock-text-1", 4, 3),
             Route("mock-cardcheck", "cardcheck", "mock-provider", "mock-text-1", 4, 3),
+            // P6-01b (D697): the story writer's free route (finance/routes.json `mock-story`).
+            Route("mock-story", "story", "mock-provider", "mock-text-1", 4, 3),
         )
         const val WRONG_KIND = "this route is not for this kind of job"
         const val ONE_TEXT = "one text request at a time; asked again"
@@ -344,8 +346,29 @@ class MockGenGateway(
         }.toString()
     }
 
+    /**
+     * P6-01b (D697): the free mock's story beat: exactly finance/recipes.mjs `RECIPES.story.mock` (an invented, valid
+     * draft that cites every fact of the brief; no AI, nothing from a real title).
+     */
+    internal fun mockStory(b: TextBrief): String {
+        val f = b.fields
+        val ids = f.keys.filter { Regex("^f[0-9]{1,2}$").matches(it) }.sortedBy { it.drop(1).toInt() }.map { f.getValue(it).substringBefore(' ') }
+        val panels = f["form"] == "panels"
+        return buildJsonObject {
+            put("text", "Mock story beat ${f["beat"]} of the ${f["arc"]} road. The lanterns burn low, and the road goes on.")
+            put("panels", buildJsonArray { if (panels) add(buildJsonObject {
+                put("picture", "A lantern post on a dark road."); put("caption", "The road goes on.")
+                put("lines", buildJsonArray { add(buildJsonObject { put("speaker", "hero"); put("text", "Onward.") }) })
+            }) })
+            put("cites", buildJsonArray { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            put("speakers", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("hero")) })
+            put("reach", kotlinx.serialization.json.JsonNull)
+            put("facts", buildJsonArray { })
+        }.toString()
+    }
+
     /** The recipe's own field rules (the real gateway refuses the whole batch for these, so does the mock). */
-    private fun recipeProblem(b: TextBrief): String? = if (b.kind != "cardlist" && b.kind != "cardcheck") "no recipe" else TextWire.recipeProblem(b)
+    private fun recipeProblem(b: TextBrief): String? = if (b.kind !in setOf("cardlist", "cardcheck", "story")) "no recipe" else TextWire.recipeProblem(b)
 
     /** P5-PICb2 (test): the stored copy of a delivered text is damaged on the server. */
     fun damageCopy(sha256: String) = synchronized(lock) { persist.putBytes(sha256, "{broken".toByteArray()) }
@@ -417,7 +440,7 @@ class MockGenGateway(
         val intent = "fint_" + sha(("intent:" + j.logicalKey).toByteArray()).take(32)
         val rec = when (step) {
             "ok", "corrupt_bytes" -> {
-                val body = (if (draft != null) mockCardCheck(tj.brief, draft) else mockCardList(tj.brief)).toByteArray(Charsets.UTF_8)
+                val body = (if (draft != null) mockCardCheck(tj.brief, draft) else if (j.category == "story") mockStory(tj.brief) else mockCardList(tj.brief)).toByteArray(Charsets.UTF_8)
                 val s = sha(body)
                 persist.putBytes(s, body)
                 Rec(intent, route.id, "settled", s, route.cost, 0, seq, text = true, garble = step == "corrupt_bytes")
