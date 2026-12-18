@@ -98,7 +98,9 @@ object CompletionRules {
             if (k in known) continue
             known += k; seen += k
             // P7-08 (D351/D720): an imported finish is history, recorded quietly (never a Boss defeated recap).
-            if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS || backfilled(i) || com.hobbies.tracker.importx.Imports.importedFinish(i)) continue
+            if (silent || i.finishedAt < st.from || now - i.finishedAt > WINDOW_MS || backfilled(i) || com.hobbies.tracker.importx.Imports.importedFinish(i) ||
+                // Round 2 (A): an imported finish reopened and finished again by hand is still history (no recap).
+                com.hobbies.tracker.importx.Imports.baseOf(i)?.fin == true && com.hobbies.tracker.importx.Imports.dormant(i, emptyList())) continue
             recaps += Recap(i.id, i.finishedAt, i.moment, bedtime = i.moment == Moment.BEDTIME || quietAt(i.finishedAt), again = i.id in st.shownItems)
         }
         // B21 final closeout C02: each kind of question has its own rules ([keep]).
