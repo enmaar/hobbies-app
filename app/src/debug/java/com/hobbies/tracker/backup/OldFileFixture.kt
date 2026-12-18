@@ -3,6 +3,7 @@ package com.hobbies.tracker.backup
 import com.hobbies.tracker.data.BackupData
 import com.hobbies.tracker.rpg.CardBook
 import com.hobbies.tracker.rpg.Cards
+import com.hobbies.tracker.rpg.MediaCards
 import com.hobbies.tracker.rpg.RpgState
 import kotlinx.serialization.json.Json
 
@@ -11,7 +12,9 @@ import kotlinx.serialization.json.Json
  * wrote. A real format-N file never holds a section that only format N+1 or later can carry, and the app rightly refuses
  * such a file (fail closed). In a sharded full run earlier sections leave newer data on the test hero (a wardrobe look
  * key, a card book, installed card packs), so every fixture strips what is newer than its target format here:
- * cards and their milestone vault moments (since 24), the wardrobe look key (since 25), card packs (since 26), the pictures list (since 14).
+ * cards and their milestone vault moments (since 24), the wardrobe look key (since 25), card packs (since 26), the pictures list (since 14),
+ * media cards with their claims, copies and vault lines (since 30; Phase 6 end full run 2026-12-18: the Hobbies Test hero earns
+ * media cards on ordinary titles since C2, and a fixture that kept their claims without the media book was rightly refused).
  * [heroEdit] applies the fixture's own changes (e.g. no companions for a format-22 file). Hobbies Test only.
  */
 object OldFileFixture {
@@ -19,6 +22,10 @@ object OldFileFixture {
 
     fun strippedHero(h: RpgState, version: Int): RpgState {
         var out = h
+        // Media cards exist only from format 30: taken back the app's own way (claims, copies, vault lines, ledger corrections),
+        // so the older file has no media claim, no orphan copy and balanced books. Before the card book goes (format < 24).
+        // Cards.note writes the card records for the copies taken back (as every app write does), so the counts match.
+        if (version < 30) System.currentTimeMillis().let { now -> out = MediaCards.wipe(out, now).let { if (it == out) it else Cards.note(it, now) } }
         // Milestone card moments (vault class "card") exist only with a card book (format 24+); they go with it.
         if (version < 24) out = out.copy(cards = CardBook(), vault = out.vault.copy(entries = out.vault.entries.filter { it.cls != Cards.CARD_MOMENT }))
         if (version < 25 && out.wardrobe.key.isNotEmpty()) out = out.copy(wardrobe = out.wardrobe.copy(key = ""))
