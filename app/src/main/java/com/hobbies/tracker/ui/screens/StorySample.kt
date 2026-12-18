@@ -44,8 +44,9 @@ import java.io.IOException
  * ([SameScene.read]) and that it really decodes at its stated size, keeps the panels in the picture library as "story
  * test" pictures, and the readers then show one chapter, scene M1, as a novel page and as panels (and Watch).
  *
- * Nothing is paid, downloaded, synced or backed up for it: the story itself stays in memory ([StoryReader.viewForTest],
- * never story.db, forgotten on restart or with "Back to my own story"); the pictures are local Hobbies Test files.
+ * Nothing is paid, downloaded or synced for it: the story itself stays in memory ([StoryReader.viewForTest], never
+ * story.db, forgotten on restart or with "Back to my own story"); the pictures are local Hobbies Test library pictures
+ * (so a Hobbies Test backup carries them like any other library picture).
  */
 object StorySample {
     val allowed: Boolean get() = BuildConfig.IS_TEST
@@ -60,7 +61,8 @@ object StorySample {
     @Volatile var ready = 0; private set
     @Volatile var loads = 0; private set
     @Volatile var refusals = 0; private set
-    @Volatile var shown = false; private set
+    /** A sample chapter is shown instead of the phone's own story (Compose state: it decides the "Back" button). */
+    var shown by mutableStateOf(false); private set
     private val lock = Mutex()
 
     private fun staged(c: Context) = File(File(c.cacheDir, "story-sample").apply { mkdirs() }, "sample.zip")
@@ -80,7 +82,8 @@ object StorySample {
         if (!allowed) return@withLock "Not in this app."
         val app = c.applicationContext
         withContext(Dispatchers.Main) { busy = true; note = "Checking the sample…"; error = false }
-        val msg: String? = try {
+        var msg: String? = "The sample wasn't loaded."
+        try { msg = try {
             withContext(Dispatchers.IO) {
                 val f = staged(app)
                 try {
@@ -89,14 +92,16 @@ object StorySample {
                     val panels = SameScene.read(f, allowFixture = fixture)
                     for (p in panels) if (!decodes(p)) throw IOException("A picture in this sample file couldn't be shown.")
                     var ok = 0
-                    for (p in panels) if (keep(app, SameScene.ART[p.n - 1], p)) ok++
+                    for (p in panels) if (keep(app, SameScene.ART[p.n - 1], p, fixture)) ok++
                     ready = ok
                     if (ok < panels.size) throw IOException("Only $ok of ${panels.size} pictures could be kept. Try again.")
                     StoryReader.viewForTest = StoryRules.view(SameScene.build(System.currentTimeMillis()))
-                    shown = true
+                    withContext(Dispatchers.Main) { shown = true }
                     null
                 } finally { f.delete() }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e  // review A1: leaving the page is not an error; the finally below still resets the card
         } catch (e: IOException) {
             e.message ?: "This sample file couldn't be read."
         } catch (e: OutOfMemoryError) {
@@ -104,20 +109,24 @@ object StorySample {
         } catch (e: Exception) {
             CrashLog.error(app, "story sample", e); "This sample file couldn't be read."
         }
-        runCatching { StoryReader.load(app) }
-        withContext(Dispatchers.Main) {
-            busy = false; error = msg != null
-            note = msg ?: ("Loaded: one chapter, the same scene as text and as ${SameScene.PANELS} panels." +
-                if (fixture) " (made-up coloured shapes, not real art)" else "")
-        }
         if (msg == null) loads++ else refusals++
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { StoryReader.load(app) }
+                withContext(Dispatchers.Main) {
+                    busy = false; error = msg != null
+                    note = msg ?: ("Loaded: one chapter, the same scene as text and as ${SameScene.PANELS} panels." +
+                        if (fixture) " (made-up coloured shapes, not real art)" else "")
+                }
+            }
+        }
         msg
     }
 
     /** Back to the phone's own story (the in-memory chapter is forgotten; the local test pictures stay, unused). */
     suspend fun clear(c: Context) = lock.withLock {
-        StoryReader.viewForTest = null; shown = false
-        withContext(Dispatchers.Main) { StoryReader.close(); note = null; error = false }
+        StoryReader.viewForTest = null
+        withContext(Dispatchers.Main) { shown = false; StoryReader.close(); note = null; error = false }
         runCatching { StoryReader.load(c.applicationContext) }
     }
 
@@ -130,20 +139,27 @@ object StorySample {
         bmp.recycle(); return true
     }
 
-    /** The panel as a READY library picture under [assetId] (same bytes again: nothing new; other bytes: the next version). */
-    private suspend fun keep(c: Context, assetId: String, p: SameScene.Checked): Boolean {
+    /**
+     * The panel as the NEWEST READY library picture under [assetId] (the readers show the newest READY version): the same
+     * bytes as the newest version = nothing new; anything else = the next version (review A2/B-L2). Tied to the library's
+     * restore generation like the paid import (review A6). Fixture rows say they are synthetic (review A3/B-L2).
+     */
+    private suspend fun keep(c: Context, assetId: String, p: SameScene.Checked, fixture: Boolean): Boolean {
         HeroPack.keep(c.filesDir, p.bytes)
         val lib = Libraries.get(c)
+        val g0 = lib.generationNow() ?: return false
         val rows = lib.rows().filter { it.assetId == assetId }
-        val same = rows.firstOrNull { it.sha256 == p.sha256 }
+        val newest = rows.maxByOrNull { it.version }
+        val same = newest?.takeIf { it.sha256 == p.sha256 }
         if (same != null && same.state == DownloadState.READY) return true
-        val v = same?.version ?: ((rows.maxOfOrNull { it.version } ?: 0) + 1)
+        val v = same?.version ?: ((newest?.version ?: 0) + 1)
         if (v > MAX_VERSIONS) return false
         val row = AssetVersion(assetId, v, KIND, p.sha256, p.bytes.size.toLong(), "image/png", p.width, p.height, HeroPack.SOURCE + ":" + p.sha256,
-            provider = "openai", model = "gpt-image-2.5-flare", jobRef = SameScene.ROUTE, createdAt = System.currentTimeMillis(), refs = setOf(REF))
-        val reg = lib.register(row)
+            provider = if (fixture) null else "openai", model = if (fixture) null else "gpt-image-2.5-flare",
+            jobRef = if (fixture) SameScene.SYNTHETIC else SameScene.ROUTE, createdAt = System.currentTimeMillis(), refs = setOf(REF))
+        val reg = lib.registerIf(row, g0) { true }
         if (reg !is Registered.New && reg !is Registered.Same) return false
-        return when (lib.fetch(assetId, v)) { is Fetched.Ready, is Fetched.AlreadyReady -> true; else -> false }
+        return when (lib.fetchIf(assetId, v, g0) { true }) { is Fetched.Ready, is Fetched.AlreadyReady -> true; else -> false }
     }
 
     private fun copyBounded(i: java.io.InputStream, o: java.io.OutputStream) {
@@ -169,7 +185,7 @@ fun LazyListScope.storySampleItems() {
             if (uri != null) scope.launch { StorySample.loadFile(ctx, uri) }
         }
         HCard {
-            CardTitle("Manga sample", "Hobbies Test only. Open the manga sample file: one chapter, the same scene as text and as manga panels, in the real readers. Nothing is paid, saved or synced.")
+            CardTitle("Manga sample", "Hobbies Test only. Open the manga sample file: one chapter, the same scene as text and as manga panels, in the real readers. Nothing is paid or synced; the story isn't saved and the pictures stay in this test app's picture library.")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 PrimaryButton("Open the sample file", { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, Modifier.weight(1f), enabled = !StorySample.busy)
                 if (StorySample.shown) SecondaryButton("Back to my own story", { scope.launch { StorySample.clear(ctx) } }, Modifier.weight(1f), enabled = !StorySample.busy)

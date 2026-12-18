@@ -59,7 +59,9 @@ object P602aHooks {
         line("PANELS", panels.size)
         line("SCRIPTED", panels.count { it.caption != null })
         line("WAITING", panels.count { it.waiting })
-        line("SPEAKER_SHOWN", listOf("toll-woman", "hero", "companion").count { words.contains("$it:") || words.contains("\"$it\"") })
+        // Review B-L6: no speaker id or name prefix ("toll-woman:", "Ilse:", any "word: " line start) in the words.
+        line("SPEAKER_SHOWN", listOf("toll-woman", "hero", "companion", "Ilse", "Cinder").count { words.contains("$it:") || words.contains("\"$it\"") } +
+            Regex("(?m)^[\\w][\\w-]*: ").findAll(words).count())
         line("NOVEL_PARAS", ch?.paragraphs?.size ?: 0)
         line("ART_READY", StoryArt.ready.count { it in SameScene.ART })
         line("OPEN", if (r.open != null) 1 else 0)

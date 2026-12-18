@@ -19,11 +19,14 @@ object Reader {
     const val SIDE_TITLE = "A side story"
 
     /** [waiting] = a panel-script picture not drawn yet (no asset id): shown as "picture on its way" (P6-02a). */
-    data class Panel(val asset: String?, val caption: String?, val number: Int, val of: Int, val waiting: Boolean = false) {
+    /** [picture] = the script's validated alt text: read by TalkBack with the picture, never drawn (P6-02a review B-M1). */
+    data class Panel(val asset: String?, val caption: String?, val number: Int, val of: Int, val waiting: Boolean = false, val picture: String? = null) {
         /** The fixed label TalkBack reads for the panel's picture (its words are read from the caption text itself). */
         val label: String get() = if (asset != null || waiting) "Story picture $number of $of" else "Story text $number of $of"
         /** The label and the panel's own unlocked words, never a name from outside it (test hook evidence). */
         val alt: String get() = listOfNotNull(label, caption).joinToString(". ")
+        /** What TalkBack says for the picture itself: the fixed label, then the script's alt text when there is one. */
+        val pictureLabel: String get() = listOfNotNull(label, picture).joinToString(". ")
     }
 
     data class Chapter(
@@ -91,12 +94,13 @@ object Reader {
     /**
      * P6-02a (D516): the panels of a D241 script, in order. Words = the caption, then each spoken line in quotes, no
      * speaker name (as in a printed manga the picture shows who speaks, and a character id never reaches the screen).
-     * The script's alt text describes the picture for the art route and is never shown or read out.
+     * The script's alt text (checked by the validator like every shown text) is never drawn; TalkBack reads it with the
+     * picture (design §3.2 / AC3).
      */
     fun scripted(script: List<com.hobbies.tracker.story.Panel>): List<Panel> = script.mapIndexed { i, p ->
         val words = listOf(p.caption.trim()).filter { it.isNotEmpty() } +
             p.lines.map { it.text.trim() }.filter { it.isNotEmpty() }.map { "\u201C$it\u201D" }
-        Panel(p.asset, words.joinToString("\n").ifEmpty { null }, i + 1, script.size, waiting = p.asset == null)
+        Panel(p.asset, words.joinToString("\n").ifEmpty { null }, i + 1, script.size, waiting = p.asset == null, picture = p.alt.trim().ifEmpty { null })
     }
 
     /**

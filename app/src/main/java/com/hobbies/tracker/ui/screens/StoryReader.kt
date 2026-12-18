@@ -435,8 +435,8 @@ private fun MangaPanel(p: Reader.Panel, artVersion: Int, modifier: Modifier) {
     Column(modifier.semantics(mergeDescendants = true) {}) {
         when {
             p.asset == null && !p.waiting -> Unit
-            img != null -> Image(img, p.label, Modifier.fillMaxWidth().aspectRatio(img.width / img.height.toFloat()).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
-            else -> PictureOnItsWay(p.label)
+            img != null -> Image(img, p.pictureLabel, Modifier.fillMaxWidth().aspectRatio(img.width / img.height.toFloat()).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+            else -> PictureOnItsWay(p.pictureLabel)
         }
         p.caption?.let { cap ->
             // D253: the words are the app's own text (scales with the app text size, read by TalkBack), never in the picture.

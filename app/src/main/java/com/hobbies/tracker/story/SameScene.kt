@@ -60,6 +60,16 @@ object SameScene {
     val NODE = id(StoryRules.NODE, 1)
     val ART: List<String> = (1..PANELS).map { id(StoryRules.ASSET, it) }
 
+    /** Short picture descriptions TalkBack reads with each panel (no names the wall hides; the scene is fully readable). */
+    val ALT = listOf(
+        "A long road of lanterns at night; one is dying above a small traveller.",
+        "The dead lantern's cold glass; a small fox-like kit peeks from the pack.",
+        "An old toll-woman at a crossroads fire; the traveller kneels opposite.",
+        "Close on the toll-woman's sharp eye.",
+        "The traveller's firelit face; the kit's ears flat.",
+        "The road splits: a stone bridge to the left, a dark river path to the right.",
+    )
+
     /** Scene M1's prose (the novel page), word for word from the sample story. */
     val PROSE = """
         The ninth lantern on the road died while Ilse was still looking at it.
@@ -87,7 +97,7 @@ object SameScene {
         require(sample.panels.size == PANELS)
         return sample.panels.mapIndexed { i, p ->
             Panel(
-                asset = ART[i], alt = "", caption = p.caption,
+                asset = ART[i], alt = ALT[i], caption = p.caption,
                 lines = p.lines.map { (who, text) -> PanelLine(if (who.equals("Ilse", ignoreCase = true)) "hero" else who, text) },
             )
         }
@@ -135,7 +145,7 @@ object SameScene {
                 throw IOException("This isn't a story sample file.")
             val mEntry = z.getEntry("manifest.json")
             if (mEntry.size !in 1..64_000) throw IOException("This isn't a story sample file.")
-            val m = try { json.decodeFromString(Manifest.serializer(), z.getInputStream(mEntry).use { String(it.readBytes(), Charsets.UTF_8) }) }
+            val m = try { json.decodeFromString(Manifest.serializer(), z.getInputStream(mEntry).use { String(readBounded(it, 64_000), Charsets.UTF_8) }) }
                 catch (e: Exception) { throw IOException("This isn't a story sample file.") }
             if (m.format != FORMAT || m.kind != KIND || m.scene != SCENE || m.style != STYLE) throw IOException("This isn't the manga sample file.")
             val pinned = when {

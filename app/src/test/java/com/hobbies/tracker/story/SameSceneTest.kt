@@ -37,7 +37,10 @@ class SameSceneTest {
         assertEquals("Bridge or ford. Before the tenth goes out.", p[5].caption)
         // No speaker id and no art-route description ever reaches the words.
         val words = p.mapNotNull { it.caption }.joinToString("\n")
-        assertFalse(words.contains("toll-woman") || words.contains("hero") || words.contains("Wide, night"))
+        assertFalse(words.contains("toll-woman") || words.contains("hero") || SameScene.ALT.any { words.contains(it) })
+        // Review B-M1: TalkBack reads the alt text with the picture (never drawn as words).
+        assertEquals("Story picture 2 of 6. " + SameScene.ALT[1], p[1].pictureLabel)
+        assertEquals("Story picture 2 of 6", p[1].alt)
         // The export stays the prose (plain text of readable chapters).
         assertTrue(Reader.export(book).contains("Bridge or ford. Choose before the tenth goes out."))
     }
@@ -50,9 +53,14 @@ class SameSceneTest {
     }
 
     @Test fun aScriptPanelNotDrawnYetWaitsAsPictureOnItsWay() {
-        val p = Reader.scripted(listOf(Panel(asset = null, caption = "Night.", lines = listOf(PanelLine("hero", " "))), Panel(asset = "ast_x", caption = "")))
-        assertTrue(p[0].waiting); assertEquals("Story picture 1 of 2", p[0].label); assertEquals("Night.", p[0].caption)
-        assertFalse(p[1].waiting); assertNull(p[1].caption)
+        val p = Reader.scripted(listOf(
+            Panel(asset = null, alt = "A road.", caption = "Night.", lines = listOf(PanelLine("hero", " "), PanelLine("toll-woman", "Go."))),
+            Panel(asset = "ast_x", caption = ""),
+        ))
+        assertTrue(p[0].waiting); assertEquals("Story picture 1 of 2", p[0].label); assertEquals("Night.\n\u201CGo.\u201D", p[0].caption)
+        assertEquals("Story picture 1 of 2. A road.", p[0].pictureLabel)
+        assertFalse(p[0].caption!!.contains("toll-woman") || p[0].caption!!.contains("A road"))
+        assertFalse(p[1].waiting); assertNull(p[1].caption); assertEquals("Story picture 2 of 2", p[1].pictureLabel)
     }
 
     @Test fun aNodeWithoutAScriptStillPairsParagraphsWithPictures() {
@@ -82,9 +90,25 @@ class SameSceneTest {
             refused(rewrite(dir, "d", extra = "x.png") { _, b -> b })
             // A missing panel.
             refused(rewrite(dir, "e", drop = "p6.png") { _, b -> b })
+            // A consistent pack (manifest hashes rewritten to the new bytes) still fails the pin of its place.
+            refused(consistent(dir))
+            // A stated size that disagrees with the entry.
+            refused(rewrite(dir, "g") { name, b -> if (name == "manifest.json") Regex("\"bytes\": (\\d+)").replace(String(b)) { m -> "\"bytes\": " + (m.groupValues[1].toLong() + 1) }.toByteArray() else b })
+            // An unknown manifest key.
+            refused(rewrite(dir, "h") { name, b -> if (name == "manifest.json") String(b).replaceFirst("{", "{\"extra\": 1, ").toByteArray() else b })
             // Another scene or style.
             refused(rewrite(dir, "f") { name, b -> if (name == "manifest.json") String(b).replace("\"M1\"", "\"M2\"").toByteArray() else b })
         } finally { dir.deleteRecursively() }
+    }
+
+    /** p3 replaced by other bytes, with its manifest hash and size updated to match: only the pin can refuse it. */
+    private fun consistent(dir: File): File {
+        val other = ZipFile(fixture).use { z -> z.getInputStream(z.getEntry("p4.png")).readBytes() }
+        val m0 = ZipFile(fixture).use { z -> String(z.getInputStream(z.getEntry("manifest.json")).readBytes()) }
+        val p3 = SameScene.FIXTURE[2]
+        val oldSize = ZipFile(fixture).use { z -> z.getEntry("p3.png").size }
+        val m = m0.replace(p3, SameScene.sha256(other)).replace("\"bytes\": $oldSize,\n   \"file\": \"p3.png\"", "\"bytes\": ${other.size},\n   \"file\": \"p3.png\"")
+        return rewrite(dir, "consistent") { name, b -> when (name) { "p3.png" -> other; "manifest.json" -> m.toByteArray(); else -> b } }
     }
 
     private fun refused(f: File, allowFixture: Boolean = true) {

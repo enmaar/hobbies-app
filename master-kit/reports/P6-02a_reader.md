@@ -32,7 +32,8 @@ fixed minted-format ids for an in-memory chapter; nothing written to story.db, t
 | Reading order and words match the script | panels 1..6 in script order, captions/lines exact (`SameSceneTest`); no speaker id or art description in words (smoke `SPEAKER_SHOWN=0`) |
 | Only the approved pictures can enter | pinned hashes; changed byte, swapped panels, extra/missing file, other scene, fixture claimed as paid: all refused (`SameSceneTest.anyChangeToThePackIsRefused`; smoke tamper) |
 | Pictures appear in place; Watch | smoke `ART_READY=6`, Watch 6 shots moving |
-| Nothing saved or synced | in-memory view only; smoke `CANON_DB` unchanged; real app: `StorySample.allowed` false, card not added |
+| Story not saved, nothing synced | in-memory view only; smoke `CANON_DB` unchanged; the six pictures stay as Hobbies Test library pictures (a Hobbies Test backup carries them); real app: `StorySample.allowed` false, card not added |
+| Three styles side by side (AC2, first half) | done off-phone with the private D515 mockups; the owner picked D251 (vertical manhwa) from them, so this prototype shows the picked style only |
 | Owner's visual approval (G14) | owner phone steps below (taste/look: the emulator can't judge it) |
 
 ## Evidence
@@ -46,8 +47,20 @@ fixed minted-format ids for an in-memory chapter; nothing written to story.db, t
 1. Put `story-sample-manhwa.zip` on the phone (it is in your Drive "Hobbies" folder).
 2. Hobbies Test › Settings › About › Story › Manga sample › **Open the sample file** › pick it.
 3. Tap **Chapter 1** › top bar **Panels**: scroll the six pictures; the words sit under each picture and read well.
+   Panel 5 has two lines with no names (manga style): is it clear who says what?
 4. Top bar **Watch**: the scene moves slowly; Skip works.
 5. Tell Claude "manga ok" (or what to change). Then **Back to my own story**.
 
 ## Not in this batch
 - Paid chapter pictures (G16): D518, after P6-01b, own money card.
+
+## Review (rule 19, LOW-RISK: one round, fixes applied without a second round)
+Two fresh-context reviewers on 57566fd5: **9.2 / 9.1**, no blocker. Fixes applied in the next commit:
+- A1 (M) leaving the page during a load no longer leaves the card stuck: cancellation is rethrown, the card is reset in a `NonCancellable` finally.
+- B-M1 (M) TalkBack reads the script's alt text with the picture (`Panel.pictureLabel`; never drawn); the sample has short alt texts; tests check it.
+- A2/B-L2 the newest library version always holds the loaded panel (a re-load after another pack makes a new version); fixture rows say `synthetic`, not the paid model.
+- A4 `shown` is Compose state; A5 bounded manifest read; A6 library writes tied to the restore generation like the paid import.
+- B-L1 AC2 row for the three-style comparison (closed off-phone by D251) and a phone question about panel 5's speakers; B-L3 wording ("the pictures stay in this test app's library").
+- B-L4 the pack script checks the provenance kind/format and hash format, the app's pinned list, and refuses to write the real file inside the repository; B-L5 more refusal tests (consistent rewritten pack, size lie, unknown key); B-L6 wider speaker check in the hook.
+- A7 the exact lab account figure was taken out of D518.
+- R1–R6 (both): no older-data path, no save written, nothing paid, strict whole-file import with pinned hashes, no new or re-keyed ids, nothing private committed.
