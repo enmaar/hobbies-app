@@ -1,0 +1,193 @@
+[
+ {
+  "why": "an unknown kind",
+  "brief": {
+   "kind": "cardpack",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game"
+   }
+  }
+ },
+ {
+  "why": "brief version 2",
+  "brief": {
+   "kind": "cardlist",
+   "v": 2,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game"
+   }
+  }
+ },
+ {
+  "why": "cardlist without media",
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road"
+   }
+  }
+ },
+ {
+  "why": "cardlist with an extra field",
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "note": "x"
+   }
+  }
+ },
+ {
+  "why": "cardlist with an unknown media type",
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "podcast"
+   }
+  }
+ },
+ {
+  "why": "cardlist title above 200 characters",
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "media": "game"
+   }
+  }
+ },
+ {
+  "why": "cardlist with a control character",
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "a\u0007b",
+    "media": "game"
+   }
+  }
+ },
+ {
+  "why": "cardlist with a bad field name",
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "Title": "The Lantern Road",
+    "media": "game"
+   }
+  }
+ },
+ {
+  "why": "cardcheck naming the try-2 key",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t2#1",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  }
+ },
+ {
+  "why": "cardcheck naming a non-cardlist key",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:hero:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  }
+ },
+ {
+  "why": "cardcheck draft key with upper-case hex",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9E61C82CD4FE1CDC:h0123456789abcdef01234567:1:1:std:t1#1",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  }
+ },
+ {
+  "why": "cardcheck draft key with a trailing space",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1 ",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  }
+ },
+ {
+  "why": "cardcheck draft key that is just text",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "my draft",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  }
+ },
+ {
+  "why": "cardcheck bad draft checksum",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1",
+    "draftSha": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+   }
+  }
+ },
+ {
+  "why": "cardcheck without draftSha",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1"
+   }
+  }
+ },
+ {
+  "why": "cardcheck with an unknown media type",
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "radio",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  }
+ }
+]

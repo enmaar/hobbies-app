@@ -13,6 +13,8 @@
 //                                                   unchanged (else rolls back). Moves no money; safe to run twice.
 //   variant p5-picb-rehearsal (D527): approve writes the one fixed EUR 0.50 envelope (owner words only); generate runs
 //                                                   the rehearsal (4 transparent pictures of a generic item, <= 6 requests)
+//   variant media-c3b-rehearsal (D680): approve writes the one fixed EUR 3 envelope (owner words + source); generate runs
+//                                                   the text wire's measuring rehearsal (6 questions + 1 fake-key call, 1 try each)
 //
 // install/selfcheck/export never use a provider (--provider other than "mock" is refused). Only `generate` reaches the
 // OpenAI adapter, and the gateway accepts it only inside an owner-started lab-send run on the lab branch.
@@ -22,6 +24,7 @@ import { randomBytes } from "node:crypto";
 import { install } from "./install.mjs";
 import { upgrade } from "./upgrade.mjs";
 import * as rehearsal from "./lab-p5-picb.mjs";
+import * as c3b from "./lab-c3b.mjs";
 import { exportRows, verifyExport, compareWithLive } from "./verify.mjs";
 import { loadJobs, approveEnvelope, generate, ecbUsdRate, reconcileTotal } from "./lab-p4-10.mjs";
 import * as companions from "./lab-p5-08p.mjs";
@@ -154,7 +157,7 @@ async function cmdExport() {
 /** Run variant: P4-10 "main" (D148) or "compare" (D149, the cheaper comparison), "p5-08p" (D313, the companion pieces)
  * or "p5-08p-epic" (D315, the epic repaint per D314). */
 const companionVariant = () => ({ "p5-08p": "first", "p5-08p-epic": "epic" })[variant()] ?? null;
-const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES, REHEARSAL].includes(v)) throw new Error("unknown run variant"); return v; };
+const variant = () => { const v = process.env.FIN_RUN_VARIANT || "main"; if (!["main", "compare", "p5-08p", "p5-08p-epic", ...HERO_VARIANTS, ...paid.VARIANT_NAMES, REHEARSAL, c3b.VARIANT].includes(v)) throw new Error("unknown run variant"); return v; };
 /** P5-04b (D196): the hero rounds; approve with any of them writes the one shared hero envelope. */
 const HERO_VARIANTS = ["p5-04b-c1", "p5-04b-c2", "p5-04b-c3", "p5-04b-s1", "p5-04b-s2"];
 const heroVariant = () => (HERO_VARIANTS.includes(variant()) ? variant().slice(7) : null);
@@ -245,8 +248,49 @@ async function generateRehearsal() {
   if (out.pictures.length !== owed) throw new Error("the rehearsal stopped early (see the lines above); nothing after that point was sent. Tell Claude.");
 }
 
+async function approveC3b() {
+  const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
+  const c = await client(ownerConfig());
+  try {
+    await c.query("grant fin_owner_admin to current_user with set true, inherit false");
+    await c.query("set role fin_owner_admin");
+    await c3b.approveEnvelope(c, { ownerWords: words, source });
+    const v = (await c.query("select fin.verify_chain() v")).rows[0].v;
+    await c.query("reset role");
+    say(`envelope written: 1 approval (media cards C3b rehearsal, D680: EUR 3, 7 requests, 1 try, 7 days); chain ok=${v.ok} seq=${v.seq} head=${v.head}`);
+  } finally { await c.end(); }
+}
+
+/** Media cards C3b (D680): the text wire's measuring rehearsal. Logs numbers and states only; texts go to the output folder. */
+async function generateC3b() {
+  const fx = await ecbUsdRate();
+  const outDir = need("LAB_OUT_DIR");
+  mkdirSync(outDir, { recursive: true });
+  const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
+  const fetchImpl = c3b.measuringFetch();
+  let out;
+  try {
+    out = await c3b.rehearse({ db: c, apiKey: process.env.OPENAI_API_KEY, fetchImpl, fx, env: process.env, log: say,
+      keep: async (sha, b) => writeFileSync(`${outDir}/t-${sha.slice(0, 12)}.json`, b) });
+  } finally {
+    if (fetchImpl.pending.size) {
+      say(`waiting for ${fetchImpl.pending.size} late answer(s)`);
+      let t;
+      await Promise.race([Promise.allSettled([...fetchImpl.pending]), new Promise((r) => { t = setTimeout(r, 400_000); })]);
+      clearTimeout(t);
+    }
+    await c.end();
+  }
+  say(`ECB rate used: ${fx.rate} USD per EUR (${fx.date})`);
+  for (const line of c3b.summary(out.results)) say("measured " + line);
+  say(`requests sent this run: ${fetchImpl.sent()}`);
+  if (fetchImpl.sent() === 0) throw new Error("nothing was sent this run: the rehearsal already ran (each question is asked once). Tell Claude.");
+  if (out.stopped) throw new Error("the rehearsal stopped at an unclear answer (see the lines above); nothing after it was sent. Tell Claude.");
+}
+
 async function cmdApprove() {
   if (variant() === REHEARSAL) return approveRehearsal();
+  if (variant() === c3b.VARIANT) return approveC3b();
   const words = need("FIN_OWNER_WORDS"), source = need("FIN_OWNER_SOURCE");
   const c = await client(ownerConfig());
   try {
@@ -268,6 +312,7 @@ async function cmdApprove() {
 async function cmdGenerate() {
   if (!paidLabAllowed()) throw new Error("paid run refused: only inside the owner-started lab-send run on the lab branch");
   if (variant() === REHEARSAL) return generateRehearsal();
+  if (variant() === c3b.VARIANT) return generateC3b();
   const pv = paidVariant();
   if (pv) return generatePaid(pv);
   const hv = heroVariant();

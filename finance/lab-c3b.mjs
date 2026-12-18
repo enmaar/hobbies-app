@@ -1,0 +1,221 @@
+// Media cards C3b (D680, owner card 2026-12-18 13:30 UTC "Yes, up to €3"; plan reports/MEDIA_CARDS_C_design.md §9):
+// the measuring rehearsal of the paid AI text wire (P5-PICb2) before any price card. The product core (runBatch ->
+// Gateway -> journal) with the route-driven text adapter (openai-text.mjs) on the lab twins `openai-lab-text-cardlist` /
+// `-cardcheck` (wide measuring maxima, no free refusals), run by the owner from the lab branch.
+//   - 3 public, well-known titles chosen by Claude (not from the owner's library): per title one card list, then one
+//     check of that list. One try per request (never a try 2, never re-sent): 6 requests.
+//   - Then ONE call with an obviously fake key: expected to be rejected before processing (free); with no free-refusal
+//     list it is HELD at its worst case until the owner's reconciliation shows what was billed.
+// = 7 reservations of at most ~EUR 0.30 each inside the one D680 envelope (EUR 3, 7 requests, 1 try, 7 days, own
+// categories cardlist/cardcheck on the lab account, written once ever).
+// The log carries only states and numbers (public): answers, tokens, searches, latency, output item kinds, statuses,
+// refusal `status:code`, entry/verdict counts. Never a title, a name, a body, a message, the key or a list: the
+// delivered texts go to the output folder only, which the workflow encrypts to the lab viewing key.
+import { createHash } from "node:crypto";
+import { runBatch, logicalKey, loadRoutes } from "./product.mjs";
+import { openaiText } from "./openai-text.mjs";
+import { LAB_ACCOUNT } from "./openai-images.mjs";
+import { briefTarget, draftRef } from "./recipes.mjs";
+
+export const VARIANT = "media-c3b-rehearsal";
+export const ROUTES = Object.freeze({ cardlist: "openai-lab-text-cardlist", cardcheck: "openai-lab-text-cardcheck" });
+export const MODEL = "gpt-6.1-terra";
+export const DECISION = Object.freeze({ id: "D680", words: "Yes, up to €3" });
+export const SOURCE = "Media cards C3b rehearsal (D680)";
+export const ENVELOPE = Object.freeze({ account: "INITIAL/LAB", amountCents: 300, maxRequestCents: 40, maxRequests: 7, maxAttempts: 1, days: 7,
+  categories: Object.freeze(["cardlist", "cardcheck"]) });
+const LOCK = 512680;
+/** Public, well-known titles (the owner allowed public title and character names in lab code for the FF7 test). */
+export const TITLES = Object.freeze([
+  Object.freeze({ title: "Final Fantasy VII", media: "game" }),
+  Object.freeze({ title: "Fullmetal Alchemist: Brotherhood", media: "anime" }),
+  Object.freeze({ title: "The Hobbit", media: "book" }),
+]);
+/** The fake-key call's brief: a made-up title, so it never shares a money key with a real question. */
+export const WRONG_KEY_BRIEF = Object.freeze({ kind: "cardlist", v: 1, fields: Object.freeze({ title: "Rehearsal key check", media: "game" }) });
+/** Obviously fake; never printed (and it does not look like a real key to the workflow's log check). */
+export const FAKE_KEY = "not-a-real-key-media-c3b-rehearsal";
+const HISTORY = "h" + "c3bc3bc3bc3bc3bc3bc3bc3b";   // a fixed, synthetic history: these jobs belong to no save
+const APP = "com.hobbies.tracker";                   // the product core refuses paid routes for Hobbies Test
+
+/**
+ * lab-admin: writes the D680 envelope (the owner's exact card words), once ever: under an advisory lock, refused when any
+ * approval for these categories on the lab account exists. Nothing about the envelope can be passed in.
+ */
+export async function approveEnvelope(admin, { ownerWords, source, now = new Date(), ...other } = {}) {
+  if (Object.keys(other).length) throw new Error("the D680 envelope is fixed: only the owner's words and their source are given");
+  if (typeof ownerWords !== "string" || ownerWords.trim() !== DECISION.words) throw new Error(`these aren't the owner's ${DECISION.id} words ("${DECISION.words}")`);
+  if (typeof source !== "string" || !source.trim()) throw new Error("the source of the owner's words is required");
+  const e = ENVELOPE;
+  const from = now.toISOString(), until = new Date(now.getTime() + e.days * 86400000).toISOString();
+  await admin.query("begin");
+  try {
+    await admin.query("select pg_advisory_xact_lock($1)", [LOCK]);
+    const ever = (await admin.query("select count(*)::int n from fin.v_approval where provider_account = $1 and categories && $2::text[]",
+      [LAB_ACCOUNT, [...e.categories]])).rows[0];
+    if (ever.n) throw new Error(`${DECISION.id} was already written into the journal; it is never written again. A new envelope needs a new owner decision.`);
+    const r = await admin.query("select fin.approve($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false) as id",
+      [e.account, e.amountCents, LAB_ACCOUNT, MODEL, [...e.categories], e.maxRequestCents, e.maxRequests, e.maxAttempts, from, until,
+        DECISION.words, `${SOURCE}: ${source.trim()}`]);
+    await admin.query("commit");
+    return r.rows[0].id;
+  } catch (err) {
+    await admin.query("rollback").catch(() => {});
+    throw err;
+  }
+}
+
+/** The one exact D680 envelope (live, unrevoked, every limit as ENVELOPE), or an error: the rehearsal runs on no other. */
+export async function envelopeId(db) {
+  const e = ENVELOPE;
+  const rows = (await db.query(
+    `select id, account, amount_cents, max_request_cents, max_requests, max_attempts, model, categories, revoked, standing,
+            extract(epoch from valid_until - valid_from)::int secs, valid_from <= now() and valid_until > now() live
+       from fin.v_approval_limits where provider_account = $1 and categories && $2::text[]`, [LAB_ACCOUNT, [...e.categories]])).rows;
+  const ok = rows.length === 1 && ((a) => !a.revoked && !a.standing && a.live && a.account === e.account && Number(a.amount_cents) === e.amountCents
+    && Number(a.max_request_cents) === e.maxRequestCents && Number(a.max_requests) === e.maxRequests && Number(a.max_attempts) === e.maxAttempts
+    && a.model === MODEL && [...a.categories].sort().join() === [...e.categories].sort().join() && Number(a.secs) === e.days * 86400)(rows[0]);
+  if (!ok) throw new Error("no exact, live D680 envelope (one, unrevoked, with the D680 limits)");
+  return rows[0].id;
+}
+
+export const entitlement = (n, kind = "cardlist") => (kind === "cardlist" ? "ml:" : "mc:") + createHash("sha256").update(`hobbies-c3b-rehearsal:${kind}:${n}`).digest("hex").slice(0, 32);
+
+/** The job for [brief] (always try 1, ordinal 1). Same key forever: a rerun asks the journal, never pays twice. */
+export function jobOf(brief, n) {
+  const j = { jobId: "", logicalKey: "", category: brief.kind, targetAsset: briefTarget(brief), targetVersion: 1, entitlementRef: entitlement(n, brief.kind),
+    history: HISTORY, identityVersion: 1, canonVersion: 1, profile: "std", ordinal: 1, privacy: "ORDINARY", route: ROUTES[brief.kind],
+    priority: 3, attempt: 1, brief };
+  j.logicalKey = logicalKey(j);
+  j.jobId = "job_" + createHash("sha256").update(j.logicalKey).digest("hex").slice(0, 32);
+  return j;
+}
+export const listBrief = (t) => ({ kind: "cardlist", v: 1, fields: { title: t.title, media: t.media } });
+export const checkBrief = (t, listJob, draftSha) => ({ kind: "cardcheck", v: 1,
+  fields: { title: t.title, media: t.media, draftKey: draftRef(listJob.logicalKey), draftSha } });
+
+/** Whether an earlier run already touched this key (any try, any state): then it is never asked again. */
+async function touched(db, key) {
+  const s = (await db.query("select fin.job_status($1) as s", [key])).rows[0].s;
+  return (s?.attempts ?? []).length > 0;
+}
+
+/** C2-9: names that become equal after the phone's tidying (NFKC, trimmed, spaces collapsed, case folded). */
+export function repeatsAfterTidy(names) {
+  const seen = new Set(); let n = 0;
+  for (const x of names) { const k = String(x).normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(); if (seen.has(k)) n++; else seen.add(k); }
+  return n;
+}
+
+/** Numbers only from a delivered text (never a name): entries, tiers, sources, repeats; or verdicts and agreements. */
+export function textNumbers(kind, body) {
+  try {
+    const t = JSON.parse(body);
+    if (kind === "cardlist") {
+      const e = t.entries ?? [];
+      const tiers = {}; for (const x of e) tiers[x.tier] = (tiers[x.tier] ?? 0) + 1;
+      return { entries: e.length, tiers, sources: e.reduce((s, x) => s + (x.sources?.length ?? 0), 0), repeatsAfterTidy: repeatsAfterTidy(e.map((x) => x.name)) };
+    }
+    const v = t.verdicts ?? [];
+    return { verdicts: v.length, agree: v.filter((x) => x.agree === true).length };
+  } catch { return { unreadable: true }; }
+}
+
+/**
+ * Measures each provider call (numbers and states only) and keeps every request in flight, so a late answer after the
+ * Gateway's timeout is still waited for. measure.calls = one record per call, in order.
+ */
+export function measuringFetch(fetchImpl = globalThis.fetch) {
+  const pending = new Set(), calls = [];
+  const f = async (url, init) => {
+    const rec = { n: calls.length + 1 }; calls.push(rec);
+    let done; const tracked = new Promise((r) => { done = r; }); pending.add(tracked);
+    const t0 = Date.now();
+    try {
+      const res = await fetchImpl(url, init);
+      rec.ms = Date.now() - t0; rec.status = res.status;
+      try {
+        const b = await res.clone().json();
+        if (res.status === 200) {
+          const u = b?.usage ?? {};
+          rec.usage = { input: u.input_tokens, cached: u.input_tokens_details?.cached_tokens, output: u.output_tokens,
+            reasoning: u.output_tokens_details?.reasoning_tokens, total: u.total_tokens, keys: Object.keys(u).sort() };
+          const kinds = {}; for (const o of b?.output ?? []) kinds[o?.type] = (kinds[o?.type] ?? 0) + 1;
+          rec.output = kinds;
+          rec.response = b?.status;
+          rec.message = (b?.output ?? []).filter((o) => o?.type === "message").map((o) => o.status);
+          rec.content = (b?.output ?? []).filter((o) => o?.type === "message").flatMap((o) => (o.content ?? []).map((c) => c?.type));
+        } else {
+          // Only the error's type and code (never its message: it may echo a key tail or the request).
+          rec.error = { type: typeof b?.error?.type === "string" ? b.error.type.slice(0, 60) : null, code: typeof b?.error?.code === "string" ? b.error.code.slice(0, 60) : null };
+        }
+      } catch { rec.unreadable = true; }
+      return res;
+    } catch (e) {
+      rec.ms = Date.now() - t0; rec.network = true;
+      throw e;
+    } finally {
+      setTimeout(() => { pending.delete(tracked); done(); }, 15_000);
+    }
+  };
+  f.pending = pending; f.calls = calls; f.sent = () => calls.length;
+  return f;
+}
+
+/**
+ * lab-send: runs the rehearsal. ctx: { db (fin_gateway), apiKey, fetchImpl (a measuringFetch), fx, env, routes?, keep?, log }.
+ * A title whose list was touched by an earlier run is skipped whole (its text is in that run's output). The run goes on
+ * after a billed failure (it is data) and stops at the first unclear answer (UNCERTAIN, DEFERRED, REFUSED, OFFLINE):
+ * nothing after it is sent. The fake-key call comes last and only when nothing stopped the run.
+ */
+export async function rehearse(ctx) {
+  const approval = await envelopeId(ctx.db);
+  const routes = ctx.routes ?? loadRoutes();
+  const store = new Map();
+  const keepNow = async (sha, b) => { store.set(sha, b); if (ctx.keep) await ctx.keep(sha, b); };
+  const log = ctx.log ?? (() => {});
+  const approvals = { [ROUTES.cardlist]: approval, [ROUTES.cardcheck]: approval };
+  const run = (job, apiKey) => runBatch({ app: APP, history: HISTORY, jobs: [job], wire: 2 }, { db: ctx.db, routes, approvals,
+    providerFor: (route, jb, extra) => openaiText(route, jb, extra, { get: async (s) => store.get(s) ?? null, set: keepNow }, { apiKey, fetchImpl: ctx.fetchImpl }),
+    store: { get: async (s) => store.get(s) ?? null, set: keepNow }, fx: ctx.fx, worker: "lab-c3b", timeoutMs: 110_000, paidLab: true, env: ctx.env });
+  const results = [];
+  const step = async (label, kind, job, apiKey) => {
+    const before = ctx.fetchImpl.sent();
+    const r = (await run(job, apiKey))[0];
+    const call = ctx.fetchImpl.sent() > before ? ctx.fetchImpl.calls[ctx.fetchImpl.calls.length - 1] : null;
+    const body = r.text?.body ?? null;
+    const rec = { label, kind, answer: r.answer, charged: r.charged ?? null, call, numbers: body ? textNumbers(kind, body) : null, sha: r.text?.sha256 ?? null };
+    results.push(rec);
+    log(`${label} ${kind}: ${r.answer}${r.charged ? " (billed)" : ""}${call ? `; status ${call.status ?? "none"}, ${call.ms} ms` : "; nothing sent"}`);
+    return { r, rec };
+  };
+  const clear = (a) => a === "DELIVERED" || a === "FAILED_OUTPUT";
+  await ctx.db.query("select fin.sweep()");
+  let stopped = false;
+  for (let i = 0; i < TITLES.length && !stopped; i++) {
+    const t = TITLES[i], label = `title ${i + 1}`;
+    const lj = jobOf(listBrief(t), i + 1);
+    if (await touched(ctx.db, lj.logicalKey)) { log(`${label}: asked in an earlier run; skipped`); results.push({ label, kind: "cardlist", answer: "EARLIER_RUN" }); continue; }
+    const { r } = await step(label, "cardlist", lj, ctx.apiKey);
+    if (!clear(r.answer)) { stopped = true; break; }
+    if (r.answer !== "DELIVERED") continue;   // a billed failure is data; this title has no list to check
+    const { r: c } = await step(label, "cardcheck", jobOf(checkBrief(t, lj, r.text.sha256), i + 1), ctx.apiKey);
+    if (!clear(c.answer)) stopped = true;
+  }
+  if (stopped) log("an unclear answer: the rehearsal stops here (nothing after it is sent; the fake-key call is not made)");
+  else {
+    const wj = jobOf(WRONG_KEY_BRIEF, 0);
+    if (await touched(ctx.db, wj.logicalKey)) log("fake-key call: made in an earlier run; skipped");
+    else await step("fake key", "cardlist", wj, FAKE_KEY);
+  }
+  return { results, stopped };
+}
+
+/** The numbers table for the log (one line per call; no names, no text). */
+export function summary(results) {
+  return results.filter((r) => r.call || r.numbers).map((r) => {
+    const c = r.call ?? {};
+    return `${r.label} ${r.kind}: ${JSON.stringify({ answer: r.answer, charged: r.charged, status: c.status, ms: c.ms, usage: c.usage, output: c.output,
+      response: c.response, message: c.message, content: c.content, error: c.error, network: c.network, unreadable: c.unreadable, numbers: r.numbers })}`;
+  });
+}
