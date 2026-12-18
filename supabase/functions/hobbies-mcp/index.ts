@@ -9,7 +9,7 @@
 // No npm packages: it talks to the database over plain HTTP with the service key, always
 // filtered to the one user the secret belongs to.
 
-import { gameDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
+import { gameDay, calendarDay, RESET_HOUR, zoneAt } from "./dayrules.ts";
 // B04a: the same progression rules as the phone and the web version (checked against shared cases in CI).
 import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday } from "./progress.ts";
 import { runOperation, newOpId, mergeWrite, opHash, createClash, withFreshIds } from "./syncwrite.ts";
@@ -18,6 +18,12 @@ import { newWebId, idNumber, rowNumber, wireRefusal } from "./ids.ts";
 // P7-05a (T7): the phone's tag rules (an exact copy of web/tags.js, checked in CI).
 import { parse as parseTags, withTags, normalize as normTag } from "./tags.ts";
 import { isArchived, setAside as sharedSetAside, momentOff as offIn, placeOf as placeIn, refusesPlace } from "./eligibility.ts";
+// P7-05d (D731): the phone's What now, Stats, achievements and Hall of fame, read only (exact copies of the web's modules,
+// which run the phone's shared cases in CI: web-cases-2.json, web-cases-4.json).
+import * as WN from "./whatnow.ts";
+import * as Stats from "./stats.ts";
+import * as Fame from "./fame.ts";
+import { uiFromPrefs, outMoments } from "./look.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -106,6 +112,9 @@ function readable(kind: string, r: any): boolean {
   return rowNumber(kind, r.id, r.data, false, { id: r.id_text ?? null, itemId: r.item_text ?? null }) != null;
 }
 
+/** Rows per read request (the server's default maximum). */
+const PAGE = 1000;
+
 async function db(path: string, init: RequestInit = {}): Promise<any> {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
@@ -165,7 +174,16 @@ class Store {
   async rows(kind: string): Promise<{ id: string; data: any; updated_at: string; rev: number }[]> {
     await this.epoch(); // F04: the save history is fixed before any record is read
     // B05a: every value in a query is encoded, so no text can add filters (the user filter always applies).
-    const got = await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=${ROW_SELECT}`);
+    // P7-05d review (C1): read in pages of 1000 in a fixed order (the server answers at most 1000 rows per request), so a
+    // long history is read whole, never a silent part of it.
+    const got: any[] = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await db(`records?user_id=eq.${this.user}&kind=eq.${encodeURIComponent(kind)}&deleted=is.false&select=${ROW_SELECT}&order=id.asc&limit=${PAGE}&offset=${offset}`);
+      if (!Array.isArray(page)) break;
+      got.push(...page);
+      if (page.length < PAGE) break;
+      if (offset >= 1000 * PAGE) throw new Error("Too many records to read."); // a server that ignores paging: never loop forever
+    }
     // P4-06 (D126): a title or session row without a safe number of its own (an old "007", one too big, an `id` field
     // naming another number, a session pointing at an unsafe title) is left aside, never read as another title.
     // Closeout (correction 4): judged by the exact texts of those fields (read with the row, before JavaScript can round
@@ -415,6 +433,12 @@ function withShelf(item: Item, before: Item, changes: Record<string, unknown>): 
  */
 const setAside = (i: Item) => sharedSetAside(i); // P4-03: + the Archived shelf (eligibility.ts)
 
+/** P7-05d: the time zone the phone reported (calendar days of Stats, like the web), or Europe/Brussels when it is missing or unknown. */
+function phoneZone(status: any): string {
+  const z = status?.data?.timeZone;
+  if (typeof z === "string" && z) { try { new Intl.DateTimeFormat("en", { timeZone: z }); return z; } catch { /* not a zone */ } }
+  return "Europe/Brussels";
+}
 /**
  * P4-03 (D100-D104): Kobo reading can be switched off on the phone (Settings › Home & moments; off by default, synced as
  * the settings field "ui.momentOn.KOBO"). While it is off its titles are never a current pick or in Up next: the phone
@@ -791,6 +815,81 @@ const tools: Record<string, Tool> = {
       const title = new Map(items.map((i) => [String(i.id), i.title]));
       const list = logs.map((l) => l.data).filter((l) => l.at >= since).sort((x, y) => y.at - x.at);
       return { count: list.length, sessions: list.map((l) => ({ at: new Date(l.at).toISOString(), title: title.get(String(l.itemId)) ?? "(deleted)", moment: l.moment, minutes: l.minutes, units: l.units, kind: l.kind })) };
+    },
+  },
+
+  // P7-05d (T8; D731): the phone's What now on Claude, read only. Same rules and order as the phone and the web.
+  what_now: {
+    description:
+      "What to do right now: the user's current picks ranked for this moment, with the reasons, the way the phone's What now does it (time of day, habits, bedtime, almost done, mood). Optional: how much time they have and their mood. Read only; to start one, use log_progress or set_current_pick.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        time: { type: "string", enum: Object.keys(WN.TIMES), description: "How much time: M5 (5 min), M15, M30, H1 (an hour or more)." },
+        mood: { type: "string", enum: Object.keys(WN.MOODS), description: "COZY, INTENSE, LIGHT, TIRED or NEW (something new)." },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: async (s, a) => {
+      const ask: any = {};
+      if (a.time != null && a.time !== "") ask.time = check("time", a.time, Object.keys(WN.TIMES));
+      if (a.mood != null && a.mood !== "") ask.mood = check("mood", a.mood, Object.keys(WN.MOODS));
+      const [items, logs, status, prefs] = await Promise.all([s.items(), s.rows("log"), s.one("status", "phone"), s.one("prefs", "main")]);
+      const tz = phoneZone(status);
+      const ui = uiFromPrefs(prefs?.data ?? null);
+      const all = logs.map((l) => l.data);
+      const now = Date.now();
+      let ranked;
+      if (ui.smartWhatNow) ranked = WN.rank(items, all, ask, now, tz, outMoments(ui), WN.bedtimeOf(prefs?.data ?? null));
+      else {
+        // Smart What now switched off on the phone: its simple pick, like the web.
+        const p = WN.quickPick(items, all, false, outMoments(ui), WN.bedtimeOf(prefs?.data ?? null), now, tz);
+        const i = p && items.filter((x) => x.moment === p.moment && x.status === "ACTIVE").sort(byQueue)[0];
+        ranked = i ? [{ item: i, moment: p.moment, reasons: [p.reason] }] : [];
+      }
+      return {
+        smart: ui.smartWhatNow,
+        picks: ranked.slice(0, 6).map((x) => ({ id: x.item.id, title: x.item.title, moment: x.moment, next: WN.story(x.item), reasons: x.reasons })),
+        note: ranked.length ? undefined : "Nothing to suggest: no current picks in the moments that are shown.",
+      };
+    },
+  },
+
+  // P7-05d (T16 hobby time, T27, F14; D731): the phone's Stats page, achievements and Hall of fame, read only. Scrolling
+  // time and pop-up counts are measured on the phone and are not online, so they are not here.
+  get_stats: {
+    description:
+      "The user's hobby stats like the phone's Stats page: hobby time this week/month/year/all time (timed vs estimated), time per moment, top titles, highlights; every achievement with its progress; and the Hall of fame (finished titles with ratings). Read only. Scrolling time stays on the phone.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        period: { type: "string", enum: ["WEEK", "MONTH", "YEAR", "ALL"], description: "Default WEEK." },
+        moment: { ...momentEnum, description: "Only this moment's finished titles in the Hall of fame." },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: async (s, a) => {
+      const period = a.period == null || a.period === "" ? "WEEK" : check("period", a.period, ["WEEK", "MONTH", "YEAR", "ALL"]);
+      const moment = a.moment == null || a.moment === "" ? null : momentOf(a.moment);
+      const [items, logs, status] = await Promise.all([s.items(), s.rows("log"), s.one("status", "phone")]);
+      const tz = phoneZone(status);
+      const now = Date.now();
+      const all = logs.map((l) => l.data);
+      const sm = Stats.summary(period, items, all, calendarDay(now, tz), tz, now);
+      const ach = Fame.achievements(items, all, tz, status?.data ?? null);
+      const fame = Fame.hallOfFame(items, moment);
+      return {
+        period, from: sm.range[0], to: sm.range[1], hobbyTime: { ...sm.time, line: Stats.timeLine(sm.time) },
+        activeDays: sm.activeDays, daysSoFar: sm.daysSoFar, finished: sm.finished, minutesPerMoment: sm.perMoment,
+        topTitles: sm.topTitles.map((t) => ({ title: t.title, moment: t.moment, minutes: t.minutes })), mostTime: sm.bestMoment, highlights: sm.highlights,
+        achievements: {
+          unlocked: ach.filter((x) => x.unlocked).length, of: ach.length,
+          list: ach.map((x) => ({ title: `${x.emoji} ${x.title}`, goal: x.description, unlocked: x.unlocked,
+            progressPercent: x.unlocked ? 100 : x.progress == null ? undefined : Math.floor(x.progress * 100), countedOnPhone: x.progress == null && !x.unlocked ? true : undefined })),
+        },
+        hallOfFame: { line: fame.line, titles: fame.titles.slice(0, 50).map((i) => ({ id: i.id, title: i.title, moment: i.moment, rating: typeof i.rating === "number" ? i.rating : undefined, finishedAt: Number.isSafeInteger(i.finishedAt) && Math.abs(i.finishedAt) <= 8.64e15 ? new Date(i.finishedAt).toISOString() : undefined })), more: Math.max(0, fame.titles.length - 50) || undefined },
+        note: "Scrolling time and pop-up counts are measured on the phone only and are not online.",
+      };
     },
   },
 
