@@ -14,7 +14,9 @@ data class StoryView(
     /** Chapters earned but not written yet. Counts only OWED/BOUND entitlements, never prepared nodes. */
     val owed: Int,
 )
-data class VisibleNode(val id: String, val arc: String, val position: Int, val kind: String, val text: String, val assets: List<String>, val revised: Boolean, val older: List<Revision>)
+/** [panels]: the node's D241 panel script (P6-02a same-scene reader); empty = the readers pair paragraphs with [assets]. */
+data class VisibleNode(val id: String, val arc: String, val position: Int, val kind: String, val text: String, val assets: List<String>, val revised: Boolean, val older: List<Revision>,
+                       val panels: List<Panel> = emptyList())
 data class VisibleFact(val id: String, val kind: String, val text: String, val v: Int)
 data class VisibleChoice(val id: String, val node: String, val options: List<String>, val pick: String?, val locked: Boolean)
 
@@ -209,7 +211,7 @@ object StoryRules {
     fun view(s: StoryState): StoryView = StoryView(
         active = s.active,
         nodes = s.nodes.filter { unlocked(it) }.sortedWith(compareBy({ it.arc }, { it.position }, { it.id }))
-            .map { VisibleNode(it.id, it.arc, it.position, it.kind, it.text, it.assets, it.revisions.isNotEmpty(), it.revisions) },
+            .map { VisibleNode(it.id, it.arc, it.position, it.kind, it.text, it.assets, it.revisions.isNotEmpty(), it.revisions, it.panels) },
         facts = s.facts.mapNotNull { f -> visibleFact(s, f.id)?.let { VisibleFact(f.id, f.kind, it.text, it.v) } },
         choices = s.choices.filter { c -> s.node(c.node)?.let { unlocked(it) } == true }.map { VisibleChoice(it.id, it.node, it.options, it.pick, it.locked) },
         owed = s.ents.count { it.state == OWED || it.state == BOUND },
