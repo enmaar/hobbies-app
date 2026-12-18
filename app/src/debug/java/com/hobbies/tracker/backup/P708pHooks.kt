@@ -9,7 +9,7 @@ import com.hobbies.tracker.importx.RowKind
 import com.hobbies.tracker.importx.StrictRead
 import com.hobbies.tracker.pictures.Libraries
 import com.hobbies.tracker.repo
-import com.hobbies.tracker.ui.screens.ImportProof
+import com.hobbies.tracker.ui.screens.HistoryImport
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -44,13 +44,13 @@ object P708pHooks {
         val fp0 = ImportPlan.fingerprint(s0.items, s0.logs)
         for (st in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
             when {
-                st == "reset" -> ImportProof.clear()
+                st == "reset" -> HistoryImport.clear()
                 st.startsWith("fixture:") -> {
                     val name = st.removePrefix("fixture:")
                     require(Regex("^[a-z0-9.-]{1,60}$").matches(name)) { "bad fixture name" }
                     val raw = app.assets.open("importx/" + name.removeSuffix(".gz")).use { it.readBytes() }
                     val bytes = if (name.endsWith(".gz")) ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(raw) } }.toByteArray() else raw
-                    ImportProof.add(app) { ByteArrayInputStream(bytes) }
+                    HistoryImport.add(app) { ByteArrayInputStream(bytes) }
                 }
                 st == "big" -> {
                     val bytes = bigFile(app)
@@ -74,10 +74,10 @@ object P708pHooks {
                 st == "export" -> export(app, ::line)
                 st == "assets" -> assets(app, ::line)
                 st == "get" -> {
-                    val p = ImportProof.plan
+                    val p = HistoryImport.plan
                     val s1 = app.repo.snapshotNow()
-                    line("ALLOWED", ImportProof.allowed)
-                    line("FILES", ImportProof.files.size)
+                    line("ALLOWED", HistoryImport.allowed)
+                    line("FILES", HistoryImport.files.size)
                     line("ROWS", p?.rows?.size ?: 0)
                     line("NEW", p?.count(RowKind.NEW) ?: 0)
                     line("MATCH", p?.count(RowKind.MATCH) ?: 0)
@@ -85,8 +85,8 @@ object P708pHooks {
                     line("SKIPPED", p?.skipped?.size ?: 0)
                     line("DUPS", p?.duplicates ?: 0)
                     line("TICKED", p?.ticked ?: 0)
-                    line("REFUSED", ImportProof.refused?.let { r -> r.replace('\n', ' ').take(120) } ?: "none")
-                    line("FP_SAME", ImportPlan.fingerprint(s1.items, s1.logs) == fp0 && (ImportProof.fpBefore == null || ImportProof.fpBefore == ImportProof.fpAfter))
+                    line("REFUSED", HistoryImport.refused?.let { r -> r.replace('\n', ' ').take(120) } ?: "none")
+                    line("FP_SAME", ImportPlan.fingerprint(s1.items, s1.logs) == fp0 && (HistoryImport.fpBefore == null || HistoryImport.fpBefore == HistoryImport.fpAfter))
                     line("HERO_SAME", heroHash(app) == hero0)
                     // A hash of the emulator's synthetic save (titles + logs), compared across hooks by the smoke section.
                     line("FP", ImportPlan.fingerprint(s1.items, s1.logs).take(16))
@@ -109,7 +109,7 @@ object P708pHooks {
     }
 
     private suspend fun export(app: Context, line: (String, Any?) -> Unit) {
-        val (f, s) = ImportProof.portableNow(app)
+        val (f, s) = HistoryImport.portableNow(app)
         val target = File(app.cacheDir, "p708-export.zip")
         target.delete()
         Portable.writeVerified(File(app.cacheDir, "portable-export.zip"), f, s.items, s.logs) { it.copyTo(target, overwrite = true) }
@@ -150,7 +150,7 @@ object P708pHooks {
         val pack = File(app.cacheDir, "p708-assets.zip"); val stage = File(app.cacheDir, "p708-assets-stage")
         try {
             // The page's own source list (private looks left out, review F2).
-            val sources = ImportProof.pictureSources(app)
+            val sources = HistoryImport.pictureSources(app)
             val ready = sources.map { it.entry.sha256 }.toSet()
             val f = lib.paused { pack.outputStream().use { AssetPack.write(it, System.currentTimeMillis(), sources) } }
             val ck = pack.inputStream().use { AssetPack.readChecked(it, stage) }

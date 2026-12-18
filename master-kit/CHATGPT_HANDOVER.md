@@ -250,3 +250,6 @@ Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → 
 - **P5-PICb2 (2026-12-17, switched off, D660–D668):** money wire v2 (a job brief bound to the logical key, a text result), text recipes, paid text adapter with an owner-approved free-refusal list, phone text queue outside every backup; no save or journal-schema change; routes unapproved. Report [reports/P5-PICb2.md](reports/P5-PICb2.md).
 - Gates G05, G06, G07, G10, G11, G14–G20 stay OPEN. Release blockers in section 6 and RELEASE_GATE.md unchanged.
 
+
+## 12. Phase 7 save-chain notes (for the Phase 7 reviewer chat)
+- **P7-08 (2026-12-18, RISKY, Room v8 + backup format 33, D720–D724):** history import writes imported titles as dormant history (marker `importId`/`importBase` on the title); no reward or count until a waking log, current pick or a finish made here; imported finishes never pay; Undo of untouched titles; asset pack add never replaces. Report `reports/P7-08.md`; deferred items in DEFERRED § P7-08.

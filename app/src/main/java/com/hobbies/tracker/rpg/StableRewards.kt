@@ -442,7 +442,8 @@ object Stable {
     fun legacyOf(i: com.hobbies.tracker.data.Item, logged: Double, logs: List<LogEntry>, tr: TitleRuns?): Double {
         if (tr == null || tr.run <= 1 || i.type == com.hobbies.tracker.data.MediaType.GAME) return Rpg.legacyMinutes(i, logged) + (tr?.frozenMin ?: 0.0)
         val inRun = logs.filter { it.at >= tr.runStart }.sumOf { it.minutes }.toDouble()
-        return tr.frozenMin + Rpg.legacyMinutes(i, inRun)
+        // P7-08 (D720): a replay run starts again from 0, so an imported title's imported part is not left out of it.
+        return tr.frozenMin + Rpg.legacyMinutes(i, inRun, imported = false)
     }
 
     /**

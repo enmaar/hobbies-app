@@ -12,9 +12,16 @@ object RewardRound {
      * [switchOk] (P5-02b, D182): this round may stamp the switch-over to saved quests and raids (the phone passes true
      * only after its safety copy for it succeeded; fail closed: no copy, the old rules simply go on).
      */
-    fun prepare(start: RpgState, snap: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), protect: Set<String> = emptySet(), switchOk: Boolean = false): Pair<Hero, List<RpgEvent>> {
+    fun prepare(start: RpgState, snap0: Snapshot, unlocked: Set<String>, freezeOn: Boolean, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), protect: Set<String> = emptySet(), switchOk: Boolean = false): Pair<Hero, List<RpgEvent>> {
         // P4-07 (D141): the ledger's checkpoint is the hero exactly as this round found it (once; nothing else changes).
         var st0 = Ledger.ensure(start, now, "update")
+        // P7-08 (D351/D720): dormant imported titles take no part; a woken one's imported boss rewards (run-1 drops it had
+        // reached, an imported finish's kill) are claimed without pay before anything is worked out, so they never pay.
+        val snap = com.hobbies.tracker.importx.Imports.rewardView(snap0)
+        val frozen = com.hobbies.tracker.importx.Imports.preclaimIds(snap0.items, snap0.logs).filter { it !in st0.claimed }
+        // ChatGPT F05: an imported kill claimed here without pay is marked as such (`unpaid:`), so it never counts as a kill
+        // in this app, also once its title is deleted.
+        if (frozen.isNotEmpty()) st0 = st0.copy(claimed = st0.claimed + frozen + frozen.filter { it.startsWith("kill:") }.map { com.hobbies.tracker.importx.Imports.UNPAID + it })
         // Final verification 3: a reward the ledger shows as paid but whose claim is missing is claimed again (and noted)
         // before anything is worked out, so this round never pays it a second time.
         st0 = Ledger.reconcileClaims(st0)

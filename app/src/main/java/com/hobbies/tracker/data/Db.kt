@@ -92,7 +92,7 @@ interface OpDao {
     @Query("DELETE FROM outbox WHERE itemId = :itemId") suspend fun clearOutboxFor(itemId: Long)
 }
 
-@Database(entities = [Item::class, LogEntry::class, OpRecord::class, OutboxEntry::class], version = 7, exportSchema = true)
+@Database(entities = [Item::class, LogEntry::class, OpRecord::class, OutboxEntry::class], version = 8, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     /** The rows themselves; use [items] (P4-05 closeout round 2: title updates pass through [ItemWrites]). */
@@ -103,15 +103,29 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ops(): OpDao
 
     companion object {
-        fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "hobbies.db")
+        fun build(context: Context): AppDatabase {
+            // P7-08 (D720, rule: a backup before every migration): a raw copy of the database files before Room upgrades them.
+            DbMigrationCopy.beforeOpen(context.getDatabasePath("hobbies.db"), java.io.File(context.noBackupFilesDir, DbMigrationCopy.DIR), 8) { e -> runCatching { com.hobbies.tracker.system.CrashLog.error(context, "pre-migration copy", e) } }
+            return Room.databaseBuilder(context, AppDatabase::class.java, "hobbies.db")
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         Prefill.items().forEach { db.insert("items", android.database.sqlite.SQLiteDatabase.CONFLICT_NONE, Prefill.toValues(it)) }
                     }
                 })
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
+        }
+
+        /**
+         * P7-08 (D351/D720): two new optional columns (the history-import marker on a title). Every existing title, log and
+         * id stays as it is; no title gets a value. A raw copy of the database files is kept first ([DbMigrationCopy]).
+         */
+        val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN importId TEXT")
+                db.execSQL("ALTER TABLE items ADD COLUMN importBase TEXT")
+            }
+        }
 
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

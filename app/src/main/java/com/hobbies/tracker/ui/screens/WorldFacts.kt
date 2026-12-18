@@ -13,8 +13,15 @@ import com.hobbies.tracker.world.World
  * never writes anything. Kept apart from the Compose screen so it is unit-tested.
  */
 object WorldFacts {
-    /** Boss kills recorded once per title and run (`kill:<item>[:r<run>]`, the same ids the rewards use). */
-    fun kills(st: RpgState): Int = st.claimed.count { it.startsWith("kill:") }
+    /**
+     * Boss kills recorded once per title and run (`kill:<item>[:r<run>]`, the same ids the rewards use). P7-08: the kill of
+     * an imported finish is claimed without pay (never a kill in this app), so it doesn't count ([items] = the library);
+     * ChatGPT F05: nor once its title is deleted (the round marked it `unpaid:` when it claimed it).
+     */
+    fun kills(st: RpgState, items: List<Item> = emptyList()): Int {
+        val frozen = com.hobbies.tracker.importx.Imports.frozenIds(items)
+        return st.claimed.count { it.startsWith("kill:") && it !in frozen && (com.hobbies.tracker.importx.Imports.UNPAID + it) !in st.claimed }
+    }
 
     /**
      * The home the scene shows: the worn home (P5-05 wardrobe pointer, checked against what is owned) or, before the
@@ -27,8 +34,9 @@ object WorldFacts {
         if (!Companions.active(st.stable)) emptyList()
         else Companions.withHero(st.stable, items).map { (c, _) -> World.Crew(c.id, c.name, c.plan, c.form, c.forms, c.seed) }
 
-    fun of(st: RpgState, items: List<Item>, achievements: Set<String>, storyChapters: Int): World.Facts =
-        World.Facts(homeTier(st), achievements, kills(st), storyChapters.coerceAtLeast(0), crew(st, items))
+    /** [all] = every title (dormant ones too), so a woken-then-dormant imported finish's frozen kill never counts. */
+    fun of(st: RpgState, items: List<Item>, achievements: Set<String>, storyChapters: Int, all: List<Item> = items): World.Facts =
+        World.Facts(homeTier(st), achievements, kills(st, all), storyChapters.coerceAtLeast(0), crew(st, items))
 
     /**
      * P6-06 (D411; D670): the regions' facts read from the save (pure, read only): switched-on moments (all but [off]),

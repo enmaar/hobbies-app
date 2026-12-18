@@ -450,6 +450,97 @@ class Repository(
         return result
     } }
 
+    // ---------- P7-08: history import (D351, D353, D720-D724) ----------
+
+    sealed class ImportResult {
+        data class Done(val importId: String, val ids: List<Long>, val copy: String) : ImportResult()
+        /** The library changed since the preview (a +1, a sync, an edit): nothing was written; preview again. */
+        object Stale : ImportResult()
+        /** A restore is running: nothing was written. */
+        object Busy : ImportResult()
+        /** Nothing ticked: nothing written. */
+        object Empty : ImportResult()
+        /** The safety copy (or the write) failed: nothing was written. */
+        data class Failed(val why: String) : ImportResult()
+    }
+
+    /**
+     * Writes the confirmed import (D353): the titles of [picks] of [plan] ([com.hobbies.tracker.importx.ImportCommit]), all
+     * or none, as dormant history that pays nothing ([com.hobbies.tracker.importx.Imports]). First a checked safety copy
+     * (required: without it nothing is written); then, inside the edit gate and the one exclusive lock, the library is read
+     * again and must still be the one the preview was made from (titles and logs only, M5); then one Room transaction
+     * gives every title its phone number (floors only rise, R5) and inserts them. A crash leaves the old library or the
+     * whole import. Nothing is written to the hero: an import changes no reward, so a reward round running at the same
+     * time reads the same result either way (D722). The new titles go online by the normal sync, each with its marker.
+     */
+    suspend fun importHistory(plan: com.hobbies.tracker.importx.ImportPlan, picks: Set<Int>, now: Long = System.currentTimeMillis(), importId: String = Ids.minted("imp")): ImportResult {
+        if (picks.isEmpty()) return ImportResult.Empty
+        // ChatGPT F04: the safety copy is of this save; a restore after it (or one still running) makes the write stale.
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return ImportResult.Busy
+        val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, "history-import") }.getOrElse {
+            return ImportResult.Failed(com.hobbies.tracker.system.Redact.text(it.message ?: "the safety copy failed"))
+        }
+        return edits.run<ImportResult>(ImportResult.Busy) {
+            val out = ops.exclusive<ImportResult> {
+                if (!sameSave(gen)) return@exclusive ImportResult.Stale
+                val titles = com.hobbies.tracker.importx.ImportCommit.titles(plan, picks, importId, now)
+                runCatching {
+                    db.withTransaction {
+                        val fp = com.hobbies.tracker.importx.ImportPlan.fingerprint(items.allOnce(), logs.allOnce())
+                        if (fp != plan.fingerprint) return@withTransaction null
+                        titles.map { t -> items.insert(t.copy(id = newPhoneId("items"))) }
+                    }
+                }.fold({ ids -> if (ids == null) ImportResult.Stale else ImportResult.Done(importId, ids, copy) },
+                    { ImportResult.Failed(com.hobbies.tracker.system.Redact.text(it.message ?: "the write failed")) })
+            }
+            if (out is ImportResult.Done) runCatching { changed() }
+            out
+        }
+    }
+
+    /** What [undoImport] did: the titles removed, and the ones kept because they were used or changed since the import. */
+    sealed class UndoImportResult {
+        data class Done(val removed: Int, val kept: List<String>) : UndoImportResult()
+        object Busy : UndoImportResult()
+        /** A backup was restored since the safety copy (or is being restored): nothing was changed. */
+        object Stale : UndoImportResult()
+        data class Failed(val why: String) : UndoImportResult()
+    }
+
+    /**
+     * Undo of one import (D353): a checked safety copy, then in one Room transaction the titles of [importId] that are still
+     * dormant and untouched ([com.hobbies.tracker.importx.Imports.untouched]: no log, owner-editable fields as imported) are
+     * deleted. Used or edited titles stay (listed). They had no logs, run records or rewards, so nothing is left behind and
+     * nothing is paid or taken away. Deletes go online by the normal sync.
+     */
+    suspend fun undoImport(importId: String): UndoImportResult {
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return UndoImportResult.Busy
+        val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, "history-undo") }
+        if (copy.isFailure) return UndoImportResult.Failed(com.hobbies.tracker.system.Redact.text(copy.exceptionOrNull()?.message ?: "the safety copy failed"))
+        return edits.run<UndoImportResult>(UndoImportResult.Busy) {
+            val out = ops.exclusive<UndoImportResult> {
+                // ChatGPT F04: the safety copy must be of the save this changes: a restore since then = nothing changed.
+                if (!sameSave(gen)) return@exclusive UndoImportResult.Stale
+                runCatching {
+                    db.withTransaction {
+                        val mine = items.allOnce().filter { it.importId == importId }
+                        val byItem = logs.allOnce().groupBy { it.itemId }
+                        val (gone, kept) = mine.partition { com.hobbies.tracker.importx.Imports.untouched(it, byItem[it.id].orEmpty()) }
+                        gone.forEach { i -> opDao.clearOutboxFor(i.id); items.delete(i) }
+                        UndoImportResult.Done(gone.size, kept.map { it.title }.sorted())
+                    }
+                }.getOrElse { UndoImportResult.Failed(com.hobbies.tracker.system.Redact.text(it.message ?: "the undo failed")) }
+            }
+            if (out is UndoImportResult.Done && out.removed > 0) runCatching { changed() }
+            out
+        }
+    }
+
+    /** ChatGPT F04: still the save a safety copy was made of (no restore since [gen], none running). */
+    private fun sameSave(gen: Long) = com.hobbies.tracker.backup.RestoreGuard.generation == gen && !com.hobbies.tracker.backup.RestoreGuard.active
+
     /** Adds many titles at once and fills in their covers in the background. */
     suspend fun addMany(titles: List<String>, type: MediaType, moment: Moment, someday: Boolean = false): Int {
         val clean = titles.map { it.trim().trimStart('-', '•', '*', ' ').trim() }.filter { it.isNotEmpty() }.distinct()

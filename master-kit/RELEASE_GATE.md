@@ -354,7 +354,8 @@ Lines added 2026-12-17 (D621, P7-11 refresh after the Phase 5 sign-off); same ru
 - [ ] **P7-04a**: hero sync contract, format gate, WIRE 2: a phone never replaces, claims or uploads over a newer cloud hero format; `hero_view` has no reader until G09 (reports/P7-04a.md).
 - [ ] **P7-05 Waves A + B**: web and Claude connector parity on the candidate server (reports/P7-05a1/a2/a3/c, P7-05a3_F06, P7-05b).
 - [ ] **P7-07**: widget looks per widget, hero scene widget; real launcher checks (reports/P7-07.md; DEFERRED "P7-07").
-- [ ] **P7-08p**: import preview and export files stay Hobbies Test only until the P7-08 save-chain build (reports/P7-08p.md).
+- [x] **P7-08p**: import preview and export files stay Hobbies Test only until the P7-08 save-chain build (reports/P7-08p.md). Done by P7-08 (page in both apps).
+- [ ] **P7-08**: owner phone check of a real own Goodreads/MyAnimeList import on Hobbies Test (hero unchanged, Undo works); Ultimate Bug Check upgrade from the real save verifies the Room 7→8 pre-migration copy (reports/P7-08.md).
 - [ ] **P7-09a–d**: battery, privacy (no screenshots of private Habits screens, no keys in sync/crash texts), a11y and speed fixes (reports/P7-09a.md … P7-09d.md).
 - [ ] **Bug Check dry run** (D380–D382): the fixes from #132/#133 hold on the candidate (reports/BUGCHECK_dryrun_2026-12-16.md).
 

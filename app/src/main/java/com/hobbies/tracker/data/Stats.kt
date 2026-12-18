@@ -136,7 +136,9 @@ data class Snapshot(
         logs.filter { it.moment == Moment.BEDTIME && it.at >= from && it.kind != "FINISH" && it.kind != "TIMER" }.sumOf { it.units }.toInt()
     }
 
-    fun rated() = items.count { it.rating != null }
+    /** P7-08 (D351/D720): the titles achievements count (dormant imported titles never count). */
+    private val counted: List<Item> by lazy { com.hobbies.tracker.importx.Imports.awake(items, logs) }
+    fun rated() = counted.count { it.rating != null && !com.hobbies.tracker.importx.Imports.isImported(it) }
 
     /** Logs of the current game day (04:00 to 04:00): "today is saved", the daily goal. */
     val today: List<LogEntry> by lazy { val t = now(); logs.filter { gameDayOf(it.at) == t } }
@@ -153,7 +155,7 @@ data class Snapshot(
     /** Minutes on a calendar day (charts). */
     fun minutesOn(day: LocalDate, now: Long = System.currentTimeMillis()): Int = logs.filter { it.at <= now && dayOf(it.at) == day }.sumOf { it.minutes }
 
-    fun finished(type: MediaType? = null) = items.count { it.status == Status.FINISHED && (type == null || it.type == type) }
+    fun finished(type: MediaType? = null) = counted.count { it.status == Status.FINISHED && (type == null || it.type == type) }
 
     fun units(type: MediaType) = logs.filter { it.type == type && it.kind != "FINISH" }.sumOf { it.units }
     fun logsIn(moment: Moment) = logs.count { it.moment == moment && it.kind != "FINISH" }

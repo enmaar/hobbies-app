@@ -188,9 +188,10 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
         value = withContext(Dispatchers.Default) {
             val hero = heroState.takeIf { it.heroClass != null }
             val story = try { Story.visibleStory(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            // P7-08 (D720): collection progress counts awake titles only, as CollectionBook pays.
             MuseumData(
                 s.items, hero, HistoryIndex.build(s.items, s.logs, hero), Museum.totals(s.items, hero),
-                Collections.progress(MuseumUi.catalog(ctx), s.items, hero), Galleries.build(s.items, hero), story, s.dayClock,
+                Collections.progress(MuseumUi.catalog(ctx), com.hobbies.tracker.importx.Imports.awake(s.items, s.logs), hero), Galleries.build(s.items, hero), story, s.dayClock,
             )
         }
     }

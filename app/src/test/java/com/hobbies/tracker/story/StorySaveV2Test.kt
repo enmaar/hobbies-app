@@ -227,7 +227,7 @@ class StorySaveV2Test {
         }
         assertNull(StoryRules.problem(s))
         val backup = RestoreEngine(Phone(s), tmp(), true, "t").snapshot()
-        assertEquals(BackupFormat.CURRENT, backup.version); assertEquals(32, BackupFormat.CURRENT) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3)
+        assertEquals(BackupFormat.CURRENT, backup.version); assertEquals(33, BackupFormat.CURRENT) // P7-08: 33 (import marks); P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3)
         val text = BackupFormat.encode(backup)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         val b = Phone()

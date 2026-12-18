@@ -402,12 +402,13 @@ class SyncEngine(
                         // This exact version was already known here and the title is gone here: it was deleted on this
                         // phone and the deletion is about to be sent. Never put it back (closeout §5).
                         if (cur == null && s.revs[key] == r.rev) continue
-                        val next = when {
+                        // ChatGPT F02: an imported title never loses its marker to a row written without it (Imports.keepMarker).
+                        val next = com.hobbies.tracker.importx.Imports.keepMarker(cur, when {
                             cur == null -> decoded
                             adoptOnly && s.hashes[key] != null && s.hashes[key] != CloudRows.fingerprint(oldItemJson(cur)) -> cur // changed here since the last sync: sent next
                             adoptOnly -> decoded
                             else -> CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), base, online, keepProgress = id in pending || base == null), id) ?: decoded
-                        }
+                        })
                         if (next != cur) { local.putItem(next); changed = true }
                         revs[key] = r.rev; bases[key] = online.toString()
                     }
@@ -705,6 +706,7 @@ class SyncEngine(
                     val cur = local.item(itemId)
                     if (cur != null) {
                         val next = CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), baseJson, onlineJson, keepProgress = false), itemId)
+                            ?.let { com.hobbies.tracker.importx.Imports.keepMarker(cur, it) } // ChatGPT F02
                         if (next != null && next != cur) local.putItem(next)
                     }
                 }
@@ -1020,6 +1022,7 @@ class SyncEngine(
                                 bases[key] = online.toString()
                                 if (cur != null) {
                                     val next = CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), if (r.updatedBy == "demoted") oldBase else CloudRows.item(cur), online, keepProgress = id in pending), id)
+                                        ?.let { com.hobbies.tracker.importx.Imports.keepMarker(cur, it) } // ChatGPT F02
                                     if (next != null && next != cur) { local.putItem(next); changed = true }
                                 }
                             }
@@ -1238,6 +1241,10 @@ class SyncEngine(
             val items = online.filter { it.kind == "item" }.map { r -> CloudRows.itemOf(r.data, Ids.number(r.id)!!) ?: return Choice.Failed("A title online can't be read (${r.id}). Nothing was changed.") }
             val logs = online.filter { it.kind == "log" }.map { r -> CloudRows.logOf(r.data, Ids.number(r.id)!!) ?: return Choice.Failed("A session online can't be read (${r.id}). Nothing was changed.") }
                 .filter { l -> items.any { it.id == l.itemId } }
+            // P7-08 review N3: an imported title here whose online row lost its import mark would come back as ordinary
+            // history and pay. A normal sync first puts the mark back online (Imports.keepMarker), so nothing changes now.
+            val unmarked = items.associateBy { it.id }.let { byId -> local.items().count { l -> com.hobbies.tracker.importx.Imports.isImported(l) && byId[l.id]?.let { !com.hobbies.tracker.importx.Imports.isImported(it) } == true } }
+            if (unmarked > 0) return Choice.Failed("$unmarked imported title(s) lost their import mark online. Sync first (or choose “Replace my online profile with this phone”), then try again. Nothing was changed.")
             val prefs = online.firstOrNull { it.kind == "prefs" && it.id == "main" }?.data as? JsonObject
             val hero = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }?.data
             // P7-04a (D531): a hero from a newer app (or a malformed format) is not taken: titles, sessions and settings are

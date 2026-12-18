@@ -257,7 +257,8 @@ class RpgStore(private val context: Context) {
         // never the wall clock) is taken INSIDE the snapshot's transaction, so tick order = snapshot order (also on a re-read).
         val (off, read) = com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments }, { book.readOrdered { inTx -> repo.snapshotNow(inTx) } }) ?: return false
         val (readTick, raw) = read
-        val snap = raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off)
+        // P7-08 (D351/D720): dormant imported titles take no part in this round (companions, cards, collections, recaps...).
+        val snap = com.hobbies.tracker.importx.Imports.rewardView(raw.copy(items = com.hobbies.tracker.data.MomentSwitch.settledView(raw.items, off), offMoments = off))
         // B17: new completions get their recap first, so this round can hand their boss rewards to it.
         val inbox = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).completions }.getOrNull()
         runCatching { inbox?.reconcile(snap.items) }

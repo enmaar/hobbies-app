@@ -27,7 +27,7 @@ import java.io.File
  *    still wait, plus the night stash only if it was taken) and checks the settled save against the EXPECTED settled
  *    save computed from the exact one. Strict: only `pending` (and a taken stash) may differ, exactly as the rules say.
  * 3. [legacyRoom] (AM-06 check 1, AM-07): builds a SYNTHETIC Room v2 database (the production schema) in a separate
- *    file, opens it with Room and the app's real migrations 2→3→…→7, and compares every row and column. It never opens
+ *    file, opens it with Room and the app's real migrations 2→3→…→8 (7 until P7-08), and compares every row and column. It never opens
  *    or touches the app's own database `hobbies.db`, and deletes its own file afterwards.
  */
 object P402Hooks {
@@ -337,7 +337,7 @@ object P402Hooks {
             .addMigrations(
                 com.hobbies.tracker.data.AppDatabase.MIGRATION_2_3, com.hobbies.tracker.data.AppDatabase.MIGRATION_3_4,
                 com.hobbies.tracker.data.AppDatabase.MIGRATION_4_5, com.hobbies.tracker.data.AppDatabase.MIGRATION_5_6,
-                com.hobbies.tracker.data.AppDatabase.MIGRATION_6_7,
+                com.hobbies.tracker.data.AppDatabase.MIGRATION_6_7, com.hobbies.tracker.data.AppDatabase.MIGRATION_7_8,
             ).build()
         fun dump(db: com.hobbies.tracker.data.AppDatabase, sql: String): List<List<String?>> {
             val rows = mutableListOf<List<String?>>()
@@ -381,7 +381,7 @@ object P402Hooks {
         // 3. Opening again changes nothing (no second migration, same rows).
         val before = run { val d = open(); try { dump(d, "SELECT * FROM items ORDER BY id") + dump(d, "SELECT * FROM logs ORDER BY id") } finally { d.close() } }
         val again = run { val d = open(); try { d.openHelper.readableDatabase.version to (dump(d, "SELECT * FROM items ORDER BY id") + dump(d, "SELECT * FROM logs ORDER BY id")) } finally { d.close() } }
-        out.append("LEGACY_REOPEN_SAME=").append(again.first == 7 && again.second == before).append('\n')
+        out.append("LEGACY_REOPEN_SAME=").append(again.first == 8 && again.second == before).append('\n')
         cleanup()
         out.append("LEGACY_CLEANED=").append(!dbFile.exists()).append('\n')
         out.append("APP_SAVE_UNTOUCHED=").append(appBefore == BackupFormat.fingerprint(AndroidSaveStores(c).readItems(), AndroidSaveStores(c).readLogs(), null, null)).append('\n')

@@ -30,7 +30,7 @@ p708 "new/conflict (Goodreads + MyAnimeList same book = a choice)/ticked (Steam 
 p708 "the preview wrote nothing (titles, logs, hero)" "$(val "$r" FP_SAME):$(val "$r" HERO_SAME):$(val "$r" ITEMS):$(val "$r" LOGS)" "true:true:$items0:$logs0"
 # The page, for the owner.
 adb shell wm size 720x1440; adb shell wm density 300; sleep 3
-timeout 60 adb shell am start -W -n $ACT --es open_route settings/importproof > /dev/null; sleep 6
+timeout 60 adb shell am start -W -n $ACT --es open_route settings/history > /dev/null; sleep 6
 adb exec-out screencap -p > smoke/p708-preview.png; show_png p708-preview
 adb shell wm size reset; adb shell wm density reset; sleep 3
 # A 10 000-row file is read and previewed; cancel stops it with nothing changed.
