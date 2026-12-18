@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -43,6 +44,8 @@ import com.hobbies.tracker.ui.theme.C
  */
 fun LazyListScope.mediaCards(owned: Map<String, Int>, hidden: (MediaShelf.Title, MediaShelf.Card) -> Boolean = { _, c -> c.spoiler }) {
     val sets = MediaShelf.sets
+    // Media cards C3a (D659): titles whose card list ended without a usable answer wait for the owner's tap (D657).
+    item(key = "mc-retry") { MediaRetry() }
     if (sets.isEmpty()) return
     item(key = "mc-head") {
         val ctx = LocalContext.current
@@ -132,3 +135,31 @@ private fun MediaBack(s: MediaShelf.Slot, onClose: () -> Unit) {
         },
     )
 }
+
+/** C3a (D659): "N card lists couldn't be made · Try again" (shown only when there are some; the tap is the owner's ask). */
+@Composable
+private fun MediaRetry() {
+    if (!com.hobbies.tracker.generation.Generation.enabled) return
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var n by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (!busy) n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try { com.hobbies.tracker.generation.MediaListJobs.retryable(ctx).size } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { 0 }
+        }
+    }
+    if (n == 0) return
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (n == 1) "1 card list couldn't be made." else "$n card lists couldn't be made.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(enabled = !busy, onClick = {
+            busy = true
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                try { com.hobbies.tracker.generation.MediaListJobs.tryAgain(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    com.hobbies.tracker.system.CrashLog.error(ctx, "media lists retry", e)
+                } finally { busy = false }
+            }
+        }) { Text("Try again") }
+    }
+}
+

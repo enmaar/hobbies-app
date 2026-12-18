@@ -34,7 +34,7 @@ class MediaListJobsTest {
     private val histA = GenKeys.historyId(1_700_000_000_000L, -42L)
     private val histB = GenKeys.historyId(1_700_000_500_000L, -43L)
     private var hist: String? = histA
-    private val q = TextQueue(TextStore.Memory(), gw, "com.hobbies.tracker.test", { hist }, { 0L }, { clock }, { "job_" + "%032x".format(++n) })
+    private var q = TextQueue(TextStore.Memory(), gw, "com.hobbies.tracker.test", { hist }, { 0L }, { clock }, { "job_" + "%032x".format(++n) })
     private val dir: File = NioFiles.createTempDirectory("media-lists").toFile()
     private val files = MediaListJobs.Files(dir)
     private val sink = MediaListJobs.sink(files)
@@ -148,7 +148,9 @@ class MediaListJobsTest {
     private fun manga(id: Long, title: String = "MCC Tale $id", type: MediaType = MediaType.MANGA) =
         Item(id = id, title = title, type = type, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 1, totalChapters = 100, startedAt = t0)
 
-    private fun pass(a: App) = runBlocking { MediaListJobs.run(q, files, a) }
+    private fun pass(a: App, runs: Int = 3) = runBlocking { MediaListJobs.run(q, files, a, runs) }
+    /** The queue file is lost or trimmed (a cache): a new queue over an empty store, same mock gateway and journal. */
+    private fun loseQueue() { q = TextQueue(TextStore.Memory(), gw, "com.hobbies.tracker.test", { hist }, { 0L }, { clock }, { "job_" + "%032x".format(++n) }) }
 
     @Test fun thePassAsksOneNewListAtATime_freezesIt_andNeverAsksAgain() {
         val a = App(hero(), listOf(manga(1), manga(2)))
@@ -340,5 +342,68 @@ class MediaListJobsTest {
         assertEquals(list.map { it.name }, st.cards.media.sets.getValue(1).cards.map { it.name })
         // The general install keeps its own rule (an unearned list may still be replaced there).
         assertNotNull(MediaCards.install(st, 1, list.map { it.copy(name = it.name + "x") }, System.currentTimeMillis()))
+    }
+
+    // ------------------------------------------------------------------ C3a (D659): pre-paid-switch safeguards, mock-only
+
+    @Test fun c3a_theBriefIsFrozenInItsOwnFile_aLostQueueNeverMakesASecondQuestion() = runBlocking {
+        val a = App(hero(), listOf(manga(1, title = "MCC First Name")))
+        assertEquals(1, pass(a, runs = 0).asked)
+        val first = q.jobs().single()
+        loseQueue()
+        a.items = listOf(manga(1, title = "MCC Renamed"))
+        assertEquals(1, pass(a, runs = 0).asked)
+        val again = q.jobs().single()
+        assertEquals(first.fields, again.fields); assertEquals(first.logicalKey, again.logicalKey)
+    }
+
+    @Test fun c3a_anEndedRequestStaysEnded_evenWhenTheQueueIsLost() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        pass(a, runs = 0)
+        q.cancel(q.jobs().single().jobId)
+        assertEquals(0, pass(a).asked)
+        assertTrue(files.ended(MediaListJobs.listEnt(4242L, 1L)))
+        loseQueue()
+        assertEquals(MediaListJobs.Pass(), pass(a))
+        assertEquals(0, gw.state.sends)
+    }
+
+    @Test fun c3a_paidRoutesWaitForTheOwnersCards_andPlansAreBoundToTheExpectedHistory() = runBlocking {
+        assertTrue(MediaListJobs.mayAsk(MediaListJobs.LIST_ROUTE)); assertFalse(MediaListJobs.mayAsk("openai-cardlist"))
+        assertFalse(MediaListJobs.PAID_APPROVED)
+        val r = listReq(MediaListJobs.listEnt(4242L, 1L))
+        assertTrue(q.plan(r, expectHistory = histB) is TextQueue.Planned.Refused)
+        assertTrue(q.jobs().isEmpty())
+        assertTrue(q.plan(r, expectHistory = histA) is TextQueue.Planned.Added)
+    }
+
+    @Test fun c3a_tryAgain_asksACancelledListOnceMore_onlyOnTheTap() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        pass(a, runs = 0)
+        q.cancel(q.jobs().single().jobId)
+        pass(a); pass(a)
+        assertEquals(listOf(1L), MediaListJobs.retryable(q, files, a.st, a.items, histA).map { it.id })
+        assertEquals(0, gw.state.sends)
+        assertEquals(1, MediaListJobs.retry(q, files, a.st, a.items, histA))
+        assertFalse(files.ended(MediaListJobs.listEnt(4242L, 1L)))
+        assertEquals(1, pass(a).installed)
+        assertEquals(2, q.jobs().single { it.kind == MediaListJobs.LIST && it.state == TextState.READY }.ordinal)
+        assertEquals(2, gw.state.sends)
+        assertTrue(MediaListJobs.retryable(q, files, a.st, a.items, histA).isEmpty())
+    }
+
+    @Test fun c3a_tryAgain_asksARefusedListAsTheNextOrdinal_theOldOneIsClosed() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        val ent = MediaListJobs.listEnt(4242L, 1L)
+        pass(a, runs = 0)
+        q.runOnce(TextSink { _, _, _ -> files.refuse(ent, "list refused") })   // the app could not use the delivered list
+        val old = q.jobs().single()
+        assertEquals(TextState.READY, old.state)
+        assertTrue(q.requeue(old.jobId) is TextQueue.Planned.Refused)   // never without the owner's tap
+        assertEquals(0, pass(a).asked)
+        assertEquals(1, MediaListJobs.retry(q, files, a.st, a.items, histA))
+        assertEquals(TextState.FAILED, q.job(old.jobId)!!.state)
+        assertEquals(1, pass(a).installed)
+        assertEquals(3, gw.state.sends)   // list 1 (refused), list 2, its check
     }
 }

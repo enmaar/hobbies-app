@@ -243,13 +243,15 @@ class TextQueue(
      * Plans a text. Idempotent: the same request answers the job that exists. A request (kind, entitlement) that exists
      * with ANOTHER brief is refused: the consumer freezes its brief, so one entitlement can never buy two questions.
      */
-    suspend fun plan(r: TextRequest): Planned = lock.withLock { planLocked(r) }
+    suspend fun plan(r: TextRequest, expectHistory: String? = null): Planned = lock.withLock { planLocked(r, expectHistory) }
 
-    private fun planLocked(r0: TextRequest): Planned {
+    /** Media cards C3a (D659): with [expectHistory], refused unless that save history is the loaded one (checked under the lock). */
+    private fun planLocked(r0: TextRequest, expectHistory: String? = null): Planned {
         // Closeout F06: the caller's map is copied and frozen FIRST; only the frozen copy is checked and kept.
         val r = r0.copy(fields = frozen(r0.fields))
         problem(r)?.let { return Planned.Refused(it) }
         val h = history() ?: return Planned.Refused("no save history yet (create the hero first)")
+        if (expectHistory != null && expectHistory != h) return Planned.Refused("another save history is loaded")
         try {
             val mine = all().filter { it.kind == r.kind && it.entitlementRef == r.entitlementRef && it.history == h }
             if (mine.any { it.fields != r.fields }) return Planned.Refused("this request already exists with another brief")
@@ -441,10 +443,15 @@ class TextQueue(
      * The owner's "ask again" for a failed or cancelled job: a NEW job with the next ordinal (its own keys, its own two
      * tries, its own money). The consumer wires this to an owner tap only (D666): nothing calls it automatically.
      */
-    suspend fun requeue(jobId: String): Planned = lock.withLock {
+    suspend fun requeue(jobId: String, consumerRefused: Boolean = false): Planned = lock.withLock {
         val j = all().firstOrNull { it.jobId == jobId } ?: return Planned.Refused("unknown job")
-        if (j.state != TextState.FAILED && j.state != TextState.CANCELLED) return Planned.Refused("only a failed or cancelled job is asked again")
+        // Media cards C3a (D659): a delivered text the consumer could not use (READY, its answer refused) may also be
+        // asked again, on the owner's tap only; it is closed as FAILED first, so the next ordinal follows the usual rule.
+        val readyRefused = consumerRefused && j.state == TextState.READY
+        if (j.state != TextState.FAILED && j.state != TextState.CANCELLED && !readyRefused) return Planned.Refused("only a failed or cancelled job is asked again")
         if (j.history != history()) return Planned.Refused("this job belongs to another save history")
+        // Two writes: if planning is then refused (a full queue, a write), the job stays FAILED and the next tap asks again.
+        if (readyRefused) try { put(j.copy(state = TextState.FAILED, reason = "its text could not be used; the owner asked again")) } catch (e: StoreFailed) { return Planned.Refused("could not be written") }
         planLocked(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal + 1))
     }
 

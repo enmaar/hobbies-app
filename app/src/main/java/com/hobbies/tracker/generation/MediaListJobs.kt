@@ -28,6 +28,13 @@ object MediaListJobs {
     const val LIST_ROUTE = "mock-cardlist"
     const val CHECK_ROUTE = "mock-cardcheck"
 
+    /**
+     * Media cards C3a (D659): a paid (non-mock) text route may be asked only once the owner approved the money envelope
+     * (D653) and the switch-on (D654); until then only the free mock routes run. Raised in the C3b change with those cards.
+     */
+    const val PAID_APPROVED = false
+    fun mayAsk(route: String) = route.startsWith("mock-") || PAID_APPROVED
+
     // ------------------------------------------------------------------ pure parts (unit-tested)
 
     private fun hex(s: String) = GenKeys.sha256Hex(s).take(32)
@@ -60,6 +67,18 @@ object MediaListJobs {
         fun kept(ent: String, target: String) = File(dir, keptName(ent, target))
         fun marker(listEnt: String) = File(dir, markerName(listEnt))
         fun refused(listEnt: String) = marker(listEnt).isFile
+        /** C3a (D659): the title's frozen brief, written before its first ask (the queue file is a cache; this survives its loss). */
+        fun briefFile(listEnt: String) = File(dir, "${fileKey(listEnt)}.brief")
+        /** C3a (D659): a durable "this request ended (failed or cancelled)": never asked again without the owner's tap. */
+        fun endedFile(listEnt: String) = File(dir, "${fileKey(listEnt)}.ended")
+        fun ended(listEnt: String) = endedFile(listEnt).isFile
+
+        fun brief(listEnt: String): Map<String, String>? = runCatching {
+            val o = kotlinx.serialization.json.Json.parseToJsonElement(briefFile(listEnt).readText()) as kotlinx.serialization.json.JsonObject
+            o.mapValues { (it.value as kotlinx.serialization.json.JsonPrimitive).content }.takeIf { it.keys == setOf("title", "media") }
+        }.getOrNull()
+
+        fun keepBrief(listEnt: String, f: Map<String, String>) = write(briefFile(listEnt), kotlinx.serialization.json.JsonObject(f.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }).toString())
 
         /** Write-then-rename: a crash leaves the old file or none, never half of one. */
         fun write(f: File, text: String): Boolean = runCatching {
@@ -85,7 +104,8 @@ object MediaListJobs {
         fun refuse(listEnt: String, why: String, checkEnt: String? = null): Boolean {
             if (!write(marker(listEnt), why.take(80))) return false
             val names = listOfNotNull(listEnt, checkEnt).map { fileKey(it) }.toSet()
-            dir.listFiles()?.forEach { f -> if (f.name.substringBefore('.') in names && f.name != marker(listEnt).name) f.delete() }
+            // Only answers go; the marker, the frozen brief and an ended record stay (C3a: the owner's tap needs them).
+            dir.listFiles()?.forEach { f -> if (f.name.substringBefore('.') in names && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) f.delete() }
             return true
         }
 
@@ -192,7 +212,9 @@ object MediaListJobs {
             val ent = ents.getValue(i.id)
             val l = latestIn(jobs0, LIST, ent)
             val ch = checkOf(jobs0, ent)?.let { latestIn(jobs0, CHECK, it) }
-            return files.refused(ent) || dead(l) || dead(ch)
+            // C3a (D659): an ended request is written down once, so it stays ended even if the queue file is lost or trimmed.
+            if ((dead(l) || dead(ch)) && !files.ended(ent)) files.write(files.endedFile(ent), "ended")
+            return files.refused(ent) || files.ended(ent) || dead(l) || dead(ch)
         }
         val candidates = MediaLists.wanted(st0, items, items.filter { blocked(it) }.map { it.id }.toSet())
         // Carried every pass: titles already asked. At most one NEW list per pass (oldest first).
@@ -200,10 +222,16 @@ object MediaListJobs {
         val fresh = candidates.firstOrNull { latestIn(jobs0, LIST, ents.getValue(it.id)) == null }
         if (fresh != null && ports.still()) {
             val ent = ents.getValue(fresh.id)
-            val f = MediaLists.briefFields(fresh.title, fresh.type)
+            // C3a (D659): the brief is frozen in its own file BEFORE the first ask, and reused from there (a lost queue file
+            // never turns a renamed title into a second paid question).
+            val kept = files.brief(ent)
+            // Review C3a: written only once the route may be asked (a title renamed before switch-on is asked by its new name).
+            val f = kept ?: MediaLists.briefFields(fresh.title, fresh.type)?.takeIf { !mayAsk(LIST_ROUTE) || files.keepBrief(ent, it) }
             val req = f?.let { TextRequest(LIST, ent, it, LIST_ROUTE) }
-            val r = req?.let { q.plan(it) }
+            val r = req?.takeIf { mayAsk(it.route) }?.let { q.plan(it, expectHistory = h) }
             when {
+                req != null && r == null -> {}   // C3a: a paid route before the owner's envelope and switch-on: nothing is asked
+                f == null && MediaLists.briefFields(fresh.title, fresh.type) != null -> {}   // the brief file could not be written: next pass
                 req == null || (r is TextQueue.Planned.Refused && lasting(req)) -> { files.refuse(ent, "brief refused"); out = out.copy(refused = out.refused + 1) }
                 r is TextQueue.Planned.Refused -> {}   // review C2: a passing refusal (a full queue, a write) waits for the next pass
                 else -> out = out.copy(asked = out.asked + 1)
@@ -222,6 +250,11 @@ object MediaListJobs {
             if (jobs.none { own(it) && (it.state.askable || it.state == TextState.RECEIVED) }) break
             if (!ports.still()) return out
             q.runOnce(sink(files), own)
+            // Review C3a: an ended request is written down at once (before the queue file can be trimmed or lost).
+            ownJobs().filter { own(it) && dead(it) }.forEach { j ->
+                val e = if (j.kind == LIST) j.entitlementRef else listEnts.firstOrNull { checkOf(jobs, it) == j.entitlementRef }
+                if (e != null && !files.ended(e)) files.write(files.endedFile(e), "ended")
+            }
         }
         // Freeze every title whose list and check are both kept.
         val jobs = ownJobs()
@@ -253,13 +286,83 @@ object MediaListJobs {
         return out.copy(waiting = ownJobs().count { it.state.askable || it.state == TextState.RECEIVED })
     }
 
+    // ------------------------------------------------------------------ C3a: the owner's "try again" tap (D659)
+
+    /**
+     * The titles (started, no list) whose list ended without a usable answer: failed, cancelled, expired, or refused by the
+     * app (a bad list or check). These wait for the owner's tap; nothing asks for them by itself (D657).
+     */
+    internal suspend fun retryable(q: TextQueue, files: Files, st: RpgState, items: List<Item>, h: String): List<Item> {
+        val jobs = q.jobs().filter { it.history == h }
+        return MediaLists.wanted(st, items).filter { i ->
+            val ent = listEnt(st.seed, i.id)
+            val m = runCatching { files.marker(ent).readText() }.getOrNull()
+            files.ended(ent) || m == "list refused" || m == "check refused" ||
+                dead(jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal })
+        }
+    }
+
+    /**
+     * The owner's tap for [items]: each title's failed/cancelled request, or the one whose answer the app refused, is asked
+     * again as the NEXT ordinal of the same frozen brief (a new paid try, D657: only here). The marker and the ended record
+     * go only once that request is planned. Answers how many were asked again.
+     */
+    internal suspend fun retry(q: TextQueue, files: Files, st: RpgState, items: List<Item>, h: String): Int = retried(q, files, st, items, h).size
+
+    /** [retry], answering the titles asked again. */
+    internal suspend fun retried(q: TextQueue, files: Files, st: RpgState, items: List<Item>, h: String): Set<Long> {
+        val n = mutableSetOf<Long>()
+        for (i in retryable(q, files, st, items, h)) {
+            val ent = listEnt(st.seed, i.id)
+            val jobs = q.jobs().filter { it.history == h }
+            val l = jobs.filter { it.kind == LIST && it.entitlementRef == ent }.maxByOrNull { it.ordinal } ?: continue
+            val m = runCatching { files.marker(ent).readText() }.getOrNull()
+            val c = l.sha256?.let { sha -> jobs.filter { it.kind == CHECK && it.entitlementRef == checkEnt(ent, sha) }.maxByOrNull { it.ordinal } }
+            // Review C3a: a crash after an earlier tap's requeue but before its files went: the newer request is already
+            // under way, so only the leftover marker / ended record go (nothing is asked again).
+            val live = listOfNotNull(l, c).firstOrNull { !it.state.final && it.state != TextState.STALE }
+            if (live != null) { files.marker(ent).delete(); files.endedFile(ent).delete(); n += i.id; continue }
+            val job = when {
+                c != null && (dead(c) || m == "check refused") -> c
+                dead(l) || m == "list refused" -> l
+                else -> null
+            } ?: continue
+            if (!mayAsk(job.route)) continue
+            if (q.requeue(job.jobId, consumerRefused = job.state == TextState.READY) is TextQueue.Planned.Added) {
+                files.marker(ent).delete(); files.endedFile(ent).delete(); n += i.id
+            }
+        }
+        return n
+    }
+
+    /** The app's side of [retryable] (Hobbies Test while switched off): titles for the media shelf's "Try again". */
+    suspend fun retryable(c: Context): List<Item> {
+        if (!Generation.enabled || !MediaCards.approved) return emptyList()
+        val app = c.applicationContext
+        val q = Generation.text(app) ?: return emptyList()
+        val h = Generation.history(app) ?: return emptyList()
+        return lock.withLock { retryable(q, Files(File(app.noBackupFilesDir, "media-lists")), app.rpgStore.state.value, app.repo.allItemsOnce(), h) }
+    }
+
+    /** The owner's "Try again" tap: asks every waiting title again, then runs one pass. */
+    suspend fun tryAgain(c: Context): Int {
+        if (!Generation.enabled || !MediaCards.approved) return 0
+        val app = c.applicationContext
+        val q = Generation.text(app) ?: return 0
+        val h = Generation.history(app) ?: return 0
+        val ids = lock.withLock { retried(q, Files(File(app.noBackupFilesDir, "media-lists")), app.rpgStore.state.value, app.repo.allItemsOnce(), h) }
+        // Review C3a: the tap runs only the titles it asked again (never a new list for another title).
+        if (ids.isNotEmpty()) pass(app, only = ids)
+        return ids.size
+    }
+
     /**
      * ChatGPT F01: a job of this save history that went STALE while another history was loaded (A→B→A) comes back through
      * the queue's own recovery: the same request again (its frozen fields, route and ordinal), so the same job and key,
      * never a new purchase. A text it still holds is offered again.
      */
     private suspend fun revive(q: TextQueue, j: TextJob): Boolean =
-        j.state == TextState.STALE && q.plan(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal)) is TextQueue.Planned.Existing
+        j.state == TextState.STALE && q.plan(TextRequest(j.kind, j.entitlementRef, j.fields, j.route, j.ordinal), expectHistory = j.history) is TextQueue.Planned.Existing
 
     /** Plans the check of a kept draft, or redelivers an answer whose file was lost (free, the same text). */
     private suspend fun advance(q: TextQueue, files: Files, ent: String, h: String, out0: Pass): Pass {
@@ -281,7 +384,8 @@ object MediaListJobs {
         if (ch == null) {
             val f = checkFields(l) ?: return out
             val req = TextRequest(CHECK, cEnt, f, CHECK_ROUTE)
-            if (q.plan(req) !is TextQueue.Planned.Refused) out = out.copy(checks = out.checks + 1)
+            if (!mayAsk(req.route)) return out   // C3a: a paid route waits for the owner's envelope and switch-on
+            if (q.plan(req, expectHistory = h) !is TextQueue.Planned.Refused) out = out.copy(checks = out.checks + 1)
             else if (lasting(req)) { files.refuse(ent, "check brief refused", cEnt); out = out.copy(refused = out.refused + 1) }
             // else a passing refusal: the next pass plans it again (review C2: the paid draft is not thrown away)
         } else if (revive(q, ch)) {
