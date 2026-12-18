@@ -172,7 +172,7 @@ test("paid adapter (fake fetch): no web search tool, the route's output maximum,
     const b = (await runBatch(realBatch([again(j1, { attempt: 2 })]), t.ctx))[0];
     eq(b.answer, "DELIVERED", "try 2 delivers"); eq(t.fake.calls.length, 2, "two sends");
     const body = t.fake.calls[0].body;
-    eq(body.tools, undefined, "no web search tool"); eq(body.max_output_tokens, 8000, "the route's output maximum"); eq(body.store, false, "not stored at the provider");
+    eq(body.tools, undefined, "no web search tool"); eq(body.max_output_tokens, 3000, "the route's output maximum (D704)"); eq(body.store, false, "not stored at the provider");
     ok(body.input.includes(A) && body.input.includes("The Sunken Ford"), "the beat's facts are the input");
     eq(body.text.format.name, "story_beat", "the story schema");
     eq(JSON.stringify(textRequest(t.route, j1.brief)), JSON.stringify(body), "the request is exactly textRequest");
@@ -186,6 +186,16 @@ test("routes: mock-story is free and approved; the paid story route is the lab a
   const p = ROUTES.routes.find((r) => r.id === "openai-lab-text-story");
   eq(p.approved, false, "not approved"); eq(p.provider_account, "openai:hobbies-lab", "lab account"); eq(textRouteProblem(p), null, "a valid text route");
   eq(p.dims.find((d) => d.name === "web_search").max, "0", "no web search"); eq(p.text.free_refusals.length, 0, "no free refusals before the pilot");
+  // D704 (owner card 2026-12-18 19:58 UTC), sized from the D699 pilot; input 8,000 so the largest possible request fits the byte check.
+  eq(p.version, 2, "re-sized route version"); eq(p.dims.find((d) => d.name === "text_in").max, "8000", "input maximum"); eq(p.dims.find((d) => d.name === "text_out").max, "3000", "output maximum");
+  eq(textRouteProblem({ ...p, dims: p.dims.map((d) => d.name === "text_in" ? { ...d, max: "3999" } : d) }), "text maxima out of range", "below the no-search floor");
+  eq(textRouteProblem({ ...p, dims: p.dims.map((d) => d.name === "web_search" ? { ...d, max: "1" } : d) }), "text maxima out of range", "web search needs 20,000 in");
+  // The largest request the story recipe can build (six 240-character facts of 3-byte letters) fits the input maximum in UTF-8 bytes.
+  const big = { arc: "side", beat: "999999", form: "panels", reach: "999999999.999" };
+  for (let i = 1; i <= 6; i++) big["f" + i] = `fact_${String(i).padStart(32, "0")} character ${"\u16a0".repeat(240)}`;
+  const req = textRequest(p, { v: 2, kind: "story", fields: big });
+  const own = Buffer.byteLength(req.instructions + req.input + JSON.stringify(req.text.format));
+  ok(own <= 8000, "largest story request is " + own + " bytes, within the input maximum");
 });
 
 await run("p6-01b.test.mjs");

@@ -58,11 +58,11 @@
       "recipe": "cardcheck", "text": { "reasoning": "low", "search_context": "low", "free_refusals": ["401:*", "429:*"] },
       "price_basis": "P5-PICb2 PROPOSAL, NOT approved (D667): the same prices and limits as openai-app-text-cardlist; approved only with its own owner card after the rehearsal",
       "paid": true, "approved": false },
-    { "id": "openai-lab-text-story", "version": 1, "category": "story", "profile": "std", "provider_account": "openai:hobbies-lab", "model": "gpt-6.1-terra",
+    { "id": "openai-lab-text-story", "version": 2, "category": "story", "profile": "std", "provider_account": "openai:hobbies-lab", "model": "gpt-6.1-terra",
       "quote_version": "openai-2026-12-17", "quote_date": "2026-12-17", "fee": "0",
-      "dims": [{ "name": "text_in", "price": "0.000001", "max": "20000" }, { "name": "text_out", "price": "0.000005", "max": "8000" }, { "name": "web_search", "price": "0.01", "max": "0" }],
+      "dims": [{ "name": "text_in", "price": "0.000001", "max": "8000" }, { "name": "text_out", "price": "0.000005", "max": "3000" }, { "name": "web_search", "price": "0.01", "max": "0" }],
       "recipe": "story", "text": { "reasoning": "low", "search_context": "low", "free_refusals": [] },
-      "price_basis": "P6-01b PROPOSAL, NOT approved (D698, D248 pilot): the lab account, no web search; OpenAI prices read 2026-12-17 (gpt-6.1-terra $1 in / $5 out per million tokens). Worst case $0.02 + $0.04 = $0.06 a try. Approved only with the owner's D248 pilot envelope card; the pilot measures real input, output and latency and re-sizes the maxima; the free-refusal list stays empty until then",
+      "price_basis": "P6-01b PROPOSAL, NOT approved (D698, D248 pilot): the lab account, no web search; OpenAI prices read 2026-12-17 (gpt-6.1-terra $1 in / $5 out per million tokens). Version 2 = D704 (owner card 2026-12-18 19:58 UTC \"Roomy: 4,000 in / 3,000 out\", about 2 cents a beat), sized from the D699 pilot (15/15 delivered, largest beat 651 in / 818 out): output 3,000; input 8,000 because the adapter's pre-send check counts our own request in UTF-8 bytes (a token is at least one byte) and the largest possible story request is 7,226 bytes. Worst case $0.008 + $0.015 = $0.023 a try. Still NOT approved: switching on is its own owner step; the free-refusal list stays empty",
       "paid": true, "approved": false }
   ]
 }
