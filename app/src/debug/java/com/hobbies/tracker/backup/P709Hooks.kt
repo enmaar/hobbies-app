@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
  *   foreign  starts the shortcut screen the way another app could (a +1 for the quick moment, no token): FOREIGN_LOGS
  *   own      starts it exactly as the app's own +1 shortcut does (with this install's token): OWN_LOGS
  *   count    LOGS = the made-up manga's progress logs now (for a start from adb, a real outside caller)
+ *   lock     P7-09f: posts a made-up notification and reads back its lock-screen form (LOCK_* lines)
  */
 object P709Hooks {
     private const val PREFIX = "P709 Manga"
@@ -72,6 +73,29 @@ object P709Hooks {
             "foreign" -> line("FOREIGN_LOGS", start(token = false))
             "own" -> line("OWN_LOGS", start(token = true))
             "count" -> line("LOGS", logs())
+            // P7-09f (D717): a made-up "App links" notification as Android holds it: private, with the neutral public
+            // version (no made-up words in it). Removed again afterwards. LOCK_POSTED=no when notifications are off.
+            "lock" -> {
+                val title = "P709f made-up check"
+                com.hobbies.tracker.system.Notifier.syncProblem(app, title, "P709f made-up text")
+                val nm = app.getSystemService(android.app.NotificationManager::class.java)
+                var sbn: android.service.notification.StatusBarNotification? = null
+                for (k in 0 until 20) {
+                    sbn = nm.activeNotifications.firstOrNull { it.notification.extras.getString(android.app.Notification.EXTRA_TITLE) == title }
+                    if (sbn != null) break
+                    delay(250)
+                }
+                val n = sbn?.notification
+                line("LOCK_POSTED", if (n != null) "yes" else "no")
+                if (n != null) {
+                    line("LOCK_VIS", if (n.visibility == android.app.Notification.VISIBILITY_PRIVATE) "private" else n.visibility)
+                    val pub = n.publicVersion
+                    line("LOCK_PUBLIC_TITLE", pub?.extras?.getString(android.app.Notification.EXTRA_TITLE))
+                    val words = listOfNotNull(pub?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE), pub?.extras?.getCharSequence(android.app.Notification.EXTRA_TEXT)).joinToString(" ")
+                    line("LOCK_PUBLIC_LEAKS", words.contains("P709f"))
+                    sbn?.let { nm.cancel(it.tag, it.id) }
+                }
+            }
             else -> line("UNKNOWN", cmd)
         }
     }

@@ -171,3 +171,5 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
 console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids, Wave B ops)` : `${fail} FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;
 await import("./connector-check.mjs");
+// P7-09f (D715/D716): the web sign-in link rule and the page's content security policy.
+await import("./web-signin-check.mjs");

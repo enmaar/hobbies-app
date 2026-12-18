@@ -1175,3 +1175,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - **ChatGPT closeout F04 (MUST before the pilot / any paid send):** re-check the ticket right before the dispatch (OPEN, recorded in this phone's try list, node still PLANNED with no `src` and not refused, same save generation), coordinated with branch cancellation (wire `cancelNodes` next to `chooseStored`, the A-3/B-F4 row above), so a choice between the pass and the send can't let a cancelled beat's request go out.
 - **ChatGPT closeout F05 (MUST before the pilot / any paid send):** verify the privacy provenance of the fact wording sent in the brief (`f1`..`f6`): show it holds only story canon the engine wrote (no title name, hero/companion name, personality text, private record or user-typed text), with a test over the real fact sources; decide B-F6 below with it.
 - Review B-F6 (for the owner's pilot card / ChatGPT): the brief sends each cited fact's FIRST non-draft version, which can be canon text of a beat nobody has read yet (a foreshadowed truth). It leaves the phone only to the writer (story text, no private data), but it is wider than "visible canon" in D246's wording; the phone's spoiler check still guards the reader.
+
+## P7-09f rest of the security pass (2026-12-18, D715-D719)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| P7-09f D716 | Vendor the pinned Supabase library into `web/` so the web policy can allow scripts from the site only; needs the browser test's stand-in route (`supabase/tests/`) and a CI provenance check against the npm package (`.github/`), both owner-merged | owner-merged follow-up before the web goes live (P7-13) | Open |
+| Bug Check dry run (private notes) | A small connector error-text hardening item (details in the owner's private notes) | `supabase/functions/hobbies-mcp`, owner deploy (rule 8) | Open |
+| P7-09 PRIV-8 | Connector secret accepted in the address path may reach request logs: prefer the header, then rotate | owner (live Supabase, rule 8) | Open |
+| P7-09f D717 | The tile's locked line refreshes when Quick Settings opens; unlocking with the panel already open keeps "Unlock to see the title" until it opens again (fails private) | P7-10 polish | Open (info) |

@@ -171,7 +171,8 @@ class HobbyTileService : TileService() {
                 } else {
                     t.label = "${item.moment.emoji} ${item.type.plusLabel}"
                     t.state = Tile.STATE_ACTIVE
-                    if (android.os.Build.VERSION.SDK_INT >= 29) t.subtitle = "${item.title.take(18)} · ${Progress.short(item)}"
+                    // P7-09f (D717): no title on the locked phone; isLocked = the lock screen is showing right now.
+                    if (android.os.Build.VERSION.SDK_INT >= 29) t.subtitle = LockScreen.tileSubtitle(isLocked, item.title, Progress.short(item))
                 }
                 t.updateTile()
             }

@@ -320,11 +320,17 @@ class MomentWidgetReceiver : GlanceAppWidgetReceiver() {
 
 /** Asks which moment a small tile should show. */
 class MomentWidgetConfigActivity : ComponentActivity() {
+    private fun isOwnMomentWidget(id: Int): Boolean = runCatching {
+        AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider == android.content.ComponentName(this, MomentWidgetReceiver::class.java)
+    }.getOrDefault(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val appWidgetId = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
+        // P7-09f (D718): this screen is open to the launcher, so other apps can start it too: only a "One moment" widget
+        // of this app is set up here; any other or made-up widget number closes it at once with nothing saved.
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID || !isOwnMomentWidget(appWidgetId)) { finish(); return }
         setContent {
             HobbiesTheme {
                 val scope = rememberCoroutineScope()
