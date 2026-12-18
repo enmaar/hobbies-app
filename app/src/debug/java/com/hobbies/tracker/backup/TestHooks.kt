@@ -88,6 +88,7 @@ import java.io.File
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
  *   P6-08p: test_p608p get | set:tab=...,demo=1|0,rows=N,filter=all|real|rpg,scroll=N,force=,still=,off= | page:N (the museum proof, read-only; see P608pHooks)
+ *   P6-08: test_p608 get | set:tab=..,room=1,real=..,sort=..,family=..,stars=N,spoiler=1,query=..,export=1,scroll=N (museum, see P608Hooks)
  *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05 (village): test_p605 get | set:mode=MAP,crowd=N,motion=FULL,sky=dusk,facts=save,ach=a+b,kills=N,story=N,tier=N,preview=1 | walk:<x> | select:<id> | tap:<fx>,<fy> | probe (see P605Hooks)
@@ -105,6 +106,7 @@ import java.io.File
  *   P6-02b (D426): test_p602b world|art|land|open:<n>:<novel|manga|watch>|cmd:<c>|close|drive:1|0|newphone|clean|get (see P602bHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   D565-D567 sticker card pictures: test_cardart reset | import | tampered | fault:<point> (see CardArtHooks)
+ *   P5-PICb2 paid text wire: test_picb2 reset | plan | check | run | nosave | script:<step> | kill | lose | redeliver | done (see PicB2Hooks)
  *   D385-D387 paid picture import: test_p5paidi reset | map | import | tampered | refresh | fault:<point> | restoreold | racerestore | ... (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
@@ -425,6 +427,9 @@ object TestHooks {
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
         // P6-08p proof: the museum, read-only (see P608pHooks).
         "test_p608p" to { _, arg, out -> P608pHooks.step(arg, out) },
+        "test_p608" to { app, arg, out -> P608Hooks.step(app, arg, out) },
+        // P6-08+09 save part: collection rewards, marks, opt-out and format 29 on the real hero (see P609Hooks).
+        "test_p609" to { app, arg, out -> P609Hooks.step(app, arg, out) },
         // P7-01 proof: the Discover page's controller, store and free sources (see P701Hooks).
         "test_p701" to { app, arg, out -> P701Hooks.step(app, arg, out) },
         // P6-01a (save-free): the story engine on the real hero, in memory (see P601aHooks).
@@ -440,6 +445,11 @@ object TestHooks {
         "test_p708" to { app, arg, out -> P708pHooks.step(app, arg, out) },
         // D520: a season-0 series no longer stops the reward round (see SeasonZeroHooks).
         "test_season0" to { app, arg, out -> SeasonZeroHooks.step(app, arg, out) },
+        // Media cards B (D571): fills the switched-off media shelves with made-up titles (see MediaCardsHooks).
+        "test_mediacards" to { app, arg, out -> MediaCardsHooks.step(app, arg, out) },
+        "test_mediaa" to { app, arg, out -> MediaAHooks.step(app, arg, out) },
+        // Media cards C1 (D650-D655): the list pipeline on made-up mock answers and the mock picture pass (see MediaCHooks).
+        "test_mediac" to { app, arg, out -> MediaCHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // P6-04a save part (D403): the characters' memories in story.db, backup format 28 (see P604a2Hooks).
@@ -450,6 +460,8 @@ object TestHooks {
         "test_p704a" to { app, arg, out -> P704aHooks.step(app, arg, out) },
         // D565-D567: the sticker card pictures, a made-up pack through the real import (see CardArtHooks).
         "test_cardart" to { app, arg, out -> CardArtHooks.step(app, arg, out) },
+        // P5-PICb2 (D660-D668): the paid text wire against the free mock, made-up titles (see PicB2Hooks).
+        "test_picb2" to { app, arg, out -> PicB2Hooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

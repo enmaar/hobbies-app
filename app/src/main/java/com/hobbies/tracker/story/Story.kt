@@ -62,12 +62,17 @@ object Story {
             if (guard.active || guard.generation != gen) return@withLock emptyList()
             val st = store(c)
             val old = st.read()
+            // D597: an open writer request with no job on its way (restored from an older backup, or left by an older
+            // build) is closed as CANCELLED first, in this same write; never sent again blindly.
+            val writer = StoryEngine.MockStoryWriter
+            val base = StoryDesk.closeOrphans(old, writer::inFlight)
             // P6-01a turn 2 (D447): with the engine on, the whole pass (reconcile, scenes, plan, mock writer through the
             // validator, reconcile) is stored in this one write; text, `src`, tickets and unlocks land together or not at all.
-            val (new, events) = if (inputs != null && old.scenesFrom > 0) {
-                val p = StoryEngine.passStored(old, inputs.of(old, old.scenesFrom), StoryEngine.MockStoryWriter) { kind -> Ids.minted(kind) }
+            // D596: every writer request is counted first in this phone's try list outside every backup ([StoryTries]).
+            val (new, events) = if (inputs != null && base.scenesFrom > 0) {
+                val p = StoryEngine.passStored(base, inputs.of(base, base.scenesFrom), writer, StoryTries.of(c)) { kind -> Ids.minted(kind) }
                 p.state to p.unlocks
-            } else StoryRules.reconcile(old, StoryRules.triggers(hero), seen, now)
+            } else StoryRules.reconcile(base, StoryRules.triggers(hero), seen, now)
             if (new != old) st.write(new)
             events
         }
@@ -123,6 +128,8 @@ object Story {
     internal data class EngineReport(
         val on: Boolean, val stored: Int, val planned: Int, val prepared: Int, val read: Int, val owed: Int, val scenes: Int,
         val tickets: Int, val openTickets: Int, val withSrc: Int, val refused: Int, val valid: String, val leak: Boolean,
+        /** D596/D597: cancelled tickets, lines in this phone's try list, and the most tries any one node used there. */
+        val cancelled: Int = 0, val tryLines: Int = 0, val tryMax: Int = 0,
     )
 
     internal suspend fun engineReport(c: Context): EngineReport = fixedCodes {
@@ -130,13 +137,39 @@ object Story {
         val s = readForBackup(c)
         val view = StoryRules.view(s)
         val shown = view.nodes.map { it.text } + view.facts.map { it.text }
+        val tl = try { StoryTries.report(c) } catch (e: StoryError) { -1 to -1 }
         EngineReport(
             on = s.scenesFrom > 0, stored = v, planned = s.nodes.count { it.state == StoryRules.PLANNED },
             prepared = s.nodes.count { it.state == StoryRules.PREPARED }, read = s.nodes.count { StoryRules.unlocked(it) }, owed = view.owed,
             scenes = view.nodes.count { it.kind == "SCENE" }, tickets = s.tickets.size, openTickets = s.tickets.count { it.state == StoryRules.TICKET_OPEN },
             withSrc = s.nodes.count { it.src != null }, refused = s.tickets.count { it.state == StoryRules.TICKET_REFUSED },
             valid = StoryRules.problem(s) ?: "ok", leak = DraftCheck.lockedPhrases(s).any { h -> shown.any { it.contains(h) } },
+            cancelled = s.tickets.count { it.state == StoryRules.TICKET_CANCELLED },
+            tryLines = tl.first, tryMax = tl.second,
         )
+    }
+
+    /**
+     * Hobbies Test only (D597 device check): an OPEN writer request no job answers, as a restore of an older backup would
+     * bring back: a new planned beat on the main arc with one open ticket, written straight to story.db. Refused in the
+     * real app, without a stored engine, or while a restore runs.
+     */
+    internal suspend fun seedOrphanForTest(c: Context): Boolean {
+        if (!engineAllowed || !exists(c)) return false
+        return fixedCodes { lock.withLock {
+            if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock false
+            val st = store(c)
+            val s0 = st.read()
+            if (s0.scenesFrom <= 0) return@withLock false
+            var s = StoryRules.ensureArc(s0, StoryRules.MAIN)
+            val id = Ids.minted(StoryRules.NODE)
+            val pos = (s.nodes.filter { it.arc == StoryRules.MAIN }.maxOfOrNull { it.position } ?: 0) + 1
+            s = StoryRules.plan(s, Node(id, StoryRules.MAIN, pos, "CHAPTER", StoryRules.CHAPTER, StoryRules.PLANNED, 1))
+            s = s.copy(tickets = s.tickets + DeskTicket(Ids.minted(StoryRules.JOB), Ids.minted(StoryRules.ASSET), id, StoryRules.TICKET_OPEN)).sorted()
+            StoryRules.problem(s)?.let { throw StoryError("seed:$it") }
+            st.write(s)
+            true
+        } }
     }
 
     /** P6-01a turn 2: the stored engine's scene clock (0 = off). A number only. */
@@ -264,6 +297,10 @@ object Story {
             if (m != null) MemoryTombstones.add(c, Memories.tombstonesOf(m))
         }) { s, _ -> Memories.delete(s, id) }
         if (done) fixedCodes { dropExport(c) }
+        // Best effort, outside the lock: a failed checkpoint never undoes or blocks the forget (it is already stored).
+        if (done) try { store(c).scrub() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            com.hobbies.tracker.system.CrashLog.error(c, "memories-scrub", e)
+        }
         return done
     }
 

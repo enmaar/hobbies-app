@@ -47,7 +47,7 @@ class StorySaveV2Test {
     private fun stored(): StoryState {
         val s = StoryEngine.switchOn(StoryState(), t0)
         val inp = inputs(listOf(finish(9001, t0 + day)), listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day)))
-        return StoryEngine.passStored(s, inp, StoryEngine.MockStoryWriter, ::mint).state
+        return StoryEngine.passStored(s, inp, StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint).state
     }
 
     /** A P5-01 canon (version 1, no D241/D447 field used). */
@@ -72,21 +72,21 @@ class StorySaveV2Test {
         assertTrue(s.nodes.filter { it.kind == "SCENE" }.all { it.src == null })
         // Settles: passes over its own result end with no change at all.
         var cur = s
-        repeat(6) { cur = StoryEngine.passStored(cur, inputs(listOf(finish(9001, t0 + day)), listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day))), StoryEngine.MockStoryWriter, ::mint).state }
-        val again = StoryEngine.passStored(cur, inputs(listOf(finish(9001, t0 + day)), listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day))), StoryEngine.MockStoryWriter, ::mint)
+        repeat(6) { cur = StoryEngine.passStored(cur, inputs(listOf(finish(9001, t0 + day)), listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day))), StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint).state }
+        val again = StoryEngine.passStored(cur, inputs(listOf(finish(9001, t0 + day)), listOf(SceneTriggers.Event("level", "level:5", t0 + 2 * day))), StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint)
         assertEquals(cur, again.state); assertEquals(0, again.planned); assertEquals(0, again.stored)
         assertNull(StoryRules.transitionProblem(s, cur))
     }
 
     @Test fun `the engine is off until switched on, and scenes count only from its clock`() {
         val off = StoryRules.activate(StoryState(), t0)
-        val p = StoryEngine.passStored(off, inputs(listOf(finish(9001, t0 + day))), StoryEngine.MockStoryWriter, ::mint)
+        val p = StoryEngine.passStored(off, inputs(listOf(finish(9001, t0 + day))), StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint)
         assertEquals(off, p.state); assertEquals(0, p.planned)
         // Switched on later: an achievement before the clock earns no scene, one after it does.
         val on = StoryEngine.switchOn(off, t0 + 5 * day)
         assertEquals(t0, on.storyFrom); assertEquals(t0 + 5 * day, on.scenesFrom)
         val ev = listOf(SceneTriggers.Event("level", "level:3", t0 + day), SceneTriggers.Event("level", "level:4", t0 + 6 * day))
-        val q = StoryEngine.passStored(on, inputs(events = ev), StoryEngine.MockStoryWriter, ::mint)
+        val q = StoryEngine.passStored(on, inputs(events = ev), StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint)
         assertEquals(1, q.scenes().size)
         // The clock is set once: switching on again keeps it; a write that moves it is refused.
         assertEquals(on, StoryEngine.switchOn(on, t0 + 9 * day))
@@ -99,16 +99,16 @@ class StorySaveV2Test {
         val s0 = StoryEngine.switchOn(StoryState(), t0)
         val refuse = StoryEngine.Writer { _, _ -> "{\"text\":\"\"}" }
         // Two passes with a refusing writer, the canon "restarted" (rebuilt from its rows) in between.
-        val a = StoryEngine.passStored(s0, inputs(), refuse, ::mint).state
+        val a = StoryEngine.passStored(s0, inputs(), refuse, StoryEngine.Tries.NONE, ::mint).state
         val aRows = StoryRows.of(a)
         val a2 = StoryRows.read(aRows.first, aRows.second)
         assertEquals(a, a2)
-        val b = StoryEngine.passStored(a2, inputs(), refuse, ::mint).state
+        val b = StoryEngine.passStored(a2, inputs(), refuse, StoryEngine.Tries.NONE, ::mint).state
         val beats = b.nodes.filter { it.kind != "SCENE" }.map { it.id }
         assertTrue(beats.isNotEmpty())
         for (id in beats) assertEquals(StoryDesk.MAX_TRIES, b.tickets.count { it.node == id && it.state == StoryRules.TICKET_REFUSED })
         // A third pass asks nothing more for those beats (D154: no blind resend), even with a writer that would pass.
-        val c = StoryEngine.passStored(b, inputs(), StoryEngine.MockStoryWriter, ::mint)
+        val c = StoryEngine.passStored(b, inputs(), StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint)
         assertEquals(b.tickets.size, c.state.tickets.size)
         // A stored result delivered again is a no-op, even to a desk that lost its tickets (the node's `src` is checked).
         val s = stored()
@@ -227,7 +227,7 @@ class StorySaveV2Test {
         }
         assertNull(StoryRules.problem(s))
         val backup = RestoreEngine(Phone(s), tmp(), true, "t").snapshot()
-        assertEquals(BackupFormat.CURRENT, backup.version); assertEquals(28, BackupFormat.CURRENT)  // P6-04a: 28 (story version 3)
+        assertEquals(BackupFormat.CURRENT, backup.version); assertEquals(30, BackupFormat.CURRENT) // Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3)
         val text = BackupFormat.encode(backup)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         val b = Phone()

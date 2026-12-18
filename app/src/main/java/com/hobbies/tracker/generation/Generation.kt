@@ -73,6 +73,35 @@ object Generation {
         }
     }
 
+    @Volatile private var textQueue: TextQueue? = null
+
+    /**
+     * P5-PICb2 (D665, D667): the queue for paid TEXT results (AI card lists). Hobbies Test only: it runs against the free
+     * in-app [MockGenGateway] (routes `mock-cardlist`, `mock-cardcheck`). The real app has none (null) until the paid
+     * text routes are approved and switched on with their own owner cards, so it never asks or pays for a text.
+     * Its file lives in `noBackupFilesDir`: in no backup and no save file.
+     */
+    fun text(c: Context): TextQueue? {
+        if (!enabled) return null
+        return textQueue ?: synchronized(this) {
+            textQueue ?: run {
+                val app = c.applicationContext
+                get(app)
+                val gw = mockGateway ?: return null
+                val lib = Libraries.get(app)
+                TextQueue(TextStore.FileBacked(File(app.noBackupFilesDir, "gen-text.json")), gw, app.packageName,
+                    history = { history(app) }, generation = { lib.generationNow() }).also { textQueue = it }
+            }
+        }
+    }
+
+    /** Hobbies Test hooks only: the queue object is dropped (as after a restart), with [file] its cache file too (a new phone). */
+    internal fun forgetTextForTest(c: Context, file: Boolean) = synchronized(this) {
+        if (!enabled) return@synchronized
+        textQueue = null
+        if (file) File(c.applicationContext.noBackupFilesDir, "gen-text.json").delete()
+    }
+
     /** The mock gateway's state and picture bytes on disk (Hobbies Test only; never in a backup). */
     private class FilePersist(private val dir: File) : MockGenGateway.Persist {
         private val state = File(dir, "state.json")

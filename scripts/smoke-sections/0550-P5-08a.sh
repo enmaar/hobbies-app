@@ -15,11 +15,11 @@ hook --es test_ui set: > /dev/null
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 hook --es test_scene set:style=CINEMATIC,sky=dusk > /dev/null
 hook --es test_p508p set:on=0 > /dev/null
-r=$(hook --es test_p508a "reset,failcopy,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|COUNT|COPY_TAG_FILES)="
-copies0=$(val "$r" COPY_TAG_FILES)
+r=$(hook --es test_p508a "reset,failcopy,add,round"); echo "$r" | grep -E "^(ADD|ROUND|ON|COUNT|COPY_TAG_FILES|COPY_TAG_NEWEST)="
+copies0=$(val "$r" COPY_TAG_NEWEST)
 p508a "the rollout waits when its safety copy fails (fail closed)" "$(val "$r" ON)/$(val "$r" COUNT)" "false/0"
-r=$(hook --es test_p508a "round"); echo "$r" | grep -E "^(ROUND|ON|ROLLED|BASE_ONLY|MINE|COUNT|COPY_TAG_FILES|AUDIT)="
-p508a "rolled out after a checked safety copy: every started title has a companion, all baseline" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" BASE_ONLY)/$([ "$(val "$r" COPY_TAG_FILES)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/copy/true"
+r=$(hook --es test_p508a "round"); echo "$r" | grep -E "^(ROUND|ON|ROLLED|BASE_ONLY|MINE|COUNT|COPY_TAG_FILES|COPY_TAG_NEWEST|AUDIT)="
+p508a "rolled out after a checked safety copy: every started title has a companion, all baseline" "$(val "$r" ON)/$(val "$r" ROLLED)/$(val "$r" BASE_ONLY)/$([ "$(val "$r" COPY_TAG_NEWEST)" -gt "${copies0:-0}" ] && echo copy || echo nocopy)/$(val "$r" AUDIT)" "true/true/true/copy/true"
 p508a "the made-up manga's companion starts in form 1, no clip waiting" "$(val "$r" MINE | cut -d: -f1-2)/$(val "$r" MINE_ID | cut -d: -f1)" "0:0/cmp"
 r=$(hook --es test_p508a "again"); p508a "more rounds change nothing" "$(val "$r" SAME)" "true"
 r=$(hook --es test_p508a "ch:50,round"); p508a "50 %: form 2 with its clip waiting" "$(val "$r" MINE | cut -d: -f1-2)" "1:1"
@@ -29,6 +29,9 @@ r=$(hook --es test_p508a get); gold0=$(val "$r" GOLD); claims0=$(val "$r" CLAIMS
 r=$(hook --es test_p508a "rename:Biscuit,again"); p508a "rename through the store" "$(val "$r" RENAME)/$(val "$r" MINE | cut -d: -f3)" "SAVED/7"
 p508a "companion writes and rounds pay nothing (gold, claims, ledger)" "$(val "$r" GOLD)/$(val "$r" CLAIMS)/$(val "$r" AUDIT)" "$gold0/$claims0/true"
 # The living scene: the real companions are drawn around the hero and move (sleep at night, D188).
+# D437 (P5-15 full run): since P6-03 (#148) the Hero screen first plays unseen big moments (the 50 % form above made one),
+# which covers the scene; mark them shown so the scene itself is what opens.
+hook --es test_p603 settle > /dev/null
 adb shell am force-stop $PKG
 hero_route8a 7
 a=$(hook --es test_p508a get); sleep 3; b=$(hook --es test_p508a get)
@@ -52,13 +55,20 @@ else p508a "the evolution clip played in the Companions list and is marked shown
 check p508a-list
 # ChatGPT F07: a rename through the real dialog (Rename > type > Save) is saved; the dialog closes after the save.
 # (P5-09+10 added lines to each row: scroll a little when the first row's buttons are below the fold.)
-if tap_text "Rename" > /dev/null || { adb shell input swipe 540 1500 540 1000 500; sleep 2; tap_text "Rename" > /dev/null; }; then
+# (Leftovers pass 5: screen-sized swipes; the old fixed 540/1500 swipe was off the 320x640 emulator.)
+# At bedtime (real clock; every earlier passing run was by day) the "Continue · Bedtime" bar sits over the bottom of
+# the screen and eats a swipe that starts there, so this swipe starts mid-screen at the list's right edge.
+p508a_up() { local sz W H; sz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${sz%x*}; H=${sz#*x}; [ -z "$W" ] && { W=320; H=640; }
+  adb shell input swipe $((W * 97 / 100)) $((H * 60 / 100)) $((W * 97 / 100)) $((H * 20 / 100)) 500; }
+if tap_text "Rename" > /dev/null || { p508a_up; sleep 2; tap_text "Rename" > /dev/null; } || { p508a_up; sleep 2; tap_text "Rename" > /dev/null; }; then
   sleep 1; adb shell input keyevent KEYCODE_MOVE_END
   for k in 1 2 3 4 5 6 7 8 9 10; do adb shell input keyevent KEYCODE_DEL; done
   adb shell input text "Pip"; sleep 1
   tap_text "Save" > /dev/null; sleep 3
 fi
 p508a "F07: renamed through the dialog (name length 3)" "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" "3"
+# For a failure above: the texts on the last screen read (Hobbies Test, made-up words only), to see what covered the list.
+if [ "$(val "$(hook --es test_p508a get)" MINE | cut -d: -f3)" != 3 ]; then timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/tap.xml 2>/dev/null; grep -o 'text="[^"]\{1,40\}' smoke/tap.xml 2>/dev/null | head -40 | tr '\n' ' '; echo; fi
 # Review r1 A-F5: leave the list first, so a clip can't save while the backup below is checked.
 hero_route8a 3 hero/overview
 r=$(hook --es test_p508a "finish,round"); echo "$r" | grep -E "^(FINISH|MINE|WITH_HERO)="

@@ -100,7 +100,7 @@ import com.hobbies.tracker.ui.theme.accent
 import kotlinx.coroutines.launch
 
 @Composable
-fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}, onWorld: () -> Unit = {}) {
+fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}, onWorld: () -> Unit = {}, onMuseum: () -> Unit = {}) {
     val ctx = LocalContext.current
     // P4-15 (D161 option R): private habit XP is SHOWN on this screen only; the saved and synced hero never contains it.
     val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
@@ -243,6 +243,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         }
         if (!onBreak) item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
+        // P6-08: the museum's entry from Hero (only where the museum is switched on).
+        if (com.hobbies.tracker.museum.Museum.enabled) item(key = "hero-museum") { MuseumHeroTile(onMuseum) }
         when (tab) {
             HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
             HeroSection.BOSSES -> {
@@ -879,6 +881,22 @@ private fun ShopCard(h: Hero, state: AppState) {
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
         // P5-14 (D230): the gold-bought random pack is retired; a missing card is crafted from the card book instead.
         ShopRow("❄️", "Streak freeze", "Saves one missed day from punishment", Gear.FREEZE_COST) { scope.launch { handle(ctx.rpgStore.buyFreeze()) } }
+        // Media cards B (D573) + A (D632): each title's shop pack; with media cards switched on it sells its next card (story
+        // order, tier shown, craft price) for gold. Otherwise it only says how many wait.
+        val shelves = com.hobbies.tracker.rpg.MediaShelf.sets
+        com.hobbies.tracker.rpg.MediaShelf.shopPacks(shelves, owned = h.state.stickers).forEach { p ->
+            val item = com.hobbies.tracker.rpg.MediaCards.itemOf(p.key)
+            val step = shelves.firstOrNull { it.key == p.key }?.progress?.takeIf { it >= 0 }
+            val offer = if (com.hobbies.tracker.rpg.MediaCards.approved && item != null) com.hobbies.tracker.rpg.MediaCards.offer(h.state, item, step) else null
+            if (offer == null) {
+                ShopRow("📦", "${p.title} pack", "${p.waiting} card${if (p.waiting == 1) "" else "s"} waiting · opens with the next update", null) {}
+            } else {
+                val token = remember(offer) { ctx.rpgStore.identityToken() }
+                ShopRow("📦", "${p.title} pack", "${p.waiting} waiting · next: a ${offer.rarity.label.lowercase()} card", offer.gold) {
+                    scope.launch { handle(ctx.rpgStore.buyMediaCard(token, offer)) }
+                }
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Text("Gear upgrades itself from loot: your weapon from loot drops (${h.state.shards} pieces so far), your armor as you level up. Missing a card? Craft it in your card book.", color = C.Faint, fontSize = 12.sp)
     }

@@ -12,6 +12,7 @@
 // Claude connector share the login but have no install key; Hobbies Test is never registered (closes P4-13a A-F4).
 // Nothing here logs a prompt, picture bytes, a key, a token or a signed link.
 import { parseJobBatch, runBatch, resultBatch, cancelJob } from "./product.mjs";
+import { isRecipe } from "./recipes.mjs";
 
 export const REAL_APP = "com.hobbies.tracker";
 export const MAX_BODY = 1024 * 1024;         // a full job batch (500 jobs, GenWire.MAX_JOBS) is about 300 KB
@@ -130,7 +131,7 @@ export async function handle(req, deps) {
           store: { get: (sha) => deps.bucket.get(sha), set: (sha, b) => deps.bucket.put(sha, b) } };
         const results = await runBatch(batch, ctx);
         log(`ask: ${results.length} job(s): ` + results.map((r) => r.answer).join(","));
-        return json(200, { results: resultBatch(results), budget: await budget(db) });
+        return json(200, { results: resultBatch(results, batch.wire), budget: await budget(db) });
       }
       case "status": {
         // A 5-minute signed link to a delivered picture's server copy, only for a sha the journal booked for this key.
@@ -145,6 +146,9 @@ export async function handle(req, deps) {
       case "ack": {
         // D303: the phone confirms once the picture is READY and copied into a backup at least once; the copy goes.
         if (!KEY_RX.test(body.logicalKey ?? "") || !SHA_RX.test(body.sha256 ?? "")) return refuse(400, "bad ack");
+        // P5-PICb2 (D663, review A-F1): a text is never acked. Its server copy stays its 30 days (a restore, a new phone
+        // and the second check read it again), whoever asks. A text key's category is its recipe.
+        if (isRecipe(body.logicalKey.split(":")[1])) return refuse(409, "a text is never acked");
         const { shas } = await deliveredShas(db, body.logicalKey);
         if (!shas.includes(body.sha256)) return refuse(404, "no such picture for this job");
         await deps.bucket.remove(body.sha256);

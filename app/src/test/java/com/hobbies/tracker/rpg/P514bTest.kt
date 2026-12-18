@@ -645,7 +645,7 @@ class P514bTest {
         val r = loaded()
         val a = Phone(r)
         val backup = RestoreEngine(a, tmp(), true, "t").snapshot()
-        assertEquals(28, backup.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
+        assertEquals(30, backup.version) // Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         val text = BackupFormat.encode(backup)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
         assertEquals(1, ok.preview.cardPacks)
@@ -671,7 +671,7 @@ class P514bTest {
 
     @Test fun `a save without packs writes no section and restoring it clears the phone's packs`() = runBlocking {
         val empty = RestoreEngine(Phone(), tmp(), true, "t").snapshot()
-        assertEquals(28, empty.version) // P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
+        assertEquals(30, empty.version) // Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28 (story version 3, memories); P6-01a turn 2: 27 (story version 2)
         assertFalse(BackupFormat.EXTRA_PACKS in empty.extras)
         val ok = BackupCheck.inspect(BackupFormat.encode(empty), true) as Inspection.Ok
         assertEquals(0, ok.preview.cardPacks)

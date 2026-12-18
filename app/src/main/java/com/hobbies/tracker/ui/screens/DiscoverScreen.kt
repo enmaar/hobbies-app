@@ -17,6 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,49 +58,52 @@ import kotlinx.coroutines.launch
 fun DiscoverScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // D580: the page observes Discover's StateFlow (never a Compose state inside the object).
+    val ui by Discover.ui.collectAsState()
     LaunchedEffect(Unit) { Discover.load(ctx) }
     PageScaffold("Discover", onBack) {
         item {
             HCard {
                 CardTitle("New for you", "Fresh titles from free sources, ranked on this phone from your list and your feedback. Nothing joins your lists unless you add it.")
-                val cats = Discovery.categories(Discover.koboOn)
-                ChoiceRow("Category", null, cats.map(Discover::categoryLabel), cats.indexOf(Discover.category).coerceAtLeast(0)) {
+                val cats = Discovery.categories(ui.koboOn)
+                ChoiceRow("Category", null, cats.map(Discover::categoryLabel), cats.indexOf(ui.category).coerceAtLeast(0)) {
                     Discover.category = cats[it]; Discover.askingFor = null
                 }
                 Spacer(Modifier.height(Space.xs))
-                val (line, st) = Discover.statusLine(Discover.category)
+                val (line, st) = Discover.statusLine(ui.category, ui.state)
                 StatusPill(line, st)
                 Spacer(Modifier.height(Space.xs))
-                PrimaryButton(if (Discover.busy) "Refreshing…" else "Refresh", { scope.launch { Discover.refresh(ctx) } }, enabled = !Discover.busy)
+                PrimaryButton(if (ui.busy) "Refreshing…" else "Refresh", { scope.launch { Discover.refresh(ctx) } }, enabled = !ui.busy)
             }
         }
-        Discover.message?.let { m -> item { HCard { Note(m); TextAction("OK", { Discover.message = null }) } } }
-        val list = Discover.ranked()[Discover.category].orEmpty()
-        if (list.isEmpty()) item { HCard { Note(if (Discover.state.categories[Discover.category] == null) "Tap Refresh to fetch new titles." else "Nothing new to show here (all hidden, already in your lists, or the source gave nothing).") } }
+        ui.message?.let { m -> item { HCard { Note(m); TextAction("OK", { Discover.message = null }) } } }
+        val list = Discover.ranked(ui)[ui.category].orEmpty()
+        if (list.isEmpty()) item { HCard { Note(if (ui.state.categories[ui.category] == null) "Tap Refresh to fetch new titles." else "Nothing new to show here (all hidden, already in your lists, or the source gave nothing).") } }
         list.forEachIndexed { i, r -> item(key = r.candidate.key) { DiscoverRow(i + 1, r) } }
         item {
-            val fb = Discover.state.feedback
+            val fb = ui.state.feedback
             HCard {
                 val sizes = listOf(5, 10, 15, 20)
-                ChoiceRow("List size", "How many titles each category shows.", sizes.map { "$it" }, sizes.indexOf(Discover.state.top).coerceAtLeast(1)) {
+                ChoiceRow("List size", "How many titles each category shows.", sizes.map { "$it" }, sizes.indexOf(ui.state.top).coerceAtLeast(1)) {
                     scope.launch { Discover.setTop(ctx, sizes[it]) }
                 }
                 Note("Your feedback: ${fb.count { it.verdict == Verdict.LIKE }} liked, ${fb.count { it.verdict == Verdict.DISLIKE }} hidden. Kept only on this phone, not in backups.")
                 if (fb.isNotEmpty()) TextAction("Clear feedback", { scope.launch { Discover.clearFeedback(ctx) } }, danger = true)
-                com.hobbies.tracker.ui.components.SwitchRow("Refresh once a day", "Only after you've used Discover. Off: it refreshes only when you tap Refresh.", Discover.state.daily) { on -> scope.launch { Discover.setDaily(ctx, on) } }
+                com.hobbies.tracker.ui.components.SwitchRow("Refresh once a day", "Only after you've used Discover. Off: it refreshes only when you tap Refresh.", ui.state.daily) { on -> scope.launch { Discover.setDaily(ctx, on) } }
                 if (!Discover.aiAvailable) Note("AI reasons aren't switched on yet: they need their own monthly AI budget first. Everything here is free and made on this phone.")
-                Note("Refresh asks AniList, TVmaze, Open Library and Steam for new titles, and for the genres of the titles in your list that are linked to them (their public ids only).${if (Discover.state.daily) " Once you've used Discover it also refreshes once a day." else ""}")
+                Note("Refresh asks AniList, TVmaze, Open Library and Steam for new titles, and for the genres of the titles in your list that are linked to them (their public ids only).${if (ui.state.daily) " Once you've used Discover it also refreshes once a day." else ""}")
             }
         }
     }
-    Discover.adding?.let { c -> SomedayPreview(c) }
+    ui.adding?.let { c -> SomedayPreview(c) }
 }
 
 @Composable
 private fun SomedayPreview(c: Candidate) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dups = Discover.duplicates(c, Discover.library)
+    val ui by Discover.ui.collectAsState()
+    val dups = Discover.duplicates(c, ui.library)
     val moment = Discover.momentOf(c)
     AlertDialog(
         onDismissRequest = { Discover.adding = null },
@@ -116,7 +121,7 @@ private fun SomedayPreview(c: Candidate) {
                 }
             }
         },
-        confirmButton = { TextAction(if (Discover.addBusy) "Adding…" else if (dups.isEmpty()) "Add to Someday" else "Add anyway", { scope.launch { Discover.addToSomeday(ctx, c, dups) } }, enabled = !Discover.addBusy) },
+        confirmButton = { TextAction(if (ui.addBusy) "Adding…" else if (dups.isEmpty()) "Add to Someday" else "Add anyway", { scope.launch { Discover.addToSomeday(ctx, c, dups) } }, enabled = !ui.addBusy) },
         dismissButton = { TextAction("Cancel", { Discover.adding = null }) },
     )
 }
@@ -126,8 +131,9 @@ private fun SomedayPreview(c: Candidate) {
 private fun DiscoverRow(rank: Int, r: Ranked) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val ui by Discover.ui.collectAsState()
     val c = r.candidate
-    val liked = Discover.state.feedback.any { it.key == c.key && it.verdict == Verdict.LIKE }
+    val liked = ui.state.feedback.any { it.key == c.key && it.verdict == Verdict.LIKE }
     HCard(Modifier.semantics { contentDescription = "Discover $rank ${c.title} · ${Discovery.ratingLine(c)}" }, padding = androidx.compose.foundation.layout.PaddingValues(Space.s)) {
         Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.size(56.dp, 80.dp).clip(RoundedCornerShape(8.dp)).background(C.Surface2)) {
@@ -139,7 +145,7 @@ private fun DiscoverRow(rank: Int, r: Ranked) {
                 c.creator?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 r.reasons.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = C.Muted) }
                 if (c.tags.isNotEmpty()) Text(c.tags.take(4).joinToString(" · ") { Discovery.label(it) }, style = MaterialTheme.typography.bodySmall, color = C.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                when (val a = Discover.aiAnswers[c.key]) {
+                when (val a = ui.aiAnswers[c.key]) {
                     is AiAnswer.Reason -> Text(a.text, style = MaterialTheme.typography.bodySmall, color = C.Text)
                     is AiAnswer.Unavailable -> Text(a.why, style = MaterialTheme.typography.bodySmall, color = C.Muted)
                     null -> Unit
@@ -148,12 +154,12 @@ private fun DiscoverRow(rank: Int, r: Ranked) {
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextAction(if (liked) "Liked ✓" else "Like", { scope.launch { Discover.feedback(ctx, c, if (liked) null else Verdict.LIKE) } }, description = "Like ${c.title}")
-            TextAction("Not for me", { Discover.askingFor = if (Discover.askingFor == c.key) null else c.key }, description = "Not for me: ${c.title}")
+            TextAction("Not for me", { Discover.askingFor = if (ui.askingFor == c.key) null else c.key }, description = "Not for me: ${c.title}")
             TextAction("Someday", { Discover.adding = c }, description = "Add ${c.title} to Someday")
             // D272 B: AI only on tap. Where no AI budget exists (the real app today) there is no dead button (review F7).
-            if (Discover.aiAvailable && Discover.aiAnswers[c.key] == null) TextAction(if (Discover.aiBusy == c.key) "Asking…" else "Ask AI why", { scope.launch { Discover.askAi(c) } }, enabled = Discover.aiBusy == null, description = "Ask AI why ${c.title} might suit you")
+            if (Discover.aiAvailable && ui.aiAnswers[c.key] == null) TextAction(if (ui.aiBusy == c.key) "Asking…" else "Ask AI why", { scope.launch { Discover.askAi(c) } }, enabled = ui.aiBusy == null, description = "Ask AI why ${c.title} might suit you")
         }
-        if (Discover.askingFor == c.key) {
+        if (ui.askingFor == c.key) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 DislikeReason.entries.forEach { why ->
                     TextAction(why.label, { scope.launch { Discover.feedback(ctx, c, Verdict.DISLIKE, why) } }, description = "${why.label}: ${c.title}")

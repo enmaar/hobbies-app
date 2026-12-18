@@ -138,9 +138,27 @@ object DraftCheck {
         // (foreshadowing) versions stay secret everywhere. A fact the node needs is visible by then (its first canon version).
         val needed = s.facts.filter { it.id in n.facts }.mapNotNull { f -> f.versions.firstOrNull { it.vis != StoryRules.DRAFT } }.toSet()
         val own = s.facts.flatMap { f -> f.versions.filter { (it.by in ownChain || it in needed) && it.vis != StoryRules.DRAFT }.flatMap { listOf(it.text, it.text.substringBefore(": ", "")) } }.toSet()
-        if (locked.filter { it !in own }.any { p -> shown.any { it.contains(p, ignoreCase = true) } }) out += "locked"
+        if (locked.filter { it !in own }.any { p -> shown.any { mentions(it, p) } }) out += "locked"
         out += contentProblems(d)
         return out.distinct()
+    }
+
+    /**
+     * True when [text] says the locked phrase [p] (case ignored). P5-15 low: a number at the phrase's edge must not run on
+     * into another digit, so "Side tale 1" no longer refuses a draft that names "Side tale 12". Letters still match inside
+     * longer words ("Kael" in "Kaels"): too strict is safe, a plural must never slip past the spoiler wall.
+     */
+    internal fun mentions(text: String, p: String): Boolean {
+        if (p.isEmpty()) return false
+        var i = text.indexOf(p, 0, ignoreCase = true)
+        while (i >= 0) {
+            val end = i + p.length
+            val before = i > 0 && p.first().isDigit() && text[i - 1].isDigit()
+            val after = end < text.length && p.last().isDigit() && text[end].isDigit()
+            if (!before && !after) return true
+            i = text.indexOf(p, i + 1, ignoreCase = true)
+        }
+        return false
     }
 
     /**

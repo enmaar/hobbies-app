@@ -634,6 +634,9 @@ object Rpg {
             .plus(PackCatalog.setTitles(owned).map { (id, t, d) -> Title(id, t, d) })
             // P5-06a: family titles (display only; no number bonus, so any hobby can beat any boss).
             .plus(if (stable && Encounters.on(sr, now)) Encounters.titles(sr) else emptyList())
+            // P6-09 (D263 "looks"): a collection's title, from its completion mark (paid marks only: a set completed before
+            // the records started keeps its monument but earns nothing, design §3.3). A mark never leaves, so neither does it.
+            .plus(CollectionBook.titles(st, com.hobbies.tracker.museum.Collections.shipped))
 
         return Hero(
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),

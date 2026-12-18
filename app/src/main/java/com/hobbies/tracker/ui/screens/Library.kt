@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ViewHeadline
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -92,6 +93,7 @@ import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.ui.components.Cover
 import com.hobbies.tracker.ui.components.GlowBar
+import com.hobbies.tracker.ui.components.SwitchRow
 import com.hobbies.tracker.ui.fx.motionItem
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.accent
@@ -131,6 +133,7 @@ fun LibraryScreen(
     onBulk: (Moment) -> Unit,
     onReleases: (() -> Unit)? = null,
     onDiscover: (() -> Unit)? = null,
+    onMuseum: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -205,6 +208,10 @@ fun LibraryScreen(
                 if (newOut > 0 && onReleases != null) Chip("✨ $newOut new release${if (newOut == 1) "" else "s"}", false, accent) { onReleases() }
                 // P7-01: new titles from free sources (a separate list; nothing joins Up next by itself).
                 if (onDiscover != null) Chip("🧭 Discover new", false, accent) { onDiscover() }
+            }
+            // P6-08: the museum's entry from the collection (only where the museum is switched on).
+            if (onMuseum != null && com.hobbies.tracker.museum.Museum.enabled && !filter.searching) Row(Modifier.padding(start = 16.dp, top = 6.dp)) {
+                Chip("🏛 Museum", false, accent) { onMuseum() }
             }
             Text(
                 buildString {
@@ -386,7 +393,8 @@ private fun LibraryRow(
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 14.dp else 18.dp))
             .background(if (active) accent.copy(alpha = 0.12f) else C.Surface)
-            .clickable { actions.open(item.id) }
+            // P7-09e (A11Y-5): a button that says what a tap does ("Double tap to open").
+            .clickable(role = Role.Button, onClickLabel = "Open") { actions.open(item.id) }
             .semantics {
                 stateDescription = tag + if (item.isFavorite) ", favourite" else ""
                 customActions = accessibilityMoves + listOfNotNull(
@@ -436,7 +444,7 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
     val accent = item.moment.accent
     val releases by com.hobbies.tracker.system.ReleaseStore.state(LocalContext.current).collectAsState()
     Column(
-        Modifier.clip(RoundedCornerShape(14.dp)).clickable { actions.open(item.id) }
+        Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = "Open") { actions.open(item.id) }
             .semantics(mergeDescendants = true) {
                 stateDescription = tagOf(item, null, releases) + if (item.isFavorite) ", favourite" else ""
                 customActions = listOfNotNull(
@@ -459,7 +467,10 @@ private fun GridTile(item: Item, showMoment: Boolean, actions: ItemActions) {
         Text(item.title, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (item.place == Place.SOMEDAY) Text(
             "→ Up next", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { actions.moveTo(item.id, Place.UP_NEXT, false) }.padding(vertical = 6.dp),
+            // P7-09e (A11Y-5): its own button with a full label and a 48 dp touch area (the text keeps its size).
+            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClickLabel = "Move ${item.title} to Up next") { actions.moveTo(item.id, Place.UP_NEXT, false) }
+                .padding(vertical = 6.dp),
         )
     }
 }
@@ -505,10 +516,8 @@ private fun FiltersSheet(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LibraryQuery.platforms(all).forEach { p -> Chip(p, p in platforms, accent) { onPlatforms(if (p in platforms) platforms - p else platforms + p) } }
         }
-        Row(Modifier.fillMaxWidth().clickable { onFavorites(!favorites) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("★ Favourites only", color = C.Text, modifier = Modifier.weight(1f))
-            Switch(checked = favorites, onCheckedChange = onFavorites)
-        }
+        // P7-09e (A11Y-6): the shared switch row: read once by TalkBack with its role and state, 48 dp tall.
+        SwitchRow("★ Favourites only", checked = favorites, onChange = onFavorites)
         // B22 (D74): mood / tag filter (any chosen tag). Only tags that are in use are offered.
         Text("MOOD / TAGS", style = MaterialTheme.typography.labelSmall, color = C.Faint)
         val inUse = com.hobbies.tracker.data.Tags.inUse(all)

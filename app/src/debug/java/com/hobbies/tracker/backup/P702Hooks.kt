@@ -130,5 +130,7 @@ object P702Hooks {
         ).joinToString("") { "%02x".format(it) }.take(16)
         line("LIB", "${snap.items.size}:${snap.logs.size}:$digest")
         line("HERO", app.rpgStore.state.value.hashCode())
+        // D437 (P5-15 full run): per-field hashes, so a changed hero names the field that moved.
+        line("HERO_FIELDS", TestHooks.heroFields(c))
     }
 }

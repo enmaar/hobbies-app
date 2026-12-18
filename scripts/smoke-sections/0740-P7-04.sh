@@ -9,7 +9,9 @@ p704_fail=0
 p704() { if [ "$2" = "$3" ]; then echo "P7-04 ok: $1"; else echo "P7-04 FAILED: $1 (got '$2', expected '$3')"; p704_fail=$((p704_fail + 1)); fi; }
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p704a view); echo "$r" | grep -E "^(FORMAT|PENDING|LEDGER|VIEW_KEYS|VIEW_READ|VIEW_V|LEAK)="
-p704 "the online hero row carries heroFormat 1, no pending entries and no ledger" "$(val "$r" FORMAT):$(val "$r" PENDING):$(val "$r" LEDGER)" "1:0:0"
+# Review B-M1 (media cards A): the expected heroFormat is read from the code, like BACKUP_FORMAT_NOW.
+p704_hf=$(grep -o 'const val HERO_FORMAT = [0-9]*' app/src/main/java/com/hobbies/tracker/rpg/HeroSections.kt | grep -o '[0-9]*$')
+p704 "the online hero row carries heroFormat $p704_hf (media cards A: 3), no pending entries and no ledger" "$(val "$r" FORMAT):$(val "$r" PENDING):$(val "$r" LEDGER)" "$p704_hf:0:0"
 p704 "the display row has only allow-listed keys, reads back strictly, version 1, nothing private" "$(val "$r" VIEW_KEYS):$(val "$r" VIEW_READ):$(val "$r" VIEW_V):$(val "$r" LEAK)" "ok:ok:1:none"
 r=$(hook --es test_p704a "newer,bad"); echo "$r" | grep -E "^(NEWER|BAD)_"
 p704 "a hero written by a newer app never replaces this one" "$(val "$r" NEWER_REFUSED):$(val "$r" NEWER_SAME)" "true:true"

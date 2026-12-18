@@ -102,9 +102,8 @@ object P508aHooks {
                 val hero = data?.rpg?.let { BackupFormat.decodeHero(it) }
                 if (data == null || hero == null) line("OLD_RESTORE", "no-file") else {
                     // (P5-11 merged: a format-22 save has no card book either.)
-                    val bare = hero.copy(cards = com.hobbies.tracker.rpg.CardBook(), stable = hero.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0))
-                    val canon = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
-                    val old = BackupFormat.seal(data.copy(version = 22, rpg = canon.encodeToJsonElement(com.hobbies.tracker.rpg.RpgState.serializer(), bare), checksum = null))
+                    // D437: a real format-22 file (also no look key, no packs), whatever earlier sections left.
+                    val old = OldFileFixture.asFormat(data, 22) { it.copy(stable = it.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0)) }
                     val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok
                     line("OLD_RESTORE", if (ok != null) P402Hooks.restoreExact(app, ok.data, StringBuilder()).javaClass.simpleName else "refused")
                 }
@@ -119,6 +118,10 @@ object P508aHooks {
         val sr = st.stable
         line("ON", Companions.active(sr))
         line("COPY_TAG_FILES", File(app.filesDir, "backups").listFiles()?.count { it.name.contains(com.hobbies.tracker.rpg.RpgStore.COMPANION_TAG) } ?: 0)
+        // Leftovers pass 5: local pruning keeps the count flat once enough backups exist (a targeted run with P4-13 first),
+        // so the section compares the newest copy's time stamp instead of the count.
+        line("COPY_TAG_NEWEST", File(app.filesDir, "backups").listFiles()?.filter { it.name.contains(com.hobbies.tracker.rpg.RpgStore.COMPANION_TAG) }
+            ?.maxOfOrNull { it.name.substringAfterLast('-').substringBefore('.').toLongOrNull() ?: 0L } ?: 0L)
         val items = repo.allItemsOnce()
         line("ROLLED", items.filter { Companions.started(it) }.all { sr.companions.containsKey(it.id.toString()) })
         line("BASE_ONLY", sr.companions.values.flatMap { it.evos }.filter { it.at <= sr.companionsFrom }.all { it.base })

@@ -81,7 +81,7 @@ class NowWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             // P7-07 (D282/D283): this widget's own look; Cozy dark when it has none.
             val p = currentState<Preferences>()
@@ -174,7 +174,9 @@ class NowWidget : GlanceAppWidget() {
                     Text(WidgetWording.line(item), style = style(muted, 12), maxLines = 1)
                     if (!small) {
                         Spacer(GlanceModifier.height(4.dp))
-                        Text(pick?.reason ?: "", style = style(if (look == WidgetStyle.COZY) WFaint else muted, 11), maxLines = 2)
+                        // D560 (P7-07 review low): where the number comes from ("measured by Steam"), when an app measured it.
+                        Text(listOfNotNull(WidgetWording.source(item), pick?.reason?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            style = style(if (look == WidgetStyle.COZY) WFaint else muted, 11), maxLines = 2)
                     }
                     Progress.fraction(item)?.let { f ->
                         Spacer(GlanceModifier.height(6.dp))
@@ -223,7 +225,7 @@ class MomentWidget : GlanceAppWidget() {
         val chosen = context.repo.prefs.widgetMoment(appWidgetId)
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             val p = currentState<Preferences>()
             val lab = WidgetLooks.isLab(p)
@@ -377,7 +379,7 @@ class StreakWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
         provideContent {
-            val flow = remember { WidgetData.flow(context) }
+            val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
             GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY])) }
         }

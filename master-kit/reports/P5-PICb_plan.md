@@ -25,8 +25,12 @@ is set in the release build, D493 decides at P7-13 whether launch day starts wit
   off) and the rehearsal. No phone change, no wire change. RISKY (journal migration + money).
 - **P5-PICb2 (own plan card later):** request recipes + wire v2 brief bound to the logical key (F4), hero spec fields
   and the chosen look as a reference (F5, F6), the phone's corner check and its FAILED_OUTPUT/try-2/ack flow (F7),
-  Hobbies Test writing v2 against a mock recipe so the emulator proves the phone writer (F11). Until P5-PICb2 the
+  Hobbies Test writing v2 against a mock recipe so the emulator proves the phone writer (F11).
+  **D595 (2026-12-17):** wire v2 also carries D242's text result (UTF-8, size cap, sha256, golden fixtures on both
+  sides), moved here from P6-01b so the money wire changes once; P6-01b's paid writer waits for it. Until P5-PICb2 the
   real gateway answers every app job `DEFERRED: no recipe yet` (nothing reserved, nothing sent).
+  **Built 2026-12-17 (D660–D668, `P5-PICb2.md`):** wire v2 with the text result and the text recipes; the picture
+  recipes (F5–F7 above) are a later batch on the same wire.
 
 ## 3. What P5-PICb1 builds (one PR into `integration`, owner-merged: touches `supabase/`, `finance/`, `.github`)
 ### 3.1 Exchange rate (DEFERRED MUST, F2, F3, F12)

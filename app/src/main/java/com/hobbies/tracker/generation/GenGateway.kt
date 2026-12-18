@@ -2,6 +2,12 @@ package com.hobbies.tracker.generation
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -16,7 +22,10 @@ import java.util.zip.Deflater
  * later with its own card. The phone only ever sends a job batch and reads a result batch ([GenWire]): asking is safe.
  */
 interface GenGateway {
-    /** Asks about every job in [jobBatch] (wire format 1); answers with a result batch text. Throws [IOException] when unreachable. */
+    /**
+     * Asks about every job in [jobBatch]; answers with a result batch text in the batch's own wire version (1 = pictures,
+     * [GenWire]; 2 = jobs with a brief, [TextWire], P5-PICb2). Throws [IOException] when unreachable.
+     */
     suspend fun ask(jobBatch: String): String
     /** Cancels the try with [logicalKey] (never one that already delivered its picture: that is kept, never undone). */
     suspend fun cancel(logicalKey: String): Cancelled
@@ -38,6 +47,12 @@ interface GenGateway {
     /** P5-PICa (D306): the owner's tap raises THIS month's cap to [newTotalCents] (EUR 12/15/20 only). */
     suspend fun raise(newTotalCents: Long, shownMonth: String, tapAt: Long): GenRaise
 }
+
+/**
+ * P5-PICb2 (review B-F1): the gateway read the batch and refused it as malformed (nothing was booked). Still an
+ * [IOException] (the picture queue treats it as before); the text queue ends that one job instead of asking forever.
+ */
+class RefusedBatchException(msg: String) : IOException(msg)
 
 /** A picture's server copy is gone (acked, or past its 30 days): never "wrong bytes", never a reason to buy again (P5-PICa). */
 class GoneException(msg: String = GONE) : IOException(msg) {
@@ -141,7 +156,11 @@ class MockGenGateway(
     @Serializable data class Rec(val intent: String, val route: String, val outcome: String, val sha: String? = null,
                                  val spentCents: Long = 0, val heldCents: Long = 0, val seq: Long = 0,
                                  /** Closeout F05: the Brussels month the try was booked in ("" = before P5-PICa: counts now). */
-                                 val month: String = "")
+                                 val month: String = "",
+                                 /** P5-PICb2: a text try (wire v2): its result is a text in [sha], never a picture. */
+                                 val text: Boolean = false,
+                                 /** Test step corrupt_bytes on a text: every delivery of it arrives damaged (a transport fault). */
+                                 val garble: Boolean = false)
     @Serializable data class State(
         val records: Map<String, Rec> = emptyMap(),
         val script: List<String> = emptyList(),
@@ -171,6 +190,16 @@ class MockGenGateway(
             Route("mock-card", "card", "mock-provider", "mock-image-1", 5, 4),
             Route("mock-world", "world", "mock-provider", "mock-image-1", 5, 4),
         )
+        /** P5-PICb2: the mock text routes (finance/routes.json `mock-cardlist`, `mock-cardcheck`): category = the recipe. */
+        val TEXT_ROUTES = listOf(
+            Route("mock-cardlist", "cardlist", "mock-provider", "mock-text-1", 4, 3),
+            Route("mock-cardcheck", "cardcheck", "mock-provider", "mock-text-1", 4, 3),
+        )
+        const val WRONG_KIND = "this route is not for this kind of job"
+        const val ONE_TEXT = "one text request at a time; asked again"
+        const val NO_DRAFT = "the draft is gone or is not this title's"
+        const val DAMAGED = "the stored text is damaged"
+        val TIERS = listOf("COMMON", "RARE", "VERY_RARE", "EPIC", "LEGENDARY", "DEITY")
         const val MARGIN = 100L
         val STEPS = setOf("ok", "bad_output", "charged_failure", "free_refusal", "timeout", "corrupt_bytes")
         private val json = Json { ignoreUnknownKeys = true }
@@ -186,7 +215,7 @@ class MockGenGateway(
     /** The whole gateway unreachable (the phone's network is off): [ask] throws, nothing is booked. */
     fun setUnreachable(v: Boolean) = synchronized(lock) { put(st.copy(unreachable = v)) }
     /** P5-PICa (test): delivered pictures whose server copy is still kept. */
-    fun serverCopies(): Int = synchronized(lock) { st.records.values.filter { it.outcome == "settled" && it.sha != null }.mapNotNull { it.sha }.distinct().count { persist.bytes(it) != null } }
+    fun serverCopies(): Int = synchronized(lock) { st.records.values.filter { it.outcome == "settled" && it.sha != null && !it.text }.mapNotNull { it.sha }.distinct().count { persist.bytes(it) != null } }
     fun setCeiling(cents: Long) = synchronized(lock) { require(cents in 0..2000); put(st.copy(ceilingCents = cents)) }
     /**
      * The reconciler's answer for a held try (test only): it was billed, and the picture never came, or (withPicture,
@@ -207,7 +236,7 @@ class MockGenGateway(
 
     override suspend fun ask(jobBatch: String): String = synchronized(lock) {
         if (st.unreachable) throw IOException("gateway unreachable (test)")
-        val b = with(GenWire) { parseJobBatch(jobBatch).okOrNull() } ?: throw IOException("refused: malformed job batch")
+        val b = with(GenWire) { parseJobBatch(jobBatch).okOrNull() } ?: return@synchronized askText(jobBatch)
         // Like finance/product.mjs runBatch: a stable sort by priority only; the phone already sent the batch in its own
         // order (GenRules.ORDER, the owner's "Do this first" included, D160).
         val out = b.jobs.sortedBy { it.priority }.map { answer(b, it) }
@@ -226,6 +255,8 @@ class MockGenGateway(
 
     private fun answer(b: GenWire.JobBatch, j: GenJob): GenResult {
         if (j.privacy != GenPrivacy.ORDINARY) return res(j, GenAnswer.REFUSED, "a private job never leaves the phone")
+        // P5-PICb2: a text route or a text try is never answered as a picture (wire v1 has no brief).
+        if (TEXT_ROUTES.any { it.id == j.route } || st.records[j.logicalKey]?.text == true) return res(j, GenAnswer.REFUSED, WRONG_KIND)
         st.records[j.logicalKey]?.let { r ->
             return when (r.outcome) {
                 "settled" -> delivered(j, r)
@@ -273,6 +304,134 @@ class MockGenGateway(
         return answer(b, j)
     }
 
+    // ------------------------------------------------------------------ P5-PICb2: text jobs (wire v2), in miniature
+
+    /** P5-PICb2 (test): the server copy of a delivered text is past its 30 days. */
+    fun forgetCopy(sha256: String) = synchronized(lock) { persist.deleteBytes(sha256) }
+
+    private fun pick(h: String, i: Int, n: Int): Int { val at = (i * 2) % 60; return h.substring(at, at + 4).toInt(16) % n }
+
+    /** The free mock's card list: exactly finance/recipes.mjs `RECIPES.cardlist.mock` (invented figures, never a real list). */
+    internal fun mockCardList(b: TextBrief): String {
+        val h = TextWire.briefHash(b); val n = 5 + pick(h, 0, 8)
+        return buildJsonObject {
+            put("v", 1)
+            put("entries", buildJsonArray { for (i in 0 until n) add(buildJsonObject {
+                put("name", "Mock figure ${i + 1}"); put("role", "an invented test figure"); put("scene", "a small painted test scene")
+                put("tier", if (i == n - 1) "LEGENDARY" else TIERS[pick(h, i + 1, 4)]); put("at", (i * 100) / n)
+                put("why", "mock answer (no real lookup)"); put("sources", buildJsonArray { })
+            }) })
+        }.toString()
+    }
+
+    /** The free mock's second check: exactly `RECIPES.cardcheck.mock`. */
+    internal fun mockCardCheck(b: TextBrief, draft: String): String {
+        val h = TextWire.briefHash(b)
+        val entries = json.parseToJsonElement(draft).jsonObject.getValue("entries").jsonArray
+        return buildJsonObject {
+            put("v", 1)
+            put("verdicts", buildJsonArray { entries.forEachIndexed { i, e ->
+                val tier = e.jsonObject.getValue("tier").jsonPrimitive.content
+                val agree = pick(h, i, 5) != 0
+                add(buildJsonObject {
+                    put("name", e.jsonObject.getValue("name").jsonPrimitive.content)
+                    // Closeout F09: a disagreeing verdict always names ANOTHER tier (one lower; COMMON goes up to RARE), like recipes.mjs.
+                    val idx = TIERS.indexOf(tier)
+                    put("tier", if (agree) tier else TIERS[if (idx > 0) idx - 1 else 1]); put("agree", agree)
+                    put("why", "mock check (no real lookup)"); put("sources", buildJsonArray { })
+                })
+            } })
+        }.toString()
+    }
+
+    /** The recipe's own field rules (the real gateway refuses the whole batch for these, so does the mock). */
+    private fun recipeProblem(b: TextBrief): String? = if (b.kind != "cardlist" && b.kind != "cardcheck") "no recipe" else TextWire.recipeProblem(b)
+
+    /** P5-PICb2 (test): the stored copy of a delivered text is damaged on the server. */
+    fun damageCopy(sha256: String) = synchronized(lock) { persist.putBytes(sha256, "{broken".toByteArray()) }
+
+    /** The draft a check reads: only this gateway's own delivered card list of the same title and save history. */
+    private fun draftFor(b: TextWire.Batch, brief: TextBrief): String? {
+        val f = brief.fields
+        val key = f.getValue("draftKey")
+        // The same checks as finance/product.mjs draftFor: key grammar, history, title, this app, the booked checksum.
+        if (!TextWire.DRAFT_KEY.matches(key) || b.app != app) return null
+        val target = TextWire.target(TextBrief("cardlist", mapOf("title" to f.getValue("title"), "media" to f.getValue("media"))))
+        if (!key.startsWith("gen:cardlist:$target:") || !key.contains(":${b.history}:")) return null
+        val sibling = key.replace(":t1#", ":t2#")   // the key is the canonical try-1 reference (closeout F02); try 2 may have delivered
+        val r = listOfNotNull(st.records[key], st.records[sibling]).firstOrNull { it.text && it.outcome == "settled" && it.sha == f.getValue("draftSha") } ?: return null
+        val bytes = persist.bytes(r.sha!!) ?: return null
+        return if (sha(bytes) == r.sha) bytes.toString(Charsets.UTF_8) else null
+    }
+
+    private fun askText(jobBatch: String): String {
+        val b = with(GenWire) { TextWire.parseJobBatch(jobBatch).okOrNull() } ?: throw RefusedBatchException("refused: malformed job batch")
+        if (b.jobs.any { recipeProblem(it.brief) != null }) throw RefusedBatchException("refused: malformed job batch")
+        val sent = HashSet<String>()
+        return TextWire.resultBatch(b.jobs.map { textAnswer(b, it, sent) })
+    }
+
+    private fun textDelivered(j: GenJob, r: Rec): TextWire.Result {
+        val route = TEXT_ROUTES.first { it.id == r.route }
+        // Text is never acked; a copy that is gone (30 days) is a final refusal, never a new paid try by itself (D663).
+        val bytes = persist.bytes(r.sha!!) ?: return TextWire.Result(GenResult(j.jobId, j.logicalKey, GenAnswer.REFUSED, GoneException.GONE, true, r.intent, null, null), null)
+        // A damaged copy is final like a gone one (finance/product.mjs deliverText, review B-F2).
+        if (sha(bytes) != r.sha) return TextWire.Result(GenResult(j.jobId, j.logicalKey, GenAnswer.REFUSED, DAMAGED, true, r.intent, null, null), null)
+        val sentBytes = if (r.garble) bytes + ' '.code.toByte() else bytes
+        return TextWire.Result(GenResult(j.jobId, j.logicalKey, GenAnswer.DELIVERED, null, r.spentCents > 0, r.intent, null, GenReceipt(r.seq, r.spentCents)),
+            GenText(r.sha, sentBytes.size.toLong(), TextWire.MIME, sentBytes.toString(Charsets.UTF_8), route.provider, route.model, 1))
+    }
+
+    private fun textAnswer(b: TextWire.Batch, tj: TextWire.Job, sent: MutableSet<String>): TextWire.Result {
+        val j = tj.job
+        fun plain(a: GenAnswer, reason: String?, rec: Rec? = null) = TextWire.Result(res(j, a, reason, rec), null)
+        if (j.privacy != GenPrivacy.ORDINARY) return plain(GenAnswer.REFUSED, "a private job never leaves the phone")
+        st.records[j.logicalKey]?.let { r ->
+            if (!r.text) return plain(GenAnswer.REFUSED, WRONG_KIND)
+            return when (r.outcome) {
+                "settled" -> textDelivered(j, r)
+                "held" -> plain(GenAnswer.UNCERTAIN, "an attempt is still open or held; it is never sent again", r)
+                "cancelled" -> plain(GenAnswer.CANCELLED, "cancelled", r)
+                "failed_charged" -> plain(GenAnswer.FAILED_OUTPUT, "this try failed (billed)", r)
+                else -> plain(GenAnswer.FAILED_OUTPUT, "this try was refused for free", r)
+            }
+        }
+        if (j.attempt == 2) {
+            val r1 = st.records[j.logicalKey.replace(Regex(":t2#(\\d+)$"), ":t1#$1")]
+            if (r1 == null || r1.outcome == "held" || r1.outcome == "cancelled") return plain(GenAnswer.UNCERTAIN, "try 1 has not ended; it is never retried while uncertain")
+            // Try 1 delivered: its text is this request's answer (or, its copy gone, a final refusal): never paid over.
+            if (r1.outcome == "settled") return if (r1.text) textDelivered(j, r1) else plain(GenAnswer.REFUSED, WRONG_KIND)
+        }
+        val route = TEXT_ROUTES.firstOrNull { it.id == j.route }
+            ?: return if (ROUTES.any { it.id == j.route }) plain(GenAnswer.REFUSED, WRONG_KIND) else plain(GenAnswer.DEFERRED, "no approved route for this job")
+        // A brief of another kind on a text route is refused for good, as the real gateway does (review B-F9).
+        if (route.category != j.category) return plain(GenAnswer.REFUSED, WRONG_KIND)
+        if (j.profile != "std") return plain(GenAnswer.DEFERRED, "no approved route for this job")
+        val draft = if (j.category == "cardcheck") draftFor(b, tj.brief) ?: return plain(GenAnswer.REFUSED, NO_DRAFT) else null
+        // The real gateway starts at most one new paid text per request (its time limit); the rest is asked again.
+        if (sent.isNotEmpty()) return plain(GenAnswer.DEFERRED, ONE_TEXT)
+        if (route.provider in st.down) return plain(GenAnswer.OFFLINE, "the provider is unreachable; the job waits (nothing sent)")
+        if (committedNow() + route.worst > ceilingNow() - MARGIN) return plain(GenAnswer.DEFERRED, "cap would be passed")
+        val step = st.script.firstOrNull() ?: "ok"
+        val seq = st.seq
+        val intent = "fint_" + sha(("intent:" + j.logicalKey).toByteArray()).take(32)
+        val rec = when (step) {
+            "ok", "corrupt_bytes" -> {
+                val body = (if (draft != null) mockCardCheck(tj.brief, draft) else mockCardList(tj.brief)).toByteArray(Charsets.UTF_8)
+                val s = sha(body)
+                persist.putBytes(s, body)
+                Rec(intent, route.id, "settled", s, route.cost, 0, seq, text = true, garble = step == "corrupt_bytes")
+            }
+            "bad_output" -> Rec(intent, route.id, "failed_charged", null, route.cost, 0, seq, text = true)
+            "charged_failure" -> Rec(intent, route.id, "failed_charged", null, 1, 0, seq, text = true)
+            "free_refusal" -> Rec(intent, route.id, "failed_free", null, 0, 0, seq, text = true)
+            else -> Rec(intent, route.id, "held", null, 0, route.worst, seq, text = true)
+        }
+        put(st.copy(records = st.records + (j.logicalKey to rec.copy(month = month())), script = st.script.drop(1), sends = st.sends + 1, seq = seq + 1))
+        sent.add(j.logicalKey)
+        return textAnswer(b, tj, sent)
+    }
+
     override suspend fun cancel(logicalKey: String): Cancelled = synchronized(lock) {
         if (st.unreachable) throw IOException("gateway unreachable (test)")
         val r = st.records[logicalKey] ?: return@synchronized Cancelled.NOTHING_SENT
@@ -291,7 +450,8 @@ class MockGenGateway(
     override suspend fun ack(logicalKey: String, sha256: String): Boolean = synchronized(lock) {
         if (st.unreachable) throw IOException("gateway unreachable (test)")
         val r = st.records[logicalKey] ?: return@synchronized false
-        if (r.outcome != "settled" || r.sha != sha256) return@synchronized false
+        // P5-PICb2 (D663): a text is never acked (its server copy stays its 30 days).
+        if (r.outcome != "settled" || r.sha != sha256 || r.text) return@synchronized false
         // Like the real gateway (D305 as amended by review A-2): the copy is named by its hash and goes on the first ack. The
         // phone's library keeps pictures by hash too, so the acking phone already holds (and backed up) those exact bytes.
         put(st.copy(acked = st.acked + logicalKey))

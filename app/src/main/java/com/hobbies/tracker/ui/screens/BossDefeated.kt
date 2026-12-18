@@ -1,7 +1,10 @@
 package com.hobbies.tracker.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -325,13 +328,15 @@ fun MemoriesFields(
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text("How was it? (optional)", color = C.Muted, fontSize = 13.sp)
-        Row {
+        // P7-09e (A11Y-5): the stars are one group of radio buttons; each says what a tap does and the current rating.
+        Row(Modifier.selectableGroup()) {
             (1..5).forEach { n ->
                 Text(
                     if (n <= stars) "★" else "☆",
                     color = if (n <= stars) C.Amber else C.Faint, fontSize = 34.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onStars(if (stars == n) 0 else n) }.padding(4.dp)
-                        .semantics { contentDescription = "$n star${if (n == 1) "" else "s"}" },
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .semantics { contentDescription = "$n star${if (n == 1) "" else "s"}"; starState(n, stars)?.let { stateDescription = it } }
+                        .selectable(selected = stars == n, role = Role.RadioButton) { onStars(if (stars == n) 0 else n) }.padding(4.dp),
                 )
             }
         }
@@ -365,3 +370,13 @@ fun MemoriesDialog(item: Item, onDismiss: () -> Unit) {
 
 private fun finishedText(t: Long): String =
     DateTimeFormatter.ofPattern("EEE d MMM, HH:mm").format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
+
+/**
+ * P7-09e (A11Y-5): the extra state TalkBack says for star [n] when the rating is [stars] (0 = not rated): only the chosen
+ * star names the rating; the others keep the plain "not selected" (or "Not rated" while nothing is chosen).
+ */
+internal fun starState(n: Int, stars: Int): String? = when {
+    stars == 0 -> "Not rated"
+    stars == n -> "Rated $stars of 5, tap again to clear"
+    else -> null
+}

@@ -86,9 +86,9 @@ object P412Hooks {
                     if (f == null) { line("RESTORE", "no backup"); continue }
                     var text = f.readText()
                     if (cmd == "restore_old13") {
-                        // The same save as a format-13 file: no pictures section, version 13, sealed again.
-                        val d = BackupFormat.decode(text)
-                        text = BackupFormat.encode(BackupFormat.seal(d.copy(version = 13, extras = d.extras - BackupFormat.EXTRA_LIBRARY)))
+                        // The same save as a format-13 file: no pictures section, version 13, sealed again (D437: and
+                        // nothing a format-13 file can't hold, e.g. a card book left by an earlier section).
+                        text = BackupFormat.encode(OldFileFixture.asFormat(BackupFormat.decode(text), 13))
                     }
                     when (val i = BackupCheck.inspect(text, true)) {
                         is Inspection.Problem -> line("RESTORE", "Rejected: " + i.reason)
@@ -165,6 +165,7 @@ object P412Hooks {
         line("RESTORE_PENDING", Backups.engine(app).restoreInProgress())
         line("GUARD", RestoreGuard.active)
         line("FINGERPRINT", TestHooks.fingerprintNow(app))
+        line("PARTS", TestHooks.partsNow(app)) // D437: diagnostics only (which part of the save differs)
         line("MANIFEST", PictureManifest.fingerprint(lib.manifest()).take(16))
         line("FREE_OVERRIDE", Libraries.testFreeBytes ?: "off")
     }
