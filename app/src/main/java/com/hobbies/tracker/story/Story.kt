@@ -72,7 +72,7 @@ object Story {
             // D597: an open writer request with no job on its way (restored from an older backup, or left by an older
             // build) is closed as CANCELLED first, in this same write; never sent again blindly. P6-01b: with the queued
             // writer, "on its way" is the queue's answer (D696).
-            val writer = if (queued != null) PaidStoryWriter.Queued(queued, old.tickets) else StoryEngine.MockStoryWriter
+            val writer = if (queued != null) PaidStoryWriter.Queued(queued, old.tickets) { node -> StoryTries.of(c).jobs(node) } else StoryEngine.MockStoryWriter
             val base = StoryDesk.closeOrphans(old, writer::inFlight)
             // P6-01a turn 2 (D447): with the engine on, the whole pass (reconcile, scenes, plan, mock writer through the
             // validator, reconcile) is stored in this one write; text, `src`, tickets and unlocks land together or not at all.

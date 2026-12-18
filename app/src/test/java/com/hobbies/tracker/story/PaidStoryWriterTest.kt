@@ -11,7 +11,6 @@ import com.hobbies.tracker.generation.TextWire
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -55,8 +54,8 @@ class PaidStoryWriterTest {
     private fun cycle(q: TextQueue, s0: StoryState, t: StoryEngine.Tries): StoryState = runBlocking {
         PaidStoryWriter.prepare(q, s0, t, PaidStoryWriter.MOCK_ROUTE, history)
         val jobs = PaidStoryWriter.byNode(q.jobs(), history)
-        val base = StoryDesk.closeOrphans(s0, PaidStoryWriter.Queued(jobs, s0.tickets)::inFlight)
-        var s = StoryEngine.passStored(base, inputs(), PaidStoryWriter.Queued(jobs, base.tickets), t, ::mint).state
+        val base = StoryDesk.closeOrphans(s0, PaidStoryWriter.Queued(jobs, s0.tickets, t::jobs)::inFlight)
+        var s = StoryEngine.passStored(base, inputs(), PaidStoryWriter.Queued(jobs, base.tickets, t::jobs), t, ::mint).state
         q.runOnce(TextSink { job, body, ours ->
             if (!ours()) return@TextSink false
             val r = PaidStoryWriter.receive(s, job, body, t.jobs(PaidStoryWriter.nodeOf(job.entitlementRef)!!), ::mint)
@@ -168,21 +167,43 @@ class PaidStoryWriterTest {
         assertEquals(a.nodes.filter { it.src != null }.map { it.id }.toSet(), b.nodes.filter { it.src != null }.map { it.id }.toSet())
     }
 
-    @Test fun `D597 with the queue - an open ticket with no live queue job is closed, one whose job is still on its way is kept`() = runBlocking {
+    @Test fun `D597 with the queue - a ticket is on its way only when recorded here and its job is live, an unrecorded one is closed and replaced`() = runBlocking {
         val s0 = world()
         val node = beatsWithFacts(s0).first().id
         val (d, tk) = StoryDesk.request(s0, StoryDesk.Desk(), node, ::mint)!!
         val s = d.into(s0)
-        assertEquals(StoryRules.TICKET_CANCELLED, StoryDesk.closeOrphans(s, PaidStoryWriter.Queued(emptyMap(), s.tickets)::inFlight).tickets.first { it.job == tk.job }.state)
+        val t = tries()
         val q = queue()
         q.plan(PaidStoryWriter.request(s, node, PaidStoryWriter.MOCK_ROUTE)!!, history)
         val live = PaidStoryWriter.byNode(q.jobs(), history)
-        assertEquals(s, StoryDesk.closeOrphans(s, PaidStoryWriter.Queued(live, s.tickets)::inFlight))
-        // canAsk: only a node whose request the queue holds and can still deliver.
+        // No live job: closed. A live job but the ticket was never recorded on this phone (another phone's backup): closed too.
+        assertEquals(StoryRules.TICKET_CANCELLED, StoryDesk.closeOrphans(s, PaidStoryWriter.Queued(emptyMap(), s.tickets, t::jobs)::inFlight).tickets.first { it.job == tk.job }.state)
+        assertEquals(StoryRules.TICKET_CANCELLED, StoryDesk.closeOrphans(s, PaidStoryWriter.Queued(live, s.tickets, t::jobs)::inFlight).tickets.first { it.job == tk.job }.state)
+        // Recorded here and live: kept.
+        t.record(node, tk.job)
+        assertEquals(s, StoryDesk.closeOrphans(s, PaidStoryWriter.Queued(live, s.tickets, t::jobs)::inFlight))
+        // canAsk: only a node whose request the queue holds, can still deliver and has not delivered yet.
         assertTrue(PaidStoryWriter.Queued(live, s.tickets).canAsk(s, node))
         assertFalse(PaidStoryWriter.Queued(emptyMap(), s.tickets).canAsk(s, node))
-        val ready = live.mapValues { it.value.copy(state = TextState.READY) }
-        assertFalse(PaidStoryWriter.Queued(ready, s.tickets).canAsk(s, node))
+        assertFalse(PaidStoryWriter.Queued(live.mapValues { it.value.copy(state = TextState.READY) }, s.tickets).canAsk(s, node))
+        assertFalse(PaidStoryWriter.Queued(live.mapValues { it.value.copy(state = TextState.RECEIVED, sha256 = "a".repeat(64)) }, s.tickets).canAsk(s, node))
+    }
+
+    @Test fun `an unrecorded open ticket from an old backup is closed, the beat asks on a recorded ticket of its own, one send`() {
+        val q = queue(); val t = tries()
+        val s0 = world()
+        val node = beatsWithFacts(s0).first().id
+        val stale = StoryDesk.request(s0, StoryDesk.Desk(), node, ::mint)!!
+        val s1 = stale.first.into(s0)
+        val sends = gw.state.sends
+        var s = s1
+        for (i in 1..3) s = cycle(q, s, t)
+        assertEquals(StoryRules.TICKET_CANCELLED, s.tickets.first { it.job == stale.second.job }.state)
+        val src = s.node(node)!!.src!!
+        assertTrue(src.job != stale.second.job && src.job in t.jobs(node))
+        val jobs = runBlocking { PaidStoryWriter.byNode(q.jobs(), history) }
+        assertEquals(jobs.values.count { it.sha256 != null }, gw.state.sends - sends)
+        assertNull(StoryRules.problem(s))
     }
 
     @Test fun `a delivered draft the validator refuses ends the node's paid route - REFUSED ticket, no new request, no new key`() = runBlocking {
@@ -213,15 +234,29 @@ class PaidStoryWriterTest {
 
     @Test fun `branch cancel - a planned story request is cancelled through the queue, a delivered one is kept`() = runBlocking {
         val q = queue(); val t = tries()
-        var s = world()
-        s = cycle(q, s, t)
-        val jobs = PaidStoryWriter.byNode(q.jobs(), history)
-        val delivered = jobs.filterValues { it.state == TextState.READY }.keys
-        val nodes = jobs.keys.toList()
-        val cancelled = PaidStoryWriter.cancelNodes(q, nodes, history)
+        var s = cycle(q, withFactBeat(), t)
+        val extra = s.nodes.first { it.kind == "PANELS" && it.position == 40 }.id
+        val delivered = PaidStoryWriter.byNode(q.jobs(), history).filterValues { it.state == TextState.READY }.keys
+        assertTrue(delivered.isNotEmpty())
+        // One more request planned and not sent (no ticket yet).
+        val waiting = StoryRules.plan(s, Node(mint(StoryRules.NODE), StoryRules.MAIN, 41, "CHAPTER", StoryRules.CHAPTER, StoryRules.PLANNED, 1, deps = listOf(extra)))
+        val newNode = waiting.nodes.first { it.position == 41 && it.arc == StoryRules.MAIN }.id
+        assertTrue(q.plan(PaidStoryWriter.request(waiting, newNode, PaidStoryWriter.MOCK_ROUTE)!!, history) is TextQueue.Planned.Added)
+        val cancelled = PaidStoryWriter.cancelNodes(q, delivered.toList() + newNode, history)
         val after = PaidStoryWriter.byNode(q.jobs(), history)
         for (id in delivered) assertEquals(TextState.READY, after.getValue(id).state)
-        assertTrue(cancelled.none { j -> after.values.first { it.jobId == j }.state != TextState.CANCELLED })
-        assertNotNull(after)
+        assertEquals(listOf(after.getValue(newNode).jobId), cancelled)
+        assertEquals(TextState.CANCELLED, after.getValue(newNode).state)
+    }
+
+    @Test fun `review A-1 - a queue run without its own filter never sends a story job`() = runBlocking {
+        val s = withFactBeat()
+        val q = queue()
+        val node = beatsWithFacts(s).first().id
+        q.plan(PaidStoryWriter.request(s, node, PaidStoryWriter.MOCK_ROUTE)!!, history)
+        val sends = gw.state.sends
+        q.runOnce(TextSink { _, _, _ -> true })
+        assertEquals(sends, gw.state.sends)
+        assertEquals(TextState.PLANNED, PaidStoryWriter.byNode(q.jobs(), history).getValue(node).state)
     }
 }

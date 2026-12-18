@@ -172,7 +172,8 @@ export const STORY = Object.freeze({ MAX_TEXT: 12_000, MAX_PANELS: 12, MAX_CAPTI
 /** A story brief's fact field `<fact id> <kind> <text>` as [id, kind, text], or null (TextWire.storyFact). */
 export function storyFact(v) {
   const m = typeof v === "string" ? STORY_FACT_RX.exec(v) : null;
-  if (!m || / $|^ | {2}/.test(m[3])) return null;
+  // Review A-2: C1 controls and the BOM are refused on both sides (Java and JS regex read them differently).
+  if (!m || / $|^ | {2}/.test(m[3]) || /[\u0080-\u009f\ufeff]/.test(m[3])) return null;
   return [m[1], m[2], m[3]];
 }
 /** The f1..fN fields of a story brief in order (ids, kinds, texts). */

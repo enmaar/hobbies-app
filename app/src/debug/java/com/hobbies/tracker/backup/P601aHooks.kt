@@ -27,7 +27,8 @@ import com.hobbies.tracker.story.StoryShadow
  *   test_p601a store:orphan   : D597: a planned beat with an OPEN request no job answers (as an older backup brings
  *                               back), written straight to story.db; ORPHAN=true|false. The next store:run closes it.
  *   test_p601a store:paid:on|off : P6-01b (D696): the queued writer on the free mock story route, or the in-pass mock
- *   test_p601a store:paid:forget : the text queue's file is deleted (a new phone; the mock journal keeps every key)
+ *   test_p601a store:paid:forget : the text queue's file and the story try list are deleted (a new phone; the mock
+ *                               journal keeps every key)
  *   test_p601a store:get      : the stored report
  * Stored report: S_ON, S_VERSION (story.db rows' version, 0 = none), S_PLANNED, S_PREPARED, S_READ, S_OWED, S_SCENES,
  * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies),
@@ -75,8 +76,11 @@ object P601aHooks {
                 // P6-01b (D696): the queued writer on the free mock route (`mock-story`), or back to the in-pass mock.
                 "paid:on" -> com.hobbies.tracker.story.PaidStoryWriter.onForTest = true
                 "paid:off" -> com.hobbies.tracker.story.PaidStoryWriter.onForTest = false
-                // A new phone: the text queue's file is gone (the journal still knows every key).
-                "paid:forget" -> com.hobbies.tracker.generation.Generation.forgetTextForTest(c, file = true)
+                // A new phone: the text queue's file and the story try list are gone (the journal still knows every key).
+                "paid:forget" -> {
+                    com.hobbies.tracker.generation.Generation.forgetTextForTest(c, file = true)
+                    java.io.File(c.applicationContext.noBackupFilesDir, "story-tries.txt").delete()
+                }
                 "v1" -> {
                     val app = c.applicationContext
                     val ids = app.repo.allItemsOnce().map { it.id }.sorted()

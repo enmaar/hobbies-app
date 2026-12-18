@@ -147,6 +147,34 @@
    "f5": "fact_55555555555555555555555555555555 place x",
    "f6": "fact_66666666666666666666666666666666 place x",
    "f7": "fact_77777777777777777777777777777777 place x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place ﻿Bom start"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place Nextline"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place  nbsp start"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place C1  inside"
   }
  ]
 }

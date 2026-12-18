@@ -286,7 +286,7 @@ class TextQueue(
      * request. Safe to repeat and safe to kill anywhere. [only] (media cards C2, ChatGPT F02) limits what this pass
      * offers and sends to the caller's own eligible jobs; other jobs wait untouched (the stale check still covers all).
      */
-    suspend fun runOnce(sink: TextSink, only: (TextJob) -> Boolean = { true }): Run = lock.withLock {
+    suspend fun runOnce(sink: TextSink, only: (TextJob) -> Boolean = UNGATED): Run = lock.withLock {
         var run = Run()
         val g0 = generation() ?: return run
         val h = history() ?: return run
@@ -476,6 +476,13 @@ class TextQueue(
         val ENTITLEMENT = TextWire.ENTITLEMENT
 
         /** Why a request can't be planned, or null. A PRIVATE request never becomes a job (G09). */
+        /**
+         * P6-01b review A-1 (D696): kinds whose consumer must say exactly which jobs may be sent (a story job only with
+         * its desk ticket open, its try counted first). A run without its own filter never offers or sends them.
+         */
+        val GATED_KINDS = setOf("story")
+        val UNGATED: (TextJob) -> Boolean = { it.kind !in GATED_KINDS }
+
         fun problem(r: TextRequest): String? = when {
             r.privacy != GenPrivacy.ORDINARY -> "a private request never leaves the phone"
             !ENTITLEMENT.matches(r.entitlementRef) -> "bad entitlement"

@@ -52,7 +52,8 @@ object PaidStoryWriter {
     }
 
     /** One line, no control characters (the wire refuses them): runs of whitespace or controls become one space. */
-    private fun oneLine(t: String) = t.map { if (it < ' ' || it == '\u007f' || it.isWhitespace()) ' ' else it }.joinToString("").replace(Regex(" +"), " ").trim(' ')
+    private fun oneLine(t: String) = t.map { if (it < ' ' || it in '\u007f'..'\u009f' || it == '\ufeff' || it.isWhitespace() ||
+        Character.getType(it) == Character.FORMAT.toInt()) ' ' else it }.joinToString("").replace(Regex(" +"), " ").trim(' ')
 
     /**
      * D695: the brief of [nodeId], or null when the node can't be written by the paid writer (not a planned beat, a cited
@@ -123,7 +124,8 @@ object PaidStoryWriter {
         for (n in beats(s)) {
             if (planned + redelivered >= max) break
             val j = have[n.id]
-            if (j == null) {
+            if (j == null || j.state == TextState.STALE) {
+                // Review B-F5: a job left STALE while another save was loaded is planned again in its own save (same key).
                 // A new request only within the node's tries (D596: its tickets plus this phone's list).
                 val outside = try { tries.jobs(n.id) } catch (e: StoryError) { continue }
                 if (StoryDesk.triesUsed(StoryDesk.Desk(s.tickets), n.id, outside) >= StoryDesk.MAX_TRIES) continue
@@ -148,11 +150,24 @@ object PaidStoryWriter {
      * ticket only for a node whose request the queue holds and can still deliver ([canAsk]); its [write] answers null
      * (the text comes later through [receive]); [inFlight] answers from the queue for each ticket's node.
      */
-    class Queued(private val jobs: Map<String, TextJob>, tickets: List<DeskTicket>) : StoryEngine.Writer {
+    class Queued(private val jobs: Map<String, TextJob>, tickets: List<DeskTicket>, private val recorded: (node: String) -> Set<String> = { emptySet() }) : StoryEngine.Writer {
         private val nodeOfTicket = tickets.associate { it.job to it.node }
-        override fun canAsk(s: StoryState, nodeId: String): Boolean = live(jobs[nodeId])
+        /**
+         * Review B-F3: a job that already delivered its text needs no ticket (its re-read is free and lands through
+         * [receive]); a ticket would only use up a D596 try.
+         */
+        override fun canAsk(s: StoryState, nodeId: String): Boolean = jobs[nodeId].let { live(it) && it!!.sha256 == null }
         override fun write(s: StoryState, nodeId: String): String? = null
-        override fun inFlight(job: String): Boolean = live(nodeOfTicket[job]?.let { jobs[it] })
+        /**
+         * On its way = the ticket's try was recorded on THIS phone (D596) and its node's queue job can still deliver.
+         * Review B-F1: an OPEN ticket this phone never recorded (another phone's backup, an older build) is closed as D597
+         * says, never adopted for a send; the node then asks again on a ticket of its own, counted first.
+         */
+        override fun inFlight(job: String): Boolean {
+            val node = nodeOfTicket[job] ?: return false
+            val recordedHere = try { job in recorded(node) } catch (e: StoryError) { false }
+            return recordedHere && live(jobs[node])
+        }
     }
 
     /** What the story does with a delivered text. [handled] true = the queue may drop it (stored, refused or no longer wanted). */
