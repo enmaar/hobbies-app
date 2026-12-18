@@ -1208,3 +1208,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P6-01b D704 story route sizing, review lows, 2026-12-18 (before the paid story writer is switched on)
 - The story prompt still allows prose up to 12,000 characters and 12 panels, more than 3,000 output tokens can hold: a model that writes very long is cut off (a billed failed try, at most 2 a beat, about $0.046). Tighten the prompt's length limit (promptVersion bump, same limits in DraftCheck) before switch-on; the pilot's largest beat was 818 tokens.
 - The adapter's byte check leaves out the provider's own per-request overhead (message framing, rendered schema). Story keeps ~770 bytes of headroom; a future no-search route sized close to its own request should keep a fixed margin (for example `text_in - 500`). Input above `text_in` is booked at the long-context rate and freezes the journal (fails safe, never under-books).
+
+## P7-04c (hero sync, phone half, 2026-12-18)
+
+| ID | Finding | Sev | Where next |
+|---|---|---|---|
+| P7-04c-1 | Write answers (`SyncEngine.results()`) are still read loosely (missing kind/id skipped, missing rev 0); they answer this phone's own writes. Make them as strict as pulled rows. | L | P7-09 |
+| P7-04c-2 | Tests: no test drives the `readAll` older-row/stall refusal, and none checks that an unchanged held-back hero makes no recovery copy (fix check nits). | L | next sync batch |
+| P7-04c-3 | A refused `merge` of the current pick (ACTIVE) is resent every sync, as before P7-04c (the server only applies the two-picks rule to non-merge writes; the phone skips remembering every ACTIVE refusal to stay safe). | L | next sync batch |
