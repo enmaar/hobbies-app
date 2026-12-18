@@ -773,6 +773,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Steam review numbers: on the CI emulator `appreviews?json=1` came back over the 1 MB cap ("answer too big", run 49678389492 NOTES), so every game shows "No rating on Steam" (honest) and games rank on taste only. The build should use the app's RAWG/IGDB key route (P4-04) or find why Steam answers so big (likely an HTML page).
 - Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
+## P7-05d (achievements, Hall of fame, Claude What now/stats; LOW, D730/D731)
+- The phone's Hall of fame writes the average with the phone's language ("4,0★" on a Dutch phone); the web and Claude
+  always write "4.0★". Cosmetic; align only if the phone switches to one format.
+- Web Hall of fame tiles open the title by mouse/touch only (like the other title links on the page); keyboard focus for
+  tiles belongs to a later web accessibility pass.
+
 ## P7-05a3 (web tag editing, row-number fallback; LOW + sync/IDs, D342)
 - **P7-05a3 F06 review leftovers (D455, Low, not regressions; ChatGPT 9.3: keep deferred, A-F2 BEFORE the final D44
   release verification):** (A-F1) `collisionIn` compares `CloudRows.item(cur)` with
