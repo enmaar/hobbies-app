@@ -4,7 +4,7 @@
 fixed minted-format ids for an in-memory chapter; nothing written to story.db, the hero, backups or the online row).
 **Money:** none. Uses the six panels already paid under D515 (lab run 49821761652). **GO:** coordinator 2026-12-18 16:14 UTC
 (owner "moto"). **Decisions:** D516 (prototype scope), D517 (panel script in the readers), D518 (paid chapter pictures later).
-**Gates:** G14 stays OPEN until the owner's look on the phone; G16 untouched.
+**Gates:** G14 same-scene prototype approved by the owner (D519, 2026-12-18 17:21 UTC); G16 untouched.
 
 ## What changed
 - `story/StoryRules.kt`: `VisibleNode.panels` carries the node's D241 panel script through the spoiler wall (unlocked

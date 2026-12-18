@@ -210,11 +210,19 @@ const proseOk = (s, max) => typeof s === "string" && s.trim().length >= 1 && s.l
  * lines by a listed speaker, panels for a panels beat, reach inside the brief's reach. The phone's validator still runs
  * every canon check (spoiler wall, content words) before anything is stored. Never echoes content.
  */
+/**
+ * Closeout F03: what a story draft shows, aligned with the phone's DraftCheck (problems + contentProblems): not blank
+ * (whitespace only), no control character (prose keeps its line breaks) and no invisible format character (Cf: bidi
+ * marks, zero-width spaces, the BOM) or C1 control (U+0080-U+009F). An empty caption stays allowed (DraftCheck lets a panel have none).
+ */
+const STORY_CF_RX = /[\p{Cf}\u0080-\u009f]/u; // Cf, plus the C1 controls (U+0080-U+009F; review: U+0085, U+009F)
+const storyShownOk = (s, max, prose = false) => (prose ? proseOk(s, max) : oneLineOk(s, max)) && !/^\s*$/u.test(s) && !STORY_CF_RX.test(s);
+
 export function storyProblem(o, extra) {
   const brief = extra?.brief;
   if (!plain(brief) || brief.kind !== "story" || storyFieldsProblem(brief.fields ?? {})) return "no brief to check against";
   if (!plain(o) || !exactKeys(o, ["text", "panels", "cites", "speakers", "reach", "facts"])) return "the draft has missing or extra fields";
-  if (!proseOk(o.text, STORY.MAX_TEXT)) return "bad story text";
+  if (!storyShownOk(o.text, STORY.MAX_TEXT, true)) return "bad story text";
   const facts = storyFacts(brief.fields);
   const ids = facts.map((x) => x[0]);
   const characters = facts.filter((x) => x[1] === "character").map((x) => x[0]);
@@ -223,16 +231,16 @@ export function storyProblem(o, extra) {
     || o.speakers.some((x) => !(x === "hero" || x === "companion" || characters.includes(x)))) return "bad speakers";
   if (!Array.isArray(o.panels) || o.panels.length > STORY.MAX_PANELS || (brief.fields.form === "panels" && o.panels.length === 0)) return "bad panels";
   for (const p of o.panels) {
-    if (!plain(p) || !exactKeys(p, ["picture", "caption", "lines"]) || !oneLineOk(p.picture, STORY.MAX_PICTURE)
-      || typeof p.caption !== "string" || (p.caption !== "" && !oneLineOk(p.caption, STORY.MAX_CAPTION))) return "bad panel";
+    if (!plain(p) || !exactKeys(p, ["picture", "caption", "lines"]) || !storyShownOk(p.picture, STORY.MAX_PICTURE)
+      || typeof p.caption !== "string" || (p.caption !== "" && !storyShownOk(p.caption, STORY.MAX_CAPTION))) return "bad panel";
     if (!Array.isArray(p.lines) || p.lines.length > STORY.MAX_LINES || p.lines.some((l) => !plain(l) || !exactKeys(l, ["speaker", "text"])
-      || !o.speakers.includes(l.speaker) || !oneLineOk(l.text, STORY.MAX_LINE))) return "bad panel line";
+      || !o.speakers.includes(l.speaker) || !storyShownOk(l.text, STORY.MAX_LINE))) return "bad panel line";
   }
   if (o.reach !== null) {
     if (typeof o.reach !== "number" || !Number.isFinite(o.reach) || o.reach < 0 || brief.fields.reach === "none" || o.reach > Number(brief.fields.reach)) return "the draft reaches past the beat";
   }
   if (!Array.isArray(o.facts) || o.facts.length > STORY.MAX_FACTS || o.facts.some((f) => !plain(f) || !exactKeys(f, ["kind", "text"])
-    || !STORY_FACT_KINDS.includes(f.kind) || !oneLineOk(f.text, STORY.MAX_FACT))) return "bad new facts";
+    || !STORY_FACT_KINDS.includes(f.kind) || !storyShownOk(f.text, STORY.MAX_FACT))) return "bad new facts";
   return null;
 }
 
