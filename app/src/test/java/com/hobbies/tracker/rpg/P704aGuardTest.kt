@@ -26,7 +26,10 @@ class P704aGuardTest {
         fun signature(root: SerialDescriptor): String {
             val seen = LinkedHashMap<String, String>()
             fun walk(d: SerialDescriptor) {
-                val key = d.serialName
+                // Media cards C2: a list or map is keyed with its element types too; before, every `ArrayList` shared one key,
+                // so a class reached only through a list (like MediaCard) was never walked and its fields never hashed.
+                val key = if (d.kind == kotlinx.serialization.descriptors.StructureKind.LIST || d.kind == kotlinx.serialization.descriptors.StructureKind.MAP)
+                    d.serialName + d.elementDescriptors.joinToString(",", "<", ">") { it.serialName } else d.serialName
                 if (key in seen) return
                 seen[key] = ""
                 val els = d.elementNames.toList()
@@ -69,6 +72,9 @@ class P704aGuardTest {
     @Test fun ac1_everyFieldClassified_andTheEncodingMatchesTheFormatSnapshot() {
         val p = problems(heroFields, stableFields, HeroSections.hero.map { it.name }, HeroSections.stable.map { it.name }, HeroSections.HERO_FORMAT, hash, snapshot())
         assertTrue(p.joinToString("\n"), p.isEmpty())
+        // Review C2: a class reached only through a list or map is hashed too (MediaCard's back fields were invisible before).
+        val sig = signature(RpgState.serializer().descriptor)
+        assertTrue("MediaCard is in the hero's signature", sig.lines().any { it.startsWith("com.hobbies.tracker.rpg.MediaCard=") && "scene:" in it && "why:" in it })
         assertEquals(HeroSections.hero.map { it.name }.toSet().size, HeroSections.hero.size)
         assertEquals(HeroSections.stable.map { it.name }.toSet().size, HeroSections.stable.size)
     }

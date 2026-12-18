@@ -11,170 +11,202 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
- * Media cards C1 (design `reports/MEDIA_CARDS_C_design.md`, D650–D655): how a title's card list is asked for, checked and
- * settled before part A freezes it ([MediaCards.install]). Pure (no Android, no network), every rule unit-tested.
+ * Media cards C1/C2 (design `reports/MEDIA_CARDS_C_design.md` §4 and §8, D650–D657): how a title's card list is asked
+ * for, read and settled before part A freezes it ([MediaCards.install]). Pure (no Android, no network).
  *
- * - The request carries only the title's name, its media type and the fixed tier guide (D651, rule 16).
- * - An answer is strict JSON; anything malformed refuses the whole answer ([parse]).
- * - D547 / D652: a draft and an independent check are settled per card ([settle]); a gap of two tiers or more is asked
- *   again once, then the lower tier stands; then the Deity / Legendary caps step extra ones down a tier ([cards]).
+ * - The request carries only the title's name and its media type ([briefFields]); the server's `cardlist` recipe adds the
+ *   fixed tier guide (P5-PICb2 §4, rule 16).
+ * - The answers are read strictly at the recipe's own limits ([parseList], [parseCheck]); anything malformed refuses the
+ *   whole answer, except a bad source link, which is only dropped.
+ * - D547 / D652 / D657: draft and check are settled per card ([settle]; two tiers or more apart: the lower tier stands,
+ *   there is no re-ask); then the Deity / Legendary caps step extra ones down one tier, and D656 marks spoilers ([cards]).
  */
 object MediaLists {
-    const val MIN_CARDS = 5
-    const val MAX_REASON = 160
-    const val MAX_LINK = 300
-    const val MAX_LINKS = 2
-    const val MAX_ANSWER = 64_000
+    const val MAX_CARDS = MediaCards.MAX_CARDS
+    const val MAX_NAME = MediaCards.MAX_NAME
+    const val MAX_TITLE = 200
+    const val MAX_ANSWER = 98_304
 
-    /** D547: the fixed tier guide sent with every list request (the tier says how big the figure is in its own story). */
-    val GUIDE: String = listOf(
-        "COMMON: main cast and everyday faces met early (party members, regular allies, early bosses and grunts).",
-        "RARE: notable side characters, named henchmen, mid-story bosses, a party member with special story weight.",
-        "VERY_RARE: key supporting figures and major bosses that shape a story arc.",
-        "EPIC: turning-point figures, the strongest helpers or summons, late major bosses, secret heroes.",
-        "LEGENDARY: the main villain(s) and their true forms, figures the whole story turns on, top optional bosses (at most 4).",
-        "DEITY: at most 3: the strongest beings in that world (the final form, the hardest optional bosses, gods).",
-    ).joinToString("\n")
+    /** D656: a Legendary or Deity card at this story position or later is a spoiler card. */
+    const val SPOILER_AT = 50
 
-    /**
-     * The draft request (D535 + D547 step 1). [name] and [type] are the only facts about the owner that leave the phone.
-     * The answer format is fixed here and checked by [parse].
-     */
-    fun draftBrief(name: String, type: MediaType): String = """
-        |Look up the ${type.label.lowercase()} "${clean(name)}" on the web. List its characters, creatures and bosses as
-        |collectible cards: 5 to 30 entries (fewer for a small story, never filler), in story order.
-        |Tier guide:
-        |$GUIDE
-        |Answer with JSON only: {"cards":[{"name":"...","tier":"COMMON|RARE|VERY_RARE|EPIC|LEGENDARY|DEITY",
-        |"pos":0-100 (story position where the figure first matters),"spoiler":true|false,"why":"one line","src":["link"]}]}
-        """.trimMargin()
+    // ------------------------------------------------------------------ the request
 
-    /** The check request (D547 step 2): the same guide and the draft; an independent lookup of every tier. */
-    fun checkBrief(name: String, type: MediaType, draft: List<Entry>): String = """
-        |Check these card tiers for the ${type.label.lowercase()} "${clean(name)}" with your own web lookup.
-        |Tier guide:
-        |$GUIDE
-        |Draft: ${Json.encodeToString(JsonArray.serializer(), JsonArray(draft.map { it.json() }))}
-        |Answer with JSON only, the same entries in the same order with your tier, reason and sources.
-        """.trimMargin()
+    /** The recipe's media word for each of the app's types (m2: all six; an e-book is a `book`). */
+    fun mediaOf(t: MediaType): String = when (t) {
+        MediaType.AUDIOBOOK -> "audiobook"
+        MediaType.MANGA -> "manga"
+        MediaType.EBOOK -> "book"
+        MediaType.GAME -> "game"
+        MediaType.ANIME -> "anime"
+        MediaType.SERIES -> "series"
+    }
 
-    /** D547 step 3: the re-ask for entries two tiers or more apart, with both reasons. */
-    fun reaskBrief(name: String, type: MediaType, gaps: List<Pair<Entry, Entry>>): String = """
-        |For the ${type.label.lowercase()} "${clean(name)}", two checks disagree strongly on these tiers. Decide each once.
-        |Tier guide:
-        |$GUIDE
-        |${gaps.joinToString("\n") { (a, b) -> "- ${a.name}: ${a.tier} (${a.why}) vs ${b.tier} (${b.why})" }}
-        |Answer with JSON only: {"cards":[...]} with exactly these entries, in this order.
-        """.trimMargin()
-
-    /** D651 rule 1: the stable key of a title's list request (round 1, or 2 after a malformed answer). */
-    fun listKey(item: Long, round: Int): String = "media-list.$item.r$round"
+    private val BAD = Regex("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]")
 
     /**
-     * D651 rule 1: the titles that want a list now: started (part A's start) and not finished (review C1: a finished
-     * backlog never asks), no list yet, room left under
-     * [MediaCards.MAX_TITLES], oldest id first. A title asked today ([lastTry] = its last try's day) waits for tomorrow.
+     * The title as it may go out (m2): control and format characters become spaces, runs of spaces one, trimmed, at most
+     * [MAX_TITLE] characters, never a cut surrogate pair. Null when nothing is left.
      */
-    fun wanted(st: RpgState, items: List<Item>, day: String, lastTry: Map<Long, String> = emptyMap()): List<Item> {
+    fun cleanTitle(title: String): String? {
+        var t = BAD.replace(title, " ").replace(Regex("\\s+"), " ").trim()
+        if (t.length > MAX_TITLE) {
+            var end = MAX_TITLE
+            if (Character.isHighSurrogate(t[end - 1])) end--
+            t = t.substring(0, end).trim()
+        }
+        return t.ifEmpty { null }
+    }
+
+    /** D651/D657: the `cardlist` brief's fields: the title and the media word, nothing else. Null = nothing to ask. */
+    fun briefFields(title: String, type: MediaType): Map<String, String>? =
+        cleanTitle(title)?.let { mapOf("title" to it, "media" to mediaOf(type)) }
+
+    /**
+     * D657 (supersedes D651's daily retry): the titles that may get a NEW list request now: started (part A's start) and
+     * not finished, no list yet, not [blocked] (a refusal marker, or a list/check that ended failed or cancelled), room
+     * left under [MediaCards.MAX_TITLES]; oldest id first.
+     */
+    fun wanted(st: RpgState, items: List<Item>, blocked: Set<Long> = emptySet()): List<Item> {
         val sets = st.cards.media.sets
         val room = (MediaCards.MAX_TITLES - sets.size).coerceAtLeast(0)
-        return items.filter { it.id > 0 && it.id !in sets && it.status != Status.FINISHED && it.finishedAt == null && MediaCards.stepOf(it) != null && lastTry[it.id] != day }
+        return items.filter { it.id > 0 && it.id !in sets && it.id !in blocked && it.status != Status.FINISHED && it.finishedAt == null && MediaCards.stepOf(it) != null }
             .sortedBy { it.id }.take(room)
     }
 
-    private fun clean(s: String) = s.replace(Regex("[\\p{Cntrl}\"]"), " ").trim().take(120)
+    // ------------------------------------------------------------------ the answers
 
-    /** One card as an AI answered it. [pos] = the story position (0–100 %), [src] = 0–2 links. */
-    data class Entry(val name: String, val tier: Rarity, val pos: Int, val spoiler: Boolean, val why: String, val src: List<String>) {
+    /** One card as the recipe answers it. [at] = its story position (0–100 %), [src] = 0–2 links. */
+    data class Entry(
+        val name: String, val tier: Rarity, val at: Int, val why: String, val src: List<String>,
+        val role: String = "", val scene: String = "",
+    ) {
         fun json() = JsonObject(mapOf(
-            "name" to JsonPrimitive(name), "tier" to JsonPrimitive(tier.name), "pos" to JsonPrimitive(pos),
-            "spoiler" to JsonPrimitive(spoiler), "why" to JsonPrimitive(why), "src" to JsonArray(src.map { JsonPrimitive(it) }),
+            "name" to JsonPrimitive(name), "role" to JsonPrimitive(role), "scene" to JsonPrimitive(scene), "tier" to JsonPrimitive(tier.name),
+            "at" to JsonPrimitive(at), "why" to JsonPrimitive(why), "sources" to JsonArray(src.map { JsonPrimitive(it) }),
         ))
     }
 
-    sealed interface Parsed {
-        data class Ok(val entries: List<Entry>) : Parsed
-        data class Bad(val why: String) : Parsed
+    /** One verdict of the second check. */
+    data class Verdict(val name: String, val tier: Rarity, val agree: Boolean, val why: String, val src: List<String>)
+
+    sealed interface Parsed<out T> {
+        data class Ok<T>(val value: T) : Parsed<T>
+        data class Bad(val why: String) : Parsed<Nothing>
     }
 
-    // Review C1: also Unicode format and line/paragraph separators (bidi overrides, zero-width marks).
-    private val CTRL = Regex("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]")
-    private val LINK = Regex("^https://[^\\s\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]{4,}$")
+
+    private class Refused(val why: String) : Exception()
+
+    private val CONTROL = Regex("[\\x00-\\x1f\\x7f]")
+    private val INVISIBLE = Regex("\\p{Cf}")
+    private val SPACES = Regex("[\\p{Z}\\s]+")
 
     /**
-     * A strict reading of an answer (D651 rule 3): an object with `cards`, 1..30 entries (a draft needs at least
-     * [MIN_CARDS]), every field present and in range, names unique (ignoring case). Anything else refuses the whole answer.
+     * Review C2 (both reviewers): the gateway's recipe check refuses only control characters, so a paid answer may carry
+     * invisible format characters, line/paragraph separators or stray spaces. They are tidied here (removed, runs of
+     * spaces one, trimmed), never a reason to throw a paid answer away; control characters still refuse (as the recipe).
      */
-    fun parse(text: String, min: Int = MIN_CARDS): Parsed {
-        if (text.length > MAX_ANSWER) return Parsed.Bad("answer too long")
-        val root = runCatching { Json.parseToJsonElement(text.trim()) }.getOrNull() as? JsonObject ?: return Parsed.Bad("not a JSON object")
-        val arr = root["cards"] as? JsonArray ?: return Parsed.Bad("no cards")
-        if (arr.size < min || arr.size > MediaCards.MAX_CARDS) return Parsed.Bad("wrong number of cards")
-        val out = ArrayList<Entry>()
-        for (e in arr) {
-            val o = e as? JsonObject ?: return Parsed.Bad("a card that isn't an object")
-            val name = (o["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: return Parsed.Bad("a card without a name")
-            if (name.isEmpty() || name.length > MediaCards.MAX_NAME || CTRL.containsMatchIn(name)) return Parsed.Bad("a card with an invalid name")
-            val tierText = (o["tier"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return Parsed.Bad("a card without a tier")
-            val tier = Rarity.entries.firstOrNull { it.name == tierText } ?: return Parsed.Bad("a card with an unknown tier")
-            val pos = (o["pos"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return Parsed.Bad("a card without a story position")
-            if (pos !in 0..100) return Parsed.Bad("a story position out of range")
-            val spoiler = (o["spoiler"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return Parsed.Bad("a card without its spoiler flag")
-            val why = (o["why"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: return Parsed.Bad("a card without a reason")
-            if (why.isEmpty() || why.length > MAX_REASON || CTRL.containsMatchIn(why)) return Parsed.Bad("a card with an invalid reason")
-            val srcArr = o["src"] as? JsonArray ?: return Parsed.Bad("a card without sources")
-            if (srcArr.size > MAX_LINKS) return Parsed.Bad("a card with too many sources")
-            val src = srcArr.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return Parsed.Bad("an invalid source") }
-            if (src.any { it.length > MAX_LINK || !LINK.matches(it) }) return Parsed.Bad("an invalid source")
-            out += Entry(name, tier, pos, spoiler, why, src)
+    internal fun norm(t: String): String = SPACES.replace(INVISIBLE.replace(t, ""), " ").trim()
+
+    private fun JsonObject.text(key: String, max: Int, empty: Boolean = false): String {
+        val p = this[key] as? JsonPrimitive ?: throw Refused("a card without its $key")
+        if (!p.isString) throw Refused("a card whose $key is not text")
+        // ChatGPT F04: a raw control character (an escaped LF, CR or tab too) refuses before any tidying, as the recipe.
+        if (CONTROL.containsMatchIn(p.content)) throw Refused("a card with a control character in its $key")
+        val t = norm(p.content)
+        if (t.length > max || BAD.containsMatchIn(t) || (!empty && t.isEmpty())) throw Refused("a card with an invalid $key")
+        return t
+    }
+
+    private fun JsonObject.tier(): Rarity {
+        val p = this["tier"] as? JsonPrimitive ?: throw Refused("a card without a tier")
+        if (!p.isString) throw Refused("a card whose tier is not text")
+        return Rarity.entries.firstOrNull { it.name == p.content } ?: throw Refused("a card with an unknown tier")
+    }
+
+    /** m1: a bad link is dropped (as the gateway's check does), never fatal; duplicates once; at most 2 kept. */
+    private fun JsonObject.sources(): List<String> {
+        val a = this["sources"] as? JsonArray ?: throw Refused("a card without its sources")
+        if (a.size > 2) throw Refused("a card with too many sources")
+        return a.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { s -> MediaCards.sourceOk(s) } }.distinct()   // ChatGPT F03: the shared rule
+    }
+
+    private fun JsonObject.exactly(vararg keys: String) { if (this.keys != keys.toSet()) throw Refused("a card with other fields") }
+
+    private fun root(text: String, arrayKey: String): JsonArray {
+        if (text.length > MAX_ANSWER) throw Refused("answer too long")
+        val o = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: throw Refused("not a JSON object")
+        if (o.keys != setOf("v", arrayKey)) throw Refused("an answer with other fields")
+        val v = o["v"] as? JsonPrimitive
+        if (v == null || v.isString || v.intOrNull != 1) throw Refused("an answer of another version")
+        return o[arrayKey] as? JsonArray ?: throw Refused("no $arrayKey")
+    }
+
+    /** A strict reading of a `cardlist` answer (P5-PICb2 §4): 1–30 entries, Deity ≤ 3, Legendary ≤ 4, unique names. */
+    fun parseList(text: String): Parsed<List<Entry>> = try {
+        val arr = root(text, "entries")
+        if (arr.size !in 1..MAX_CARDS) throw Refused("wrong number of cards")
+        val out = arr.map { e ->
+            val o = e as? JsonObject ?: throw Refused("a card that isn't an object")
+            o.exactly("name", "role", "scene", "tier", "at", "why", "sources")
+            // Review C2: a whole number as JavaScript sees one (`40` and `40.0` alike, as the recipe's Number.isInteger).
+            val at = (o["at"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.takeIf { it == Math.floor(it) && !it.isInfinite() }?.toInt()
+                ?: throw Refused("a card without a whole story position")
+            if (at !in 0..100) throw Refused("a story position out of range")
+            Entry(o.text("name", MAX_NAME), o.tier(), at, o.text("why", MediaCards.MAX_WHY), o.sources(),
+                o.text("role", MediaCards.MAX_ROLE, empty = true), o.text("scene", MediaCards.MAX_SCENE, empty = true))
         }
-        if (out.map { it.name.lowercase() }.toSet().size != out.size) return Parsed.Bad("a repeated card")
-        return Parsed.Ok(out)
-    }
+        if (out.map { it.name.lowercase() }.toSet().size != out.size) throw Refused("a repeated card")
+        if (out.count { it.tier == Rarity.DEITY } > MediaCards.MAX_DEITY || out.count { it.tier == Rarity.LEGENDARY } > MediaCards.MAX_LEGENDARY) throw Refused("too many top cards")
+        Parsed.Ok(out)
+    } catch (r: Refused) { Parsed.Bad(r.why) }
 
-    /** The result of [settle]: the settled list, or the entries (draft, check) that must be asked again once. */
-    sealed interface Settled {
-        data class Done(val entries: List<Entry>) : Settled
-        data class Ask(val gaps: List<Pair<Entry, Entry>>) : Settled
-        data class Bad(val why: String) : Settled
-    }
+    /** A strict reading of a `cardcheck` answer: one verdict per [draft] card, same order, exact names, `agree` = same tier. */
+    fun parseCheck(text: String, draft: List<Entry>): Parsed<List<Verdict>> = try {
+        val arr = root(text, "verdicts")
+        if (arr.size != draft.size) throw Refused("a check of another list")
+        val out = arr.mapIndexed { i, e ->
+            val o = e as? JsonObject ?: throw Refused("a verdict that isn't an object")
+            o.exactly("name", "tier", "agree", "why", "sources")
+            val agree = (o["agree"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: throw Refused("a verdict without agree")
+            val v = Verdict(o.text("name", MAX_NAME), o.tier(), agree, o.text("why", MediaCards.MAX_WHY), o.sources())
+            if (v.name != draft[i].name) throw Refused("a check of another list")
+            if (agree != (v.tier == draft[i].tier)) throw Refused("a verdict that contradicts itself")
+            v
+        }
+        Parsed.Ok(out)
+    } catch (r: Refused) { Parsed.Bad(r.why) }
+
+    // ------------------------------------------------------------------ settle and freeze
 
     /**
-     * D547 step 3 / D652. [check] must name the same cards in the same order (else refused: asked again as a whole).
-     * Same tier: stands. One tier apart: the check's tier only when it cites a source, else the draft's. Two or more apart:
-     * asked again once ([reask] = that answer, same entries in order); without a usable answer, the lower tier stands.
-     * Position, spoiler and name always come from the draft (the check only judges tiers).
+     * D547 step 3 / D652 / D657. Same tier: stands. One tier apart: the check's tier (with its reason and sources) only
+     * when it cites a source, else the draft's. Two or more apart: the lower tier stands (no re-ask recipe exists).
+     * Position, role and scene always come from the draft. [check] must match [draft] ([parseCheck] made sure).
      */
-    fun settle(draft: List<Entry>, check: List<Entry>, reask: List<Entry>? = null): Settled {
-        if (check.size != draft.size || check.zip(draft).any { (c, d) -> !c.name.equals(d.name, ignoreCase = true) }) return Settled.Bad("the check names other cards")
-        val gaps = draft.indices.filter { kotlin.math.abs(draft[it].tier.ordinal - check[it].tier.ordinal) >= 2 }
-        if (gaps.isNotEmpty() && reask == null) return Settled.Ask(gaps.map { draft[it] to check[it] })
-        val again = reask?.takeIf { r -> r.size == gaps.size && r.zip(gaps).all { (a, i) -> a.name.equals(draft[i].name, ignoreCase = true) } }
-        return Settled.Done(draft.indices.map { i ->
+    fun settle(draft: List<Entry>, check: List<Verdict>): List<Entry> {
+        require(check.size == draft.size)
+        return draft.indices.map { i ->
             val d = draft[i]; val c = check[i]
             val gap = kotlin.math.abs(d.tier.ordinal - c.tier.ordinal)
             when {
                 gap == 0 -> d
                 gap == 1 -> if (c.src.isNotEmpty()) d.copy(tier = c.tier, why = c.why, src = c.src) else d
-                else -> {
-                    val a = again?.get(gaps.indexOf(i))
-                    // Review C1: the re-ask decides between the two verdicts (clamped to their range), never a third tier.
-                    if (a != null) d.copy(tier = Rarity.entries[a.tier.ordinal.coerceIn(minOf(d.tier.ordinal, c.tier.ordinal), maxOf(d.tier.ordinal, c.tier.ordinal))], why = a.why, src = a.src.ifEmpty { d.src })
-                    else if (c.tier.ordinal < d.tier.ordinal) d.copy(tier = c.tier, why = c.why, src = c.src) else d
-                }
+                c.tier.ordinal < d.tier.ordinal -> d.copy(tier = c.tier, why = c.why, src = c.src)
+                else -> d
             }
-        })
+        }
     }
 
     /**
      * A settled list as part A's frozen cards: story order (position, then the answer's order), ords 1..n, the step is the
-     * 20 % floor of the position, at most [MediaCards.MAX_DEITY] Deity and [MediaCards.MAX_LEGENDARY] Legendary (the
-     * earliest extra ones in story order step down a tier, D652). Routes are set by [MediaCards.install] (D633).
+     * 20 % floor of the position, at most [MediaCards.MAX_DEITY] Deity and [MediaCards.MAX_LEGENDARY] Legendary (each extra
+     * one steps down ONE tier: the earliest real Legendary first, a stepped-down Deity only when none is left), D656
+     * spoilers by the capped tier. Routes are set by [MediaCards.install] (D633).
      */
     fun cards(entries: List<Entry>): List<MediaCard> {
-        val ordered = entries.withIndex().sortedWith(compareBy({ it.value.pos }, { it.index })).map { it.value }.take(MediaCards.MAX_CARDS)
-        // Review C1: each extra card steps down ONE tier only: the Legendary cap steps the list's own Legendary cards first
-        // (earliest first) and a Deity that was just stepped down only when no other Legendary is left.
+        val ordered = entries.withIndex().sortedWith(compareBy({ it.value.at }, { it.index })).map { it.value }.take(MAX_CARDS)
         val down = HashSet<Int>()
         fun cap(list: List<Entry>, r: Rarity, max: Int): List<Entry> {
             val extra = list.count { it.tier == r } - max
@@ -186,7 +218,9 @@ object MediaLists {
         }
         val capped = cap(cap(ordered, Rarity.DEITY, MediaCards.MAX_DEITY), Rarity.LEGENDARY, MediaCards.MAX_LEGENDARY)
         return capped.mapIndexed { i, e ->
-            MediaCard(i + 1, e.name, e.tier.name, (e.pos / 20) * 20, MediaCards.EARNED, spoiler = e.spoiler)
+            MediaCard(i + 1, e.name, e.tier.name, (e.at / 20) * 20, MediaCards.EARNED,
+                spoiler = e.tier.ordinal >= Rarity.LEGENDARY.ordinal && e.at >= SPOILER_AT,
+                why = e.why, src = e.src, role = e.role, scene = e.scene)
         }
     }
 }

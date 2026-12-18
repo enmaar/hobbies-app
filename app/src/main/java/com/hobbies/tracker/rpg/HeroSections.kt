@@ -18,9 +18,10 @@ object HeroSections {
     /**
      * The online hero's format (the `heroFormat` envelope key next to `summary`, never inside [RpgState], so no backup
      * format change). 1 = P7-04a's field list. 2 = P6-09 (`stable.collectionsFrom`, `colDone`, `collectionsOff`, with
-     * backup format 29). A missing `heroFormat` means 1.
+     * backup format 29). 3 = media cards A (format 30). 4 = media cards C2 (format 31: media card backs; phone-only, the online
+     * row's content is unchanged). A missing `heroFormat` means 1.
      */
-    const val HERO_FORMAT = 3
+    const val HERO_FORMAT = 4
 
     /** The envelope key. */
     const val FORMAT_KEY = "heroFormat"

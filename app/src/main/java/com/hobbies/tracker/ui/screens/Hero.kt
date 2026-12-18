@@ -151,6 +151,13 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && com.hobbies.tracker.rpg.Wardrobe.active(st) && !heroReadOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx, com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)) }.onFailure { CrashLog.error(ctx, "wardrobe pump", it) } }
     }
+    // Media cards C2 (design §8.5): Hobbies Test only (free mock text routes; the real app has no text queue until switch-on).
+    LaunchedEffect(calmNow) { // review C2: once per screen visit (an install must not chain the next ask)
+        if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && !heroReadOnly)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { com.hobbies.tracker.generation.MediaListJobs.pass(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "media lists", e) }
+            }
+    }
     // Private level cards: each level the combined bar reaches beyond the hero's own is recorded once (never a notification).
     val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level
     LaunchedEffect(shownLevel, hero.level) {

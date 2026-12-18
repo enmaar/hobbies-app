@@ -87,6 +87,7 @@ class BackupSectionMatrixTest {
         Row(26, "card packs (extras.packs)", true, "says nothing about packs: the phone's packs stay"),
         Row(29, "collections (stable.collectionsFrom/colDone/collectionsOff)", true, "collection clock off until this phone stamps it again") { com.hobbies.tracker.rpg.CollectionBook.present(it.stable) },
         Row(30, "media cards (cards.media)", true, "no media block; lists come again from part C") { !it.cards.media.empty },
+        Row(31, "media card backs (cards.media cards why/src/role/scene)", true, "cards without backs") { h -> h.cards.media.sets.values.any { s -> s.cards.any { com.hobbies.tracker.rpg.MediaCards.hasBack(it) } } },
     )
 
     /** What each format brought (the matrix's index; a new format needs its line here and, if it adds a section, a [rows] row). */
@@ -106,6 +107,7 @@ class BackupSectionMatrixTest {
         28 to "story version 3, memories (same section)",
         29 to "collections",
         30 to "media cards",
+        31 to "media card backs",
     )
 
     private fun heroRows() = rows.filter { it.present != null }
@@ -150,7 +152,7 @@ class BackupSectionMatrixTest {
         if (f >= 24) st = Cards.activate(st, now)
         if (f >= 25) st = st.copy(wardrobe = st.wardrobe.copy(key = Wardrobe.newKey()))
         if (f >= 29) st = st.copy(stable = st.stable.copy(collectionsFrom = now))
-        if (f >= 30) st = com.hobbies.tracker.rpg.MediaCards.install(st, 1, (1..5).map { com.hobbies.tracker.rpg.MediaCard(it, "Made-up card $it", "COMMON", 0, "EARNED") }, now)!!
+        if (f >= 30) st = com.hobbies.tracker.rpg.MediaCards.install(st, 1, (1..5).map { com.hobbies.tracker.rpg.MediaCard(it, "Made-up card $it", "COMMON", 0, "EARNED", why = if (f >= 31) "A made-up reason $it." else "") }, now)!!
         return st
     }
 
@@ -231,13 +233,29 @@ class BackupSectionMatrixTest {
                         val cards = rpg["cards"]?.jsonObject ?: JsonObject(emptyMap())
                         BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("cards" to JsonObject(cards + ("media" to JsonObject(emptyMap()))))), checksum = null))
                     }
+                    31 -> fileOf(v, hero(v)).let { f ->
+                        // Planted by key on a card of the media block (only format 31+ code writes a card back).
+                        val rpg = f.rpg!!.jsonObject
+                        val cards = rpg["cards"]?.jsonObject ?: JsonObject(emptyMap())
+                        val media = cards["media"]?.jsonObject ?: JsonObject(emptyMap())
+                        val sets = media["sets"]?.jsonObject ?: JsonObject(emptyMap())
+                        val set = sets["1"]?.jsonObject ?: JsonObject(mapOf("item" to JsonPrimitive(1), "at" to JsonPrimitive(t0)))
+                        val list = (set["cards"] as? kotlinx.serialization.json.JsonArray)?.toList()
+                            ?: listOf(JsonObject(mapOf("ord" to JsonPrimitive(1), "name" to JsonPrimitive("Made-up card 1"), "rarity" to JsonPrimitive("COMMON"), "step" to JsonPrimitive(0), "route" to JsonPrimitive("EARNED"))))
+                        // By key: an EMPTY back (decodes as no back) is refused too in a format-30 file.
+                        val first = JsonObject(list.first().jsonObject + ("why" to JsonPrimitive(if (v == 30) "" else "A made-up reason.")))
+                        val set2 = JsonObject(set + ("cards" to kotlinx.serialization.json.JsonArray(listOf(first) + list.drop(1))))
+                        BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("cards" to JsonObject(cards + ("media" to JsonObject(media + ("sets" to JsonObject(sets + ("1" to set2)))))))), checksum = null))
+                    }
                     else -> error("no plant for row ${r.since}")
                 }
                 assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(v))) is Inspection.Ok)
                 val i = inspect(d)
                 assertTrue("format $v carrying '${r.name}' (from ${r.since}) is refused: $i", i is Inspection.Problem)
                 // Refused for that section, not for something else (review: assert the reason).
-                val why = mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup").getValue(r.since)
+                // Row 31 in a format-30 file is refused by its own rule; older files already by row 30's (they hold a media block).
+                val why = if (r.since == 31 && v == 30) "media card backs" else
+                    mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup").getValue(r.since)
                 assertTrue("format $v, '${r.name}': ${(i as Inspection.Problem).reason}", i.reason.contains(why))
             }
         }
