@@ -1120,3 +1120,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - C-4 (R1, display): pictures are keyed by item id + card ord + save history; a same-history restore of an older database that reuses an item id could show the old title's picture. Bind the key to the list (`set.at`) in C2.
 - C-5 (parse leniencies, before reasons/links are saved in C2): extra and duplicate JSON keys are accepted (last wins), `+40` / `040` positions pass; design §4 rule 3 says 1–2 links, D651 and the code allow 0–2: settle the text.
 - C-6 (evidence): the emulator section checks the app still runs with painted cards but does not open the card book; the painted look is a phone check.
+- C2 status (2026-12-18): C-3 superseded by D657 (no daily retry; an owner "try again" tap instead, C3). C-5 done in C2 (strict exact-key reading, plain integers, 0–2 links, a bad link dropped). C-1 and C-4 move to the picture recipe batch; C-2 to C3.
+
+## Media cards C2 (format 31, mock text routes, 2026-12-18; for C3)
+- C2-1 (MUST before switch-on, D654): the list pass runs from the Hero screen and the test hook only (Hobbies Test); with paid routes it moves to the worker path, with the owner's "try again" tap for a FAILED/CANCELLED list (D657, `TextQueue.requeue`).
+- C2-2 (display): a "may contain spoilers" gate for the backs of non-spoiler cards (D656 shows their reason at once).
+- C2-3 (phone look): the card back dialog (tier, reason, links) is not opened by the emulator section; a phone check.
+- C2-4 (money, with D653): a mock list never refuses; a real refusal ends the title with a refusal marker until the owner's tap. Size the envelope for 2 questions × 2 tries per title.

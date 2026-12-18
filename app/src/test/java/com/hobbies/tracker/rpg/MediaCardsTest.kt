@@ -227,6 +227,29 @@ class MediaCardsTest {
         assertNull(MediaCards.problem(r2))
     }
 
+    // ------------------------------------------------------------------ backup (format 31, media cards C2)
+
+    @Test fun backup_format31_cardBacksRoundTrip_formats30AndOlderRefuseThem() {
+        val backs = list().mapIndexed { i, c -> if (i < 2) c.copy(why = "A made-up reason ${i + 1}.", src = listOf("https://example.org/mcc/${i + 1}"), role = "an invented figure", scene = "a small made-up scene") else c }
+        val st = MediaCards.install(hero(), 1, backs, t0)!!
+        assertNull(MediaCards.problem(st))
+        val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
+        val ok = BackupCheck.inspect(text, true) as Inspection.Ok
+        assertEquals(31, ok.data.version)
+        assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
+        assertFalse("a format-30 app refuses it", BackupCheck.inspect(text, true, current = 30) is Inspection.Ok)
+        val d30 = BackupFormat.seal(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0).copy(version = 30, checksum = null))
+        val p = BackupCheck.inspect(BackupFormat.encode(d30), true)
+        assertTrue("card backs in a format-30 file: $p", p is Inspection.Problem && p.reason.contains("media card backs"))
+        // Cards without backs write no back keys, so a format-30-shaped list stays readable as it was.
+        val plain = MediaCards.install(hero(), 1, list(), t0)!!
+        assertFalse(BackupFormat.backKeys(BackupFormat.make(emptyList(), emptyList(), plain, PortableSettings(), true, "test", t0).rpg))
+        assertTrue(BackupFormat.backKeys(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0).rpg))
+        // A damaged back is refused when the list is frozen (and never saved).
+        assertNull(MediaCards.install(hero(), 1, list().mapIndexed { i, c -> if (i == 0) c.copy(src = listOf("http://example.org/plain")) else c }, t0))
+        assertNull(MediaCards.install(hero(), 1, list().mapIndexed { i, c -> if (i == 0) c.copy(why = "x".repeat(201)) else c }, t0))
+    }
+
     // ------------------------------------------------------------------ backup (format 30)
 
     @Test fun backup_format30RoundTrip_olderAppRefuses_oldFilesWithMediaRefused_damageRefused() {
@@ -235,11 +258,11 @@ class MediaCardsTest {
         st = noted((MediaCards.buy(st, MediaCards.offer(st, 2, 40)!!, 40, t0 + 2 * min) as MediaCards.Result.Ok).st, t0 + 2 * min)
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(30, ok.data.version)
+        assertEquals(31, ok.data.version)
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-29 app refuses it", BackupCheck.inspect(text, true, current = 29) is Inspection.Ok)
-        fun refused(s: RpgState, version: Int = 30): Boolean {
-            val d = BackupFormat.make(emptyList(), emptyList(), s, PortableSettings(), true, "test", t0).let { if (version == 30) it else BackupFormat.seal(it.copy(version = version, checksum = null)) }
+        fun refused(s: RpgState, version: Int = 31): Boolean {
+            val d = BackupFormat.make(emptyList(), emptyList(), s, PortableSettings(), true, "test", t0).let { if (version == 31) it else BackupFormat.seal(it.copy(version = version, checksum = null)) }
             return BackupCheck.inspect(BackupFormat.encode(d), true) is Inspection.Problem
         }
         assertFalse(refused(st))

@@ -26,7 +26,10 @@ class P704aGuardTest {
         fun signature(root: SerialDescriptor): String {
             val seen = LinkedHashMap<String, String>()
             fun walk(d: SerialDescriptor) {
-                val key = d.serialName
+                // Media cards C2: a list or map is keyed with its element types too; before, every `ArrayList` shared one key,
+                // so a class reached only through a list (like MediaCard) was never walked and its fields never hashed.
+                val key = if (d.kind == kotlinx.serialization.descriptors.StructureKind.LIST || d.kind == kotlinx.serialization.descriptors.StructureKind.MAP)
+                    d.serialName + d.elementDescriptors.joinToString(",", "<", ">") { it.serialName } else d.serialName
                 if (key in seen) return
                 seen[key] = ""
                 val els = d.elementNames.toList()

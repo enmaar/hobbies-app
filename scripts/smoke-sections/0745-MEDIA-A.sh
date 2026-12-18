@@ -20,7 +20,7 @@ r=$(hook --es test_mediaa "undo"); ma "Undo inside the window takes the two step
 r=$(hook --es test_mediaa "redo"); ma "the redo gives them back" "$(val "$r" EARNED)/$(val "$r" DROPS)/$(val "$r" REVOKED)" "8/3/0"; ma_ok "redo" "$r"
 r=$(hook --es test_mediaa "again"); ma "paid once (more rounds change nothing)" "$(val "$r" SAME)" "true"
 r=$(hook --es test_mediaa "buy"); ma "shop: one card for its price" "$(val "$r" BUY)/$(val "$r" GOLD_SPENT)/$(val "$r" BUYS)/$(val "$r" OWNED)" "ok/true/1/12"; ma_ok "buy" "$r"
-r=$(hook --es test_mediaa "backup"); ma "format 30 backup holds the block exactly, a format-29 app refuses it" "$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "30/true/true"
+r=$(hook --es test_mediaa "backup"); ma "format 31 backup holds the block exactly, a format-29 app refuses it" "$(val "$r" FILE_VERSION)/$(val "$r" FILE_SAME)/$(val "$r" OLDER_APP_REFUSES)" "$BACKUP_FORMAT_NOW/true/true"
 r=$(hook --es test_mediaa "touch"); ma "block taken back and cleared locally" "$(val "$r" SETS)/$(val "$r" OWNED)" "0/0"; ma_ok "touch" "$r"
 r=$(hook --es test_mediaa "restore"); ma "restore brings the block back exactly" "$(val "$r" RESTORE)/$(val "$r" RESTORED_SAME)/$(val "$r" SETS)" "Restored/true/2"; ma_ok "restore" "$r"
 # The Hero screen (card book and shop) opens with the saved shelves: the app must still be running.

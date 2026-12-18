@@ -2,6 +2,7 @@ package com.hobbies.tracker.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +80,10 @@ fun LazyListScope.mediaCards(owned: Map<String, Int>, hidden: (MediaShelf.Title,
 @Composable
 private fun MediaSlot(t: MediaShelf.Title, s: MediaShelf.Slot) {
     val pics by MediaJobs.pictures.collectAsState()
+    var open by androidx.compose.runtime.saveable.rememberSaveable(s.card.id) { androidx.compose.runtime.mutableStateOf(false) }
+    // C2 (D656): a named card (owned, or unlocked and shown) opens its back; never a hidden or spoiler-back card.
+    val canOpen = s.showName && !s.back && s.state != MediaShelf.State.LOCKED
+    if (open && canOpen) MediaBack(s) { open = false }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (s.back) PlainBack(Modifier.fillMaxWidth(), MediaShelf.spoken(s))
         else CardFrame(
@@ -87,6 +93,7 @@ private fun MediaSlot(t: MediaShelf.Title, s: MediaShelf.Slot) {
             centre = if (s.state == MediaShelf.State.LOCKED) "?" else "✦",
             spokenAs = MediaShelf.spoken(s),
             painted = if (s.state == MediaShelf.State.OWNED) pics[s.card.id] else null,
+            onOpen = if (canOpen) ({ open = true }) else null,
         )
         Text(s.caption, color = C.Faint, fontSize = 10.sp, textAlign = TextAlign.Center, maxLines = 2,
             // The card already says its caption (spokenAs); one stop, not two.
@@ -101,4 +108,26 @@ private fun PlainBack(modifier: Modifier, spoken: String) {
         .border(2.dp, C.Line, RoundedCornerShape(12.dp)).semantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
         Text("?", color = C.Faint, fontSize = 28.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** C2 (D547 step 4, D656): the card's back: its tier, the settled reason and its sources. A spoiler card's reason only once owned. */
+@Composable
+private fun MediaBack(s: MediaShelf.Slot, onClose: () -> Unit) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val showWhy = s.card.why.isNotEmpty() && (!s.card.spoiler || s.state == MediaShelf.State.OWNED)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text("Close") } },
+        title = { Text("${s.card.name} · ${s.card.rarity.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (showWhy) s.card.why else if (s.card.why.isEmpty()) "No reason was saved for this card." else "The reason may tell the story: it shows once you own this card.",
+                    color = C.Muted, fontSize = 13.sp)
+                if (showWhy) s.card.src.forEach { link ->
+                    Text(link.removePrefix("https://").take(60), color = C.Text, fontSize = 12.sp, maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp).clickable { runCatching { uri.openUri(link) } })
+                }
+            }
+        },
+    )
 }

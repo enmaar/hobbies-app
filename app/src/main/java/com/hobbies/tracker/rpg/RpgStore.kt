@@ -759,6 +759,30 @@ class RpgStore(private val context: Context) {
         }
     }
 
+    /**
+     * Media cards C2 (design §8.5, M3): freezes a settled list for [item], bound to [token] (a restore or an online
+     * replacement in between voids it) and to [ours] (re-checked under the lock: the list was asked for this hero).
+     * SAVED only once the hero holding the list is written; anything else writes nothing.
+     */
+    suspend fun installMediaList(token: MarkGuard.Token?, item: Long, cards: List<MediaCard>, ours: (RpgState) -> Boolean): IdentityResult {
+        if (token == null || !markGuard.still(token)) return IdentityResult.BLOCKED
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            if (!ours(st)) { refused = true; return@update st }
+            MediaCards.install(st, item, cards, System.currentTimeMillis()) ?: run { refused = true; st }
+        }
+        if (c.saved) publishMedia()
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
+
     private suspend fun cardSpend(token: MarkGuard.Token?, f: (RpgState, Long) -> Crafting.Result): Buy {
         val blocked = Buy.No("Your hero can't change right now (a restore or another phone). Nothing is lost.")
         if (token == null || !markGuard.still(token) || !canChangeIdentity()) return blocked
