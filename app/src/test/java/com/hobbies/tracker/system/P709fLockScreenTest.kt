@@ -44,6 +44,9 @@ class P709fLockScreenTest {
                 .map { (i, l) -> "${f.name}:${i + 1}: ${l.trim()}" }
         }.toList()
         assertTrue("notify() without lockSafe: $direct", direct.isEmpty())
+        // Review F6: a foreground service's notification would skip Notifier.post; there is none today.
+        val fg = root.walkTopDown().filter { it.extension == "kt" }.filter { Regex("""\b(startForeground|setForeground|ForegroundInfo)\(""").containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertTrue("foreground notification without lockSafe: $fg", fg.isEmpty())
         assertTrue(File(root, "system/Notifier.kt").readText().contains("notify(id, lockSafe(c, n))"))
     }
 

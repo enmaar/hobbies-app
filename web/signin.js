@@ -18,24 +18,49 @@ export function readLinkHash(hash) {
   return { access_token: access_token || "", refresh_token: refresh_token || "" };
 }
 
-/** The email inside a session token (read only to compare; never trusted for anything else), lower case, or null. */
-export function tokenEmail(token) {
+/** A session token's claims, unverified (only to refuse early; the server checks the token itself), or null. */
+export function tokenClaims(token) {
   try {
     const part = String(token).split(".")[1];
     if (!part) return null;
     const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-    const email = JSON.parse(new TextDecoder().decode(bytes))?.email;
-    return typeof email === "string" && email.includes("@") ? email.trim().toLowerCase() : null;
+    const c = JSON.parse(new TextDecoder().decode(bytes));
+    return c && typeof c === "object" ? c : null;
   } catch {
     return null;
   }
 }
 
+/** The email inside a session token, lower case, or null. */
+export function tokenEmail(token) {
+  const email = tokenClaims(token)?.email;
+  return typeof email === "string" && email.includes("@") ? email.trim().toLowerCase() : null;
+}
+
+/**
+ * Review F1: the access token must still be valid for a while. supabase-js only asks the server to check a token that
+ * has not expired; for one with no or a past expiry it trusts the refresh token alone, which could belong to anyone.
+ */
+export const MIN_TOKEN_LIFE_MS = 30 * 1000;
+export function tokenLive(token, now) {
+  const exp = tokenClaims(token)?.exp;
+  return typeof exp === "number" && Number.isFinite(exp) && exp * 1000 > now + MIN_TOKEN_LIFE_MS;
+}
+
+/** After the server accepted the session: it must be the account the link was sent to (else sign out here at once). */
+export function sameAccount(user, pendingEmail, linkToken) {
+  const email = typeof pendingEmail === "string" ? pendingEmail.trim().toLowerCase() : "";
+  const got = typeof user?.email === "string" ? user.email.trim().toLowerCase() : "";
+  const sub = tokenClaims(linkToken)?.sub;
+  return !!email && got === email && typeof user?.id === "string" && user.id === sub;
+}
+
 /**
  * Whether to take a link's session. Refused (with a reason) when: no sign-in was started in this browser, it was
  * started too long ago (or the time is unreadable), this browser is already signed in, the link carries no complete
- * session, or the session's email is not the one the link was sent to.
+ * session, its token has no expiry or is (nearly) expired, or the session's email is not the one the link was sent to.
+ * Passing here is not enough: app.js also checks the account the server returns ([sameAccount]).
  */
 export function decide({ link, pendingEmail, pendingAt, now, signedIn }) {
   if (!link || link.error) return { accept: false, why: link?.error ? "link_error" : "no_link" };
@@ -45,6 +70,7 @@ export function decide({ link, pendingEmail, pendingAt, now, signedIn }) {
   const at = Number(pendingAt);
   if (!Number.isFinite(at) || at <= 0 || now - at > MAX_AGE_MS || at - now > CLOCK_SLACK_MS) return { accept: false, why: "expired" };
   if (!link.access_token || !link.refresh_token) return { accept: false, why: "incomplete" };
+  if (!tokenLive(link.access_token, now)) return { accept: false, why: "link_error" };
   if (tokenEmail(link.access_token) !== email) return { accept: false, why: "other_email" };
   return { accept: true, why: "ok" };
 }

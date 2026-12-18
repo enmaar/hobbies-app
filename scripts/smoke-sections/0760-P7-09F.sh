@@ -17,7 +17,10 @@ p709f "its lock-screen form says only Hobbies" "$(val "$r" LOCK_PUBLIC_TITLE)" "
 p709f "its lock-screen form names nothing" "$(val "$r" LOCK_PUBLIC_LEAKS)" "false"
 a=$(timeout 20 adb shell am start -W -n $PKG/com.hobbies.tracker.widget.MomentWidgetConfigActivity --ei appWidgetId 987654 2>&1); sleep 3
 p709f "the outside start really reached the set-up screen" "$(echo "$a" | grep -ciE 'Error|does not exist|not found|Permission Denial')" "0"
-p709f "the set-up screen closed itself for a made-up widget" "$(timeout 20 adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -c MomentWidgetConfigActivity)" "0"
+resumed=$(timeout 20 adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity')
+# Review F3: the resumed-activity line must exist (a renamed field would otherwise pass the check below for nothing).
+p709f "Android names the resumed screen" "$([ -n "$resumed" ] && echo yes || echo no)" "yes"
+p709f "the set-up screen closed itself for a made-up widget" "$(printf '%s\n' "$resumed" | grep -c MomentWidgetConfigActivity)" "0"
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 3
 check p709f
 echo "P7-09F device checks failed: $p709f_fail"

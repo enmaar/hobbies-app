@@ -136,7 +136,23 @@ class QuickActionActivity : Activity() {
 class HobbyTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
+        // P7-09f review F2: Android shows the tile's last line at once; on the locked phone it is made neutral before the
+        // (slower) read below, so a title from an earlier, unlocked look never shows on the lock screen.
+        if (isLocked) neutralLine()
         refresh()
+    }
+
+    override fun onStopListening() {
+        // Review F2: the line Android keeps while the panel is closed never holds a title.
+        neutralLine()
+        super.onStopListening()
+    }
+
+    private fun neutralLine() {
+        val t = qsTile ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 29 && t.subtitle != null && t.subtitle != "Nothing picked") {
+            t.subtitle = LockScreen.tileSubtitle(locked = true, title = "", progress = ""); t.updateTile()
+        }
     }
 
     override fun onClick() {

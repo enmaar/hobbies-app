@@ -9,10 +9,11 @@ const check = (name, got, want) => { ran++; if (JSON.stringify(got) !== JSON.str
 
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const jwt = (payload) => `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url(payload)}.sig`;
-const mine = jwt({ sub: "u1", email: "Me@Example.org" });
-const theirs = jwt({ sub: "u2", email: "other@example.org" });
-const hashOf = (at, rt = "r1") => `#access_token=${at}&expires_in=3600&refresh_token=${rt}&token_type=bearer&type=magiclink`;
 const NOW = 1_800_000_000_000;
+const EXP = NOW / 1000 + 3600;
+const mine = jwt({ sub: "u1", email: "Me@Example.org", exp: EXP });
+const theirs = jwt({ sub: "u2", email: "other@example.org", exp: EXP });
+const hashOf = (at, rt = "r1") => `#access_token=${at}&expires_in=3600&refresh_token=${rt}&token_type=bearer&type=magiclink`;
 const ok = { pendingEmail: " me@example.org ", pendingAt: String(NOW - 5 * 60 * 1000), now: NOW, signedIn: false };
 
 // readLinkHash
@@ -39,7 +40,18 @@ check("asked exactly an hour ago", S.decide({ link, ...ok, pendingAt: String(NOW
 check("time in the future", S.decide({ link, ...ok, pendingAt: String(NOW + 10 * 60 * 1000) }), { accept: false, why: "expired" });
 check("unreadable time", S.decide({ link, ...ok, pendingAt: "soon" }), { accept: false, why: "expired" });
 check("someone else's session", S.decide({ link: S.readLinkHash(hashOf(theirs)), ...ok }), { accept: false, why: "other_email" });
-check("token without email", S.decide({ link: S.readLinkHash(hashOf(jwt({ sub: "u3" }))), ...ok }), { accept: false, why: "other_email" });
+check("token without email", S.decide({ link: S.readLinkHash(hashOf(jwt({ sub: "u3", exp: EXP }))), ...ok }), { accept: false, why: "other_email" });
+// Review F1: a token with no or a past expiry makes supabase-js trust the refresh token alone (anyone's): refused.
+check("forged token without expiry", S.decide({ link: S.readLinkHash(hashOf(jwt({ email: "me@example.org" }), "ATTACKER")), ...ok }), { accept: false, why: "link_error" });
+check("token already expired", S.decide({ link: S.readLinkHash(hashOf(jwt({ sub: "u1", email: "me@example.org", exp: NOW / 1000 - 1 }))), ...ok }), { accept: false, why: "link_error" });
+check("token about to expire", S.decide({ link: S.readLinkHash(hashOf(jwt({ sub: "u1", email: "me@example.org", exp: NOW / 1000 + 10 }))), ...ok }), { accept: false, why: "link_error" });
+check("expiry as text", S.decide({ link: S.readLinkHash(hashOf(jwt({ sub: "u1", email: "me@example.org", exp: String(EXP) }))), ...ok }), { accept: false, why: "link_error" });
+// After the server answered: the account must be the one the link was sent to.
+check("server: same account", S.sameAccount({ id: "u1", email: "ME@example.org" }, "me@example.org", mine), true);
+check("server: another account", S.sameAccount({ id: "u2", email: "other@example.org" }, "me@example.org", mine), false);
+check("server: same email, other id", S.sameAccount({ id: "u9", email: "me@example.org" }, "me@example.org", mine), false);
+check("server: no user", S.sameAccount(null, "me@example.org", mine), false);
+check("server: nothing pending", S.sameAccount({ id: "u1", email: "me@example.org" }, null, mine), false);
 check("already signed in", S.decide({ link, ...ok, signedIn: true }), { accept: false, why: "signed_in" });
 check("no refresh token", S.decide({ link: S.readLinkHash(`#access_token=${mine}`), ...ok }), { accept: false, why: "incomplete" });
 check("error link", S.decide({ link: { error: "otp_expired" }, ...ok }), { accept: false, why: "link_error" });
@@ -50,6 +62,8 @@ for (const why of ["link_error", "signed_in", "not_asked", "expired", "incomplet
 const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
 check("app.js: detectSessionInUrl off", /detectSessionInUrl:\s*false/.test(app) && !/detectSessionInUrl:\s*true/.test(app), true);
 check("app.js: takes link sessions through signin.js", app.includes("SignIn.decide(") && app.includes("await takeLinkSession()"), true);
+check("app.js: checks the server's account and signs another out", /SignIn\.sameAccount\(data\?\.user/.test(app) && app.includes('signOut({ scope: "local" })'), true);
+check("app.js: auth events wait while a link is checked", app.includes("if (authHeld) { authHeld.last = [event, session]; return; }"), true);
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/) || [])[1] || "";
 for (const part of ["default-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'"]) check(`CSP has ${part}`, csp.includes(part), true);

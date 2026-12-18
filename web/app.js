@@ -1024,14 +1024,20 @@ document.addEventListener("change", async (e) => {
 
 // ------------------------------------------------------------------ start
 
+// Review F1: while a sign-in link's account is being checked, auth events wait (nothing loads or goes live for it).
+let authHeld = null;
 sb.auth.onAuthStateChange((event, session) => {
+  if (authHeld) { authHeld.last = [event, session]; return; }
+  onAuth(event, session);
+});
+function onAuth(event, session) {
   const was = state.session?.user?.id;
   state.session = session;
   if (!session) { if (channel) sb.removeChannel(channel); channel = null; const p = localStorage.getItem(SignIn.PENDING_KEY); renderLogin(p || undefined); return; }
   clearPending();
   if (session.user.id !== was) { state.loaded = false; loadAll().finally(() => { state.loaded = true; render(); }); goLive(); }
   else if (event === "TOKEN_REFRESHED") sb.realtime.setAuth(session.access_token);
-});
+}
 
 function clearPending() { localStorage.removeItem(SignIn.PENDING_KEY); localStorage.removeItem(SignIn.PENDING_AT_KEY); }
 
@@ -1044,8 +1050,20 @@ async function takeLinkSession() {
   const { data: { session: current } } = await sb.auth.getSession();
   const d = SignIn.decide({ link, pendingEmail: localStorage.getItem(SignIn.PENDING_KEY), pendingAt: localStorage.getItem(SignIn.PENDING_AT_KEY), now: Date.now(), signedIn: !!current });
   if (!d.accept) { toast(SignIn.REFUSED_TEXT[d.why] || SignIn.REFUSED_TEXT.link_error); return; }
-  const { error } = await sb.auth.setSession({ access_token: link.access_token, refresh_token: link.refresh_token });
-  if (error) toast("That sign-in link didn't work. Send a new one.");
+  const pendingEmail = localStorage.getItem(SignIn.PENDING_KEY);
+  authHeld = { last: null };
+  let ok = false;
+  try {
+    const { data, error } = await sb.auth.setSession({ access_token: link.access_token, refresh_token: link.refresh_token });
+    if (error) { toast("That sign-in link didn't work. Send a new one."); return; }
+    // Review F1: the server's answer decides, not the link's own words: another account is signed out here at once.
+    ok = SignIn.sameAccount(data?.user, pendingEmail, link.access_token);
+    if (!ok) { await sb.auth.signOut({ scope: "local" }); toast(SignIn.REFUSED_TEXT.other_email); }
+  } finally {
+    const last = authHeld.last;
+    authHeld = null;
+    if (ok && last) onAuth(...last);
+  }
 }
 await takeLinkSession();
 
