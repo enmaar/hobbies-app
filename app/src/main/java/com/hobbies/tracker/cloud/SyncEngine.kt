@@ -1244,7 +1244,7 @@ class SyncEngine(
             // P7-08 review N3: an imported title here whose online row lost its import mark would come back as ordinary
             // history and pay. A normal sync first puts the mark back online (Imports.keepMarker), so nothing changes now.
             val unmarked = items.associateBy { it.id }.let { byId -> local.items().count { l -> com.hobbies.tracker.importx.Imports.isImported(l) && byId[l.id]?.let { !com.hobbies.tracker.importx.Imports.isImported(it) } == true } }
-            if (unmarked > 0) return Choice.Failed("$unmarked imported title(s) lost their import mark online. Sync first, then try again. Nothing was changed.")
+            if (unmarked > 0) return Choice.Failed("$unmarked imported title(s) lost their import mark online. Sync first (or choose “Replace my online profile with this phone”), then try again. Nothing was changed.")
             val prefs = online.firstOrNull { it.kind == "prefs" && it.id == "main" }?.data as? JsonObject
             val hero = online.firstOrNull { it.kind == "rpg" && it.id == "hero" }?.data
             // P7-04a (D531): a hero from a newer app (or a malformed format) is not taken: titles, sessions and settings are

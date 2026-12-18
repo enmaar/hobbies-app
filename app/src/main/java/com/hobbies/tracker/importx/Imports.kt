@@ -205,12 +205,30 @@ object Imports {
         val left = i.minutesLeft; val total = i.totalMinutes ?: 0
         val now = if (left == null || total <= 0) 0 else {
             val logged = logs.filter { it.itemId == i.id && it.at > b.t && it.minutes > 0 }.sumOf { it.minutes.toLong() }
-            val beforeImport = ((total - left).toLong() - logged).coerceIn(0L, total.toLong())
+            val beforeImport = (total.toLong() - left.toLong() - logged).coerceIn(0L, total.toLong())
             Rpg.boss(i.copy(chapter = b.ch, minutesLeft = (total - beforeImport).toInt(), status = Status.ON_HOLD)).drops
         }
         // v1 (test builds): today's time left, as before (fewer drops pay, never more).
         val v1 = if (b.v1) Rpg.boss(i.copy(chapter = b.ch, status = Status.ON_HOLD)).drops else 0
         return maxOf(atBase, now, v1)
+    }
+
+    /**
+     * What a reward round claims without pay before anything else ([com.hobbies.tracker.rpg.RewardRound.prepare]), over
+     * the WHOLE library [all] with all [logs]: [frozenIds] of every awake imported title, and (round-2 review) the drops of
+     * every dormant imported audiobook too, so a time left entered while it is dormant is claimed at once, before any
+     * log could be subtracted from it. Claims never shrink, so a later log can't reopen them.
+     */
+    fun preclaimIds(all: List<Item>, logs: List<LogEntry>): Set<String> {
+        val byItem = logs.groupBy { it.itemId }
+        return all.filter(::isImported).flatMapTo(LinkedHashSet()) { i ->
+            val l = byItem[i.id].orEmpty()
+            when {
+                !dormant(i, l) -> frozenIds(i, l)
+                i.type == com.hobbies.tracker.data.MediaType.AUDIOBOOK && !importedFinish(i) -> frozenIds(i, l).filter { it.startsWith("drop:") }
+                else -> emptyList()
+            }
+        }
     }
 
     /** [frozenIds] of every imported title in [items] ([logs]: their logs, see [frozenIds]). */
@@ -236,7 +254,8 @@ object Imports {
         val o = FP_JSON.encodeToJsonElement(Item.serializer(), i).let { it as kotlinx.serialization.json.JsonObject }
         // Review N2: only the fields the title has (not at their default), sorted: a field added to Item later changes no
         // fingerprint of an earlier import until it is actually set.
-        val s = o.keys.filter { it !in EDIT_FP_SKIPPED }.sorted().joinToString("\u001f") { k -> "$k=${o[k]}" }
+        // addedAt is always in it (round-2 review L4: its default is the clock, so it could be left out as "default").
+        val s = "addedAt=${i.addedAt}\u001f" + o.keys.filter { it !in EDIT_FP_SKIPPED && it != "addedAt" }.sorted().joinToString("\u001f") { k -> "$k=${o[k]}" }
         return Portable.sha256(s.toByteArray()).take(16)
     }
 
@@ -257,7 +276,12 @@ object Imports {
     fun keepMarker(cur: Item?, next: Item): Item {
         if (cur == null || !isImported(cur)) return next
         // This phone only knows it from an odd online marker (kept in extra): keep that, fail closed.
-        if (cur.importId == null && cur.importBase == null) return if (isImported(next)) next else next.copy(extra = withMarkerOf(cur.extra, next.extra))
+        if (cur.importId == null && cur.importBase == null) {
+            if (isImported(next)) return next
+            val merged = next.copy(extra = withMarkerOf(cur.extra, next.extra))
+            // Round-2 review L3: a mark only found nested can't be merged by key: keep this phone's extra whole (fail closed).
+            return if (isImported(merged)) merged else next.copy(extra = cur.extra)
+        }
         if (next.importId == cur.importId && next.importBase == cur.importBase) return next
         return next.copy(importId = cur.importId, importBase = cur.importBase, extra = withoutMarker(next.extra))
     }

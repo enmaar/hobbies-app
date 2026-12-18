@@ -516,6 +516,21 @@ class P708SaveTest {
         assertEquals((8..9).map { Runs.dropId(21, 1, it) }.toSet(), ev)
     }
 
+    /**
+     * Round-2 review: a time left entered while dormant, then a +1 (moves only the chapter, logs minutes), then current
+     * pick: no drop from before the import pays (the dormant round already claimed it, before any log existed).
+     */
+    @Test fun f03_aPositionEnteredWhileDormantNeverPaysAfterAPlus() = runBlocking {
+        val p = Phone(own(), ownLogs())
+        p.add(audiobook(23, null, null)); p.process()
+        p.now += hour; p.add(p.db.items[23]!!.copy(minutesLeft = 300, totalMinutes = 1000)); p.process()
+        assertTrue((1..7).all { Runs.dropId(23, 1, it) in p.st.claimed })
+        p.now += hour
+        p.db.logs[2300] = LogEntry(id = 2300, itemId = 23, moment = Moment.CAR, type = MediaType.AUDIOBOOK, at = p.now, minutes = 30, units = 1.0, kind = "PLUS")
+        p.add(p.db.items[23]!!.copy(chapter = 1)); p.process()
+        assertEquals("pre-import listening pays nothing", emptySet<String>(), wakeAndRun(p, 23))
+    }
+
     /** Review round 1 N1: an imported e-book's imported part never pays XP after a length is set (always at today's length). */
     @Test fun f03_anEbookLengthSetLaterNeverPaysTheImportedPart() {
         val i0 = Item(id = 22, title = "Imported e-book", type = MediaType.EBOOK, moment = Moment.KOBO, status = Status.ON_HOLD, percent = 60,
