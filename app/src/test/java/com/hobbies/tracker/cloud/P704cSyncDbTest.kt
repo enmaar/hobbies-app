@@ -420,6 +420,195 @@ class P704cSyncDbTest {
         assertEquals("Newer", a.local.hero!!["name"]!!.jsonPrimitive.content)
     }
 
+    // ------------------------------------------------------------------ ChatGPT closeout (D749 follow-up, F01-F05)
+
+    private fun title(d: Dev, id: Long) = d.local.store.items[id]?.title
+
+    /** F01: between the `changed` answer and the read-again, the profile is replaced elsewhere (a new save history). */
+    @Test fun cF01_profileReplacedBetweenChangedAndTheReRead_neverTakesTheNewHistorysHero() = runBlocking {
+        val user = newUser(guarded); val a = seeded(guarded, user)
+        val b = Dev(guarded, user, "phoneB")
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        val p = b.engine.preview { null }
+        b.remote.beforeEachClaim = { n -> if (n == 1) { a.gold(150); assertEquals(Outcome.Done, a.sync()) } }
+        b.remote.afterEachClaim = { n -> if (n == 1) {
+            a.gold(999); a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "Second history")
+            assertTrue(a.engine.replaceOnline(user, a.engine.preview { null }) is SyncEngine.Choice.Done)
+        } }
+        b.engine.recoverOnline(user, p)
+        assertEquals("changed", b.remote.claimAnswers.first())
+        assertFalse("the new history's hero is never put next to the old history's titles", b.local.hero!!["gold"]!!.jsonPrimitive.content == "999")
+        assertEquals("Title 2", title(b, 2))
+        assertEquals("phoneA", b.head()["heroWriter"]!!.jsonPrimitive.content)
+        assertEquals(Outcome.Needs("epoch"), b.sync())
+    }
+
+    /** F01: after the claim holds, the profile is replaced elsewhere before the read-again (both servers). */
+    private fun postClaimReplacement(url: String) = runBlocking {
+        val user = newUser(url); val a = seeded(url, user)
+        val b = Dev(url, user, "phoneB")
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        val p = b.engine.preview { null }
+        var done = false
+        b.remote.afterEachClaim = { _ -> if (!done && b.remote.claimAnswers.lastOrNull() == "claimed") {
+            done = true
+            a.gold(999); a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "Second history")
+            assertTrue(a.engine.replaceOnline(user, a.engine.preview { null }) is SyncEngine.Choice.Done)
+        } }
+        b.engine.recoverOnline(user, p)
+        assertTrue(done)
+        assertFalse("the new history's hero is never taken after the claim", b.local.hero!!["gold"]!!.jsonPrimitive.content == "999")
+        assertEquals("Title 2", title(b, 2))
+        assertEquals(Outcome.Needs("epoch"), b.sync())
+        assertEquals("nothing sent into the new history", 999, gold(b.hero()))
+    }
+    @Test fun cF01_profileReplacedAfterTheClaim_guarded() = postClaimReplacement(guarded)
+    @Test fun cF01_profileReplacedAfterTheClaim_plain() = postClaimReplacement(plain)
+
+    /**
+     * F02: the recovery is interrupted after this phone's save was replaced (sync state starting with needs = null):
+     * syncing stays paused across a restart, the retry finishes, and only the first safety copy is made.
+     */
+    private fun interrupted(url: String, mode: String) = runBlocking {
+        val user = newUser(url); seeded(url, user)
+        val b = Dev(url, user, "phoneB")
+        b.store.s = SyncState(userId = user)
+        assertNull(b.engine.state.needs)
+        val p = b.engine.preview { null }
+        when (mode) {
+            "crash" -> { var once = true; b.remote.afterEachClaim = { _ -> if (once) { once = false; throw IllegalStateException("process killed") } } }
+            else -> b.db.fail = { c -> if (c == "hobbies_claim_hero") mode else null }
+        }
+        val r = b.engine.recoverOnline(user, p)
+        assertTrue(r.toString(), r is SyncEngine.Choice.Failed)
+        assertFalse("never claims nothing changed after the save was replaced", (r as SyncEngine.Choice.Failed).message.contains("Nothing was changed"))
+        assertEquals("a barrier before the first change", "recovery", b.engine.state.needs)
+        b.db.fail = null; b.remote.afterEachClaim = null
+        b.restart()
+        assertEquals("kept across a restart: nothing is sent", Outcome.Needs("recovery"), b.sync())
+        assertEquals("Title 2", title(b, 2))
+        val r2 = b.engine.recoverOnline(user, b.engine.preview { null })
+        assertTrue(r2.toString(), r2 is SyncEngine.Choice.Done)
+        assertNull(b.engine.state.needs)
+        assertEquals("the safety copy from before the first try is the one kept", listOf("recover"), b.local.safety)
+        assertEquals("phoneB", b.head()["heroWriter"]!!.jsonPrimitive.content)
+        b.gold(555); assertEquals(Outcome.Done, b.sync())
+        assertEquals(555, gold(b.hero()))
+    }
+    @Test fun cF02_noConnectionAtTheClaim_guarded() = interrupted(guarded, "before")
+    @Test fun cF02_noConnectionAtTheClaim_plain() = interrupted(plain, "before")
+    @Test fun cF02_claimAnswerLost_guarded() = interrupted(guarded, "after")
+    @Test fun cF02_claimAnswerLost_plain() = interrupted(plain, "after")
+    @Test fun cF02_crashBeforeAdoption_guarded() = interrupted(guarded, "crash")
+    @Test fun cF02_crashBeforeAdoption_plain() = interrupted(plain, "crash")
+
+    /** F03: a phone that shows another phone's hero: a failed take of the readable-again hero keeps the block. */
+    @Test fun cF03_heroElsewhere_failedTakeKeepsTheBlock_oneNoteAcrossRestart() = runBlocking {
+        val user = newUser(plain); val a = seeded(plain, user)
+        val c = Dev(plain, user, "phoneC")
+        assertEquals(Outcome.Needs("recovery"), c.sync())
+        assertTrue(c.engine.recoverOnline(user, c.engine.preview { null }) is SyncEngine.Choice.Done)
+        assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroElsewhere)
+        repair(plain, user, newerFormat())
+        repair(plain, user, "data || '{\"name\":\"Newer\"}'::jsonb")
+        assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroNewer)
+        repair(plain, user, "data || jsonb_build_object('${HeroSections.FORMAT_KEY}', ${HeroSections.HERO_FORMAT})")
+        a.local.heroReplaceFails = true
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("block kept", a.engine.state.heroNewer)
+        assertTrue("rpg:hero" in a.engine.state.unreadable)
+        assertTrue(a.local.heroRO)
+        assertEquals(1, a.engine.state.notes.count { it == SyncEngine.TAKE_FAILED })
+        a.engine.clearNotes()
+        a.restart()
+        assertEquals(Outcome.Done, a.sync()); assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.engine.state.heroNewer); assertTrue("rpg:hero" in a.engine.state.unreadable)
+        assertEquals("said once until it works", 0, a.engine.state.notes.count { it == SyncEngine.TAKE_FAILED })
+        a.local.heroReplaceFails = false
+        assertEquals(Outcome.Done, a.sync())
+        assertFalse(a.engine.state.heroNewer); assertFalse("rpg:hero" in a.engine.state.unreadable)
+        assertEquals("Newer", a.local.hero!!["name"]!!.jsonPrimitive.content)
+    }
+
+    /** F03 (same rule for the writer phone): after the note was read, a still-failing take doesn't say it again. */
+    @Test fun cF03_writer_failedTakeNoteOnceAcrossClearAndRestart() = runBlocking {
+        val user = newUser(plain); val a = seeded(plain, user)
+        repair(plain, user, newerFormat())
+        assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroNewer)
+        repair(plain, user, "data || jsonb_build_object('${HeroSections.FORMAT_KEY}', ${HeroSections.HERO_FORMAT})")
+        a.local.heroReplaceFails = true
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(1, a.engine.state.notes.count { it == SyncEngine.TAKE_FAILED })
+        a.engine.clearNotes(); a.restart()
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(0, a.engine.state.notes.count { it == SyncEngine.TAKE_FAILED })
+        assertTrue(a.engine.state.heroNewer)
+    }
+
+    /** F04: refused B, back to the online version, then B again on purpose: B is tried again (after a restart too). */
+    @Test fun cF04_refusedThenBackToBaseThenTheSameEditAgain_isSentAgain() = runBlocking {
+        val user = newUser(guarded); val a = seeded(guarded, user)
+        fun sentItem2() = a.remote.writes.sumOf { w -> w.count { it.jsonObject["kind"]?.jsonPrimitive?.content == "item" && it.jsonObject["id"]?.jsonPrimitive?.content == "2" } }
+        a.remote.corruptItem = "2"
+        a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "B")
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("item:2" in a.engine.state.refused)
+        val n = sentItem2()
+        a.restart(); assertEquals(Outcome.Done, a.sync())
+        assertEquals("unchanged: still not resent after a restart", n, sentItem2())
+        a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "Title 2")
+        assertEquals(Outcome.Done, a.sync())
+        assertFalse("back to the online version: the refusal is obsolete", "item:2" in a.engine.state.refused)
+        a.remote.corruptItem = null
+        a.restart()
+        a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "B")
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("B", CloudRows.itemOf(a.db.row("item", "2")!!.data, 2)!!.title)
+    }
+
+    /** F04: the online row moved (another device's edit): an old refusal of this title is tried again on the new base. */
+    @Test fun cF04_onlineRowMoved_refusalNoLongerSuppresses() = runBlocking {
+        val user = newUser(guarded); val a = seeded(guarded, user)
+        val b = Dev(guarded, user, "phoneB")
+        assertEquals(Outcome.Needs("recovery"), b.sync())
+        assertTrue(b.engine.recoverOnline(user, b.engine.preview { null }) is SyncEngine.Choice.Done)
+        a.remote.corruptItem = "2"
+        a.local.store.items[2] = a.local.store.items[2]!!.copy(title = "B")
+        assertEquals(Outcome.Done, a.sync()); assertTrue("item:2" in a.engine.state.refused)
+        b.local.store.items[2] = b.local.store.items[2]!!.copy(chapter = 42)
+        assertEquals(Outcome.Done, b.sync())
+        a.remote.corruptItem = null
+        assertEquals(Outcome.Done, a.sync())
+        val online = CloudRows.itemOf(a.db.row("item", "2")!!.data, 2)!!
+        assertEquals("B", online.title); assertEquals(42, online.chapter)
+    }
+
+    /** F05: hero changes held back while blocked can't be read for the copy: the take waits (fail closed). */
+    @Test fun cF05_heldBackHeroCantBeCopied_takeWaits_thenCopiedAndTaken() = runBlocking {
+        val user = newUser(plain); val a = seeded(plain, user)
+        repair(plain, user, newerFormat())
+        repair(plain, user, "data || '{\"name\":\"Newer\"}'::jsonb")
+        assertEquals(Outcome.Done, a.sync()); assertTrue(a.engine.state.heroNewer)
+        a.gold(888)
+        repair(plain, user, "data || jsonb_build_object('${HeroSections.FORMAT_KEY}', ${HeroSections.HERO_FORMAT})")
+        a.local.heroCloudNull = true
+        a.sync()
+        assertTrue("not taken without a copy", a.engine.state.heroNewer)
+        assertEquals(888, a.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
+        a.local.heroCloudNull = false
+        a.local.keepCopyFails = true
+        a.sync()
+        assertTrue("not taken when the copy fails", a.engine.state.heroNewer)
+        assertEquals(888, a.local.hero!!["gold"]!!.jsonPrimitive.content.toInt())
+        a.local.keepCopyFails = false
+        assertEquals(Outcome.Done, a.sync())
+        assertFalse(a.engine.state.heroNewer)
+        val copy = a.local.copies.entries.single { it.key.startsWith("hero-not-sent-") }
+        assertTrue(copy.value.contains("888"))
+        assertTrue("named by a full content hash", Regex("hero-not-sent-[0-9a-f]{64}\\.json").matches(copy.key))
+        assertEquals("Newer", a.local.hero!!["name"]!!.jsonPrimitive.content)
+    }
+
     // ------------------------------------------------------------------ the P7-04a phone flows on the guarded server
 
     @Test fun guarded_normalWritesAndTheViewStillWork() = runBlocking {

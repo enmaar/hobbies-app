@@ -60,8 +60,11 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override fun heroHasClass(): Boolean = hero?.get("heroClass")?.jsonPrimitive?.contentOrNull?.isNotBlank() == true
     /** P4-14b re-review: runs once when the hero is next read for sending (a change landing exactly then). */
     var onHeroCloud: (() -> Unit)? = null
+    /** P7-04c closeout F05: the hero can't be read for sending (null), like a broken read of the phone's hero. */
+    var heroCloudNull = false
     override suspend fun heroCloud(): JsonElement? {
         onHeroCloud?.let { onHeroCloud = null; it() }
+        if (heroCloudNull) return null
         return hero?.let { JsonObject(it + ("summary" to summaryOf(it)) + fmt) }
     }
     override fun heroFingerprint(): Int = hero.toString().hashCode()
@@ -91,7 +94,9 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     }
     override suspend fun status(): JsonElement? = buildJsonObject { put("appVersion", "test") }
     override suspend fun changedFromRemote() { remoteChanges++ }
-    override suspend fun keepCopy(name: String, text: String): String { copies[name] = text; return name }
+    /** P7-04c closeout F05: a recovery copy that can't be written (as Backups.recoveryCopy failing its read-back). */
+    var keepCopyFails = false
+    override suspend fun keepCopy(name: String, text: String): String { if (keepCopyFails) error("The recovery copy didn't pass its check"); copies[name] = text; return name }
     override suspend fun safetyBackup(label: String): String { safety += label; return "before-$label" }
 
     /** A gain/progress hero, its 64-bit seed above 2^53 (must come back digit for digit). */
