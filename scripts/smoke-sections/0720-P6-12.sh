@@ -58,6 +58,18 @@ else
   echo "P6-12 info: 'cmd power set-mode' is not available on this emulator; the system switch is checked by the hook's SYSTEM line only"
 fi
 adb shell cmd power set-mode 0 > /dev/null 2>&1; adb shell dumpsys battery reset > /dev/null 2>&1
+# P6-12b speed info (plan AC 2, G18): cold start to the first screen and one +1 (the +1 button's path) with its reward
+# round. Info lines only: an emulator is no fair stopwatch, and the owner approves the G18 thresholds (prep §5 item 1);
+# the same lines in the Phase 5 / Phase 7 runs give the comparison.
+cold=""
+for i in 1 2 3; do
+  adb shell am force-stop $PKG; sleep 2
+  cold="$cold $(timeout 60 adb shell am start -W -n $ACT | tr -d '\r' | grep -E '^TotalTime' | cut -d' ' -f2)"
+  sleep 6
+done
+plus=""; round=""
+for i in 1 2 3; do r=$(hook --es test_p612 plus); plus="$plus $(val "$r" PLUS_MS)"; round="$round $(val "$r" ROUND_MS)"; p612 "speed: the timed +1 ($i) is saved" "$(val "$r" PLUS)" "ok"; done
+echo "P6-12 info: SPEED cold start TotalTime ms:$cold; +1 saved ms:$plus; reward round ms:$round"
 # Leave the emulator as later sections expect it.
 hook --es test_p605 set:motion=auto,sky=now > /dev/null
 timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 3

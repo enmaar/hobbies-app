@@ -1,6 +1,8 @@
 package com.hobbies.tracker.backup
 
 import android.content.Context
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.ui.fx.PowerSave
 import com.hobbies.tracker.ui.screens.HeroSceneChoice
 import com.hobbies.tracker.ui.screens.WorldLive
@@ -11,6 +13,8 @@ import com.hobbies.tracker.ui.screens.WorldLive
  *   test_p612 get : UPTIME_MS (to turn ticks into a rate), SAVER (now on?), SYSTEM (Android's battery saver), FORCED (on|off|auto), WORLD_FPS, WORLD_PARTICLES,
  *                   WORLD_BOKEH, FRAMES, LOOP_TICKS, HERO_FPS, HERO_TICKS
  *   test_p612 set:saver=on|off|auto
+ *   test_p612 plus : P6-12b speed info (AC 2): PLUS_MS (one +1 through the +1 button's path on the first active title,
+ *                    like the core +1 hook) and ROUND_MS (the reward round after it); PLUS=ok|none. Writes one test log.
  */
 object P612Hooks {
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
@@ -21,6 +25,18 @@ object P612Hooks {
                 val (k, v) = kv.split('=', limit = 2)
                 if (k == "saver") PowerSave.forTest = when (v) { "on" -> true; "off" -> false; else -> null }
             }
+        }
+        if (arg == "plus") {
+            val repo = c.repo
+            val item = repo.activeNow().minByOrNull { it.id }
+            val t0 = android.os.SystemClock.elapsedRealtimeNanos()
+            val r = item?.let { repo.plusOne(it.id) }
+            val t1 = android.os.SystemClock.elapsedRealtimeNanos()
+            runCatching { c.rpgStore.process() }
+            val t2 = android.os.SystemClock.elapsedRealtimeNanos()
+            line("PLUS", if (r != null) "ok" else "none")
+            line("PLUS_MS", (t1 - t0) / 1_000_000)
+            line("ROUND_MS", (t2 - t1) / 1_000_000)
         }
         // Let the scenes pick the change up (one recomposition and a few frames).
         kotlinx.coroutines.delay(600)

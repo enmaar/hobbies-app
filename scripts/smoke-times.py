@@ -13,7 +13,10 @@ RUNS = int(sys.argv[1]) if len(sys.argv) > 1 else 250
 CORE = {"Hero", "No", "First", "B02b", "Core", "Threads"}
 # Section titles whose first word differs from the section id in smoke.sh.
 ALIAS = {"P4-12a": "P4-12", "P4-13a": "P4-13", "P4": "P4-SAFE", "P4-17a": "P4-17", "P5-12/13": "P5-12",
-         "P5-PICa": "P5-PIC", "P6-01": "P6-01p", "P6-02/03": "P6-02p", "P6-04": "P6-04p", "P6-06": "P6-06p"}
+         "P5-PICa": "P5-PIC", "P6-01": "P6-01p", "P6-02/03": "P6-02p", "P6-04": "P6-04p", "P6-06": "P6-06p",
+         "P6-06+07": "P6-06", "P6-08+09": "P6-09"}
+# Step titles whose first word is another section's name (P6-12b review): matched on the prefix.
+PREFIX = [("P6-01a turn 2", "P6-01a2"), ("P6-04a save part", "P6-04a2"), ("P6-01b safety", "P6-01bs")]
 
 
 def gh(path):
@@ -59,10 +62,13 @@ def main():
                     hdr.append((ts, "__END__"))
                     break
             for (t1, a), (t2, _) in zip(hdr, hdr[1:]):
-                key = a.split()[0]
+                key = a.split()[0].rstrip(":")  # P6-12b: titles like "P6-03: ..." count too
                 key = ALIAS.get(key, key)
                 if a.startswith("P5-02b numbers"):   # section P5-02n's step title starts with "P5-02b"
                     key = "P5-02n"
+                for pre, sec in PREFIX:              # P6-12b: titles whose first word names another section
+                    if a.startswith(pre):
+                        key = sec
                 if key not in CORE and key not in best:
                     best[key] = (t2 - t1).total_seconds() / 60
     sections = sh("source scripts/smoke-select.sh; smoke_sections").split()

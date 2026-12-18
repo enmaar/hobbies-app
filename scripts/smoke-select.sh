@@ -9,22 +9,25 @@
 # An unknown name stops the run (a typo must never silently run less). Skipped sections are listed in the log.
 # The full run stays mandatory at each phase end and in the Ultimate Bug Check (RELEASE_GATE.md).
 #
-# D164 (owner 2026-12-13; six since D435): a FULL run is split into shards that run side by side on the same commit (smoke.yml
+# D164 (owner 2026-12-13; six since D435, seven since D714): a FULL run is split into shards that run side by side on the same commit (smoke.yml
 # starts one emulator job per shard with SMOKE_SHARD=1 .. SMOKE_SHARDS). Each shard runs the core set plus its own sections, in
 # the usual order. A section not named in any list below runs in the LAST shard, so every section runs exactly once
 # (the self-test proves it). SMOKE_SHARD empty or 0 = not sharded (a targeted run, or the whole suite in one job).
 # Shard 1 starts its update test from Hobbies Test 228, the Phase 3 build (D164: proves the direct Phase 3 -> 4 update).
 # Lists balanced by the measured section times (master-kit/reports/P4-17a_sharding.md; six shards since D435,
-# master-kit/reports/P5-15_prep.md: about 96 minutes of sections no longer fit three 33-minute jobs). smoke.yml reads
+# master-kit/reports/P5-15_prep.md: about 96 minutes of sections no longer fit three 33-minute jobs; seven since D714,
+# master-kit/reports/P6-12b.md: about 141 minutes at the Phase 6 end, the proof sections still carry unique renderer
+# stress checks, so none is retired; each shard ~20-21 min of sections). smoke.yml reads
 # the shard count from here (--matrix), so a rebalance or a new shard count needs no workflow change. Sections that share counters
 # stay in one shard: P4-02's totals count the exact restore checks of B04a, B19, B20, B21 and B04b (SMOKE_SHARD_TOGETHER).
-SMOKE_SHARDS=6
-SMOKE_SHARD_1="B03a B03b B04a B17 B18 B19 B20 B21 B22 B23 B24 B25 B04b B05a P4-02 Screenshots P6-03"
+SMOKE_SHARDS=7
+SMOKE_SHARD_1="B03a B03b B04a B17 B18 B19 B20 B21 B22 B23 B24 B25 B04b B05a P4-02 Screenshots P6-03 P5-06b P7-08p SEASON0 MEDIA-A MEDIA-B MEDIA-C P7-04"
 SMOKE_SHARD_2="P4-03 P4-04 P4-05 P4-07 P4-09b B12-B14 B15-B16 P4-10 P4-14b P4-13b P5-02b P5-06a P5-09 P5-PIC P7-03 P6-02b P6-02a"
 SMOKE_SHARD_3="P4-15 P5-03a P5-05a P5-11 P5-12 P6-05p P6-10 P7-02 P7-09 SIGNIN"
 SMOKE_SHARD_4="P4-11 P4-12b P4-17 P4-SAFE P5-02a P5-02c P5-04a P6-04p P6-06p P6-07p P7-01"
 SMOKE_SHARD_5="P4-10m P4-13 P4-16 P5-01 P5-02n P5-03b P5-04b P5-07a P5-PAID P5-PAIDIMP P6-02p CARDART P5-PICB2"
-SMOKE_SHARD_6="P4-12 P4-15b P5-06b P5-08a P5-08p P5-10 P6-01p P6-01a P6-01a2 P6-04a2"
+SMOKE_SHARD_6="P4-12 P4-15b P5-08a P5-08p P5-10 P6-01p P6-01a P6-01a2 P6-04a P6-04a2 P6-01bs P6-01b"
+SMOKE_SHARD_7="P7-07 P6-11 P6-05 P6-06 P5-14 P5-14b P6-08p P6-08 P6-09 P6-12"
 SMOKE_SHARD_TOGETHER="B04a B19 B20 B21 B04b P4-02"
 SMOKE_BASELINE_SHARD=1
 SMOKE_BASELINE_TAG=hobbies-test-228
@@ -147,7 +150,7 @@ smoke_self_test() {
   smoke_select "x [smoke-only:P4-7]" > /dev/null; t "an unknown name stops the run" "$?" "2"
   smoke_select "x [smoke-only:]" > /dev/null; t "an empty list stops the run" "$?" "2"
   smoke_select "docs: [smoke-only:<sections>] [smoke]" > /dev/null; t "a placeholder in the message stops the run (CI run 48417377623)" "$?" "2"
-  # D164: the shards of a full run (six since D435).
+  # D164: the shards of a full run (six since D435, seven since D714).
   local sec n hits union="" missing="" twice="" grp
   smoke_shard_check > /dev/null; t "the shard lists name only real sections, each once" "$?" "0"
   for sec in $(smoke_sections); do
