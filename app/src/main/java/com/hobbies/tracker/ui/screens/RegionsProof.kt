@@ -96,9 +96,11 @@ object RegionsProof : RegionsWalker(Regions.CATALOG) {
  * hook's made-up facts (in memory only).
  */
 object RegionsLive : RegionsWalker(Regions.LIVE) {
-    var save by mutableStateOf(Regions.Facts(emptySet()))
+    /** null until the save, settings and story were read (never a first "everything locked" map). */
+    var save by mutableStateOf<Regions.Facts?>(null)
     var testFacts by mutableStateOf<Regions.Facts?>(null)
-    override fun facts() = testFacts ?: save
+    val ready: Boolean get() = testFacts != null || save != null
+    override fun facts() = testFacts ?: save ?: Regions.Facts(emptySet())
 }
 
 fun LazyListScope.regionsProofItems() {

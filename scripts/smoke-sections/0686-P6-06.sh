@@ -34,6 +34,7 @@ p606 "every companion of the save is there" "$(val "$r" SANCT_ALL)" "$(val "$r" 
 for v in GROUNDS MEMORIAL SANCTUARY; do
   r=$(hook --es test_p606 view:$v); sleep 2; r=$(hook --es test_p606 get)
   p606 "$v view opens without an error" "$(val "$r" SANCT_VIEW)/$(val "$r" SANCT_ERROR)" "$v/none"
+  p606 "$v: the list is the save's list" "$(val "$r" SANCT_ROWS)" "$(val "$r" SAVE_ROWS)"
 done
 p606 "the grounds list the save's expeditions" "$(val "$r" TRIPS)" "$(val "$r" SAVE_TRIPS)"
 # AC7: looking, walking and switching views changed nothing.

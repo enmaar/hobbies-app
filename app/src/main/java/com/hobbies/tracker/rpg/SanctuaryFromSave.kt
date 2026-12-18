@@ -18,8 +18,6 @@ import com.hobbies.tracker.rpg.SanctuaryLayout.State
  * can never regrant anything (no reward code reads this file; unit test).
  */
 object SanctuaryFromSave {
-    private const val DAY_MS = 86_400_000L
-
     fun family(type: String): Family = when (type) {
         MediaType.GAME.name -> Family.GAMES
         MediaType.AUDIOBOOK.name -> Family.AUDIOBOOKS
@@ -29,7 +27,8 @@ object SanctuaryFromSave {
         else -> Family.BOOKS
     }
 
-    private fun day(ms: Long): Long = Math.floorDiv(ms, DAY_MS)
+    /** The local calendar day (epoch day) of [ms], like the rest of the app's game days. */
+    private fun day(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
     /**
      * The state the filters name (P5-09 lifecycle), or null when the companion is shown nowhere for now (its title was

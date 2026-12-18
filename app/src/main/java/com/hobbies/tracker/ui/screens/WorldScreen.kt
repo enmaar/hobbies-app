@@ -396,6 +396,9 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
     remember { WorldPrefs.load(ctx); true }
     DeriveWorld()
     val sanctuary = if (WorldLive.mode == WorldLive.Mode.SANCTUARY) sanctuarySnapshot() else null
+    // Leaving the Sanctuary view (or the screen) hands the shared picture back to the proof's demo.
+    if (WorldLive.mode != WorldLive.Mode.SANCTUARY) androidx.compose.runtime.SideEffect { SanctuaryProof.useDemo() }
+    DisposableEffect(Unit) { onDispose { SanctuaryProof.useDemo() } }
     fun open(route: String) = onOpen(route)
     PageScaffold("Village", onBack) {
         if (!WorldLive.live) { item { Note("The village is not switched on yet.") }; return@PageScaffold }
@@ -412,11 +415,18 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
             }
         }
         if (WorldLive.mode == WorldLive.Mode.REGIONS) {
+            if (!RegionsLive.ready) { item(key = "regions-wait") { Note("Reading your places…") }; return@PageScaffold }
             regionsMapItems(RegionsLive, "Regions", "A region opens when you finish a title in its moment; the far ford opens with your story. Never with gold.",
                 listOf("Log" to "home", "Library" to "library", "Hero" to "hero", "Stats" to "stats"), ::open)
             return@PageScaffold
         }
         if (WorldLive.mode == WorldLive.Mode.SANCTUARY) {
+            // The tracker stays one tap away here too (design §3.4).
+            item(key = "sanct-shortcuts") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    SHORTCUTS.forEach { (label, route) -> Chip(label, false) { open(route) } }
+                }
+            }
             val snap = sanctuary
             if (snap == null) item(key = "sanct-wait") { Note("Reading your companions…") } else sanctuaryLiveItems(snap)
             return@PageScaffold

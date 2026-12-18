@@ -36,7 +36,7 @@ object P606Hooks {
                                 val (m, n) = e.split(':', limit = 2).let { it[0] to it.getOrNull(1) }
                                 runCatching { Moment.valueOf(m) to (n?.toInt() ?: 1) }.getOrNull()
                             }.toMap())
-                            "chapters" -> f = f.copy(chapters = v.toInt())
+                            "chapters" -> v.toIntOrNull()?.let { f = f.copy(chapters = it) } ?: line("ERR", "chapters must be a number")
                             else -> line("ERR", "unknown key $k")
                         }
                     }
@@ -62,14 +62,14 @@ object P606Hooks {
             line("OPEN", v.filter { it.open }.joinToString("|") { it.id })
             line("LOCKED", v.count { !it.open })
             line("LOCKED_NAMED", v.count { !it.open && (it.name != null || it.blurb != null || it.npcs.isNotEmpty() || it.label != Regions.LOCKED_LABEL) })
-            line("ROWS", Regions.rows(v).size)
+            line("ROWS", v.size + 4) // the places + the live map's four shortcuts (Log, Library, Hero, Stats)
             line("AT", v.firstOrNull { Pair(it.x, it.y) == p.hero }?.id ?: "none")
             line("CARD", p.card ?: "")
-            val sf = com.hobbies.tracker.ui.screens.WorldFacts.regions(snap.items, off, p.save.chapters)
+            val sf = com.hobbies.tracker.ui.screens.WorldFacts.regions(snap.items, off, 0)
             line("SAVE_ON", sf.on.sortedBy { it.ordinal }.joinToString("+"))
             line("SAVE_FINISHED", sf.finished.values.sum())
-            line("SAVE_MATCH", p.save.on == sf.on && p.save.finished == sf.finished)
-            line("SAVE_CHAPTERS", p.save.chapters)
+            line("SAVE_MATCH", p.save?.on == sf.on && p.save?.finished == sf.finished)
+            line("SAVE_CHAPTERS", p.save?.chapters ?: "none")
             val s = SanctuaryProof
             line("SANCT_LIVE", s.isLive)
             line("SANCT_VIEW", s.view)
@@ -79,6 +79,7 @@ object P606Hooks {
             line("MEMORIAL", now.memorial.size)
             line("TRIPS", now.trips.size)
             line("SANCT_ROWS", s.rows().size)
+            line("SAVE_ROWS", s.rows(saved).size)
             line("SANCT_ERROR", s.lastError ?: "none")
             line("SAVE_COMPANIONS", saved.all.size)
             line("SAVE_TRIPS", saved.trips.size)

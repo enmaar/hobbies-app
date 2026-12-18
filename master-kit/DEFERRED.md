@@ -893,6 +893,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - The story chapter count is re-read when the hero or the achievements change, not on a story-only change (a chapter unlocked alone shows on the next reopen; nothing is lost, the world is derived).
 - `worldKindsNeverCollideWithRecordKinds` checks `Ids.KINDS` only, not `web/ids.js` (the two lists agree today).
 
+## P6-06+07 (regions + sanctuary views, Hobbies Test only), 2026-12-18 (reviews 8.6 / 8.6, fixes applied)
+- Regions count titles that are Finished now: a re-read, a deleted title or an older backup can lock a region again; count finish events (logs or finish claims) before the real app switches the world on (A-F4).
+- The ford opens on 2 story chapters, not a validated chapter id (no per-chapter unlock ids yet; A-F5).
+- The emulator test save may hold no companions or trips: seed one companion + one expedition through a test hook so the device run proves non-empty sanctuary rows (A-F2).
+- AC7 on the device compares gold and the claim count; reuse a save hash (like P6-07p's `SAVE_SHA`) for a stronger check (A-F3).
+- A revived companion whose title was removed is listed as "with your hero" (text only; B-4). Trips: newest 200 only, logs deleted = trip left out, pre-ledger trips show rolled gold without perks (B-7).
+- The P6-06p proof rows still name 5 shortcuts incl. Timer; the live map has 4 (timer on Home's Log card).
+- The `rgn:` kind stays out of the D128 record registry (D410 pick 3: static place ids, never saved); the P6-06p row above is closed that way.
+
 ## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
 - (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
 - After 20 newer protections a protected surprise's mark is gone and its redo is a plain duplicate (the frozen card itself is kept in the mark since the ChatGPT closeout, F03). Neither favours the player nor moves counters.

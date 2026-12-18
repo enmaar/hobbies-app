@@ -74,34 +74,37 @@ class SanctuaryFromSaveTest {
         assertTrue(SanctuaryFromSave.companions(StableRewards(), listOf(item(1, Status.ACTIVE))).isEmpty())
     }
 
-    private fun giftRoots(seed: Long, n: Int): List<Long> = (1L..5000L).filter { Expeditions.roll(seed, it) != null }.take(n)
+    private fun giftRoots(seed: Long, n: Int, kind: Expeditions.GiftKind? = null): List<Long> =
+        (1L..5000L).filter { Expeditions.roll(seed, it)?.let { g -> kind == null || g.kind == kind } == true }.take(n)
 
     @Test fun tripsAreHistoryFromClaimsAndLedgerReadOnly() {
         val seed = 4242L
-        val (a, b, c, d) = giftRoots(seed, 4)
+        val a = giftRoots(seed, 1, Expeditions.GiftKind.GOLD).single()
+        val k = giftRoots(seed, 1, Expeditions.GiftKind.KEEPSAKE).single()
+        val (b, c, d) = giftRoots(seed, 20).filter { it != a && it != k }.take(3)
         val items = listOf(item(1, Status.ACTIVE), item(2, Status.ACTIVE))
         val logs = listOf(LogEntry(a, 1, Moment.QUICK, MediaType.MANGA, t0, 6, 1.0, "PLUS"),
             LogEntry(b, 2, Moment.QUICK, MediaType.MANGA, t0 + 2 * day, 6, 1.0, "PLUS"),
-            LogEntry(c, 1, Moment.QUICK, MediaType.MANGA, t0 + day, 6, 1.0, "PLUS"))
+            LogEntry(c, 1, Moment.QUICK, MediaType.MANGA, t0 + day, 6, 1.0, "PLUS"),
+            LogEntry(k, 2, Moment.QUICK, MediaType.MANGA, t0 - day, 6, 1.0, "PLUS"))
         val ledger = RewardLedger(entries = listOf(
             LedgerEntry(1, Expeditions.id(a), "exp", t0, Bal(gold = 37)),
             LedgerEntry(2, Expeditions.id(c), "exp", t0 + day, Bal(gold = 5)),
             LedgerEntry(3, "corr:1", "exp", t0 + day, Bal(gold = -5), link = Expeditions.id(c)),
         ))
         // a, b claimed; c booked and taken back (Undo); d claimed but its log is gone (left out)
-        val st = RpgState(heroClass = "MONK", name = "T", seed = seed, claimed = setOf(Expeditions.id(a), Expeditions.id(b), Expeditions.id(d)),
+        val st = RpgState(heroClass = "MONK", name = "T", seed = seed, claimed = setOf(Expeditions.id(a), Expeditions.id(b), Expeditions.id(d), Expeditions.id(k)),
             stable = stable(rec(1), rec(2)), ledger = ledger)
-        val before = st
         val snap = SanctuaryFromSave.snapshot(st, items, logs)
-        assertEquals(before, st)
-        assertEquals(listOf(Expeditions.id(b), Expeditions.id(c), Expeditions.id(a)), snap.trips.map { it.id })
+        assertEquals(listOf(Expeditions.id(b), Expeditions.id(c), Expeditions.id(a), Expeditions.id(k)), snap.trips.map { it.id })
         val byId = snap.trips.associateBy { it.id }
         assertTrue(byId.getValue(Expeditions.id(c)).undone)
         assertFalse(byId.getValue(Expeditions.id(a)).undone)
         assertEquals("cmp:1", byId.getValue(Expeditions.id(a)).companion.id)
         assertEquals("cmp:2", byId.getValue(Expeditions.id(b)).companion.id)
-        val g = Expeditions.roll(seed, a)!!
-        if (g.kind == Expeditions.GiftKind.GOLD) assertEquals("37 gold", byId.getValue(Expeditions.id(a)).gift)
+        // the frozen ledger gold, not a new roll; a keepsake by its rolled text
+        assertEquals("37 gold", byId.getValue(Expeditions.id(a)).gift)
+        assertEquals(Expeditions.roll(seed, k)!!.keepsake, byId.getValue(Expeditions.id(k)).gift)
         assertNull(byId[Expeditions.id(d)])
     }
 

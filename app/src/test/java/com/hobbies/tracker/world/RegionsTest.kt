@@ -156,5 +156,8 @@ class RegionsTest {
         val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
         val hook = File(root.path.replace("main", "debug"), "backup/P606Hooks.kt").readText()
         listOf("persist(", "write(", "Ledger.", ".pay(", "claim(", "setMode(").forEach { assertFalse(it, it in hook) }
+        // the shared walker and the live facts (RegionsProof.kt) reach no reward, money or save code
+        val walker = File(root, "ui/screens/RegionsProof.kt").readText()
+        assertFalse(Regex("com\\.hobbies\\.tracker\\.(rpg|generation|backup|sync|cloud|pictures|privatebox)|\\brepo\\b|rpgStore|Ledger|claim").containsMatchIn(walker))
     }
 }

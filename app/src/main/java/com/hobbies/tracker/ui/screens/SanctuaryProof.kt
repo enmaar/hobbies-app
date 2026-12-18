@@ -106,7 +106,7 @@ object SanctuaryProof {
      * same picture and list (read only, [SanctuaryFromSave]); null = the proof's demo companions. Set by the page that
      * is on screen ([useLive] / [useDemo]); [liveRev] changes when the save's snapshot changes, so the picture rebuilds.
      */
-    @Volatile var live: SanctuaryLayout.Snapshot? = null; private set
+    var live by mutableStateOf<SanctuaryLayout.Snapshot?>(null); private set
     var liveRev by mutableIntStateOf(0)
     val isLive: Boolean get() = live != null
 
@@ -114,7 +114,7 @@ object SanctuaryProof {
         if (live === snap) return
         val first = live == null
         live = snap; liveRev++
-        if (first) { size = snap.all.size; selected = null; note = null; open(view) }
+        if (first) { selected = null; note = null; open(view) }
     }
 
     @Synchronized fun useDemo() {
@@ -182,8 +182,7 @@ object SanctuaryProof {
     /** One list row: what the reader sees, and where "Go" walks (null = not in the picture, say why instead). */
     data class Row(val id: String, val title: String, val detail: String, val x: Float?, val why: String?)
 
-    fun rows(): List<Row> {
-        val snap = snapshot()
+    fun rows(snap: SanctuaryLayout.Snapshot = snapshot()): List<Row> {
         val all = snap.all
         return when (view) {
             View.SANCTUARY -> SanctuaryLayout.filter(all, query, family, state).map { d ->
@@ -296,7 +295,7 @@ private fun Chips(label: String, content: @Composable () -> Unit) {
 fun LazyListScope.sanctuaryProofItems() {
     if (!SanctuaryProof.allowed) return
     item(key = "sanct-demo") { androidx.compose.runtime.SideEffect { SanctuaryProof.useDemo() } }
-    sanctuaryItems(live = false)
+    sanctuaryItems(live = false, null)
 }
 
 /**
@@ -305,17 +304,18 @@ fun LazyListScope.sanctuaryProofItems() {
  */
 fun LazyListScope.sanctuaryLiveItems(snap: SanctuaryLayout.Snapshot) {
     item(key = "sanct-live") { androidx.compose.runtime.SideEffect { SanctuaryProof.useLive(snap) } }
-    sanctuaryItems(live = true)
+    sanctuaryItems(live = true, snap)
 }
 
-private fun LazyListScope.sanctuaryItems(live: Boolean) {
+/** [snap] = the save's snapshot in the live view (the list is built from it directly, never from a stale global). */
+private fun LazyListScope.sanctuaryItems(live: Boolean, snap: SanctuaryLayout.Snapshot?) {
     item(key = "sanct-picture") {
         HCard(padding = androidx.compose.foundation.layout.PaddingValues(Space.xs)) {
             if (live) CardTitle("Sanctuary", "Your companions: finished ones in their family's area, the memorial and the expedition grounds. Looking never gives or takes anything.")
             else CardTitle("Sanctuary test (P6-07p)", "Hobbies Test only. Demo companions. Nothing is saved, paid or sent; viewing never gives anything.")
             Chips("Place") { View.entries.forEach { v -> Chip(v.label, SanctuaryProof.view == v) { SanctuaryProof.open(v) } } }
             if (!live || SanctuaryProof.isLive) SanctuaryPicture()
-            if (live && SanctuaryProof.all().isEmpty()) Note("No companions yet. Every title you start brings its own companion.")
+            if (live && snap?.all.isNullOrEmpty()) Note("No companions yet. Every title you start brings its own companion.")
             SanctuaryProof.note?.let { Note(it) }
         }
     }
@@ -338,7 +338,7 @@ private fun LazyListScope.sanctuaryItems(live: Boolean) {
     }
     // The memorial panel (P5-09 local fallback: still pose, dimmed, short template text) and its way back.
     if (SanctuaryProof.view == View.MEMORIAL) item(key = "sanct-panel") {
-        val d = SanctuaryProof.selected?.let { id -> SanctuaryProof.all().firstOrNull { it.id == id } }
+        val d = SanctuaryProof.selected?.let { id -> (snap ?: SanctuaryProof.snapshot()).all.firstOrNull { it.id == id } }
         HCard {
             if (d == null) Note("Tap a stone, or Go on a row, to read its story.")
             else {
@@ -369,7 +369,7 @@ private fun LazyListScope.sanctuaryItems(live: Boolean) {
             }
         }
     }
-    val rows = SanctuaryProof.rows()
+    val rows = SanctuaryProof.rows(snap ?: SanctuaryProof.snapshot())
     item { Note("${rows.size} shown", Modifier.padding(horizontal = Space.m)) }
     items(rows, key = { it.id }) { r ->
         HCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.m, vertical = Space.xxs)) {
