@@ -442,13 +442,16 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
             }
         }
         if (WorldLive.mode == WorldLive.Mode.REGIONS) {
+            // P6-12a (D702): +1 and the timer one tap away in every village view (design §3.4).
+            item(key = "bar") { NowBar(state, BarScreen.HOME, onSettings = { open("home") }) }
             if (!RegionsLive.ready) { item(key = "regions-wait") { Note("Reading your places…") }; return@PageScaffold }
             regionsMapItems(RegionsLive, "Regions", "A region opens when you finish a title in its moment; the far ford opens with your story. Never with gold.",
                 listOf("Log" to "home", "Library" to "library", "Hero" to "hero", "Stats" to "stats"), ::open)
             return@PageScaffold
         }
         if (WorldLive.mode == WorldLive.Mode.SANCTUARY) {
-            // The tracker stays one tap away here too (design §3.4).
+            // The tracker stays one tap away here too (design §3.4); P6-12a (D702): with the Continue bar (+1, timer).
+            item(key = "bar") { NowBar(state, BarScreen.HOME, onSettings = { open("home") }) }
             item(key = "sanct-shortcuts") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     SHORTCUTS.forEach { (label, route) -> Chip(label, false) { open(route) } }

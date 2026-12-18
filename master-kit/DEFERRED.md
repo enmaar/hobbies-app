@@ -1168,3 +1168,4 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 ## P6-12a (Phase 6 polish part a, 2026-12-18; D700-D702)
 - P6-12a-1 (LOW, for P7-10): the museum (`hall`) has no Continue bar, so +1 is one Back away instead of on the screen (the village views have it). A look choice for the integrated polish pass.
+- P6-12a-2 (LOW, review B F7, pre-existing): the Year in review lantern loop (`YearReviewScreen.kt`) wakes on every vsync (no frame sleep) and does not follow battery mode; VaultReveal/CinematicPlayer are short uncapped presentations. Cap with `SceneMotion.frameDue(…, PowerSave.fps)` + `frameSleepMs` in P6-12b or P7-10.
