@@ -21,7 +21,9 @@ p708s "every imported title is dormant with a valid mark" "$(val "$r" DORMANT):$
 p708s "no reward flood (XP, gold, level, run records, big moments)" "$(val "$r" XP_SAME):$(val "$r" GOLD_SAME):$(val "$r" LEVEL_SAME):$(val "$r" RUNS_SAME):$(val "$r" MOMENTS_SAME)" "true:true:true:true:true"
 p708s "current picks unchanged" "$(val "$r" PICKS_SAME)" "true"
 r=$(hook --es test_p708s "wake"); [ -z "$r" ] && r=$(hook_late 90); echo "$r"
+p708s "the wake check has a hero and both reward rounds ran" "$(val "$r" WAKE_HERO):$(val "$r" WAKE_ROUND0):$(val "$r" WAKE_ROUND1)" "true:ok:ok"
 p708s "a +1 wakes one imported title (imported drops claimed without pay)" "$(val "$r" WAKE):$(val "$r" WAKE_AWAKE):$(val "$r" WAKE_PRECLAIMED)" "ok:true:true"
+p708s "the claims are in the hero file on disk, and the ledger paid no imported reward" "$(val "$r" WAKE_PERSISTED):$(val "$r" WAKE_UNPAID)" "true:true"
 if [ "$(val "$r" WAKE_XP)" -ge 0 ] 2>/dev/null && [ "$(val "$r" WAKE_XP)" -lt 500 ] 2>/dev/null; then echo "P7-08 ok: the +1 paid $(val "$r" WAKE_XP) XP (only the new progress)"; else p708s "the +1 pays only new progress (< 500 XP)" "$(val "$r" WAKE_XP)" "<500"; fi
 r=$(hook --es test_p708s "finplus"); [ -z "$r" ] && r=$(hook_late 90); echo "$r"
 p708s "a note on an imported finish keeps it history and pays nothing" "$(val "$r" FIN_DORMANT):$(val "$r" FIN_XP_SAME)" "true:true"

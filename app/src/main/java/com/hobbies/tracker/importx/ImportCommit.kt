@@ -73,9 +73,11 @@ object ImportCommit {
         val c = base.copy(
             chapter = base.chapter.coerceIn(0, Imports.MAX_UNITS), percent = base.percent.coerceIn(0, 100), hoursPlayed = hm / 60.0,
             season = base.season.coerceIn(0, Imports.MAX_UNITS), episode = base.episode.coerceIn(0, Imports.MAX_UNITS),
+            minutesLeft = base.minutesLeft?.coerceIn(0, Imports.MAX_UNITS), totalMinutes = base.totalMinutes?.coerceIn(0, Imports.MAX_UNITS),
         )
+        // ChatGPT F03: an audiobook's time left and length at the import are part of its base (its imported progress).
         val b = Imports.Base(t = t, src = r.source, ext = ext(r.externalId), ch = c.chapter, pct = c.percent, hm = hm, s = c.season,
-            ep = c.episode, fin = c.status == Status.FINISHED, fp = Imports.editFp(c))
+            ep = c.episode, ml = c.minutesLeft, tm = c.totalMinutes, fin = c.status == Status.FINISHED, fp = Imports.editFp(c))
         return c.copy(importId = importId, importBase = Imports.encode(b))
     }
 }

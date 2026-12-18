@@ -475,11 +475,15 @@ class Repository(
      */
     suspend fun importHistory(plan: com.hobbies.tracker.importx.ImportPlan, picks: Set<Int>, now: Long = System.currentTimeMillis(), importId: String = Ids.minted("imp")): ImportResult {
         if (picks.isEmpty()) return ImportResult.Empty
+        // ChatGPT F04: the safety copy is of this save; a restore after it (or one still running) makes the write stale.
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return ImportResult.Stale
         val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, "history-import") }.getOrElse {
             return ImportResult.Failed(com.hobbies.tracker.system.Redact.text(it.message ?: "the safety copy failed"))
         }
         return edits.run<ImportResult>(ImportResult.Busy) {
             val out = ops.exclusive<ImportResult> {
+                if (!sameSave(gen)) return@exclusive ImportResult.Stale
                 val titles = com.hobbies.tracker.importx.ImportCommit.titles(plan, picks, importId, now)
                 runCatching {
                     db.withTransaction {
@@ -499,6 +503,8 @@ class Repository(
     sealed class UndoImportResult {
         data class Done(val removed: Int, val kept: List<String>) : UndoImportResult()
         object Busy : UndoImportResult()
+        /** A backup was restored since the safety copy (or is being restored): nothing was changed. */
+        object Stale : UndoImportResult()
         data class Failed(val why: String) : UndoImportResult()
     }
 
@@ -509,10 +515,14 @@ class Repository(
      * nothing is paid or taken away. Deletes go online by the normal sync.
      */
     suspend fun undoImport(importId: String): UndoImportResult {
+        val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return UndoImportResult.Stale
         val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, "history-undo") }
         if (copy.isFailure) return UndoImportResult.Failed(com.hobbies.tracker.system.Redact.text(copy.exceptionOrNull()?.message ?: "the safety copy failed"))
         return edits.run<UndoImportResult>(UndoImportResult.Busy) {
             val out = ops.exclusive<UndoImportResult> {
+                // ChatGPT F04: the safety copy must be of the save this changes: a restore since then = nothing changed.
+                if (!sameSave(gen)) return@exclusive UndoImportResult.Stale
                 runCatching {
                     db.withTransaction {
                         val mine = items.allOnce().filter { it.importId == importId }
@@ -527,6 +537,9 @@ class Repository(
             out
         }
     }
+
+    /** ChatGPT F04: still the save a safety copy was made of (no restore since [gen], none running). */
+    private fun sameSave(gen: Long) = com.hobbies.tracker.backup.RestoreGuard.generation == gen && !com.hobbies.tracker.backup.RestoreGuard.active
 
     /** Adds many titles at once and fills in their covers in the background. */
     suspend fun addMany(titles: List<String>, type: MediaType, moment: Moment, someday: Boolean = false): Int {

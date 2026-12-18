@@ -402,12 +402,13 @@ class SyncEngine(
                         // This exact version was already known here and the title is gone here: it was deleted on this
                         // phone and the deletion is about to be sent. Never put it back (closeout §5).
                         if (cur == null && s.revs[key] == r.rev) continue
-                        val next = when {
+                        // ChatGPT F02: an imported title never loses its marker to a row written without it (Imports.keepMarker).
+                        val next = com.hobbies.tracker.importx.Imports.keepMarker(cur, when {
                             cur == null -> decoded
                             adoptOnly && s.hashes[key] != null && s.hashes[key] != CloudRows.fingerprint(oldItemJson(cur)) -> cur // changed here since the last sync: sent next
                             adoptOnly -> decoded
                             else -> CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), base, online, keepProgress = id in pending || base == null), id) ?: decoded
-                        }
+                        })
                         if (next != cur) { local.putItem(next); changed = true }
                         revs[key] = r.rev; bases[key] = online.toString()
                     }
@@ -705,6 +706,7 @@ class SyncEngine(
                     val cur = local.item(itemId)
                     if (cur != null) {
                         val next = CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), baseJson, onlineJson, keepProgress = false), itemId)
+                            ?.let { com.hobbies.tracker.importx.Imports.keepMarker(cur, it) } // ChatGPT F02
                         if (next != null && next != cur) local.putItem(next)
                     }
                 }
@@ -1020,6 +1022,7 @@ class SyncEngine(
                                 bases[key] = online.toString()
                                 if (cur != null) {
                                     val next = CloudRows.itemOf(CloudRows.rebase(CloudRows.item(cur), if (r.updatedBy == "demoted") oldBase else CloudRows.item(cur), online, keepProgress = id in pending), id)
+                                        ?.let { com.hobbies.tracker.importx.Imports.keepMarker(cur, it) } // ChatGPT F02
                                     if (next != null && next != cur) { local.putItem(next); changed = true }
                                 }
                             }

@@ -137,6 +137,7 @@ object HistoryImport {
                 is com.hobbies.tracker.data.Repository.UndoImportResult.Done ->
                     "Removed ${r.removed} imported titles." + if (r.kept.isEmpty()) "" else " Kept ${r.kept.size} you used or changed since: " + r.kept.take(5).joinToString(", ") + if (r.kept.size > 5) "…" else "."
                 com.hobbies.tracker.data.Repository.UndoImportResult.Busy -> "A restore is running. Nothing was removed."
+                com.hobbies.tracker.data.Repository.UndoImportResult.Stale -> "A backup was restored meanwhile. Nothing was removed: try again."
                 is com.hobbies.tracker.data.Repository.UndoImportResult.Failed -> "Nothing was removed: ${r.why}"
             }
             result = msg; refreshPast(c)

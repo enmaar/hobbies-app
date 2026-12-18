@@ -15,11 +15,12 @@ import com.hobbies.tracker.world.World
 object WorldFacts {
     /**
      * Boss kills recorded once per title and run (`kill:<item>[:r<run>]`, the same ids the rewards use). P7-08: the kill of
-     * an imported finish is claimed without pay (never a kill in this app), so it doesn't count ([items] = the library).
+     * an imported finish is claimed without pay (never a kill in this app), so it doesn't count ([items] = the library);
+     * ChatGPT F05: nor once its title is deleted (the round marked it `unpaid:` when it claimed it).
      */
     fun kills(st: RpgState, items: List<Item> = emptyList()): Int {
         val frozen = com.hobbies.tracker.importx.Imports.frozenIds(items)
-        return st.claimed.count { it.startsWith("kill:") && it !in frozen }
+        return st.claimed.count { it.startsWith("kill:") && it !in frozen && (com.hobbies.tracker.importx.Imports.UNPAID + it) !in st.claimed }
     }
 
     /**

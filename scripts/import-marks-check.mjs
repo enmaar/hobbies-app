@@ -9,7 +9,7 @@ const row = {
   id: 9001, title: "Made-up Imported Manga", type: "MANGA", moment: "QUICK", status: "ON_HOLD", chapter: 12, totalChapters: 40,
   addedAt: 1700000000000, rating: 4,
   importId: "imp_0123456789abcdef0123456789abcdef",
-  importBase: "v1;t=1796040000000;src=MAL;ext=manga:12;ch=12;pct=0;hm=0;s=1;ep=0;fin=0;fp=0123456789abcdef",
+  importBase: "v2;t=1796040000000;src=MAL;ext=manga:12;ch=12;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=0;fp=0123456789abcdef",
 };
 let fail = 0;
 const keeps = (what, r) => {

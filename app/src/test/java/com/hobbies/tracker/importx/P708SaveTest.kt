@@ -251,9 +251,9 @@ class P708SaveTest {
         val b = base(12, fp = "00000000000000ff")
         assertEquals(b, Imports.parse(Imports.encode(b)))
         val good = Imports.encode(b)
-        for (bad in listOf(good.replace("ch=12", "ch=012"), good.replace("v1;", "v2;"), good.replace("pct=0", "pct=101"),
+        for (bad in listOf(good.replace("ch=12", "ch=012"), good.replace("v2;", "v3;"), good.replace("v2;", "v1;"), good.replace("pct=0", "pct=101"),
             good + ";x=1", good.replace(";fin=0", ";fin=2"), good.replace("src=MAL", "src=NOPE"), good.replace("t=", "x="),
-            good.replace("ext=manga:12x", "ext=a b"), good.replace("fp=00000000000000ff", "fp=XYZ"), "", "v1")) assertNull(bad, Imports.parse(bad))
+            good.replace("ext=manga:12x", "ext=a b"), good.replace("fp=00000000000000ff", "fp=XYZ"), "", "v1", "v2")) assertNull(bad, Imports.parse(bad))
         val i = imported(10, 5)
         assertNotNull(Imports.baseOf(i)); assertTrue(Imports.markerOk(i))
         assertNull(Imports.baseOf(i.copy(importId = "imp_short"))); assertFalse(Imports.markerOk(i.copy(importId = "bad")))
@@ -376,5 +376,151 @@ class P708SaveTest {
             "ui/screens/ReleasesUi.kt", "ui/screens/SettingsHome.kt", "ui/screens/Sheets.kt",
         )
         assertEquals("new or moved library readers: check them for dormant imported titles, then list them here", emptySet<String>(), found - checked)
+    }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (F01-F05)
+
+    /** F01: an Undo keeps a title the owner changed in ANY way: length, links, pictures, info, unknown online fields. */
+    @Test fun f01_undoKeepsATitleWithAnyOwnerEdit() {
+        val i = imported(10, 5)
+        assertTrue(Imports.untouched(i, emptyList()))
+        val edits = mapOf(
+            "length" to i.copy(length = com.hobbies.tracker.data.LengthEstimate(minutes = 900, source = "manual", confidence = "high", at = t0)),
+            "link" to i.copy(linkSource = "anilist", linkId = "123"),
+            "achievements" to i.copy(achievementPct = 40),
+            "cover" to i.copy(coverUrl = "https://example.test/c.jpg"),
+            "banner" to i.copy(bannerUrl = "https://example.test/b.jpg"),
+            "description" to i.copy(description = "about it"),
+            "info source" to i.copy(source = "anilist", externalId = "9"),
+            "unknown online field" to i.copy(extra = """{"webOnly":1}"""),
+        )
+        for ((what, e) in edits) assertFalse("an Undo must keep a title whose $what changed", Imports.untouched(e, emptyList()))
+        // What the app keeps up to date by itself never blocks an Undo.
+        assertTrue(Imports.untouched(i.copy(queueOrder = 7), emptyList()))
+    }
+
+    /** F01: every field of a title is in the Undo fingerprint, except the few the app itself keeps up to date. */
+    @Test fun f01_everyTitleFieldIsFingerprintedOrSkippedOnPurpose() {
+        assertEquals(setOf("id", "queueOrder", "lastActivityAt", "importId", "importBase"), Imports.EDIT_FP_SKIPPED)
+        val d = Item.serializer().descriptor
+        val names = (0 until d.elementsCount).map(d::getElementName).toSet()
+        assertTrue("a skipped name is not a field: ${Imports.EDIT_FP_SKIPPED - names}", names.containsAll(Imports.EDIT_FP_SKIPPED))
+        // Every other field, changed one at a time, changes the fingerprint.
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
+        val i = imported(10, 5)
+        val o = json.encodeToJsonElement(Item.serializer(), i).jsonObject
+        val tries = listOf<kotlinx.serialization.json.JsonElement>(JsonPrimitive("x"), JsonPrimitive(3), JsonPrimitive(true),
+            json.encodeToJsonElement(com.hobbies.tracker.data.LengthEstimate.serializer(), com.hobbies.tracker.data.LengthEstimate(minutes = 7)))
+        for (k in names - Imports.EDIT_FP_SKIPPED) {
+            val v = o[k] ?: kotlinx.serialization.json.JsonNull
+            val candidates = when {
+                v is JsonPrimitive && v.isString -> (listOf(v.content + "x") + MediaType.entries.map { it.name } + Moment.entries.map { it.name } + Status.entries.map { it.name })
+                    .filter { it != v.content }.map(::JsonPrimitive)
+                v is JsonPrimitive && v.content == "true" -> listOf(JsonPrimitive(false))
+                v is JsonPrimitive && v.content == "false" -> listOf(JsonPrimitive(true))
+                v is JsonPrimitive && v.content.toDoubleOrNull() != null -> listOf(JsonPrimitive(v.content.toDouble().toLong() + 1))
+                else -> tries
+            }
+            val changed = candidates.firstNotNullOfOrNull { c -> runCatching { json.decodeFromJsonElement(Item.serializer(), JsonObject(o + (k to c))) }.getOrNull()?.takeIf { it != i } }
+            assertNotNull("field $k could not be changed in the test", changed)
+            assertTrue("field $k is not in the fingerprint", Imports.editFp(changed!!) != Imports.editFp(i))
+        }
+    }
+
+    /** F02: a title read from online without its marker (or with another one) keeps this phone's marker. */
+    @Test fun f02_aRowWithoutTheMarkerNeverStripsIt() {
+        val mine = imported(10, 150)
+        val stripped = mine.copy(importId = null, importBase = null, title = "Renamed online")
+        val kept = Imports.keepMarker(mine, stripped)
+        assertEquals("Renamed online", kept.title)
+        assertEquals(mine.importId, kept.importId); assertEquals(mine.importBase, kept.importBase)
+        assertTrue(Imports.dormant(kept, emptyList()))
+        // Another marker online: this phone's stays (set once, never changed), and an odd copy in extra is dropped.
+        val other = Imports.keepMarker(mine, stripped.copy(importId = "imp_" + "f".repeat(32), importBase = mine.importBase, extra = """{"importBase":5,"webOnly":1}"""))
+        assertEquals(mine.importId, other.importId); assertEquals("""{"webOnly":1}""", other.extra)
+        // Through a real decode of a row whose marker was removed online.
+        val row = JsonObject(CloudRows.item(mine) - "importId" - "importBase")
+        assertEquals(mine.importBase, Imports.keepMarker(mine, CloudRows.itemOf(row, 10)!!).importBase)
+        // A title made here stays as online says; a marker only online is taken (fail closed: it only makes it dormant).
+        val own = own()[0]
+        assertEquals(own.copy(title = "x"), Imports.keepMarker(own, own.copy(title = "x")))
+        assertEquals(mine.importBase, Imports.keepMarker(own, own.copy(importId = mine.importId, importBase = mine.importBase)).importBase)
+        // Known only from an odd online marker (kept in extra): a row without it keeps it there.
+        val odd = own.copy(id = 12, extra = """{"importId":7}""")
+        assertTrue(Imports.isImported(Imports.keepMarker(odd, odd.copy(extra = null))))
+    }
+
+    /**
+     * F03: an imported audiobook's progress is its time left at the import. Listening further pays its new drops (the
+     * base keeps 500 of 600 minutes left; before the fix today's time left was used, which froze every drop reached).
+     */
+    @Test fun f03_anImportedAudiobookPaysItsNewDrops() {
+        val i0 = Item(id = 20, title = "Imported audiobook", type = MediaType.AUDIOBOOK, moment = Moment.CAR, status = Status.ON_HOLD,
+            minutesLeft = 500, totalMinutes = 600, addedAt = t0 - 300 * day, importId = imp)
+        val fp = Imports.editFp(i0)
+        val marker = "v2;t=${t0 - hour};src=GOODREADS;ext=book:1;ch=0;pct=0;hm=0;s=1;ep=0;ml=500;tm=600;fin=0;fp=$fp"
+        val p = Phone(own(), ownLogs())
+        p.add(i0.copy(importBase = marker)); p.process()
+        assertEquals(setOf(Runs.dropId(20, 1, 1)), Imports.frozenIds(p.db.items[20]!!))
+        // Made the current pick (wakes it, pays nothing), then listened down to 100 minutes left.
+        p.now += hour; p.add(p.db.items[20]!!.copy(status = Status.ACTIVE, startedAt = p.now)); p.process()
+        val ev = mutableListOf<RpgEvent>()
+        for (left in listOf(400, 300, 200, 100)) {
+            p.now += hour
+            p.db.logs[1000L + left] = LogEntry(id = 1000L + left, itemId = 20, moment = Moment.CAR, type = MediaType.AUDIOBOOK, at = p.now, minutes = 100, units = 100.0, kind = "PLUS")
+            p.add(p.db.items[20]!!.copy(minutesLeft = left)); ev += p.process()
+        }
+        val drops = ev.map { it.id }.filter { it.startsWith("drop:20:") }.toSet()
+        assertEquals("the frozen imported part stays as it was at the import", setOf(Runs.dropId(20, 1, 1)), Imports.frozenIds(p.db.items[20]!!))
+        assertTrue("the new listening pays its drops: $drops", drops.isNotEmpty())
+        assertTrue("never the imported drop", Runs.dropId(20, 1, 1) !in drops)
+        // A later length change never moves the imported part.
+        assertEquals(setOf(Runs.dropId(20, 1, 1)), Imports.frozenIds(p.db.items[20]!!.copy(totalMinutes = 2000)))
+    }
+
+    /** F03: the v2 marker is strict and keeps time left / length; v1 (test builds) is still read. */
+    @Test fun f03_theMarkerKeepsTimeLeftAndLength() {
+        val b = Imports.Base(t0, ImportSource.GOODREADS, "book:1", ml = 500, tm = 600, fp = "0123456789abcdef")
+        val text = Imports.encode(b)
+        assertEquals("v2;t=$t0;src=GOODREADS;ext=book:1;ch=0;pct=0;hm=0;s=1;ep=0;ml=500;tm=600;fin=0;fp=0123456789abcdef", text)
+        assertEquals(b, Imports.parse(text))
+        assertEquals(b.copy(ml = null, tm = null), Imports.parse(Imports.encode(b.copy(ml = null, tm = null))))
+        for (bad in listOf(text.replace("ml=500", "ml=0500"), text.replace("ml=500", "ml=-1"), text.replace("ml=500;", ""), text.replace("v2", "v3")))
+            assertNull(bad, Imports.parse(bad))
+        val v1 = Imports.parse("v1;t=$t0;src=GOODREADS;ext=book:1;ch=0;pct=0;hm=0;s=1;ep=0;fin=0;fp=0123456789abcdef")
+        assertNotNull(v1); assertTrue(v1!!.v1); assertNull(v1.ml)
+        assertNull("a v1 spelling with v2 keys", Imports.parse(text.replace("v2", "v1")))
+    }
+
+    /** F05: the unpaid kill of a woken imported finish never becomes a world kill, also after its title is deleted. */
+    @Test fun f05_aDeletedWokenImportedFinishNeverCountsAsAKill() {
+        val p = Phone(own(), ownLogs())
+        p.add(imported(11, 200, fin = true)); p.process()
+        val kills0 = com.hobbies.tracker.ui.screens.WorldFacts.kills(p.st, p.db.items.values.toList())
+        // Read again: reopened and new logged time wake it; its imported kill is claimed without pay.
+        p.now += hour
+        p.add(p.db.items[11]!!.copy(status = Status.ACTIVE, finishedAt = null))
+        p.db.logs[50] = LogEntry(id = 50, itemId = 11, moment = Moment.QUICK, type = MediaType.MANGA, at = p.now, minutes = 30, units = 1.0, kind = "PLUS")
+        p.process()
+        assertFalse(Imports.dormant(p.db.items[11]!!, listOf(p.db.logs[50]!!)))
+        assertTrue(Runs.killId(11, 1) in p.st.claimed)
+        assertEquals(kills0, com.hobbies.tracker.ui.screens.WorldFacts.kills(p.st, p.db.items.values.toList()))
+        // Deleted: the claim stays (claims are never taken away) and still isn't a kill.
+        p.db.items.remove(11); p.db.logs.remove(50); p.now += hour; p.process()
+        assertTrue(Runs.killId(11, 1) in p.st.claimed)
+        assertEquals(kills0, com.hobbies.tracker.ui.screens.WorldFacts.kills(p.st, p.db.items.values.toList()))
+    }
+
+    /** F04: import and Undo refuse to write when a backup was restored after their safety copy (or one is running). */
+    @Test fun f04_importAndUndoAreBoundToTheSaveTheirSafetyCopyIsOf() {
+        val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
+        val src = File(root, "data/Repository.kt").readText()
+        for ((fn, copy) in listOf("importHistory" to "\"history-import\"", "undoImport" to "\"history-undo\"")) {
+            val body = src.substring(src.indexOf("suspend fun $fn(")).let { it.substring(0, it.indexOf("\n    }\n")) }
+            val gen = body.indexOf("RestoreGuard.generation"); val c = body.indexOf(copy); val ex = body.indexOf("ops.exclusive"); val check = body.indexOf("sameSave(gen)")
+            assertTrue("$fn: generation read before its safety copy", gen in 0 until c)
+            assertTrue("$fn: checked inside the exclusive write, before anything is written", check > ex && ex > c)
+        }
+        assertTrue(src.contains("RestoreGuard.generation == gen && !com.hobbies.tracker.backup.RestoreGuard.active"))
     }
 }

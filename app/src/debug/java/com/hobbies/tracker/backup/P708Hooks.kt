@@ -25,7 +25,8 @@ import java.util.zip.ZipOutputStream
  *                     reward rounds: IMP (done/stale/...), IMP_TITLES, DORMANT, FIN, MARKS_OK, XP_SAME, GOLD_SAME,
  *                     LEVEL_SAME, RUNS_SAME, MOMENTS_SAME, PICKS_SAME, COPY (a safety copy was made)
  *   stale           : previews goodreads.csv, then a +1 on an own title, then Import: STALE (true = nothing written)
- *   wake            : a +1 on one imported unfinished title, then a round: WAKE, WAKE_AWAKE, WAKE_XP (gain), WAKE_PRECLAIMED
+ *   wake            : a +1 on one imported unfinished title, then a round: WAKE, WAKE_AWAKE, WAKE_XP (gain), WAKE_PRECLAIMED,
+ *                     WAKE_HERO, WAKE_ROUND0/1 (ok|skipped|error:<kind>), WAKE_PERSISTED (claims on disk), WAKE_UNPAID (no ledger pay)
  *   finplus         : marks the run-1 finish of one imported finished title: FIN_DORMANT (stays history), FIN_XP_SAME
  *   undo            : undoes the latest import: UNDO_REMOVED, UNDO_KEPT, UNDO_LEFT (imported titles left)
  *   pack            : adds a made-up pack of this phone's own pictures (all already here) and a tampered copy:
@@ -42,7 +43,20 @@ object P708Hooks {
         return HeroNow(h.xp, h.level, st.gold, st.stable.runs.values.sumOf { it.records.size }, st.pending.size, st.claimed)
     }
 
-    private suspend fun round(app: Context) { repeat(2) { runCatching { app.rpgStore.process() } } }
+    /**
+     * Two reward rounds. ChatGPT F06: what they did is reported, never swallowed: "ok", "skipped" (a round that did not
+     * run, e.g. a restore) or "error:<kind>".
+     */
+    private suspend fun round(app: Context): String {
+        val out = (1..2).map { runCatching { app.rpgStore.process() }.fold({ if (it) "ok" else "skipped" }, { "error:" + it.javaClass.simpleName }) }
+        return out.firstOrNull { it != "ok" } ?: "ok"
+    }
+
+    /** The claims in the hero file on disk (what a restart would read), or null when it can't be read. */
+    private fun claimedOnDisk(app: Context): Set<String>? = runCatching {
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(java.io.File(app.filesDir, "rpg_state.json").readText()) as kotlinx.serialization.json.JsonObject
+        (o["claimed"] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
+    }.getOrNull()
 
     // A targeted emulator run may start without a hero (no B03a): the reward round does nothing then, so make one first.
     private suspend fun ensureHero(app: Context) {
@@ -81,11 +95,17 @@ object P708Hooks {
                         it.status == com.hobbies.tracker.data.Status.ON_HOLD && it.shelf == null && Imports.frozenIds(it).isNotEmpty() }
                     if (t == null) { line("WAKE", "none"); continue }
                     ensureHero(app)
-                    round(app)
+                    line("WAKE_HERO", app.rpgStore.state.value.cls != null)
+                    line("WAKE_ROUND0", round(app))
                     val h0 = heroNow(app)
+                    val seq0 = app.rpgStore.state.value.ledger.seq
                     val ok = app.repo.plusOne(t.id) != null
-                    round(app)
+                    line("WAKE_ROUND1", round(app))
                     val h1 = heroNow(app)
+                    val frozen = Imports.frozenIds(t)
+                    // The pre-claim reached the hero file on disk, and nothing new in the ledger paid an imported reward.
+                    line("WAKE_PERSISTED", claimedOnDisk(app)?.containsAll(frozen) ?: "unreadable")
+                    line("WAKE_UNPAID", app.rpgStore.state.value.ledger.entries.filter { it.seq > seq0 }.none { it.ref in frozen })
                     val s1 = app.repo.snapshotNow()
                     val i1 = s1.items.first { it.id == t.id }
                     line("WAKE", if (ok) "ok" else "refused")

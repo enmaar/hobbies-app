@@ -28,12 +28,18 @@ import com.hobbies.tracker.rpg.Runs
  * - A title whose marker can't be read (damaged online, say) is dormant for good: it never pays (fail closed).
  */
 object Imports {
-    const val VERSION = "v1"
+    /** The marker spelling written now. v2 (ChatGPT F03) adds an audiobook's time left and length at the import. */
+    const val VERSION = "v2"
+    private const val V1 = "v1"
     private val EXT = Regex("[A-Za-z0-9:._-]{1,64}")
     private val FP = Regex("[0-9a-f]{16}")
     const val MAX_UNITS = 1_000_000
 
-    /** What an imported title was like at its import. [hm] = minutes played (games), [fin] = imported as finished. */
+    /**
+     * What an imported title was like at its import. [hm] = minutes played (games), [fin] = imported as finished.
+     * [ml]/[tm] (v2): its time left and length in minutes at the import (null = not set then); [v1] = a marker written by
+     * a test build before v2, which recorded neither (see [atImport]).
+     */
     data class Base(
         val t: Long,
         val src: ImportSource,
@@ -43,26 +49,36 @@ object Imports {
         val hm: Int = 0,
         val s: Int = 1,
         val ep: Int = 0,
+        val ml: Int? = null,
+        val tm: Int? = null,
         val fin: Boolean = false,
         val fp: String,
+        val v1: Boolean = false,
     )
 
     /** The one spelling of [b] (fixed key order; parsed back by [parse] exactly). */
     fun encode(b: Base): String {
-        require(b.t > 0 && EXT.matches(b.ext) && FP.matches(b.fp)) { "bad import base" }
-        require(listOf(b.ch, b.pct, b.hm, b.s, b.ep).all { it in 0..MAX_UNITS } && b.pct <= 100) { "bad import units" }
-        return "$VERSION;t=${b.t};src=${b.src.name};ext=${b.ext};ch=${b.ch};pct=${b.pct};hm=${b.hm};s=${b.s};ep=${b.ep};fin=${if (b.fin) 1 else 0};fp=${b.fp}"
+        require(b.t > 0 && EXT.matches(b.ext) && FP.matches(b.fp) && !b.v1) { "bad import base" }
+        require(listOfNotNull(b.ch, b.pct, b.hm, b.s, b.ep, b.ml, b.tm).all { it in 0..MAX_UNITS } && b.pct <= 100) { "bad import units" }
+        return "$VERSION;t=${b.t};src=${b.src.name};ext=${b.ext};ch=${b.ch};pct=${b.pct};hm=${b.hm};s=${b.s};ep=${b.ep};" +
+            "ml=${b.ml ?: ""};tm=${b.tm ?: ""};fin=${if (b.fin) 1 else 0};fp=${b.fp}"
     }
 
-    private val KEYS = listOf("t", "src", "ext", "ch", "pct", "hm", "s", "ep", "fin", "fp")
+    private val KEYS_V1 = listOf("t", "src", "ext", "ch", "pct", "hm", "s", "ep", "fin", "fp")
+    private val KEYS = listOf("t", "src", "ext", "ch", "pct", "hm", "s", "ep", "ml", "tm", "fin", "fp")
 
-    /** Strict: exactly [encode]'s spelling (version, keys in order, digits without a leading zero, ranges); else null. */
+    /**
+     * Strict: exactly [encode]'s spelling (version, keys in order, digits without a leading zero, ranges; [Base.ml] and
+     * [Base.tm] may be empty = not set), or the older v1 spelling of test builds; else null.
+     */
     fun parse(text: String?): Base? {
         if (text == null || text.length > 400) return null
         val parts = text.split(';')
-        if (parts.size != KEYS.size + 1 || parts[0] != VERSION) return null
+        val v1 = parts.firstOrNull() == V1
+        val keys = if (v1) KEYS_V1 else KEYS
+        if (parts.size != keys.size + 1 || (parts[0] != VERSION && !v1)) return null
         val v = HashMap<String, String>()
-        for ((k, p) in KEYS.zip(parts.drop(1))) {
+        for ((k, p) in keys.zip(parts.drop(1))) {
             val eq = p.indexOf('=')
             if (eq <= 0 || p.substring(0, eq) != k) return null
             v[k] = p.substring(eq + 1)
@@ -77,9 +93,16 @@ object Imports {
         val hm = num("hm", MAX_UNITS.toLong()) ?: return null
         val s = num("s", MAX_UNITS.toLong()) ?: return null
         val ep = num("ep", MAX_UNITS.toLong()) ?: return null
+        fun opt(k: String): Pair<Boolean, Int?> = when {
+            v1 -> true to null
+            v[k] == "" -> true to null
+            else -> num(k, MAX_UNITS.toLong()).let { (it != null) to it?.toInt() }
+        }
+        val (mlOk, ml) = opt("ml"); val (tmOk, tm) = opt("tm")
+        if (!mlOk || !tmOk) return null
         val fin = when (v["fin"]) { "0" -> false; "1" -> true; else -> return null }
         val fp = v["fp"]?.takeIf { FP.matches(it) } ?: return null
-        return Base(t, src, ext, ch.toInt(), pct.toInt(), hm.toInt(), s.toInt(), ep.toInt(), fin, fp)
+        return Base(t, src, ext, ch.toInt(), pct.toInt(), hm.toInt(), s.toInt(), ep.toInt(), ml, tm, fin, fp, v1)
     }
 
     /**
@@ -136,13 +159,15 @@ object Imports {
     }
 
     /**
-     * The title as it was imported (its own metadata now, its imported progress and status). An audiobook's time left is
-     * not in the base: today's is used, which can only make the imported part look bigger (fewer drops pay, never more).
+     * The title as it was imported (its own metadata now, its imported progress and status). ChatGPT F03: an audiobook's
+     * progress is its time left against its length, so both are taken from the base as they were at the import (v2):
+     * later listening never makes the imported part look bigger (its new drops pay), and a later length change never
+     * moves it. A v1 marker (test builds only) recorded neither: today's values are used there (fewer drops pay, never more).
      */
     fun atImport(i: Item, b: Base): Item = i.copy(
         chapter = b.ch, percent = b.pct, hoursPlayed = b.hm / 60.0, season = b.s, episode = b.ep,
         status = if (b.fin) Status.FINISHED else Status.ON_HOLD,
-    )
+    ).let { if (b.v1) it else it.copy(minutesLeft = b.ml, totalMinutes = b.tm) }
 
     /** Minutes of progress the import brought, at the title's minutes per unit now; 0 for every other title. */
     fun importedMinutes(i: Item): Double {
@@ -168,14 +193,53 @@ object Imports {
     fun frozenIds(items: List<Item>): Set<String> = items.filter(::isImported).flatMapTo(LinkedHashSet()) { frozenIds(it) }
 
     /**
-     * The fingerprint of the fields the owner can edit (title, type, moment, status, shelf, rating, note, quote, tags,
-     * favourite, progress, dates); an Undo removes only titles whose fingerprint still equals the one saved at the import.
+     * ChatGPT F05: claimed next to an imported kill that the reward round claimed without pay (`unpaid:kill:<item>`), so
+     * it is never counted as a kill in this app, also after the title is deleted (claims are never taken away).
+     */
+    const val UNPAID = "unpaid:"
+
+    /**
+     * The fingerprint of everything about the title except what the app itself keeps up to date ([EDIT_FP_SKIPPED]);
+     * an Undo removes only titles whose fingerprint still equals the one saved at the import. ChatGPT F01: every field
+     * the owner (or a lookup or a picture pack the owner asked for) can change counts: progress, length, links, pictures,
+     * info, notes. A field added to [Item] later counts automatically (unit test: every field is fingerprinted or skipped
+     * on purpose); a title changed in any of them stays after an Undo (it is the owner's now).
      */
     fun editFp(i: Item): String {
-        val s = listOf(i.title, i.type.name, i.moment.name, i.status.name, i.shelf, i.rating, i.note, i.quote, i.tags, i.favorite,
-            i.chapter, i.totalChapters, i.minutesLeft, i.totalMinutes, i.hoursPlayed, i.percent, i.season, i.episode, i.seasonEpisodes,
-            i.episodeMinutes, i.addedAt, i.startedAt, i.finishedAt, i.creator, i.year).joinToString("\u001f") { it?.toString() ?: "\u0000" }
+        val o = FP_JSON.encodeToJsonElement(Item.serializer(), i).let { it as kotlinx.serialization.json.JsonObject }
+        val s = Item.serializer().descriptor.let { d -> (0 until d.elementsCount).map(d::getElementName) }
+            .filter { it !in EDIT_FP_SKIPPED }.joinToString("\u001f") { k -> "$k=${o[k] ?: "\u0000"}" }
         return Portable.sha256(s.toByteArray()).take(16)
+    }
+
+    /**
+     * Not in [editFp]: the title's own number, its place in a queue (renumbered when other titles move), when it was last
+     * used (set by logs, which an Undo checks on its own) and the marker itself.
+     */
+    val EDIT_FP_SKIPPED = setOf("id", "queueOrder", "lastActivityAt", "importId", "importBase")
+    private val FP_JSON = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
+
+    /**
+     * ChatGPT F02: the marker is set once at the import and never taken away. A title read from online ([next]) that has
+     * lost it (or carries another one) while this phone's version ([cur]) has it keeps this phone's marker, so a row
+     * written without it (an older client, a full replace) can never turn imported history into rewards here. The kept
+     * marker goes back online with the next change. A marker only online (a title made here, marked elsewhere) is taken:
+     * that only ever makes a title dormant (fail closed).
+     */
+    fun keepMarker(cur: Item?, next: Item): Item {
+        if (cur == null || !isImported(cur)) return next
+        // This phone only knows it from an odd online marker (kept in extra): keep that, fail closed.
+        if (cur.importId == null && cur.importBase == null) return if (isImported(next)) next else next.copy(extra = cur.extra)
+        if (next.importId == cur.importId && next.importBase == cur.importBase) return next
+        return next.copy(importId = cur.importId, importBase = cur.importBase, extra = withoutMarker(next.extra))
+    }
+
+    /** [extra] without an odd online marker (the title's own marker replaces it). */
+    private fun withoutMarker(extra: String?): String? {
+        if (extra == null || (!extra.contains("\"importId\"") && !extra.contains("\"importBase\""))) return extra
+        val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(extra) as kotlinx.serialization.json.JsonObject }.getOrNull() ?: return extra
+        val left = kotlinx.serialization.json.JsonObject(o - "importId" - "importBase")
+        return if (left.isEmpty()) null else left.toString()
     }
 
     /** Untouched since its import: dormant and its owner-editable fields unchanged (an Undo may remove it). */

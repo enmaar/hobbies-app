@@ -19,7 +19,9 @@ object RewardRound {
         // reached, an imported finish's kill) are claimed without pay before anything is worked out, so they never pay.
         val snap = com.hobbies.tracker.importx.Imports.rewardView(snap0)
         val frozen = com.hobbies.tracker.importx.Imports.frozenIds(snap.items).filter { it !in st0.claimed }
-        if (frozen.isNotEmpty()) st0 = st0.copy(claimed = st0.claimed + frozen)
+        // ChatGPT F05: an imported kill claimed here without pay is marked as such (`unpaid:`), so it never counts as a kill
+        // in this app, also once its title is deleted.
+        if (frozen.isNotEmpty()) st0 = st0.copy(claimed = st0.claimed + frozen + frozen.filter { it.startsWith("kill:") }.map { com.hobbies.tracker.importx.Imports.UNPAID + it })
         // Final verification 3: a reward the ledger shows as paid but whose claim is missing is claimed again (and noted)
         // before anything is worked out, so this round never pays it a second time.
         st0 = Ledger.reconcileClaims(st0)
