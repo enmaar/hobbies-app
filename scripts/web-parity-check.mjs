@@ -14,6 +14,7 @@ import * as wn from "../web/whatnow.js";
 import * as stats from "../web/stats.js";
 import { planEdit, formOf, SEASON_REFUSED } from "../web/edit.js";
 import * as opsb from "../web/opsb.js";
+import * as fame from "../web/fame.js";
 
 const fx = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05a/web-cases.json", import.meta.url), "utf8"));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -168,7 +169,20 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
   check("three-way: another title", opsb.threeWay({ id: 1 }, { id: 1 }, { id: 2 }), null);
 }
 
-console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids, Wave B ops)` : `${fail} FAILURES of ${ran}`);
+// P7-05d (D730): achievements and Hall of fame (test-fixtures/p7-05d/web-cases-4.json; the phone runs P705dFixtureTest).
+{
+  const f4 = JSON.parse(readFileSync(new URL("../test-fixtures/p7-05d/web-cases-4.json", import.meta.url), "utf8"));
+  check("achievement list", fame.ALL.map((a) => ({ id: a.id, emoji: a.emoji, title: a.title, description: a.description, target: a.target, from: a.from })), f4.list);
+  for (const w of [f4, ...f4.worlds]) {
+    check(`${w.name} achievement values`, fame.values(w.items, w.logs, f4.tz, w.status), w.values);
+    check(`${w.name} achievements`, fame.achievements(w.items, w.logs, f4.tz, w.status).map((a) => ({ id: a.id, value: a.value, unlocked: a.unlocked })), w.achievements);
+    for (const c of w.fame) { const h = fame.hallOfFame(w.items, c.moment); check(`${w.name} hall of fame ${c.moment}`, { ids: h.titles.map((i) => i.id), average: h.average, line: h.line }, { ids: c.ids, average: c.average, line: c.line }); }
+  }
+  // Values the page shows are never raw text from the status row (a bad report reads as "unknown").
+  check("phone status: only whole counts", [fame.values([], [], f4.tz, { streak: { best: "7" }, scrollCatcher: { choseHobby: 1e20 } }).streak, fame.values([], [], f4.tz, { scrollCatcher: { choseHobby: 1e20 } }).scroll], [null, null]);
+}
+
+console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids, Wave B ops, achievements, Hall of fame)` : `${fail} FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;
 await import("./connector-check.mjs");
 // P7-09f (D715/D716): the web sign-in link rule and the page's content security policy.

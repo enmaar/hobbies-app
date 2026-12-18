@@ -19,6 +19,8 @@ import { sessionText, sessionsOf, lastDays } from "./history.js";
 import * as Len from "./lengths.js";
 import * as WN from "./whatnow.js";
 import * as Stats from "./stats.js";
+// P7-05d (T27, F14; D730): the phone's achievements and Hall of fame, read only (shared cases: web-cases-4.json).
+import * as Fame from "./fame.js";
 import { outMoments } from "./look.js";
 // P7-05a3/c closeout (F02-F04): the editor saves only what you changed, on the confirmed title, in the same profile.
 import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
@@ -452,7 +454,7 @@ function whatNowDialog() {
 // P7-05a2 (T16): hobby time from your sessions (timed vs estimated), per moment, top titles and highlights. Scrolling
 // time and pop-up counts are measured on the phone only and are not online, so they are not shown or guessed here.
 function viewStats() {
-  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = zoneOk(state.status?.timeZone) ? state.status.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone;
   const now = Date.now();
   const today = calendarDay(now, tz);
   const p = state.statsPeriod ?? "WEEK";
@@ -470,7 +472,36 @@ function viewStats() {
       ${s.topTitles.length ? `<table>${s.topTitles.map((t) => `<tr><td>${MOMENTS[t.moment]?.emoji ?? ""} ${state.items.has(t.itemId) ? `<span class="title" data-edit="${esc(t.itemId)}" style="cursor:pointer">${esc(t.title)}</span>` : esc(t.title)}</td><td class="small muted">${Stats.duration(t.minutes)}</td></tr>`).join("")}</table>` : `<p class="muted">Nothing yet.</p>`}
       ${s.highlights.length ? `<h3 class="dayhead">Highlights</h3>${s.highlights.map((h) => `<div class="small">${esc(h)}</div>`).join("")}` : ""}
       <p class="faint small">Scrolling time and pop-ups are measured on your phone only and stay there.</p>
-    </section></div>`;
+    </section>
+    ${viewAchievements(tz)}
+    ${viewFame()}</div>`;
+}
+
+// P7-05d review: a time zone the phone reported that this browser doesn't know falls back to the browser's own.
+function zoneOk(z) { if (typeof z !== "string" || !z) return false; try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } }
+
+// P7-05d (T27): the phone's achievements. Streak and "picked a hobby over scrolling" come from what the phone reports
+// (they count things that stay on the phone); everything else from your titles and sessions. Read only.
+function viewAchievements(tz) {
+  const list = Fame.achievements(items(), [...state.logs.values()], tz, state.status);
+  const shown = (a) => a.target >= 600 && a.from === "minutes" ? `${Stats.duration(Math.min(a.value, a.target))} of ${Stats.duration(a.target)}` : `${Math.floor(Math.min(a.value, a.target) * 10) / 10} of ${a.target}`;
+  return `<section class="card"><div class="row" style="justify-content:space-between;align-items:baseline"><h2>Achievements</h2><span class="muted small">${list.filter((a) => a.unlocked).length} / ${list.length}</span></div>
+    <div class="achs">${list.map((a) => `<div class="ach ${a.unlocked ? "on" : ""}" title="${esc(a.description)}"><span class="emoji" aria-hidden="true">${a.unlocked ? a.emoji : "🔒"}</span>
+      <div class="info"><div class="small"><b>${esc(a.title)}</b>${a.unlocked ? ` <span class="faint">· unlocked</span>` : ""}</div><div class="faint small">${esc(a.description)}</div>
+      ${a.unlocked ? "" : a.progress == null ? `<div class="faint small">Counted on your phone</div>` : `<div class="bar" style="margin:4px 0 0" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(a.progress * 100)}" aria-label="${esc(a.title)}"><i style="width:${Math.round(a.progress * 100)}%;background:var(--violet)"></i></div><div class="faint small">${shown(a)}${a.phoneOnly ? " · from your phone" : ""}</div>`}</div></div>`).join("")}</div>
+  </section>`;
+}
+
+// P7-05d (F14): Hall of fame, every finished title with your stars, newest first (as on the phone). Read only.
+function viewFame() {
+  const f = state.fameMoment ?? null;
+  const h = Fame.hallOfFame(items(), f);
+  return `<section class="card"><h2>🏆 Hall of fame</h2><p class="muted small" style="margin:2px 0 8px">${esc(h.line)}</p>
+    <div class="row chips"><button class="chip ${f == null ? "on" : ""}" data-fame="">All</button>${Object.keys(MOMENTS).map((m) => `<button class="chip ${f === m ? "on" : ""}" data-fame="${m}" aria-label="${esc(MOMENTS[m].label)}">${MOMENTS[m].emoji}</button>`).join("")}</div>
+    ${h.titles.length ? `<div class="fame">${h.titles.map((i) => { const m = MOMENTS[i.moment] ?? { emoji: "", label: "" };
+      return `<div class="tile" data-edit="${esc(i.id)}" style="cursor:pointer">${cover(i, m)}<div class="small title">${esc(i.title)}</div>${typeof i.rating === "number" && i.rating > 0 ? `<div class="faint small" aria-label="${Math.min(5, Math.trunc(i.rating))} stars">${"★".repeat(Math.min(5, Math.trunc(i.rating)))}</div>` : ""}</div>`; }).join("")}</div>`
+      : `<p class="muted">Nothing here yet. Your first finished title will shine here.</p>`}
+  </section>`;
 }
 
 // P7-05a (T1): moments hidden on the phone stay hidden here too; their titles are still in Library.
@@ -980,6 +1011,7 @@ document.addEventListener("click", async (e) => {
     else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
     else if (d.liblen) { state.lib.lengths = toggle(state.lib.lengths, d.liblen); render(); }
     else if (d.statsp) { state.statsPeriod = d.statsp; render(); }
+    else if (d.fame !== undefined) { state.fameMoment = d.fame && d.fame !== state.fameMoment ? d.fame : null; render(); }
     else if (t.id === "whatnow") whatNowDialog();
     else if (d.libplatform) { state.lib.platforms = toggle(state.lib.platforms, d.libplatform); render(); }
     else if (d.libtag) { state.lib.tags = toggle(state.lib.tags, d.libtag); render(); }

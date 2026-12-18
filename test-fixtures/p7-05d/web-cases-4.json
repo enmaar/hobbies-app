@@ -1,0 +1,2711 @@
+{
+ "about": "P7-05d shared cases (achievements, Hall of fame): the phone (P705dFixtureTest) and the web (scripts/web-parity-check.mjs) must agree.",
+ "tz": "Europe/Brussels",
+ "now": 1796927400000,
+ "list": [
+  {
+   "id": "first",
+   "emoji": "✨",
+   "title": "First step",
+   "description": "Log your first hobby moment",
+   "target": 1,
+   "from": "logs"
+  },
+  {
+   "id": "streak3",
+   "emoji": "🔥",
+   "title": "Warming up",
+   "description": "3-day streak",
+   "target": 3,
+   "from": "streak"
+  },
+  {
+   "id": "streak7",
+   "emoji": "🔥",
+   "title": "On fire",
+   "description": "7-day streak",
+   "target": 7,
+   "from": "streak"
+  },
+  {
+   "id": "streak30",
+   "emoji": "☄️",
+   "title": "Unstoppable",
+   "description": "30-day streak",
+   "target": 30,
+   "from": "streak"
+  },
+  {
+   "id": "streak100",
+   "emoji": "👑",
+   "title": "Legend",
+   "description": "100-day streak",
+   "target": 100,
+   "from": "streak"
+  },
+  {
+   "id": "finish1",
+   "emoji": "🏁",
+   "title": "The end",
+   "description": "Finish your first title",
+   "target": 1,
+   "from": "finished"
+  },
+  {
+   "id": "finish10",
+   "emoji": "🏆",
+   "title": "Completionist",
+   "description": "Finish 10 titles",
+   "target": 10,
+   "from": "finished"
+  },
+  {
+   "id": "allsix",
+   "emoji": "🌈",
+   "title": "Full day",
+   "description": "Enjoy all six moments in one day",
+   "target": 6,
+   "from": "allsix"
+  },
+  {
+   "id": "manga50",
+   "emoji": "📖",
+   "title": "Page turner",
+   "description": "Read 50 manga chapters",
+   "target": 50,
+   "from": "manga"
+  },
+  {
+   "id": "manga500",
+   "emoji": "🥊",
+   "title": "Never give up",
+   "description": "Read 500 manga chapters",
+   "target": 500,
+   "from": "manga"
+  },
+  {
+   "id": "car25",
+   "emoji": "🚗",
+   "title": "Road warrior",
+   "description": "Listen to 25 chapters in the car",
+   "target": 25,
+   "from": "audiobook"
+  },
+  {
+   "id": "book3",
+   "emoji": "🎧",
+   "title": "Story collector",
+   "description": "Finish 3 audiobooks",
+   "target": 3,
+   "from": "finishedAudiobook"
+  },
+  {
+   "id": "ebook3",
+   "emoji": "📚",
+   "title": "Bookworm",
+   "description": "Finish 3 books on your Kobo",
+   "target": 3,
+   "from": "finishedEbook"
+  },
+  {
+   "id": "games25",
+   "emoji": "🎮",
+   "title": "Adventurer",
+   "description": "Play 25 hours of games",
+   "target": 25,
+   "from": "games"
+  },
+  {
+   "id": "games100",
+   "emoji": "⚔️",
+   "title": "Hero of legend",
+   "description": "Play 100 hours of games",
+   "target": 100,
+   "from": "games"
+  },
+  {
+   "id": "bed20",
+   "emoji": "🌙",
+   "title": "Night owl",
+   "description": "Watch 20 bedtime episodes",
+   "target": 20,
+   "from": "bedtime"
+  },
+  {
+   "id": "timer60",
+   "emoji": "⏱️",
+   "title": "Deep focus",
+   "description": "One timed session of an hour or more",
+   "target": 60,
+   "from": "timer"
+  },
+  {
+   "id": "scroll10",
+   "emoji": "🛡️",
+   "title": "Scroll slayer",
+   "description": "Pick a hobby over scrolling 10 times",
+   "target": 10,
+   "from": "scroll"
+  },
+  {
+   "id": "critic5",
+   "emoji": "⭐",
+   "title": "Critic",
+   "description": "Rate 5 finished titles",
+   "target": 5,
+   "from": "rated"
+  },
+  {
+   "id": "hours10",
+   "emoji": "🌱",
+   "title": "Taking it back",
+   "description": "10 hours of hobbies logged",
+   "target": 600,
+   "from": "minutes"
+  },
+  {
+   "id": "hours50",
+   "emoji": "💜",
+   "title": "Scroll-free",
+   "description": "50 hours of hobbies logged",
+   "target": 3000,
+   "from": "minutes"
+  },
+  {
+   "id": "hours200",
+   "emoji": "🌌",
+   "title": "Life well spent",
+   "description": "200 hours of hobbies logged",
+   "target": 12000,
+   "from": "minutes"
+  }
+ ],
+ "name": "main",
+ "items": [
+  {
+   "id": 1,
+   "title": "Game A",
+   "type": "GAME",
+   "moment": "DECK",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000001,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": 1796668200000,
+   "rating": 5
+  },
+  {
+   "id": 2,
+   "title": "Game B",
+   "type": "GAME",
+   "moment": "BIG_SCREEN",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000002,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 12,
+   "season": 1,
+   "episode": 0
+  },
+  {
+   "id": 3,
+   "title": "Manga A",
+   "type": "MANGA",
+   "moment": "QUICK",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000003,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": 1796063400000,
+   "rating": 4
+  },
+  {
+   "id": 4,
+   "title": "Book A",
+   "type": "AUDIOBOOK",
+   "moment": "CAR",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000004,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": 1796668200000
+  },
+  {
+   "id": 5,
+   "title": "Book B",
+   "type": "AUDIOBOOK",
+   "moment": "CAR",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000005,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": 1793471400000,
+   "rating": 3
+  },
+  {
+   "id": 6,
+   "title": "Book C",
+   "type": "AUDIOBOOK",
+   "moment": "CAR",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000006,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": null
+  },
+  {
+   "id": 7,
+   "title": "Ebook A",
+   "type": "EBOOK",
+   "moment": "KOBO",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000007,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": 1796841000000,
+   "rating": 4
+  },
+  {
+   "id": 8,
+   "title": "Show A",
+   "type": "ANIME",
+   "moment": "BEDTIME",
+   "status": "ACTIVE",
+   "queueOrder": 0,
+   "addedAt": 1700000000008,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "rating": 2
+  },
+  {
+   "id": 9,
+   "title": "Show B",
+   "type": "SERIES",
+   "moment": "BEDTIME",
+   "status": "FINISHED",
+   "queueOrder": 0,
+   "addedAt": 1700000000009,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0,
+   "finishedAt": 1796668200000
+  },
+  {
+   "id": 10,
+   "title": "Show C",
+   "type": "SERIES",
+   "moment": "BEDTIME",
+   "status": "UP_NEXT",
+   "queueOrder": 0,
+   "addedAt": 1700000000010,
+   "chapter": 0,
+   "percent": 0,
+   "hoursPlayed": 0,
+   "season": 1,
+   "episode": 0
+  }
+ ],
+ "logs": [
+  {
+   "id": 5000,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796923800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5001,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796920200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5002,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796916600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5003,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796913000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5004,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796909400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5005,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796905800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5006,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796902200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5007,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796898600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5008,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796895000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5009,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796891400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5010,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796887800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5011,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796884200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5012,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796880600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5013,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796877000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5014,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796873400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5015,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796869800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5016,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796866200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5017,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796862600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5018,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796859000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5019,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796855400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5020,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796851800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5021,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796848200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5022,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796844600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5023,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796841000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5024,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796837400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5025,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796833800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5026,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796830200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5027,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796826600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5028,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796823000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5029,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796819400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5030,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796815800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5031,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796812200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5032,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796808600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5033,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796805000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5034,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796801400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5035,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796797800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5036,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796794200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5037,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796790600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5038,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796787000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5039,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796783400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5040,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796779800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5041,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796776200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5042,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796772600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5043,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796769000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5044,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796765400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5045,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796761800000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5046,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796758200000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5047,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796754600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5048,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796751000000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5049,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796747400000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5050,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796711400000,
+   "minutes": 0,
+   "units": 0,
+   "kind": "FINISH"
+  },
+  {
+   "id": 5051,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796895000000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5052,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796808600000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5053,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796722200000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5054,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796635800000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5055,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796549400000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5056,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796463000000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5057,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796376600000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5058,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796290200000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5059,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796203800000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5060,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796117400000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5061,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796031000000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5062,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795944600000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5063,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795858200000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5064,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795771800000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5065,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795685400000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5066,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795599000000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5067,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795512600000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5068,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795426200000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5069,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795339800000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5070,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795253400000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5071,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795167000000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5072,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1795080600000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5073,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1794994200000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5074,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1794907800000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5075,
+   "itemId": 2,
+   "moment": "BIG_SCREEN",
+   "type": "GAME",
+   "at": 1796754600000,
+   "minutes": 90,
+   "units": 1.5,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5076,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796495400000,
+   "minutes": 60,
+   "units": 0.1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5077,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796499000000,
+   "minutes": 60,
+   "units": 0.2,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5078,
+   "itemId": 8,
+   "moment": "BEDTIME",
+   "type": "ANIME",
+   "at": 1796841000000,
+   "minutes": 72,
+   "units": 3,
+   "kind": "TIMER"
+  },
+  {
+   "id": 5079,
+   "itemId": 9,
+   "moment": "BEDTIME",
+   "type": "SERIES",
+   "at": 1796754600000,
+   "minutes": 45,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5080,
+   "itemId": 9,
+   "moment": "BEDTIME",
+   "type": "SERIES",
+   "at": 1796668200000,
+   "minutes": 0,
+   "units": 0,
+   "kind": "FINISH"
+  },
+  {
+   "id": 5081,
+   "itemId": 7,
+   "moment": "KOBO",
+   "type": "EBOOK",
+   "at": 1796634000000,
+   "minutes": 15,
+   "units": 4,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5082,
+   "itemId": 3,
+   "moment": "QUICK",
+   "type": "MANGA",
+   "at": 1796637600000,
+   "minutes": 6,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5083,
+   "itemId": 4,
+   "moment": "CAR",
+   "type": "AUDIOBOOK",
+   "at": 1796641200000,
+   "minutes": 30,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5084,
+   "itemId": 2,
+   "moment": "BIG_SCREEN",
+   "type": "GAME",
+   "at": 1796644800000,
+   "minutes": 30,
+   "units": 0.5,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5085,
+   "itemId": 8,
+   "moment": "BEDTIME",
+   "type": "ANIME",
+   "at": 1796677200000,
+   "minutes": 24,
+   "units": 1,
+   "kind": "PLUS"
+  },
+  {
+   "id": 5086,
+   "itemId": 1,
+   "moment": "DECK",
+   "type": "GAME",
+   "at": 1796685000000,
+   "minutes": 20,
+   "units": 0.3,
+   "kind": "PLUS"
+  }
+ ],
+ "status": {
+  "timeZone": "Europe/Brussels",
+  "streak": {
+   "current": 4,
+   "best": 7
+  },
+  "scrollCatcher": {
+   "choseHobby": 9
+  },
+  "achievements": [
+   "✨ First step",
+   "🔥 Warming up",
+   "🛡️ Scroll slayer",
+   "🏁 The end",
+   "nonsense"
+  ]
+ },
+ "values": {
+  "logs": 87,
+  "streak": 7,
+  "finished": 7,
+  "allsix": 5,
+  "manga": 51,
+  "audiobook": 25,
+  "finishedAudiobook": 3,
+  "finishedEbook": 1,
+  "games": 2.5999999999999996,
+  "bedtime": 5,
+  "timer": 72,
+  "scroll": 9,
+  "rated": 5,
+  "minutes": 1472
+ },
+ "achievements": [
+  {
+   "id": "first",
+   "value": 87,
+   "unlocked": true
+  },
+  {
+   "id": "streak3",
+   "value": 7,
+   "unlocked": true
+  },
+  {
+   "id": "streak7",
+   "value": 7,
+   "unlocked": true
+  },
+  {
+   "id": "streak30",
+   "value": 7,
+   "unlocked": false
+  },
+  {
+   "id": "streak100",
+   "value": 7,
+   "unlocked": false
+  },
+  {
+   "id": "finish1",
+   "value": 7,
+   "unlocked": true
+  },
+  {
+   "id": "finish10",
+   "value": 7,
+   "unlocked": false
+  },
+  {
+   "id": "allsix",
+   "value": 5,
+   "unlocked": false
+  },
+  {
+   "id": "manga50",
+   "value": 51,
+   "unlocked": true
+  },
+  {
+   "id": "manga500",
+   "value": 51,
+   "unlocked": false
+  },
+  {
+   "id": "car25",
+   "value": 25,
+   "unlocked": true
+  },
+  {
+   "id": "book3",
+   "value": 3,
+   "unlocked": true
+  },
+  {
+   "id": "ebook3",
+   "value": 1,
+   "unlocked": false
+  },
+  {
+   "id": "games25",
+   "value": 2.5999999999999996,
+   "unlocked": false
+  },
+  {
+   "id": "games100",
+   "value": 2.5999999999999996,
+   "unlocked": false
+  },
+  {
+   "id": "bed20",
+   "value": 5,
+   "unlocked": false
+  },
+  {
+   "id": "timer60",
+   "value": 72,
+   "unlocked": true
+  },
+  {
+   "id": "scroll10",
+   "value": 9,
+   "unlocked": true
+  },
+  {
+   "id": "critic5",
+   "value": 5,
+   "unlocked": true
+  },
+  {
+   "id": "hours10",
+   "value": 1472,
+   "unlocked": true
+  },
+  {
+   "id": "hours50",
+   "value": 1472,
+   "unlocked": false
+  },
+  {
+   "id": "hours200",
+   "value": 1472,
+   "unlocked": false
+  }
+ ],
+ "fame": [
+  {
+   "moment": null,
+   "ids": [
+    7,
+    9,
+    4,
+    1,
+    3,
+    5,
+    6
+   ],
+   "average": 4,
+   "line": "7 finished · average 4.0★"
+  },
+  {
+   "moment": "CAR",
+   "ids": [
+    4,
+    5,
+    6
+   ],
+   "average": 3,
+   "line": "3 finished · average 3.0★"
+  },
+  {
+   "moment": "QUICK",
+   "ids": [
+    3
+   ],
+   "average": 4,
+   "line": "1 finished · average 4.0★"
+  },
+  {
+   "moment": "KOBO",
+   "ids": [
+    7
+   ],
+   "average": 4,
+   "line": "1 finished · average 4.0★"
+  },
+  {
+   "moment": "DECK",
+   "ids": [
+    1
+   ],
+   "average": 5,
+   "line": "1 finished · average 5.0★"
+  },
+  {
+   "moment": "BIG_SCREEN",
+   "ids": [],
+   "average": null,
+   "line": "0 finished"
+  },
+  {
+   "moment": "BEDTIME",
+   "ids": [
+    9
+   ],
+   "average": null,
+   "line": "1 finished"
+  }
+ ],
+ "worlds": [
+  {
+   "name": "empty",
+   "items": [],
+   "logs": [],
+   "status": null,
+   "values": {
+    "logs": 0,
+    "streak": null,
+    "finished": 0,
+    "allsix": 0,
+    "manga": 0,
+    "audiobook": 0,
+    "finishedAudiobook": 0,
+    "finishedEbook": 0,
+    "games": 0,
+    "bedtime": 0,
+    "timer": 0,
+    "scroll": null,
+    "rated": 0,
+    "minutes": 0
+   },
+   "achievements": [
+    {
+     "id": "first",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "streak3",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak7",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak30",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak100",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "finish1",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "finish10",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "allsix",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga500",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "car25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "book3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "ebook3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games100",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "bed20",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "timer60",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "scroll10",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "critic5",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours10",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours200",
+     "value": 0,
+     "unlocked": false
+    }
+   ],
+   "fame": [
+    {
+     "moment": null,
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "CAR",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "QUICK",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "KOBO",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "DECK",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BIG_SCREEN",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BEDTIME",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    }
+   ]
+  },
+  {
+   "name": "no status",
+   "items": [
+    {
+     "id": 1,
+     "title": "Game A",
+     "type": "GAME",
+     "moment": "DECK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000001,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796668200000,
+     "rating": 5
+    },
+    {
+     "id": 2,
+     "title": "Game B",
+     "type": "GAME",
+     "moment": "BIG_SCREEN",
+     "status": "ACTIVE",
+     "queueOrder": 0,
+     "addedAt": 1700000000002,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 12,
+     "season": 1,
+     "episode": 0
+    },
+    {
+     "id": 3,
+     "title": "Manga A",
+     "type": "MANGA",
+     "moment": "QUICK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000003,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796063400000,
+     "rating": 4
+    },
+    {
+     "id": 4,
+     "title": "Book A",
+     "type": "AUDIOBOOK",
+     "moment": "CAR",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000004,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796668200000
+    }
+   ],
+   "logs": [
+    {
+     "id": 5000,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796923800000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5001,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796920200000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5002,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796916600000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5003,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796913000000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5004,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796909400000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5005,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796905800000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5006,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796902200000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5007,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796898600000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5008,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796895000000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5009,
+     "itemId": 3,
+     "moment": "QUICK",
+     "type": "MANGA",
+     "at": 1796891400000,
+     "minutes": 6,
+     "units": 1,
+     "kind": "PLUS"
+    }
+   ],
+   "status": null,
+   "values": {
+    "logs": 10,
+    "streak": null,
+    "finished": 3,
+    "allsix": 1,
+    "manga": 10,
+    "audiobook": 0,
+    "finishedAudiobook": 1,
+    "finishedEbook": 0,
+    "games": 0,
+    "bedtime": 0,
+    "timer": 0,
+    "scroll": null,
+    "rated": 2,
+    "minutes": 60
+   },
+   "achievements": [
+    {
+     "id": "first",
+     "value": 10,
+     "unlocked": true
+    },
+    {
+     "id": "streak3",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak7",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak30",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak100",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "finish1",
+     "value": 3,
+     "unlocked": true
+    },
+    {
+     "id": "finish10",
+     "value": 3,
+     "unlocked": false
+    },
+    {
+     "id": "allsix",
+     "value": 1,
+     "unlocked": false
+    },
+    {
+     "id": "manga50",
+     "value": 10,
+     "unlocked": false
+    },
+    {
+     "id": "manga500",
+     "value": 10,
+     "unlocked": false
+    },
+    {
+     "id": "car25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "book3",
+     "value": 1,
+     "unlocked": false
+    },
+    {
+     "id": "ebook3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games100",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "bed20",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "timer60",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "scroll10",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "critic5",
+     "value": 2,
+     "unlocked": false
+    },
+    {
+     "id": "hours10",
+     "value": 60,
+     "unlocked": false
+    },
+    {
+     "id": "hours50",
+     "value": 60,
+     "unlocked": false
+    },
+    {
+     "id": "hours200",
+     "value": 60,
+     "unlocked": false
+    }
+   ],
+   "fame": [
+    {
+     "moment": null,
+     "ids": [
+      4,
+      1,
+      3
+     ],
+     "average": 4.5,
+     "line": "3 finished · average 4.5★"
+    },
+    {
+     "moment": "CAR",
+     "ids": [
+      4
+     ],
+     "average": null,
+     "line": "1 finished"
+    },
+    {
+     "moment": "QUICK",
+     "ids": [
+      3
+     ],
+     "average": 4,
+     "line": "1 finished · average 4.0★"
+    },
+    {
+     "moment": "KOBO",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "DECK",
+     "ids": [
+      1
+     ],
+     "average": 5,
+     "line": "1 finished · average 5.0★"
+    },
+    {
+     "moment": "BIG_SCREEN",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BEDTIME",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    }
+   ]
+  },
+  {
+   "name": "bad status",
+   "items": [],
+   "logs": [],
+   "status": {
+    "streak": {
+     "best": -3
+    },
+    "scrollCatcher": {
+     "choseHobby": 2.5
+    },
+    "achievements": "✨ First step"
+   },
+   "values": {
+    "logs": 0,
+    "streak": null,
+    "finished": 0,
+    "allsix": 0,
+    "manga": 0,
+    "audiobook": 0,
+    "finishedAudiobook": 0,
+    "finishedEbook": 0,
+    "games": 0,
+    "bedtime": 0,
+    "timer": 0,
+    "scroll": null,
+    "rated": 0,
+    "minutes": 0
+   },
+   "achievements": [
+    {
+     "id": "first",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "streak3",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak7",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak30",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak100",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "finish1",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "finish10",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "allsix",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga500",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "car25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "book3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "ebook3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games100",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "bed20",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "timer60",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "scroll10",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "critic5",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours10",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours200",
+     "value": 0,
+     "unlocked": false
+    }
+   ],
+   "fame": [
+    {
+     "moment": null,
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "CAR",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "QUICK",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "KOBO",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "DECK",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BIG_SCREEN",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BEDTIME",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    }
+   ]
+  },
+  {
+   "name": "ties",
+   "status": null,
+   "logs": [],
+   "items": [
+    {
+     "id": 31,
+     "title": "Tie Car late",
+     "type": "AUDIOBOOK",
+     "moment": "CAR",
+     "status": "FINISHED",
+     "queueOrder": 2,
+     "addedAt": 300,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796927400000
+    },
+    {
+     "id": 32,
+     "title": "Tie Quick",
+     "type": "MANGA",
+     "moment": "QUICK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000032,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796927400000,
+     "rating": 3
+    },
+    {
+     "id": 33,
+     "title": "Tie Car early",
+     "type": "AUDIOBOOK",
+     "moment": "CAR",
+     "status": "FINISHED",
+     "queueOrder": 2,
+     "addedAt": 100,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796927400000
+    },
+    {
+     "id": 34,
+     "title": "Tie Bed",
+     "type": "ANIME",
+     "moment": "BEDTIME",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000034,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796927400000,
+     "rating": 5
+    },
+    {
+     "id": 35,
+     "title": "Undated Deck",
+     "type": "GAME",
+     "moment": "DECK",
+     "status": "FINISHED",
+     "queueOrder": 1,
+     "addedAt": 1700000000035,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0
+    },
+    {
+     "id": 36,
+     "title": "Undated Car",
+     "type": "AUDIOBOOK",
+     "moment": "CAR",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000036,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0
+    },
+    {
+     "id": 37,
+     "title": "Car first in queue",
+     "type": "AUDIOBOOK",
+     "moment": "CAR",
+     "status": "FINISHED",
+     "queueOrder": 1,
+     "addedAt": 900,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796927400000
+    }
+   ],
+   "values": {
+    "logs": 0,
+    "streak": null,
+    "finished": 7,
+    "allsix": 0,
+    "manga": 0,
+    "audiobook": 0,
+    "finishedAudiobook": 4,
+    "finishedEbook": 0,
+    "games": 0,
+    "bedtime": 0,
+    "timer": 0,
+    "scroll": null,
+    "rated": 2,
+    "minutes": 0
+   },
+   "achievements": [
+    {
+     "id": "first",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "streak3",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak7",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak30",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "streak100",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "finish1",
+     "value": 7,
+     "unlocked": true
+    },
+    {
+     "id": "finish10",
+     "value": 7,
+     "unlocked": false
+    },
+    {
+     "id": "allsix",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga500",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "car25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "book3",
+     "value": 4,
+     "unlocked": true
+    },
+    {
+     "id": "ebook3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games100",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "bed20",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "timer60",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "scroll10",
+     "value": null,
+     "unlocked": false
+    },
+    {
+     "id": "critic5",
+     "value": 2,
+     "unlocked": false
+    },
+    {
+     "id": "hours10",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours200",
+     "value": 0,
+     "unlocked": false
+    }
+   ],
+   "fame": [
+    {
+     "moment": null,
+     "ids": [
+      34,
+      37,
+      33,
+      31,
+      32,
+      36,
+      35
+     ],
+     "average": 4,
+     "line": "7 finished · average 4.0★"
+    },
+    {
+     "moment": "CAR",
+     "ids": [
+      37,
+      33,
+      31,
+      36
+     ],
+     "average": null,
+     "line": "4 finished"
+    },
+    {
+     "moment": "QUICK",
+     "ids": [
+      32
+     ],
+     "average": 3,
+     "line": "1 finished · average 3.0★"
+    },
+    {
+     "moment": "KOBO",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "DECK",
+     "ids": [
+      35
+     ],
+     "average": null,
+     "line": "1 finished"
+    },
+    {
+     "moment": "BIG_SCREEN",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BEDTIME",
+     "ids": [
+      34
+     ],
+     "average": 5,
+     "line": "1 finished · average 5.0★"
+    }
+   ]
+  },
+  {
+   "name": "all six",
+   "items": [
+    {
+     "id": 20,
+     "title": "Game Z",
+     "type": "GAME",
+     "moment": "DECK",
+     "status": "ACTIVE",
+     "queueOrder": 0,
+     "addedAt": 1700000000020,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0
+    }
+   ],
+   "status": {
+    "streak": {
+     "best": 100
+    },
+    "scrollCatcher": {
+     "choseHobby": 10
+    },
+    "achievements": []
+   },
+   "logs": [
+    {
+     "id": 5087,
+     "itemId": 20,
+     "moment": "CAR",
+     "type": "GAME",
+     "at": 1796709600000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5088,
+     "itemId": 20,
+     "moment": "QUICK",
+     "type": "GAME",
+     "at": 1796713200000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5089,
+     "itemId": 20,
+     "moment": "KOBO",
+     "type": "GAME",
+     "at": 1796716800000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5090,
+     "itemId": 20,
+     "moment": "DECK",
+     "type": "GAME",
+     "at": 1796720400000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5091,
+     "itemId": 20,
+     "moment": "BIG_SCREEN",
+     "type": "GAME",
+     "at": 1796724000000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5092,
+     "itemId": 20,
+     "moment": "BEDTIME",
+     "type": "GAME",
+     "at": 1796727600000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 5093,
+     "itemId": 20,
+     "moment": "DECK",
+     "type": "GAME",
+     "at": 1796927400000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "TIMER"
+    }
+   ],
+   "values": {
+    "logs": 7,
+    "streak": 100,
+    "finished": 0,
+    "allsix": 6,
+    "manga": 0,
+    "audiobook": 0,
+    "finishedAudiobook": 0,
+    "finishedEbook": 0,
+    "games": 7,
+    "bedtime": 0,
+    "timer": 60,
+    "scroll": 10,
+    "rated": 0,
+    "minutes": 420
+   },
+   "achievements": [
+    {
+     "id": "first",
+     "value": 7,
+     "unlocked": true
+    },
+    {
+     "id": "streak3",
+     "value": 100,
+     "unlocked": true
+    },
+    {
+     "id": "streak7",
+     "value": 100,
+     "unlocked": true
+    },
+    {
+     "id": "streak30",
+     "value": 100,
+     "unlocked": true
+    },
+    {
+     "id": "streak100",
+     "value": 100,
+     "unlocked": true
+    },
+    {
+     "id": "finish1",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "finish10",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "allsix",
+     "value": 6,
+     "unlocked": true
+    },
+    {
+     "id": "manga50",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "manga500",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "car25",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "book3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "ebook3",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "games25",
+     "value": 7,
+     "unlocked": false
+    },
+    {
+     "id": "games100",
+     "value": 7,
+     "unlocked": false
+    },
+    {
+     "id": "bed20",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "timer60",
+     "value": 60,
+     "unlocked": true
+    },
+    {
+     "id": "scroll10",
+     "value": 10,
+     "unlocked": true
+    },
+    {
+     "id": "critic5",
+     "value": 0,
+     "unlocked": false
+    },
+    {
+     "id": "hours10",
+     "value": 420,
+     "unlocked": false
+    },
+    {
+     "id": "hours50",
+     "value": 420,
+     "unlocked": false
+    },
+    {
+     "id": "hours200",
+     "value": 420,
+     "unlocked": false
+    }
+   ],
+   "fame": [
+    {
+     "moment": null,
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "CAR",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "QUICK",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "KOBO",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "DECK",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BIG_SCREEN",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    },
+    {
+     "moment": "BEDTIME",
+     "ids": [],
+     "average": null,
+     "line": "0 finished"
+    }
+   ]
+  }
+ ]
+}
