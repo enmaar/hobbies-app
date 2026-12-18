@@ -637,6 +637,8 @@ object Rpg {
             // P6-09 (D263 "looks"): a collection's title, from its completion mark (paid marks only: a set completed before
             // the records started keeps its monument but earns nothing, design §3.3). A mark never leaves, so neither does it.
             .plus(CollectionBook.titles(st, com.hobbies.tracker.museum.Collections.shipped))
+            // P6-11b (D269 A): one looks-only title per held ascension rank (from the marks; an Undo takes only the title back).
+            .plus(Ascension.titles(st))
 
         return Hero(
             state = st, cls = cls, level = level, xp = xp, xpThisLevel = xp - xpFor(level), xpForNext = xpFor(level + 1) - xpFor(level),

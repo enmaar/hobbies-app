@@ -88,6 +88,7 @@ class BackupSectionMatrixTest {
         Row(29, "collections (stable.collectionsFrom/colDone/collectionsOff)", true, "collection clock off until this phone stamps it again") { com.hobbies.tracker.rpg.CollectionBook.present(it.stable) },
         Row(30, "media cards (cards.media)", true, "no media block; lists come again from part C") { !it.cards.media.empty },
         Row(31, "media card backs (cards.media cards why/src/role/scene)", true, "cards without backs") { h -> h.cards.media.sets.values.any { s -> s.cards.any { com.hobbies.tracker.rpg.MediaCards.hasBack(it) } } },
+        Row(32, "ascension marks (stable.ascend)", true, "no marks; the ranks stay reached and can be taken again") { com.hobbies.tracker.rpg.Ascension.present(it.stable) },
     )
 
     /** What each format brought (the matrix's index; a new format needs its line here and, if it adds a section, a [rows] row). */
@@ -108,6 +109,7 @@ class BackupSectionMatrixTest {
         29 to "collections",
         30 to "media cards",
         31 to "media card backs",
+        32 to "ascension marks",
     )
 
     private fun heroRows() = rows.filter { it.present != null }
@@ -153,6 +155,7 @@ class BackupSectionMatrixTest {
         if (f >= 25) st = st.copy(wardrobe = st.wardrobe.copy(key = Wardrobe.newKey()))
         if (f >= 29) st = st.copy(stable = st.stable.copy(collectionsFrom = now))
         if (f >= 30) st = com.hobbies.tracker.rpg.MediaCards.install(st, 1, (1..5).map { com.hobbies.tracker.rpg.MediaCard(it, "Made-up card $it", "COMMON", 0, "EARNED", why = if (f >= 31) "A made-up reason $it." else "") }, now)!!
+        if (f >= 32) st = st.copy(stable = st.stable.copy(peakLevel = maxOf(st.stable.peakLevel, 30), ascend = listOf(com.hobbies.tracker.rpg.AscMark(now, 1))))
         return st
     }
 
@@ -247,6 +250,12 @@ class BackupSectionMatrixTest {
                         val set2 = JsonObject(set + ("cards" to kotlinx.serialization.json.JsonArray(listOf(first) + list.drop(1))))
                         BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("cards" to JsonObject(cards + ("media" to JsonObject(media + ("sets" to JsonObject(sets + ("1" to set2)))))))), checksum = null))
                     }
+                    32 -> fileOf(v, hero(v)).let { f ->
+                        // Planted by key (an empty list is never written; only format 32+ code writes marks).
+                        val rpg = f.rpg!!.jsonObject
+                        val stable = rpg.getValue("stable").jsonObject
+                        BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("stable" to JsonObject(stable + ("ascend" to kotlinx.serialization.json.JsonArray(emptyList()))))), checksum = null))
+                    }
                     else -> error("no plant for row ${r.since}")
                 }
                 assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(v))) is Inspection.Ok)
@@ -255,7 +264,7 @@ class BackupSectionMatrixTest {
                 // Refused for that section, not for something else (review: assert the reason).
                 // Row 31 in a format-30 file is refused by its own rule; older files already by row 30's (they hold a media block).
                 val why = if (r.since == 31 && v == 30) "media card backs" else
-                    mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup").getValue(r.since)
+                    mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup", 32 to "The ascension ranks in this backup").getValue(r.since)
                 assertTrue("format $v, '${r.name}': ${(i as Inspection.Problem).reason}", i.reason.contains(why))
             }
         }

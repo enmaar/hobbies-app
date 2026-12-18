@@ -50,6 +50,8 @@ class RpgStore(private val context: Context) {
         const val ENCOUNTERS_TAG = "p506b"
         /** P6-09: the safety copy before collection rewards are switched on (`collectionsFrom` stamped once, D262). */
         const val COLLECTIONS_TAG = "p609"
+        /** P6-11b: the safety copy before the hero's first ascension mark ever (D686). */
+        const val ASCEND_TAG = "p611"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -918,6 +920,55 @@ class RpgStore(private val context: Context) {
     /** P6-09 (D265): the collections opt-out (pauses claims and marks; earned ones stay). Never while read-only. */
     suspend fun setCollectionsOff(off: Boolean) { update { CollectionBook.setOff(it, off) } }
 
+    // ------------------------------------------------------------------ P6-11b: ascension marks (D269 A, D685–D687)
+
+    /** Hobbies Test only (P611Hooks): the next ascension safety copy fails (fail closed: no mark is written). */
+    @Volatile internal var failNextAscendCopyForTest = false
+    /** The save the first-ascension safety copy was made for (like [identityCopyFor]). */
+    @Volatile internal var ascendCopyFor: MarkGuard.Token? = null
+
+    /** The owner's opt-in tap for [rank] (the rank the screen showed), bound to [token]. Looks only: nothing is paid. */
+    suspend fun ascend(token: MarkGuard.Token?, rank: Int, seen: Ascension.Seen? = null): IdentityResult =
+        ascensionWrite(token) { st, now -> if (Ascension.stillSeen(st, seen)) Ascension.ascend(st, rank, now) else null }
+
+    /** Undo of [rank] inside the window (an append-only cancel mark), bound to [token]. */
+    suspend fun cancelAscend(token: MarkGuard.Token?, rank: Int, seen: Ascension.Seen? = null): IdentityResult =
+        ascensionWrite(token) { st, now -> if (Ascension.stillSeen(st, seen)) Ascension.cancel(st, rank, now) else null }
+
+    /**
+     * One ascension mark ([f] returns null = refused). Bound to [token] (a tap from before a restore or an online
+     * replacement saves nothing). Before the hero's FIRST mark ever, one checked safety copy (fail closed: without it
+     * nothing is written). Only `stable.ascend` may change (checked here): no number, claim, ledger line or other field.
+     */
+    private suspend fun ascensionWrite(token: MarkGuard.Token?, f: (RpgState, Long) -> RpgState?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity() || !Stable.canMark(_state.value)) return IdentityResult.BLOCKED
+        if (_state.value.stable.ascend.isEmpty() && ascendCopyFor != token) {
+            f(_state.value, System.currentTimeMillis()) ?: return IdentityResult.REFUSED
+            val ok = runCatching {
+                if (failNextAscendCopyForTest) { failNextAscendCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+                com.hobbies.tracker.backup.Backups.safetyCopy(context, ASCEND_TAG)
+            }.onFailure { CrashLog.error(context, "P6-11b safety copy", it) }.isSuccess
+            if (!ok) return IdentityResult.NO_BACKUP
+            ascendCopyFor = token
+        }
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            val n = f(st, System.currentTimeMillis()) ?: run { refused = true; return@update st }
+            if (n.copy(stable = n.stable.copy(ascend = st.stable.ascend)) != st || Ascension.problem(n) != null) { refused = true; return@update st }
+            n
+        }
+        WidgetUpdater.update(context)
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
+
     suspend fun rename(name: String) { update { it.copy(name = name.trim().ifBlank { "Hero" }) }; WidgetUpdater.update(context) }
     /**
      * A new look (class). P4-14b: on a set-up hero it is recorded in the class history and goes through [mark] (the class
@@ -1029,14 +1080,17 @@ class RpgStore(private val context: Context) {
      * B04b: the hero exactly as it is online (when another device is its writer, or when recovering the profile).
      * Never merged. False when the online hero can't be read (nothing changes then).
      */
-    fun canRead(e: JsonElement): Boolean = (e as? JsonObject)?.let { o -> runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.isSuccess } ?: false
+    fun canRead(e: JsonElement): Boolean = (e as? JsonObject)?.let { decodeOnline(it) } != null
+
+    /** ChatGPT F02: the online hero as this phone reads it (one decoder for [canRead] and [replaceFromCloud]). */
+    internal fun decodeOnline(o: JsonObject): RpgState? = HeroSections.decodeOnline(json, o)
 
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
         // P7-04a (D531): a hero written by a newer app (or with a malformed format) never replaces this one (the sync engine
         // checks first; this is the second line).
         if (HeroSections.newerThanMe(o)) return false
-        val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
+        val decoded = decodeOnline(o) ?: return false
         // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
         // first; if that fails, nothing is replaced.

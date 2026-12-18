@@ -246,7 +246,7 @@ class CollectionBookTest {
         assertTrue(CollectionBook.present(st.stable))
         val text = BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0))
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok
-        assertEquals(31, ok.data.version) // Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); 
+        assertEquals(32, ok.data.version) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); 
         assertEquals(st, BackupFormat.decodeHero(ok.data.rpg!!))
         assertFalse("a format-28 app refuses the file", BackupCheck.inspect(text, true, current = 28) is Inspection.Ok)
         // A format-28 file carrying the new fields is not a file any Hobbies made: refused.

@@ -160,6 +160,11 @@ data class StableRewards(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val collectionsFrom: Long = 0,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val colDone: List<CollDone> = emptyList(),
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val collectionsOff: Boolean = false,
+    /**
+     * P6-11b (D269 A, D685–D687; backup format 32): the owner's opt-in ascension marks, append-only and never trimmed
+     * (a cancel is its own mark). Looks only: no claim, gold or number. See [Ascension].
+     */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val ascend: List<AscMark> = emptyList(),
 )
 
 /** P6-09: a set first seen complete at [at]; [paid] = completed at or after `collectionsFrom` (false: "before records"). */

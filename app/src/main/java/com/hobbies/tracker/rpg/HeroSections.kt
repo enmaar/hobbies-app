@@ -19,9 +19,10 @@ object HeroSections {
      * The online hero's format (the `heroFormat` envelope key next to `summary`, never inside [RpgState], so no backup
      * format change). 1 = P7-04a's field list. 2 = P6-09 (`stable.collectionsFrom`, `colDone`, `collectionsOff`, with
      * backup format 29). 3 = media cards A (format 30). 4 = media cards C2 (format 31: media card backs; phone-only, the online
-     * row's content is unchanged). A missing `heroFormat` means 1.
+     * row's content is unchanged). 5 = P6-11b (format 32: `stable.ascend`, the opt-in ascension marks, sent online).
+     * A missing `heroFormat` means 1.
      */
-    const val HERO_FORMAT = 4
+    const val HERO_FORMAT = 5
 
     /** The envelope key. */
     const val FORMAT_KEY = "heroFormat"
@@ -63,16 +64,19 @@ object HeroSections {
     val companionFields = setOf("companions", "companionsFrom", "giftsFrom")
     /** P6-09: the collection fields of [StableRewards] (taken from online as one set, only when they pass [CollectionBook.problem]). */
     val collectionFields = setOf("collectionsFrom", "colDone", "collectionsOff")
+    /** P6-11b: the ascension marks (taken from online only when they pass [Ascension.problem] on the online hero). */
+    val ascensionFields = setOf("ascend")
 
     /** Every field of [StableRewards], in declaration order. */
     val stable: List<Field> = listOf("version", "from", "fromDay", "peakLevel", "xpAdjust", "xp", "tokens", "frostGranted", "quests",
         "golden", "tiers", "surpriseFloor", "surpriseDays", "sinceChest", "pityOwed", "migration", "dayRule", "dayRuleAt", "zones",
         "bosses", "runs", "runsFrom", "speedFrom", "undoShort", "favs", "looks", "modes", "assign", "raids", "questsFrom", "raidsFrom",
         "goals", "questFloor", "raidFloor", "winsFrom", "winsFloor", "encounters", "encountersFrom", "companions", "companionsFrom",
-        "giftsFrom", "collectionsFrom", "colDone", "collectionsOff").map {
+        "giftsFrom", "collectionsFrom", "colDone", "collectionsOff", "ascend").map {
             when (it) {
                 in companionFields -> Field(it, Policy.CUSTOM, Sent.YES, "Companions.forReplace")
                 in collectionFields -> Field(it, Policy.CUSTOM, Sent.YES, "CollectionBook.forReplace")
+                in ascensionFields -> Field(it, Policy.CUSTOM, Sent.YES, "Ascension.forReplace")
                 else -> Field(it, Policy.ONLINE, Sent.YES)
             }
         }
@@ -101,7 +105,7 @@ object HeroSections {
             Policy.RESET -> acc.copy(ledger = RewardLedger())
             Policy.PHONE -> when (f.name) { "vault" -> acc.copy(vault = cur.vault); else -> error("unknown PHONE field ${f.name}") }
             Policy.CUSTOM -> when (f.name) {
-                "stable" -> acc.copy(stable = CollectionBook.forReplace(Companions.forReplace(cur.stable, online.stable, sameHero = sameHero), online.claimed))
+                "stable" -> acc.copy(stable = Ascension.forReplace(online, CollectionBook.forReplace(Companions.forReplace(cur.stable, online.stable, sameHero = sameHero), online.claimed)))
                 "identity" -> acc.copy(identity = kept)
                 "wardrobe" -> acc.copy(wardrobe = Wardrobe.forReplace(cur.wardrobe, online.wardrobe, sameHero = sameHero))
                 "cards" -> acc
@@ -134,6 +138,21 @@ object HeroSections {
             }
         }
         return acc
+    }
+
+    /**
+     * ChatGPT F02 (P6-11b): the online hero as this phone reads it (one decoder for `RpgStore.canRead` and
+     * `replaceFromCloud`). When only `stable.ascend` is malformed (wrong types, missing fields), the hero is read without
+     * it (cosmetic marks; the ranks stay reached; [Ascension.forReplace] then checks well-formed marks). Any other damage
+     * still refuses the hero. Backups stay strict: they never come through here.
+     */
+    fun decodeOnline(json: kotlinx.serialization.json.Json, o: kotlinx.serialization.json.JsonObject): RpgState? {
+        val body = kotlinx.serialization.json.JsonObject(o - "summary")
+        runCatching { json.decodeFromJsonElement(RpgState.serializer(), body) }.getOrNull()?.let { return it }
+        val stable = body["stable"] as? kotlinx.serialization.json.JsonObject ?: return null
+        if (Ascension.FIELD !in stable) return null
+        val without = kotlinx.serialization.json.JsonObject(body + ("stable" to kotlinx.serialization.json.JsonObject(stable - Ascension.FIELD)))
+        return runCatching { json.decodeFromJsonElement(RpgState.serializer(), without) }.getOrNull()
     }
 
     // ------------------------------------------------------------------ the format gate (design §4.2)
