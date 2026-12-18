@@ -345,6 +345,7 @@ Lines added 2026-12-17 (D621, P7-11 refresh after the Phase 5 sign-off); same ru
 - [ ] **P6-01a turn 1 + 2** (format 27): story engine stays off in the real app until its switch-on; story save restores exactly (reports/P6-01a.md, P6-01a_turn2.md).
 - [ ] **P6-02b + P6-03**: story readers and the celebration reveal; calm in car and at bedtime (reports/P6-02b.md, P6-03.md).
 - [ ] **P6-04a talk + memories** (format 28): Hobbies Test only until G21; the real app shows none of it (reports/P6-04a_talk.md, P6-04a_memories.md).
+- [ ] **P6-05** (no format change): the village (Hero › Visit your village) shows the real home, companions and only earned places; locked places nameless; the Home preview off by default; the real app shows it only after the owner's G06/G22 approval switched `WorldLive.live` on (reports/P6-05.md).
 - [ ] **P6-08 save-free museum**: behind its switch; nothing pays out (reports/P6-08.md).
 - [ ] **P6-10**: Year in review, yearly goals, share card, Welcome back (reports/P6-10.md).
 - [ ] **P6-11a**: ranks display stays off until P6-11b (reports/P6-11a_report.md).

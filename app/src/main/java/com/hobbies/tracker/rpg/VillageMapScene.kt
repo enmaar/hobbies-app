@@ -60,6 +60,8 @@ object VillageMapScene {
     class Frame(
         val t: Float, val cam: VillageMotion.MapCam, val selected: String?, val crowd: Int,
         val weather: VillageMotion.Weather, val tun: SceneTuning, val companions: Boolean, val form: Int,
+        /** P6-05: the real companions standing by the home (in order, up to three); null = the two proof creatures. */
+        val crew: List<VillageScene.Crew>? = null,
     )
 
     @Volatile var lastDrawn: Int = 0; private set
@@ -69,9 +71,10 @@ object VillageMapScene {
     const val HERO_X = 432f
     const val HERO_Y = 394f
     private const val HERO_H = 112f
-    private val COMPANION_SPOTS = listOf(478f to 402f, 512f to 392f)
+    private val COMPANION_SPOTS = listOf(478f to 402f, 512f to 392f, 392f to 408f)
 
-    fun build(ctx: Context, wPx: Int, sky: String, homeTier: Int, gateLocked: Boolean, style: SceneStyle): Layers {
+    /** [places] = P6-05 the real map (from the world catalog); null = the proof map. */
+    fun build(ctx: Context, wPx: Int, sky: String, homeTier: Int, gateLocked: Boolean, style: SceneStyle, places: List<VillageMotion.MapPlace>? = null): Layers {
         val tun = SceneMotion.tuning(style, com.hobbies.tracker.ui.fx.MotionLevel.FULL) ?: error("STILL has no map")
         val k = wPx / VIEW_W
         val hPx = (VIEW_H * k).roundToInt()
@@ -91,8 +94,9 @@ object VillageMapScene {
         } ?: c.drawColor(0xFF2A2140.toInt())
         c.save(); c.scale(kb, kb)
         ground(c, night, light)
-        val places = VillageMotion.mapPlaces(homeTier, gateLocked)
-        val home = places.first { it.kind == Kind.HOME }
+        @Suppress("NAME_SHADOWING") val places = places ?: VillageMotion.mapPlaces(homeTier, gateLocked)
+        // P6-05: a map without a home (never in the catalog, which always has one) still draws: the paths start mid-front.
+        val home = places.firstOrNull { it.kind == Kind.HOME } ?: VillageMotion.MapPlace("", "", Kind.HOME, VIEW_W / 2, 352f, 0, false, "")
         for (p in places) if (p !== home) path(c, home, p, night)
         for (p in places) if (p !== home) {
             // A lantern half way along each path.
@@ -109,11 +113,11 @@ object VillageMapScene {
         val placeBitmaps = places.map { p ->
             val h = (VillageMotion.placeHeight(p) * kb).roundToInt().coerceAtLeast(4)
             val src: Bitmap? = when {
-                p.id == "rgn:east-gate" && !p.locked ->
+                p.kind == Kind.GATE && !p.locked ->
                     runCatching { ctx.assets.open(VillageScene.GATE_ASSET).use { BitmapFactory.decodeStream(it) } }.getOrNull()?.also { gatePainted = true }
                 else -> art.house(p.tier)
             }
-            val b = src?.let { placeBitmap(it, h, p, light, recycleSrc = p.id == "rgn:east-gate" && !p.locked) } ?: placeholder(h, p.locked)
+            val b = src?.let { placeBitmap(it, h, p, light, recycleSrc = p.kind == Kind.GATE && !p.locked) } ?: placeholder(h, p.locked)
             p to b
         }
 
@@ -226,7 +230,7 @@ object VillageMapScene {
      * (no colours, no detail). The lab region picture is a scene, so its bottom edge is faded into the ground.
      */
     private fun placeBitmap(src: Bitmap, h: Int, p: VillageMotion.MapPlace, light: SceneMotion.Light, recycleSrc: Boolean): Bitmap {
-        val wide = p.id == "rgn:east-gate" && !p.locked
+        val wide = p.kind == Kind.GATE && !p.locked
         val w = max(1, (src.width * h.toFloat() / src.height * (if (wide) 1.5f else 1f)).roundToInt())
         val hh = if (wide) (h * 1.1f).roundToInt() else h
         val out = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888)
@@ -365,7 +369,9 @@ object VillageMapScene {
             drawn++
             items.add(Item(y) { cv -> spiritAt(cv, L, v, y, dark) })
         }
-        if (f.companions) COMPANION_SPOTS.forEachIndexed { i, (x, y) -> items.add(Item(y) { cv -> companion(cv, L, i, x, y, f) }) }
+        val crew = f.crew
+        if (crew != null) crew.take(COMPANION_SPOTS.size).forEachIndexed { i, cr -> val (x, y) = COMPANION_SPOTS[i]; items.add(Item(y) { cv -> crewMember(cv, L, i, cr, x, y, f) }) }
+        else if (f.companions) COMPANION_SPOTS.take(2).forEachIndexed { i, (x, y) -> items.add(Item(y) { cv -> companion(cv, L, i, x, y, f) }) }
         items.add(Item(HERO_Y) { cv -> hero(cv, L, f) })
         drawn++
         items.sortBy { it.y }
@@ -510,6 +516,13 @@ object VillageMapScene {
         val pose = CompanionRig.pose(plan, CompanionAction.IDLE, f.t + i * 1.3f).copy(facing = -1f)
         CompanionPainter.draw(c, CompanionLooks.of(plan), plan, CompanionRig.form(f.form, CompanionArt.FORMS), pose, x, y, unit,
             L.light.x < 0.5f, painted = if (CompanionArt.ready) CompanionArt.piecesFor(plan, f.form, CompanionArt.FORMS) else null)
+    }
+
+    /** P6-05: a real companion by the home, with its own identity look and form (free local creature, D221). */
+    private fun crewMember(c: Canvas, L: Layers, i: Int, cr: VillageScene.Crew, x: Float, y: Float, f: Frame) {
+        val unit = HERO_H * VillageMotion.depthScale(y) * (if (cr.plan == BodyPlan.BIRD) 0.4f else 0.46f)
+        val pose = CompanionRig.pose(cr.plan, CompanionAction.IDLE, f.t + i * 1.3f).copy(facing = -1f)
+        CompanionPainter.draw(c, cr.look, cr.plan, CompanionRig.form(cr.form, cr.forms), pose, x, y, unit, L.light.x < 0.5f)
     }
 
     private fun weather(c: Canvas, L: Layers, f: Frame) {

@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
         }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -337,6 +337,13 @@ class MainActivity : ComponentActivity() {
         fun bulk(m: Moment) = nav.navigate("bulk?moment=${m.name}")
         // B12: tabs pop back to the start tab (Home unless another start tab was chosen), as Android's tabs do.
         fun library(m: Moment) = nav.navigate("library?moment=${m.name}") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) }
+        // P6-05: a village place or shortcut opens its tab (and Hero part) like the tab bar does: one tap, no walking.
+        fun worldOpen(r: String) {
+            val tab = r.substringBefore(':')
+            com.hobbies.tracker.ui.screens.HeroSection.of(r.substringAfter(':', "")).takeIf { tab == "hero" }?.let { state.heroSection = it }
+            val route = if (tab in setOf("home", "hero", "library", "stats")) tab else "home"
+            nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+        }
 
         Scaffold(
             containerColor = C.Bg,
@@ -388,7 +395,9 @@ class MainActivity : ComponentActivity() {
                 popExitTransition = { com.hobbies.tracker.ui.fx.NavMotion.popExit(motion, this) },
             ) {
                 composable("home") { androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
-                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }) } }
+                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onWorldOpen = ::worldOpen) } }
+                // P6-05: the village (Hobbies Test only while G06/G22 are open; the screen says so otherwise).
+                composable("world") { com.hobbies.tracker.ui.screens.WorldScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("hero") }, onOpen = ::worldOpen) }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
@@ -416,7 +425,7 @@ class MainActivity : ComponentActivity() {
                         onHabits = { nav.navigate("habits") { launchSingleTop = true } },
                         onMuseum = { nav.navigate(if (com.hobbies.tracker.museum.Museum.enabled) "hall" else com.hobbies.tracker.ui.screens.MuseumProof.ROUTE) { launchSingleTop = true } })
                 }
-                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }) }
+                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }) }
                 // P4-15 (D161): the private Habits hub (prayer). Its data lives only in the private box on this phone.
                 composable("habits") {
                     com.hobbies.tracker.ui.screens.HabitsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("hero") },

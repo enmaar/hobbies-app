@@ -697,11 +697,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-08p (emulator): the proof's card gallery shows plain card pictures in the D232 frames; the real P6-08 gallery should decide whether a screen full of HoloSticker shines (one offscreen layer each) stays smooth on the phone, and keep the hand-drawn gold edges (gradient `border()` + `clip` on many items lost the CI emulator).
 
 ## P6-05p (village look proof, Hobbies Test only), 2026-12-16 (for P6-05)
-- Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.
+- ~~Memory: the baked layers are about 22 MB at a 1080 px wide picture; the product build should size them to the view and free them off screen.~~ P6-05: sized to the view (≤ 1080 px, the phone's width); the layers are dropped when the page leaves (Compose state), not recycled by hand (a recycled bitmap still in a crossfade would crash).
 - Layer builds are not cancellable: a fast run of chip changes builds each one (only the last is shown).
 - Frame-time numbers skew during the crossfade after a rebuild (two pictures drawn); the numbers are draw-call record time, not GPU time (gfxinfo printed as info).
 - A gate plate can show the old locked/open state for one crossfade.
-- The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.
+- ~~The derived ids `bld:`, `dec:`, `rgn:` are not registered in `web/ids.js` yet (static, never saved in the proof); P6-05 registers them.~~ P6-05 (D410): they are static place ids, never record ids, so they stay out of the D128 record registry; `WorldTest.worldKindsNeverCollideWithRecordKinds` pins that no record kind takes those names.
 ## Sign-in link check (D340), 2026-12-15 (for P7-09)
 - Settings › Online profile › "Send again" calls the email request without catching errors; a network failure there can close the app (pre-existing; `ui/screens/CloudSection.kt`, the Send again button). Wrap it like the first Send link. **Done** (leftovers pass 3, D500: a failure shows a message, a cancellation passes on).
 - Closeout re-check (2026-12-16): (a) no Android-side test fails if `storeLink` drops its `LoginLink.mayStore` call (the rule itself is unit-tested; the read after the exchange still guards); (b) after the app process is gone, reopening it from recents can hand the old sign-in link over again: only an "already signed in" / "not asked for" text, nothing stored; skip links on a restored screen; (c) the 6-digit code and token refresh still parse the server answer loosely (no expiry bound) - reuse `LoginLink.session` there.
@@ -886,6 +886,12 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - `STATES_OK` hook line repeats `Demo.where`; the product's placement test belongs on `Companions.where`/`sanctuary`/`memorial`.
 - Memorial status chip "Revived" filters state REVIVED only; companions that came back and later finished/paused are found by "All" (product: a "Came back" filter on the fall records).
 - A cancelled (stale) build can still finish last and set BUILT_*: only ever a false smoke failure, never a false pass.
+
+## P6-05 (living world, Hobbies Test only), 2026-12-16
+- The picture draws at most 3 companions (the map has 3 spots; the strip followers too); all are rows in "Who is here". Let the strip followers take every companion, or rotate them.
+- The Home preview keeps the full map layers (about 20 MB on a 1080 px phone) for one still frame while Home is shown: render it once into one view-sized bitmap and drop the layers before the real app switches it on.
+- The story chapter count is re-read when the hero or the achievements change, not on a story-only change (a chapter unlocked alone shows on the next reopen; nothing is lost, the world is derived).
+- `worldKindsNeverCollideWithRecordKinds` checks `Ids.KINDS` only, not `web/ids.js` (the two lists agree today).
 
 ## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
 - (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
