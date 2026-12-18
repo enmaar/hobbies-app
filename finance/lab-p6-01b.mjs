@@ -8,9 +8,11 @@
 //     draft the answer check refused). A delivered draft ends the beat. Never re-sent.
 //   - The run stops at the first unclear answer (UNCERTAIN, DEFERRED, REFUSED, OFFLINE): nothing after it is sent.
 //   - It runs ONCE: if an earlier run asked any pilot key, nothing is sent (a stop stays a stop).
-// = at most 30 reservations of at most ~7 cents each, inside the one D699 envelope (EUR 2 hard limit, 30 requests,
-// 1 attempt a key, 7 days, category story on the lab account, written once ever). The envelope's EUR 2 is the real cap:
-// the journal refuses any try whose worst case would pass it.
+// = at most 30 requests (15 beats x 2 tries, each held at its worst case of about 7 cents until it settles) inside the one
+// D699 envelope (EUR 2, 30 requests, 1 attempt a key, 8 cents a request, 7 days, category story on the lab account,
+// written once ever). 30 worst cases would be about EUR 2.10, so the EUR 2 is the real cap: the journal refuses any try
+// whose worst case would pass it (real tries settle far lower, so in practice all 30 fit). A try the gateway released
+// before sending still counts its one attempt: the pilot then stops (fails closed).
 // The log carries only states and numbers: answers, tokens, latency, output kinds, statuses, refusal `status:code`, and
 // per draft its counts (prose length, panels, lines, new facts). Never a draft, a fact, the brief or the key: the
 // delivered texts go to the output folder only, which the workflow encrypts to the lab viewing key.
