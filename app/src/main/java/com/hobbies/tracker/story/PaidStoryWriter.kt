@@ -73,13 +73,53 @@ object PaidStoryWriter {
         )
         n.facts.forEachIndexed { i, id ->
             val f = s.facts.firstOrNull { it.id == id } ?: return null
-            val v = f.versions.firstOrNull { it.vis != StoryRules.DRAFT } ?: return null
-            val text = oneLine(v.text).take(DraftCheck.MAX_FACT).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }.trim(' ')
-            if (text.isEmpty()) return null
+            // F05 (D701): only wording whose source is proven (the planner's fixed sentence, or a draft the writer stored);
+            // anything else keeps the beat with the local writer (fail closed).
+            val text = sentWording(s, f) ?: return null
             fields["f${i + 1}"] = "${f.id} ${f.kind} $text"
         }
         val b = TextBrief(KIND, fields)
         return b.takeIf { TextWire.briefProblem(it) == null && TextWire.recipeProblem(it) == null }
+    }
+
+    // ------------------------------------------------------------------ F05 (D701): where the sent fact wording comes from
+
+    /** Where a fact's sendable wording comes from. Nothing else may leave the phone in a brief. */
+    enum class FactSource {
+        /** [StoryPlanner.sideFact]: the planner's own fixed sentence for a title's side character (no title, no name). */
+        PLANNER,
+        /** A fact a writer draft brought in, stored through the desk and the validator (its node has a stored `src`). */
+        WRITER,
+    }
+
+    /** What the brief sends for a planner fact: the fixed sentence without the title's local id number. */
+    const val PLANNER_WORDING = "Side tale: someone the hero meets there"
+
+    /**
+     * F05 (D701, D703): the proven source of [f]'s first version, or null. The first version must be the fact's v1 and
+     * canon (a foreshadowed truth, a draft first, never leaves: D703), introduced by a beat (never a scene: scene texts are
+     * rendered from the hero's and a title's names), and either the planner's exact fixed sentence for that beat's own
+     * title arc, or part of a draft the desk stored for that beat (StoryRules.problem already ties a node's `src` to a
+     * STORED ticket of that node). The writer only ever receives briefs, so its facts hold only story canon. A fact made
+     * any other way (a P5-01 hand-made world, an imported or edited file, a future feature) is not sent.
+     */
+    fun factSource(s: StoryState, f: Fact): FactSource? {
+        val v = f.versions.firstOrNull() ?: return null
+        if (v.v != 1 || v.vis != StoryRules.CANON) return null
+        val by = s.node(v.by) ?: return null
+        if (by.kind == "SCENE" || by.cls == StoryRules.SCENE) return null
+        val item = s.arcs.firstOrNull { it.id == by.arc }?.itemId
+        if (f.kind == "character" && item != null && by.arc == StoryRules.titleArc(item) && v.text == StoryPlanner.sideFact(item)) return FactSource.PLANNER
+        val src = by.src ?: return null
+        return if (s.tickets.any { it.job == src.job && it.node == by.id && it.state == StoryRules.TICKET_STORED }) FactSource.WRITER else null
+    }
+
+    /** The one-line wording a brief carries for [f] (its first version), or null when its source isn't proven ([factSource]). */
+    fun sentWording(s: StoryState, f: Fact): String? = when (factSource(s, f)) {
+        FactSource.PLANNER -> PLANNER_WORDING
+        FactSource.WRITER -> oneLine(f.versions.first().text).take(DraftCheck.MAX_FACT)
+            .let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }.trim(' ').ifEmpty { null }
+        null -> null
     }
 
     /** D598: the node's one request (ordinal 1 always; story nodes are never re-queued). */
@@ -119,7 +159,7 @@ object PaidStoryWriter {
         return { j -> j.kind == KIND && j.ordinal == 1 && (j.sha256 != null || nodeOf(j.entitlementRef).let { n -> n in open && n !in done }) }
     }
 
-    data class Prepared(val planned: Int, val redelivered: Int, val refused: Int)
+    data class Prepared(val planned: Int, val redelivered: Int, val refused: Int, val cancelled: Int = 0)
 
     /**
      * Step 1 of a pass, BEFORE the story pass (D696: enqueue before the ticket): plans the queue request of every planned
@@ -152,7 +192,53 @@ object PaidStoryWriter {
                 if (q.redeliver(j.jobId) !is TextQueue.Planned.Refused) redelivered++
             }
         }
-        return Prepared(planned, redelivered, notPlanned)
+        // Review A-3 (with F04, D700): a never-delivered request whose beat is gone or cancelled (a choice, a stale read before
+        // a restore) is cancelled, so it can't wait for a ticket forever or hold a place in the queue. A delivered one stays.
+        var cancelled = 0
+        for ((node, j) in have) {
+            val n = s.node(node)
+            if ((n == null || n.state == StoryRules.CANCELLED) && !j.state.final && j.state != TextState.RECEIVED && j.sha256 == null) {
+                if (try { q.cancel(j.jobId) is TextQueue.CancelResult.Done } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }) cancelled++
+            }
+        }
+        return Prepared(planned, redelivered, notPlanned, cancelled)
+    }
+
+    /**
+     * F04 (D700): the last check of a story job, right before the queue records it as sent (inside the queue's pass, on the
+     * story as it is now, not on the snapshot the pass started from). A new (paid) send only while its beat still waits for
+     * exactly this request: the beat is PLANNED, has no text, was not refused, has an OPEN ticket whose try THIS phone
+     * recorded (D596), and its brief and route are still the job's (D598: same question). A text delivered before is a
+     * free re-read (no new try) and lands as a no-op when the beat no longer waits. The caller adds the save check (same
+     * restore generation) and makes owner choices inside [TextQueue.exclusive] ([choose]), so nothing changes in between.
+     */
+    fun dispatchable(s: StoryState, j: TextJob, recorded: (node: String) -> Set<String>, route: String): Boolean {
+        if (j.kind != KIND || j.ordinal != 1) return false
+        val node = nodeOf(j.entitlementRef) ?: return false
+        if (j.sha256 != null) return true
+        val n = s.node(node) ?: return false
+        if (n.state != StoryRules.PLANNED || n.src != null || refused(s, node) || j.route != route) return false
+        val r = request(s, node, route) ?: return false
+        if (r.fields != j.fields) return false
+        val mine = try { recorded(node) } catch (e: StoryError) { return false }
+        return s.tickets.any { it.node == node && it.state == StoryRules.TICKET_OPEN && it.job in mine }
+    }
+
+    /**
+     * F04 (D700) with review A-3/B-F4: an owner's choice and the cancelling of the other branch's queue requests, as one
+     * step that no queue pass overlaps ([TextQueue.exclusive]): a pass that is running sends nothing more and the choice
+     * waits for it to end; the next pass's [dispatchable] reads the story with the choice in it. [pick] stores the choice
+     * (under the story lock) and answers it, or null when nothing was chosen. Without a queue it is just [pick].
+     */
+    suspend fun choose(q: TextQueue?, history: String?, pick: suspend () -> StoryEngine.Chosen?): Pair<StoryEngine.Chosen?, List<String>> {
+        if (q == null) return pick() to emptyList()
+        return q.exclusive {
+            val c = pick() ?: return@exclusive null to emptyList<String>()
+            val have = byNode(jobs(), history)
+            c to c.cancelledNodes.mapNotNull { have[it] }.filter { j ->
+                try { cancel(j.jobId) is TextQueue.CancelResult.Done } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+            }.map { it.jobId }
+        }
     }
 
     /**

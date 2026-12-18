@@ -200,6 +200,8 @@ class TextQueue(
         val asked: Int = 0, val ready: Int = 0, val waiting: Int = 0, val deferred: Int = 0, val offline: Int = 0,
         val uncertain: Int = 0, val retry: Int = 0, val failed: Int = 0, val cancelled: Int = 0, val stale: Int = 0,
         val unreachable: Boolean = false, val rejected: String? = null,
+        /** P6-01b F04 (D700): due jobs the consumer's dispatch check held back right before they could leave (sent nothing). */
+        val held: Int = 0,
     )
 
     /**
@@ -286,7 +288,13 @@ class TextQueue(
      * request. Safe to repeat and safe to kill anywhere. [only] (media cards C2, ChatGPT F02) limits what this pass
      * offers and sends to the caller's own eligible jobs; other jobs wait untouched (the stale check still covers all).
      */
-    suspend fun runOnce(sink: TextSink, only: (TextJob) -> Boolean = UNGATED): Run = lock.withLock {
+    /**
+     * [dispatch] (P6-01b F04, D700): the consumer's own re-check of a job right before it can be sent (after the pass's
+     * filter, inside this pass's lock, before the DISPATCHED record). False (or an error) holds the job back unchanged: it
+     * sends nothing and waits for a later pass. A consumer that changes what is eligible (a story choice) does it inside
+     * [exclusive], so between this check and the send nothing it decides can change.
+     */
+    suspend fun runOnce(sink: TextSink, only: (TextJob) -> Boolean = UNGATED, dispatch: suspend (TextJob) -> Boolean = { true }): Run = lock.withLock {
         var run = Run()
         val g0 = generation() ?: return run
         val h = history() ?: return run
@@ -307,12 +315,17 @@ class TextQueue(
             val due = all().filter { it.state.askable && it.history == h && it.notBefore <= t0 && only(it) }.sortedWith(compareBy({ it.createdAt }, { it.jobId }))
             for (j0 in due) {
                 if (!ours()) break
+                // F04 (D700): a consumer waiting for [exclusive] (an owner's choice) goes first: nothing more leaves in this pass.
+                if (waiting.get() > 0) break
                 // Closeout F05/F06: the record is checked again right before it can spend (seal, target, frozen fields).
                 if (!valid(j0)) {
                     put(j0.copy(state = TextState.FAILED, reason = "its record was damaged; nothing was sent"))
                     run = run.copy(failed = run.failed + 1)
                     continue
                 }
+                // F04 (D700): the consumer's last word, under this lock, right before the record that lets it leave.
+                val go = try { dispatch(j0) } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+                if (!go) { run = run.copy(held = run.held + 1); continue }
                 // Record before send: if this write fails, nothing leaves the phone.
                 val j = put(j0.copy(state = TextState.DISPATCHED, reason = null, sent = true))
                 val text = try {
@@ -415,7 +428,36 @@ class TextQueue(
     }
 
     /** Cancels a job whose text has not arrived. A booked or held try stays in the journal (never assumed free). */
-    suspend fun cancel(jobId: String): CancelResult = lock.withLock {
+    suspend fun cancel(jobId: String): CancelResult = lock.withLock { cancelLocked(jobId) }
+
+    /** Consumers waiting for [exclusive]: a running pass sends nothing more once one waits (F04). */
+    private val waiting = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** What a consumer may do inside [exclusive]: read the jobs and cancel (the queue's lock is already held). */
+    inner class Exclusive internal constructor() {
+        fun jobs(): List<TextJob> = all()
+        suspend fun cancel(jobId: String): CancelResult = cancelLocked(jobId)
+    }
+
+    /**
+     * P6-01b F04 (D700): runs [block] while no pass runs. A pass that is running when this is called sends nothing more
+     * (it stops before its next job) and the block runs as soon as that pass ends; a later pass's [runOnce] dispatch check
+     * then sees whatever the block decided. The block must not call this queue's other locked methods (use [Exclusive]).
+     */
+    suspend fun <T> exclusive(block: suspend Exclusive.() -> T): T {
+        waiting.incrementAndGet()
+        var counted = true
+        try {
+            return lock.withLock {
+                waiting.decrementAndGet(); counted = false
+                Exclusive().block()
+            }
+        } finally {
+            if (counted) waiting.decrementAndGet()   // the wait itself was cancelled
+        }
+    }
+
+    private suspend fun cancelLocked(jobId: String): CancelResult {
         val j = all().firstOrNull { it.jobId == jobId } ?: return CancelResult.Refused("unknown job")
         if (j.state.final || j.state == TextState.RECEIVED) return CancelResult.Refused("this job is ${j.state}; it can't be cancelled")
         // Closeout F07: like requeue/redeliver, only a job of the save that is loaded now, and never while a restore runs.
@@ -435,7 +477,7 @@ class TextQueue(
             j.attempt > 1 || j.charged -> "cancelled; the earlier try stays in the journal"
             else -> "cancelled; nothing was sent"
         }
-        try { CancelResult.Done(put(j.copy(state = TextState.CANCELLED, reason = why, body = null)), sent || j.charged) }
+        return try { CancelResult.Done(put(j.copy(state = TextState.CANCELLED, reason = why, body = null)), sent || j.charged) }
         catch (e: StoreFailed) { CancelResult.Refused("could not be written") }
     }
 

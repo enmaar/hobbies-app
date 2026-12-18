@@ -87,9 +87,52 @@ object Story {
         // P6-01b: send only the requests whose ticket is open now (D596: their try is already counted) and hand delivered
         // texts to the story through the validator ([textSink]).
         if (paid != null && !guard.active && guard.generation == gen) {
-            paid.runOnce(textSink(c, gen), only = PaidStoryWriter.sendable(lock.withLock { store(c).read() }))
+            paid.runOnce(textSink(c, gen), only = PaidStoryWriter.sendable(lock.withLock { store(c).read() }), dispatch = dispatchCheck(c, gen))
         }
         events
+    }
+
+    /**
+     * P6-01b F04 (D700): the story's last word on a job right before the queue records it as sent: read under the story
+     * lock (the queue's lock is held, the same order as [textSink]), only for the save this pass works for.
+     */
+    private fun dispatchCheck(c: Context, gen: Long): suspend (com.hobbies.tracker.generation.TextJob) -> Boolean = { job ->
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        try {
+            lock.withLock {
+                !guard.active && guard.generation == gen && exists(c) &&
+                    PaidStoryWriter.dispatchable(store(c).read(), job, { node -> StoryTries.of(c).jobs(node) }, PaidStoryWriter.MOCK_ROUTE)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+    }
+
+    /**
+     * FQ09 with P6-01b F04 (D700): the owner's confirmed pick at a story choice. The pick is stored in one story.db write
+     * (the other options' unreleased beats CANCELLED, their open requests closed) and, with the queued writer on, the
+     * queue requests of those beats are cancelled in the same step that no queue pass overlaps
+     * ([PaidStoryWriter.choose]). Money already booked stays booked (C02). Null when nothing was chosen (no story, a
+     * restore running, or the save changed). No screen calls it yet (the choice screen comes later).
+     */
+    suspend fun choose(c: Context, choiceId: String, option: String): StoryEngine.Chosen? = fixedCodes {
+        val guard = com.hobbies.tracker.backup.RestoreGuard
+        if (!exists(c) || guard.active) return@fixedCodes null
+        upgradeIfNeeded(c)
+        val gen = guard.generation
+        if (guard.active) return@fixedCodes null
+        val q = if (PaidStoryWriter.on) com.hobbies.tracker.generation.Generation.text(c) else null
+        val history = com.hobbies.tracker.generation.Generation.history(c)
+        PaidStoryWriter.choose(q, history) {
+            lock.withLock {
+                if (guard.active || guard.generation != gen) return@withLock null
+                val st = store(c)
+                val s = st.read()
+                val ch = StoryEngine.chooseStored(s, choiceId, option, System.currentTimeMillis())
+                StoryRules.problem(ch.state)?.let { throw StoryError("choose:$it") }
+                StoryRules.transitionProblem(s, ch.state)?.let { throw StoryError("choose:$it") }
+                if (ch.state != s) st.write(ch.state)
+                ch
+            }
+        }.first
     }
 
     /**
