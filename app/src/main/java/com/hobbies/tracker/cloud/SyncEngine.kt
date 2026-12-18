@@ -167,9 +167,11 @@ data class SyncState(
     /**
      * P7-04c (D746, DEFERRED P4-06 review round 1): rows the server answered `invalid` (P7-04b D601: a number or field it
      * can never take), with the fingerprint of exactly what was refused. That same write is not sent again (it was resent
-     * on every sync before); once the row changes here it is tried once more, and an accepted write clears it.
+     * on every sync before); once the row changes here it is tried once more, and an accepted write clears it. Review fix
+     * (A1/B F1): cleared whenever this phone takes over a whole profile ([adopt]); a title write as the current pick is
+     * never remembered (that refusal can depend on the other writes of the same call). Values: SHA-256 of mode + data.
      */
-    val refused: Map<String, Int> = emptyMap(),
+    val refused: Map<String, String> = emptyMap(),
 ) {
     /** [rows]: the save as it was uploaded (JSON list), [outboxSeq]: operations up to here are part of it. */
     /** [heroFp] (P4-14b re-review F03-R): the fingerprint of exactly the staged hero; null (older pending state) = not known. */
@@ -370,6 +372,9 @@ class SyncEngine(
         while (true) {
             val rows = remote.pull(state.rev, page)
             if (rows.isEmpty()) break
+            // Review fix (A3/B F3): the pull asks only for rows above the cursor; an answer with an older row is from a
+            // broken server and is refused whole (nothing applied, cursor unchanged), like a malformed one (D747).
+            if (rows.any { it.rev <= state.rev }) throw ServerError("The online profile sent rows that can't be read.")
             // A page that can't be applied whole (D44) is not applied at all, and the cursor stays before it.
             val bad = applyPage(rows, adoptOnly, recount = true) ?: return
             // P7-04c (D747): the cursor never moves back (an answer whose rows are all older can't undo progress).
@@ -495,6 +500,13 @@ class SyncEngine(
                     // Internal re-check (closeout M2): the hero this phone was blocked on (a newer app's, or the old writer's
                     // sent during a handover) is readable now: it is newer than this phone's copy, so it is taken, never
                     // overwritten by the copy held back while it was blocked.
+                    // Review fix (A2): hero changes made here while blocked (never sent) are kept in a recovery copy first.
+                    // One copy per held-back hero (named by its fingerprint), even if the take keeps failing.
+                    val fp = local.heroFingerprint()
+                    if (local.heroHasClass() && s.hashes["rpg:hero"] != fp) local.heroCloud()?.let {
+                        local.keepCopy("hero-not-sent-$fp.json", it.toString())
+                        if (HELD_BACK_COPY !in notes) notes += HELD_BACK_COPY
+                    }
                     if (local.replaceHero(r.data)) { hashes["rpg:hero"] = local.heroFingerprint(); changed = true; notes += "Your hero online can be read by this version now and was brought to this phone." } else {
                         // re-review NEW-1: a failed take keeps the block (fail closed), never lets the held-back copy be sent over it.
                         // P7-04c (D748, P7-04a-8): and says so (once), instead of only the old "newer version" note.
@@ -910,7 +922,7 @@ class SyncEngine(
                     val refused = state.refused.toMutableMap()
                     var fresh = false
                     for (r in rows) when (r.updatedBy) {
-                        "invalid" -> sent[r.key]?.let { if (refused.put(r.key, refusedFp(it)) == null) fresh = true }
+                        "invalid" -> sent[r.key]?.takeIf { !callDependent(it) }?.let { if (refused.put(r.key, refusedFp(it)) == null) fresh = true }
                         "applied", "demoted" -> refused.remove(r.key)
                     }
                     if (refused != state.refused) save(state.copy(refused = refused))
@@ -926,8 +938,13 @@ class SyncEngine(
 
     private fun keyOf(w: JsonObject) = "${str(w, "kind")}:${str(w, "id")}"
 
-    /** P7-04c (D746): what exactly a refused write sent (its mode and data). */
-    private fun refusedFp(w: JsonObject) = "${str(w, "mode")}|${w["data"] ?: JsonNull}".hashCode()
+    /** P7-04c (D746): what exactly a refused write sent (its mode and data), as SHA-256 (review fix: no 32-bit clash). */
+    private fun refusedFp(w: JsonObject): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("${str(w, "mode")}|${w["data"] ?: JsonNull}".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    /** Review fix (A1/B F1): "two current picks for one moment in one call" depends on the call, not on the row. */
+    private fun callDependent(w: JsonObject) = str(w, "kind") == "item" && (w["data"] as? JsonObject)?.let { str(it, "status") } == "ACTIVE"
 
     /**
      * Closeout §6: this phone learned that another device is the hero's writer now. From here it only shows the hero
@@ -1148,6 +1165,8 @@ class SyncEngine(
         var since = 0L
         while (true) {
             val rows = remote.pull(since, page)
+            // Review fix (A3): an older row, or a full page that doesn't move forward, is refused (never an endless loop).
+            if (rows.any { it.rev <= since }) throw ServerError("The online profile sent rows that can't be read.")
             rows.forEach { out[it.key] = it }
             if (rows.size < page) break
             since = rows.maxOf { it.rev }
@@ -1490,7 +1509,7 @@ class SyncEngine(
         // The cursor is the last change actually read, so a change made meanwhile is still received by the next sync.
         save(state.copy(version = 2, rev = rev, revs = revs, bases = bases, hashes = hashes,
             epoch = epoch, needs = null, pendingReplace = null, unreadable = (aside + if (newerHero) setOf("rpg:hero") else emptySet()).sorted(),
-            heroElsewhere = heroElsewhere, heroNewer = newerHero, heroChecked = true, lastGood = clock()))
+            heroElsewhere = heroElsewhere, heroNewer = newerHero, heroChecked = true, lastGood = clock(), refused = emptyMap()))
         return aside.size
     }
 
@@ -1573,6 +1592,8 @@ class SyncEngine(
         const val ASIDE_CLASH = "This phone's save has the number of an online title or session that can't be read as itself (left untouched online). Nothing was replaced; your save and the online profile are as they were. Please tell the developer (P4-06 set aside)."
         /** P7-04a: the display row's key in [SyncState] (revs and hashes are kept per row, never one value for every `rpg` key). */
         const val VIEW_KEY = "rpg:hero_view"
+        /** P7-04c review fix (A2). */
+        const val HELD_BACK_COPY = "Hero changes made on this phone while it waited for an update were kept in a recovery copy (Backup history)."
         /** P7-04c (D748, P7-04a-8). */
         const val TAKE_FAILED = "Your hero online can be read by this version now, but bringing it to this phone failed. This phone keeps waiting and tries again on the next sync; nothing was sent over it."
         /** P7-04c (D746). */
