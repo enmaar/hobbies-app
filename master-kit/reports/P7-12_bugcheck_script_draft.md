@@ -5,12 +5,16 @@ or auto-merged (D289); it starts only on the owner's own words after P7-11 is ac
 [`RELEASE_GATE.md`](../RELEASE_GATE.md) steps 1–7, the D71 block, the v1.1 additions and the plan in
 [`P7-09-13_plan.md`](P7-09-13_plan.md) §3 into one ordered script with owner stops and an evidence template, so P7-12 only
 has to fill it in. Where this draft and RELEASE_GATE.md differ, **RELEASE_GATE.md wins**; nothing in it is dropped here.
-Open items it draws from: [`P7-11_open_items.md`](P7-11_open_items.md).
+Open items it draws from: [`P7-11_open_items.md`](P7-11_open_items.md) (read its §00 first).
+**Refreshed 2026-12-18 (D750):** seven shards (D714), Room v8 + backup format 33 (P7-08), more database suites, the
+P7-04b/P7-04c deploy steps and the new phone rows 15–20; changed lines are marked *2026-12-18*.
 
 **Owner stops in this script (each its own card, never assumed):** S1 real-save access; S2 physical background window;
 S3 staging project use; S4 the D71 reinstall on the real phone; S5 final phone test; S6 "merge" (that one belongs to P7-13).
 
 ## 0. Preconditions (stop if any is missing)
+- [ ] *2026-12-18:* Phase 6 signed off (G18 stage: #251 + full re-run, ChatGPT Phase 6 audit, owner card) and the Phase 7
+      ChatGPT audit done (pack D752, `P7_audit_prompt.md`).
 - [ ] P7-11 accepted (two internal reviewers + ChatGPT phase audit), every traceability row has evidence or an owner disposition.
 - [ ] All Phase 5–7 batches meant for release integrated; their RELEASE_GATE lines added (see RELEASE_GATE "Phase 4–5 batch
       checks" and the lines each later batch adds).
@@ -23,16 +27,23 @@ S3 staging project use; S4 the D71 reinstall on the real phone; S5 final phone t
 - [ ] Local (rule 23): `./gradlew testDebugUnitTest` green on `C`.
 - [ ] Script checks without SDK: `python3 .claude/hooks/test_hooks.py`, `bash scripts/check-test-hooks.sh`,
       `node scripts/day-rules-check.mjs`, `node scripts/progression-check.mjs`, `node scripts/eligibility-check.mjs`,
-      `node scripts/ids-check.mjs`, `bash scripts/check-private-boundary.sh`, `bash scripts/check-story-wall.sh`.
+      `node scripts/ids-check.mjs`, `bash scripts/check-private-boundary.sh`, `bash scripts/check-story-wall.sh`;
+      *2026-12-18:* `bash scripts/check-room-schemas.sh`, `node scripts/web-parity-check.mjs`, `node scripts/connector-check.mjs`,
+      `node scripts/import-marks-check.mjs`, `node scripts/syncwrite-check.mjs`, `node scripts/web-signin-check.mjs`,
+      `node scripts/lab-workflow-check.mjs`, and `finance/tests/*.test.mjs` (money gateway, mock only).
 - [ ] Server tests: `node supabase/tests/connector-db.test.mjs` and every other `supabase/tests/*-db*` / `hero-readback` test
       on a disposable Postgres (isolated database only; not run in the 2026-12-16 dry run, DEFERRED "Bug Check dry run").
+      *2026-12-18* list: `connector-db`, `sync-db`, `p406-ids-db`, `p406-closeout-db`, `p704b-db`, `p705a3-closeout-db`,
+      `p705b-db`, `p705b-browser`, `hero-readback`, `disposable-db`, `http-body`, plus the P7-04c phone DB tests
+      (`HOBBIES_TEST_PG`, with the `deploy-later/` drafts applied). Two older harnesses need adapting once the P7-04b drafts
+      move into `migrations/` (`p406-ids-db`, `hero-readback`; reports/P7-04b_server_drafts.md).
 
 ## 2. Full emulator regression (RELEASE_GATE step 2; D164)
 - [ ] Commit `C` with `[smoke]` alone (no `[smoke-only:…]`). All shards green **on `C`** (seven since D714; six from D435, three before 2026-12-16; `SMOKE_SHARDS` gives the count); each log says
-      "SMOKE MODE: FULL (shard n/6)"; selector self-test "union … exactly every section" passed; shard 1's update started from
+      "SMOKE MODE: FULL (shard n/7)"; selector self-test "union … exactly every section" passed; shard 1's update started from
       `hobbies-test-228`; "Full run result (all shards)" green.
 - [ ] Every section present today runs: B03a … B25, B04b, B05a, B12-B14, B15-B16, P4-02 … P4-17, P4-SAFE, P5-01 … P5-08a,
-      P5-PIC, P5-09 … P5-15, P6-xx, P7-xx (87 sections on 2026-12-17, `scripts/smoke-sections/`), plus every section later batches add. Unlisted sections fall in shard 3 (check the log lists them).
+      P5-PIC, P5-09 … P5-15, P6-xx, P7-xx (87 sections on 2026-12-17, 99 on 2026-12-18 in `scripts/smoke-sections/`), plus every section later batches add. Unlisted sections fall in shard 3 (check the log lists them).
 - [ ] Record every shard's run id, head sha, Hobbies Test build number. A re-run of a flaky step is noted, not hidden (D32).
 
 ## 3. Phone checklists on build `N` (RELEASE_GATE step 3; short form D165)
@@ -46,6 +57,8 @@ Owner, one evening session if possible, Hobbies Test only, next to the real app.
       screens); predictive Back; low-end rendering; "Use my location once" on API 26–30 if such a phone is available; Kobo
       favourite while off; prayer reminder re-arm after reboot/update/zone change; real sign-in link (D340); widgets on a real
       launcher; Open in Mihon with real Mihon; TalkBack on the hero creator and story readers. **S2** for the background window.
+      *2026-12-18* (open items §00.5): a real own Goodreads/MyAnimeList import on Hobbies Test; lock-screen privacy of
+      notifications and the tile (D717); battery saver slows the living scenes; one real "One moment" widget set-up.
 
 ## 4. Isolated copy of the real save (RELEASE_GATE step 4; D71; S1)
 Never in CI, never in the repo, never on live sync. Results recorded as pass/fail and hashes only.
@@ -54,6 +67,7 @@ Never in CI, never in the repo, never on live sync. Results recorded as pass/fai
 3. [ ] Record "before" hashes in Hobbies Test (test hook / Settings › About): titles + ids, logs, ratings, history, XP, level, gold,
        gear, house, stickers, freezes, claimed ids count + hash, canon, assets, private records count.
 4. [ ] Install Hobbies Test `N` **over** `N-1` (normal update). Open, wait for migrations (automatic safety backup made first).
+       *2026-12-18:* the Room 7→8 step keeps a raw pre-migration copy once (`no_backup/pre-migration/to-v8`, P7-08 D724): check it exists.
 5. [ ] Record "after" hashes; compare exactly (§5). The first reward round adds only the ledger checkpoint (P4-07 line).
 6. [ ] Also restore the same v2 backup **directly** into a fresh Hobbies Test `N` (the D71 path the owner will use) and compare again.
 7. [ ] Legacy recovery, four separate checks (AM-06): synthetic Room 2 → candidate; backup v2 → candidate exact; ordinary
@@ -62,12 +76,12 @@ Never in CI, never in the repo, never on live sync. Results recorded as pass/fai
 ## 5. Verify (RELEASE_GATE step 5) — exact compare table
 | Area | Expect | Evidence |
 |---|---|---|
-| Migration | every Room db (`AppDatabase`, `LibraryDatabase`, `BoxDatabase`, `StoryDatabase`) at its exported schema; no data lost | hashes before/after |
+| Migration | every Room db (`AppDatabase` v8 since P7-08, `LibraryDatabase`, `BoxDatabase`, `StoryDatabase`) at its exported schema; no data lost; imported titles stay dormant (D720) | hashes before/after |
 | IDs | no item/log id re-keyed (rule 4); P4-06 wire ids unchanged | id list hash |
 | Progression | XP, level, streak, tiers equal (no retro pay, nothing taken; rule 5) | hero fields |
 | Inventories | gold, gear, house, stickers, freezes, wardrobe, encounters, companions, cards equal | hero fields |
 | Rewards | claimed ids ⊇ before; nothing paid twice (replay one day: no new claims) | claimed count + hash |
-| Backups | current format (24+ after P5-11) round trip exact; formats 1–23 restore; older app refuses newest format | round-trip compare |
+| Backups | current format (33 since P7-08) round trip exact; formats 1–32 restore; older app refuses newest format | round-trip compare |
 | Restore | C03 multi-store restore (game, pictures, private box, story) consistent; "Restore game only" leaves private records | per-store hashes |
 | Money (C02) | F01–F06 on the candidate journal; a game restore never rewinds spending; widgets never dispatch; static + runtime gateway check | test ids + journal dump hash |
 | Privacy (C04/G09) | prayer records local/encrypted; no private fields in backup extras, cloud rows, logs, notifications, widgets | scan result |
@@ -81,7 +95,9 @@ Never in CI, never in the repo, never on live sync. Results recorded as pass/fai
 - [ ] B05a server lines: SEC-01 cross-user inserts refused, connector secret not in hosted logs, `hobbies-pair` error text.
 - [ ] C10 compatibility matrix: old phone + new web, new phone + old web, old connector, stop at every step boundary, low
       space, network loss, wrong key, partial deploy, old client writes. Rollback script rehearsed (migrate → roll back → migrate).
-- [ ] D85 order rehearsed on staging: migration → connector + website → phone → strict step.
+- [ ] D85 order rehearsed on staging: migration → connector + website → phone → strict step. *2026-12-18 full order:* B04b
+      migration → P4-06 ids wire → P7-04b hero guards → connector + website (P7-05 waves + 05d) → phone (P7-04c) → wire 2
+      → strict step (reports/P7-04b_server_drafts.md "Not in this batch").
 
 ## 7. B04b strict hero read-back on the real-save copy (release blocker; S1)
 - [ ] Route chosen by the owner: P7-04 staging-only variant against the isolated staging project, **or** a disposable local
