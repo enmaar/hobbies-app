@@ -93,6 +93,7 @@ hook --es test_p605 set:preview=1 > /dev/null
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 r=$(hook --es test_p605 get); p605 "switched on, Home shows the small village (built without an error)" "$([ "$(val "$r" PREVIEW_BUILDS)" -ge 1 ] && echo yes || echo "$(val "$r" PREVIEW_BUILDS)")/$(val "$r" PREVIEW)/$(val "$r" ERROR)" "yes/true/none"
+p605 "the Home preview keeps one flat picture, not the map layers (D671)" "$(val "$r" PREVIEW_FLAT)" "$(val "$r" PREVIEW_BUILDS)"
 check p605-home-preview
 hook --es test_p605 set:preview=0,motion=auto > /dev/null
 r=$(hook --es test_plus_one 1); p605 "core: +1 after the village" "$(val "$r" PLUS)" "ok"

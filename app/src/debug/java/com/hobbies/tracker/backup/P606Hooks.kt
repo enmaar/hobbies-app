@@ -15,8 +15,8 @@ import com.hobbies.tracker.world.Regions
  * `test_p605 set:mode=REGIONS|SANCTUARY`). KEY=value lines. Made-up region facts stay in memory; the save is read only.
  *   test_p606 get | set:facts=save | set:on=CAR+QUICK,finished=CAR:1+DECK:2,chapters=N (made-up facts) | tap:<place id>
  *             (walks there at once) | home | view:SANCTUARY|GROUNDS|MEMORIAL
- *   Out: FACTS (save|test), OPEN, LOCKED, LOCKED_NAMED (must be 0), ROWS, AT, CARD, SAVE_ON, SAVE_FINISHED, SAVE_CHAPTERS,
- *        SANCT_LIVE, SANCT_VIEW, SANCT_ALL, SANCT_RES, MEMORIAL, TRIPS, SAVE_COMPANIONS, SAVE_TRIPS, SANCT_ERROR,
+ *   Out: FACTS (save|test), OPEN, LOCKED, LOCKED_NAMED (must be 0), AT, CARD, SAVE_ON, SAVE_FINISHED, SAVE_MATCH, SAVE_CHAPTERS,
+ *        SANCT_LIVE, SANCT_VIEW, SANCT_ALL, SANCT_RES, MEMORIAL, TRIPS, SANCT_ROWS, SAVE_ROWS, SAVE_COMPANIONS, SAVE_TRIPS, SANCT_ERROR,
  *        GOLD, CLAIMED (the hero's numbers: viewing must never change them)
  */
 object P606Hooks {
@@ -62,10 +62,9 @@ object P606Hooks {
             line("OPEN", v.filter { it.open }.joinToString("|") { it.id })
             line("LOCKED", v.count { !it.open })
             line("LOCKED_NAMED", v.count { !it.open && (it.name != null || it.blurb != null || it.npcs.isNotEmpty() || it.label != Regions.LOCKED_LABEL) })
-            line("ROWS", v.size + 4) // the places + the live map's four shortcuts (Log, Library, Hero, Stats)
             line("AT", v.firstOrNull { Pair(it.x, it.y) == p.hero }?.id ?: "none")
             line("CARD", p.card ?: "")
-            val sf = com.hobbies.tracker.ui.screens.WorldFacts.regions(snap.items, off, 0)
+            val sf = com.hobbies.tracker.ui.screens.WorldFacts.regions(snap.items, off, 0, com.hobbies.tracker.rpg.Runs.history(st.stable))
             line("SAVE_ON", sf.on.sortedBy { it.ordinal }.joinToString("+"))
             line("SAVE_FINISHED", sf.finished.values.sum())
             line("SAVE_MATCH", p.save?.on == sf.on && p.save?.finished == sf.finished)

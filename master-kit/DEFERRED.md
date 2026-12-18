@@ -889,18 +889,23 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 ## P6-05 (living world, Hobbies Test only), 2026-12-16
 - The picture draws at most 3 companions (the map has 3 spots; the strip followers too); all are rows in "Who is here". Let the strip followers take every companion, or rotate them.
-- The Home preview keeps the full map layers (about 20 MB on a 1080 px phone) for one still frame while Home is shown: render it once into one view-sized bitmap and drop the layers before the real app switches it on.
+- ~~The Home preview keeps the full map layers (about 20 MB on a 1080 px phone) for one still frame while Home is shown: render it once into one view-sized bitmap and drop the layers before the real app switches it on.~~ World switch-on prep (D671): one flat view-sized bitmap.
 - The story chapter count is re-read when the hero or the achievements change, not on a story-only change (a chapter unlocked alone shows on the next reopen; nothing is lost, the world is derived).
 - `worldKindsNeverCollideWithRecordKinds` checks `Ids.KINDS` only, not `web/ids.js` (the two lists agree today).
 
 ## P6-06+07 (regions + sanctuary views, Hobbies Test only), 2026-12-18 (reviews 8.6 / 8.6, fixes applied)
-- Regions count titles that are Finished now: a re-read, a deleted title or an older backup can lock a region again; count finish events (logs or finish claims) before the real app switches the world on (A-F4).
+- ~~Regions count titles that are Finished now: a re-read, a deleted title or an older backup can lock a region again; count finish events (logs or finish claims) before the real app switches the world on (A-F4).~~ World switch-on prep (D670): kept completion records count too. Left: an older backup restored without those records still counts only what it holds (it is that save's history).
 - The ford opens on 2 story chapters, not a validated chapter id (no per-chapter unlock ids yet; A-F5).
 - The emulator test save may hold no companions or trips: seed one companion + one expedition through a test hook so the device run proves non-empty sanctuary rows (A-F2).
 - AC7 on the device compares gold and the claim count; reuse a save hash (like P6-07p's `SAVE_SHA`) for a stronger check (A-F3).
 - A revived companion whose title was removed is listed as "with your hero" (text only; B-4). Trips: newest 200 only, logs deleted = trip left out, pre-ledger trips show rolled gold without perks (B-7).
 - The P6-06p proof rows still name 5 shortcuts incl. Timer; the live map has 4 (timer on Home's Log card).
 - The `rgn:` kind stays out of the D128 record registry (D410 pick 3: static place ids, never saved); the P6-06p row above is closed that way.
+- (Fix verifiers, lows) The Sanctuary search/family/status filters were shared between the demo and the live list: cleared on each switch since D672. The hook's fixed ROWS count was removed (the device run compares SANCT_ROWS with SAVE_ROWS). `RegionsLive.ready` has no unit test, and on a revisit the last save's regions show for one frame before the new read lands (same data unless the save changed while away).
+
+## World switch-on prep (D670-D672), 2026-12-18 (reviews 9.3 / 9.3)
+- An Undo of a finish keeps the region open until the next reward round withdraws the record (`Runs.reconcile`); self-heals.
+- Home's flat preview fixes the weather at build time: a Home kept open past midnight shows yesterday's weather until the next rebuild. On views wider than 1080 px the flat picture is upscaled (cosmetic).
 
 ## P5-14 (crafting, 2026-12-16; reviews 9.2 / 9.2)
 - (ChatGPT F04, kept deferred as its review allowed) An Undo of a surprise (with no redo of the same log) doesn't put its pity counter step back: a +1 and Undo on another title can move a counter by one (each step costs the duplicate copy; bounded by the surprise cap per day). Fix later: keep the counter step in `SurpriseGift` and reverse it in `Surprises.takeBack` (a save-format change, so with the next hero format bump).
