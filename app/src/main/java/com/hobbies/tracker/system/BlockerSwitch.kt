@@ -93,7 +93,7 @@ object BlockerSwitch {
             .setContentIntent(tap)
             .setOngoing(true)
             .build()
-        try { NotificationManagerCompat.from(c).notify(ID_PAUSED, n) } catch (_: SecurityException) {}
+        try { NotificationManagerCompat.from(c).notify(ID_PAUSED, Notifier.lockSafe(c, n)) } catch (_: SecurityException) {}
     }
 
     /** Clears the reminder once the blocker is on again (called when the service connects). */
