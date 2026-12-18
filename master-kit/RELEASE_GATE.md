@@ -339,6 +339,7 @@ Lines added 2026-12-17 (D621, P7-11 refresh after the Phase 5 sign-off); same ru
 - [ ] **P5-14b** (format 26): card pack file import refuses bad packs (G20 rules), own sets show (reports/P5-14b.md).
 - [ ] **Paid picture import** (format 25) **+ sticker card pictures** (D565–D569): packs import, cut-outs only (D318), cards show in the book (reports/P5-PAID_import.md, CARDART.md).
 - [ ] **P5-PICb1**: in-app picture buying stays switched off on the candidate unless the owner switched it on (D528); no paid dispatch otherwise (reports/P5-PICb1.md).
+- [ ] **P5-PICb2**: paid AI text stays switched off on the candidate (text routes unapproved, no text queue in the real app) unless the owner approved and switched it on with its own cards (D667); no paid dispatch otherwise (reports/P5-PICb2.md).
 - [ ] **Season-0 fix** (D520–D522): a title with season 0 no longer stops every reward round; the connector refuses seasons < 1 or > 1000 (reports/SEASON0_fix.md).
 - [ ] **P5-15**: start-up without crash after an update (QuietHours, D438); the same check for `RitualEngine`/`Discover` once fixed (DEFERRED "P5-15").
 - [ ] **P6-01a turn 1 + 2** (format 27): story engine stays off in the real app until its switch-on; story save restores exactly (reports/P6-01a.md, P6-01a_turn2.md).

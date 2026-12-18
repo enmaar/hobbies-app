@@ -13,7 +13,8 @@
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
 import pg from "npm:pg@8.13.1";
 import { handle } from "../../../finance/app-gateway.mjs";
-import { checkRoutes, productMock } from "../../../finance/product.mjs";
+import { checkRoutes, productMock, textMock } from "../../../finance/product.mjs";
+import { openaiText } from "../../../finance/openai-text.mjs";
 import { openaiImages, paidAppAllowed } from "../../../finance/openai-images.mjs";
 import { cachedEcbRate } from "../../../finance/fx.mjs";
 import routesJson from "../../../finance/routes.json" with { type: "json" };
@@ -29,16 +30,19 @@ const fxNow = cachedEcbRate();
 // The paid switch's own view of the environment (read per request, so changing a secret needs no redeploy logic).
 const switchEnv = () => ({ PICTURES_PAID: env("PICTURES_PAID"), OPENAI_API_KEY: env("OPENAI_API_KEY") });
 
+// P5-PICb2: a recipe route (text) gets the job (its brief) and what the recipe needs beside it (cardcheck: the draft).
 // deno-lint-ignore no-explicit-any
-function providerFor(route: any) {
+function providerFor(route: any, job?: any, extra?: any) {
   // deno-lint-ignore no-explicit-any
   const store: any = { get: () => null, set: (s: string, b: Uint8Array) => bucket.put(s, b) };
   if (route.paid) {
     // Only reached when runBatch was told paidApp (the same switch) and the owner approved the route (APP_APPROVALS).
     if (!paidAppAllowed(switchEnv())) throw new Error("no provider is switched on for this route");
+    if (route.recipe) return openaiText(route, job, extra ?? {}, store, { apiKey: env("OPENAI_API_KEY") });
     return openaiImages(route, store, { apiKey: env("OPENAI_API_KEY") });
   }
   if (env("PICTURES_MOCK") !== "1") throw new Error("no provider is switched on for this route");
+  if (route.recipe) return textMock(route, [], store).forJob(job, extra ?? {});
   return productMock(route.model, [], store, route.provider_account);
 }
 

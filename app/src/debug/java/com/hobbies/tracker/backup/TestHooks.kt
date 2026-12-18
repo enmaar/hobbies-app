@@ -105,6 +105,7 @@ import java.io.File
  *   P6-02b (D426): test_p602b world|art|land|open:<n>:<novel|manga|watch>|cmd:<c>|close|drive:1|0|newphone|clean|get (see P602bHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   D565-D567 sticker card pictures: test_cardart reset | import | tampered | fault:<point> (see CardArtHooks)
+ *   P5-PICb2 paid text wire: test_picb2 reset | plan | check | run | nosave | script:<step> | kill | lose | redeliver | done (see PicB2Hooks)
  *   D385-D387 paid picture import: test_p5paidi reset | map | import | tampered | refresh | fault:<point> | restoreold | racerestore | ... (see P5PaidImportHooks)
  *   P5-08p (D217): test_p508p get | set:on=1|0,action=IDLE|WALK|SLEEP|JUMP|SIGNATURE,forms=3|4|5,form=N | evolve (see P508pHooks)
  *   P4-10m (D146): test_scene get | set:style=GENTLE|LIVELY|CINEMATIC|STILL,sky=dawn|day|dusk|night|now (see P410mHooks)
@@ -456,6 +457,8 @@ object TestHooks {
         "test_p704a" to { app, arg, out -> P704aHooks.step(app, arg, out) },
         // D565-D567: the sticker card pictures, a made-up pack through the real import (see CardArtHooks).
         "test_cardart" to { app, arg, out -> CardArtHooks.step(app, arg, out) },
+        // P5-PICb2 (D660-D668): the paid text wire against the free mock, made-up titles (see PicB2Hooks).
+        "test_picb2" to { app, arg, out -> PicB2Hooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

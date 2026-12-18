@@ -1,0 +1,52 @@
+[
+ {
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game"
+   }
+  },
+  "hash": "4bfe275481c2f14f562c8a41923ff89845b43248f035a7ac2f2099e447a2940b",
+  "target": "b.4bfe275481c2f14f562c8a41923ff89845b43248"
+ },
+ {
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "media": "anime",
+    "title": "星の灯台 Lighthouse of Stars ✨"
+   }
+  },
+  "hash": "a2e30a178ad5f74bf9917c9373cb340a7e2b63fb6b20e4f2eee3e64946fce4ae",
+  "target": "b.a2e30a178ad5f74bf9917c9373cb340a7e2b63fb"
+ },
+ {
+  "brief": {
+   "kind": "cardlist",
+   "v": 1,
+   "fields": {
+    "title": "Émile & the \"Quiet\" Sea\\Shore",
+    "media": "book"
+   }
+  },
+  "hash": "254702dd2c6b9220c2fdeb26806b1e6bd0621682833804c02300e43a7c5b671f",
+  "target": "b.254702dd2c6b9220c2fdeb26806b1e6bd0621682"
+ },
+ {
+  "brief": {
+   "kind": "cardcheck",
+   "v": 1,
+   "fields": {
+    "title": "The Lantern Road",
+    "media": "game",
+    "draftKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1",
+    "draftSha": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856"
+   }
+  },
+  "hash": "a47d7b4f4290d6f3898d6f39f758a07c2e7ece407dc2ee0018d503e8a69cfaac",
+  "target": "b.a47d7b4f4290d6f3898d6f39f758a07c2e7ece40"
+ }
+]

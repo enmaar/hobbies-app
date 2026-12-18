@@ -1,0 +1,50 @@
+{
+ "formatVersion": 2,
+ "kind": "hobbies-gen-results",
+ "results": [
+  {
+   "jobId": "job_11111111111111111111111111111111",
+   "logicalKey": "gen:cardlist:b.4bfe275481c2f14f562c8a41923ff89845b43248:9e61c82cd4fe1cdc:h0123456789abcdef01234567:1:1:std:t1#1",
+   "answer": "DELIVERED",
+   "reason": null,
+   "charged": true,
+   "intent": "fint_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "asset": null,
+   "receipt": {
+    "journalSeq": 12,
+    "spentCents": 3
+   },
+   "text": {
+    "sha256": "7634a63ab7a573b3d41310e6a78fe4071908caff851da6ebb03c57fdaecaf856",
+    "bytes": 1880,
+    "mime": "application/json",
+    "body": "{\"v\":1,\"entries\":[{\"name\":\"Mock figure 1\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"EPIC\",\"at\":0,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 2\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"COMMON\",\"at\":9,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 3\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"RARE\",\"at\":18,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 4\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"VERY_RARE\",\"at\":27,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 5\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"RARE\",\"at\":36,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 6\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"EPIC\",\"at\":45,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 7\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"VERY_RARE\",\"at\":54,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 8\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"COMMON\",\"at\":63,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 9\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"VERY_RARE\",\"at\":72,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 10\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"RARE\",\"at\":81,\"why\":\"mock answer (no real lookup)\",\"sources\":[]},{\"name\":\"Mock figure 11\",\"role\":\"an invented test figure\",\"scene\":\"a small painted test scene\",\"tier\":\"LEGENDARY\",\"at\":90,\"why\":\"mock answer (no real lookup)\",\"sources\":[]}]}",
+    "provider": "mock-provider",
+    "model": "mock-text-1",
+    "promptVersion": 1
+   }
+  },
+  {
+   "jobId": "job_22222222222222222222222222222222",
+   "logicalKey": "gen:cardlist:b.a2e30a178ad5f74bf9917c9373cb340a7e2b63fb:c17282c98a098a03:h0123456789abcdef01234567:1:1:std:t2#1",
+   "answer": "FAILED_OUTPUT",
+   "reason": "this try was refused for free",
+   "charged": false,
+   "intent": "fint_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "asset": null,
+   "receipt": null,
+   "text": null
+  },
+  {
+   "jobId": "job_33333333333333333333333333333333",
+   "logicalKey": "gen:cardcheck:b.a47d7b4f4290d6f3898d6f39f758a07c2e7ece40:90f556360143016f:h0123456789abcdef01234567:1:1:std:t1#1",
+   "answer": "DEFERRED",
+   "reason": "one text request at a time; asked again",
+   "charged": false,
+   "intent": null,
+   "asset": null,
+   "receipt": null,
+   "text": null
+  }
+ ]
+}
