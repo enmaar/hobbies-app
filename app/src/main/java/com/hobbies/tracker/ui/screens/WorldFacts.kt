@@ -33,8 +33,9 @@ object WorldFacts {
         if (!Companions.active(st.stable)) emptyList()
         else Companions.withHero(st.stable, items).map { (c, _) -> World.Crew(c.id, c.name, c.plan, c.form, c.forms, c.seed) }
 
-    fun of(st: RpgState, items: List<Item>, achievements: Set<String>, storyChapters: Int): World.Facts =
-        World.Facts(homeTier(st), achievements, kills(st, items), storyChapters.coerceAtLeast(0), crew(st, items))
+    /** [all] = every title (dormant ones too), so a woken-then-dormant imported finish's frozen kill never counts. */
+    fun of(st: RpgState, items: List<Item>, achievements: Set<String>, storyChapters: Int, all: List<Item> = items): World.Facts =
+        World.Facts(homeTier(st), achievements, kills(st, all), storyChapters.coerceAtLeast(0), crew(st, items))
 
     /**
      * P6-06 (D411; D670): the regions' facts read from the save (pure, read only): switched-on moments (all but [off]),

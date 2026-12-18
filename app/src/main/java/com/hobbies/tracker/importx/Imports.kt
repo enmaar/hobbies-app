@@ -116,7 +116,9 @@ object Imports {
         // Review fix (F3/L3): the owner putting it back in play wakes it too: made the current pick (goals, quests and the
         // boss need it) or finished in this app after the import. Both pay nothing by themselves: the imported minutes stay
         // out and the imported drops are claimed without pay in the same round; only the kill of a finish made here pays.
-        if (i.status == Status.ACTIVE || i.status == Status.FINISHED) return false
+        // Round 2 N1: never for an imported finish reopened by hand (that would count it as a finish made here); it wakes
+        // only with new logged progress, or through a replay.
+        if (!b.fin && (i.status == Status.ACTIVE || i.status == Status.FINISHED)) return false
         return logs.none { it.itemId == i.id && waking(it, b) }
     }
 

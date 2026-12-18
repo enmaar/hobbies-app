@@ -172,6 +172,21 @@ class P708SaveTest {
         assertTrue(pBoss.none { it in frozen })
     }
 
+    @Test fun aReopenedImportedFinishStaysHistory() {
+        // Round 2 N1: reopen by hand, then finish again: still no finish made here, no record, no count.
+        val p = Phone(own(), ownLogs())
+        p.add(imported(11, 200, fin = true)); p.process()
+        val finished0 = p.snap().finished()
+        p.add(p.db.items[11]!!.copy(status = Status.ACTIVE, finishedAt = null)); p.now += hour; p.process()
+        assertTrue(Imports.dormant(p.db.items[11]!!, emptyList()))
+        p.add(p.db.items[11]!!.copy(status = Status.FINISHED, finishedAt = p.now)); p.now += hour
+        val ev = p.process().map { it.id }
+        assertTrue(Imports.dormant(p.db.items[11]!!, emptyList()))
+        assertEquals(finished0, p.snap().finished())
+        assertTrue(ev.none { it.startsWith("kill:11") || it.startsWith("drop:11") })
+        assertTrue(p.st.stable.runs["11"]?.records.orEmpty().isEmpty())
+    }
+
     @Test fun finishedHereWakes_andOnlyTheKillPays() = runBlocking {
         val p = Phone(own(), ownLogs())
         p.add(imported(10, 199)); p.process()
@@ -337,7 +352,7 @@ class P708SaveTest {
      */
     @Test fun everyLibraryReaderWasCheckedForDormantHistory() {
         val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
-        val reader = Regex("\\b(Snapshot|snapshotNow|allItemsOnce)\\b")
+        val reader = Regex("\\b(Snapshot|snapshotNow|allItemsOnce)\\b|repo\\.(snapshot|allItems)\\b")
         val found = root.walkTopDown().filter { it.isFile && it.extension == "kt" && reader.containsMatchIn(it.readText()) }
             .map { it.relativeTo(root).path.replace('\\', '/') }.toSortedSet()
         val checked = sortedSetOf(
@@ -354,6 +369,11 @@ class P708SaveTest {
             "backup/Backups.kt", "backup/RestoreEngine.kt", "cloud/CloudSync.kt", "data/Repository.kt", "privatebox/BoxEngine.kt",
             "discovery/Discover.kt", "rituals/RitualEngine.kt", "ui/screens/RitualsPage.kt", "system/QuickActions.kt", "system/ReleaseAlerts.kt",
             "system/ScrollCatches.kt", "system/Services.kt", "ui/screens/HistoryImport.kt",
+            // round 2: readers through the repository's flows (hero views via Rpg.hero, finishes via Wellbeing/Completions,
+            // museum collections awake-only; the rest are plain lists, pickers and settings)
+            "HobbiesApp.kt", "ui/screens/ContinueBarUi.kt", "ui/screens/NextRewardUi.kt", "ui/screens/Week.kt", "widget/HeroWidget.kt",
+            "ui/screens/Museum.kt", "ui/screens/MuseumProof.kt", "ui/screens/Library.kt", "ui/screens/MomentSwitchUi.kt",
+            "ui/screens/ReleasesUi.kt", "ui/screens/SettingsHome.kt", "ui/screens/Sheets.kt",
         )
         assertEquals("new or moved library readers: check them for dormant imported titles, then list them here", emptySet<String>(), found - checked)
     }

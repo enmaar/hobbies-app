@@ -285,7 +285,7 @@ private fun DeriveWorld() {
     val items = s?.let { com.hobbies.tracker.importx.Imports.awake(it.items, it.logs) }.orEmpty()
     val unlocked = p?.unlocked.orEmpty()
     val v = remember(catalog, st, items, unlocked, ch, test) {
-        World.derive(catalog, test ?: WorldFacts.of(st, items, unlocked, ch ?: 0))
+        World.derive(catalog, test ?: WorldFacts.of(st, items, unlocked, ch ?: 0, all = s?.items.orEmpty()))
     }
     // P6-06 (D411): the regions read the same save: switched-on moments, finished titles per family, story chapters.
     val off = p?.ui?.offMoments.orEmpty()
