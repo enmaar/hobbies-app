@@ -387,19 +387,20 @@ internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signat
     var clipDone by remember(c.id, clipFrom) { mutableStateOf(false) }
     val done = androidx.compose.runtime.rememberUpdatedState(onClipDone)
     LaunchedEffect(signature) { if (signature > 0) sigAt = t }
-    LaunchedEffect(speed) {
+    val fps = com.hobbies.tracker.ui.fx.PowerSave.fps // P6-12 (D711): half the frames while battery saver is on
+    LaunchedEffect(speed, fps) {
         if (speed == 0f) return@LaunchedEffect
         var last = 0L
         var clock = t
         while (true) {
             withFrameNanos { now ->
-                if (SceneMotion.frameDue(now, last)) {
+                if (SceneMotion.frameDue(now, last, fps)) {
                     if (last != 0L) clock += (now - last) / 1_000_000_000f * speed
                     last = now
                     t = clock
                 }
             }
-            kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
+            kotlinx.coroutines.delay(SceneMotion.frameSleepMs(fps))
         }
     }
     val playing = clipFrom >= 0 && !clipDone && speed > 0f && onScreen && resumed
