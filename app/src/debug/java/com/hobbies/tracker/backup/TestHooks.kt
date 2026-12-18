@@ -106,6 +106,7 @@ import java.io.File
  *   P6-02/03 proof: test_p602p get | set:situation=…,still=1|0,start=1..3 | play:scene|reveal|manga|novel | close | reset | revoke (see P602pHooks)
  *   P6-03 (D252/D254): test_p603 pause|resume|clock:HH:MM|clock:real|drive:1|0|line:<1..4>|waitline|big:<kind>[:<RARITY>]|open|tap:next|all|later|done|revoke|settle|slow:<n>|clean|get (see P603Hooks)
  *   P6-02b (D426): test_p602b world|art|land|open:<n>:<novel|manga|watch>|cmd:<c>|close|drive:1|0|newphone|clean|get (see P602bHooks)
+ *   P6-02a (D516): test_p602a tamper|fixture|open:<novel|manga|watch>|cmd:<c>|close|clean|get (same-scene reader; see P602aHooks)
  *   D375 paid picture preview: test_p5paid sample | tampered | boxed | clear | get (read only; see P5PaidHooks)
  *   D565-D567 sticker card pictures: test_cardart reset | import | tampered | fault:<point> (see CardArtHooks)
  *   P5-PICb2 paid text wire: test_picb2 reset | plan | check | run | nosave | script:<step> | kill | lose | redeliver | done (see PicB2Hooks)
@@ -444,6 +445,8 @@ object TestHooks {
         "test_p603" to { app, arg, out -> P603Hooks.step(app, arg, out) },
         // P6-02b (D426): the story readers on a made-up story in memory (see P602bHooks).
         "test_p602b" to { app, arg, out -> P602bHooks.step(app, arg, out) },
+        // P6-02a (D516): the same-scene reader prototype with the manga sample pack (see P602aHooks).
+        "test_p602a" to { app, arg, out -> P602aHooks.step(app, arg, out) },
         // P5-14 (D229): crafting on the real hero, store and backup (see P514Hooks).
         "test_p514" to { app, arg, out -> P514Hooks.step(app, arg, out) },
         "test_p514b" to { app, arg, out -> P514bHooks.step(app, arg, out) },
