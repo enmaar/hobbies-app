@@ -1178,3 +1178,17 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P6-12a (Phase 6 polish part a, 2026-12-18; D710-D712)
 - P6-12a-1 (LOW, for P7-10): the museum (`hall`) has no Continue bar, so +1 is one Back away instead of on the screen (the village views have it). A look choice for the integrated polish pass.
 - **DONE in P6-12b (D713) for the year lanterns; VaultReveal/CinematicPlayer accepted as short presentations, no change:** P6-12a-2 (LOW, review B F7, pre-existing): the Year in review lantern loop (`YearReviewScreen.kt`) wakes on every vsync (no frame sleep) and does not follow battery mode; VaultReveal/CinematicPlayer are short uncapped presentations. Cap with `SceneMotion.frameDue(…, PowerSave.fps)` + `frameSleepMs` in P6-12b or P7-10.
+
+
+## P7-09f rest of the security pass (2026-12-18, D715-D719)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| P7-09f D716 | Vendor the pinned Supabase library into `web/` so the web policy can allow scripts from the site only; needs the browser test's stand-in route (`supabase/tests/`) and a CI provenance check against the npm package (`.github/`), both owner-merged | owner-merged follow-up before the web goes live (P7-13) | Open |
+| Bug Check dry run (private notes) | A small connector error-text hardening item (details in the owner's private notes) | `supabase/functions/hobbies-mcp`, owner deploy (rule 8) | Open |
+| P7-09 PRIV-8 | Connector secret accepted in the address path may reach request logs: prefer the header, then rotate | owner (live Supabase, rule 8) | Open |
+| P7-09f D717 | The tile's locked line refreshes when Quick Settings opens; unlocking with the panel already open keeps "Unlock to see the title" until it opens again (fails private) | P7-10 polish | Open (info) |
+| P7-09f review A F3 | Positive emulator check that a real "One moment" widget's set-up screen still opens (bind one through the lab host, start set-up, expect it resumed) | P7-09 proper / P7-12 | Open |
+| P7-09f review B F4 | Browser-test case for the web link wiring (stand-in `setSession` returning another user; refused link never reaches it); `supabase/tests` is owner-merged | with the D716 vendoring follow-up | Open |
+| P7-09f review B F5 / A F5 | Narrow `connect-src` to the site and the configured Supabase host; after the next web deploy, sign in, +1 and open a cover with the browser console open (no policy errors from the real library) | P7-13 web deploy check | Open |
+| P7-09f review A F4 / B F6 | Tile label keeps the moment emoji and "+1 chapter" while locked (no title; matches the owner pick). A signed-in browser opening its own link is told to sign out first (harmless wording) | P7-10 polish | Open (info) |
+| P7-09f fix check A | If the local sign-out after a wrong-account answer fails on the network, the stored session stays until the next sign-out (needs the server to answer for an account other than its own verified token: practically unreachable); other open tabs of the web app hear the library's SIGNED_IN before the account check | with the D716 follow-up | Open (info) |

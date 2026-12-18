@@ -68,7 +68,26 @@ object Notifier {
 
     private fun post(c: Context, id: Int, n: android.app.Notification) {
         if (!canPost(c)) return
-        try { NotificationManagerCompat.from(c).notify(id, n) } catch (_: SecurityException) {}
+        try { NotificationManagerCompat.from(c).notify(id, lockSafe(c, n)) } catch (_: SecurityException) {}
+    }
+
+    /**
+     * P7-09f (PRIV-7, D717, owner card 2026-12-18 "Follow phone setting"): every hobby notification is marked private
+     * and carries a neutral public version, so a phone set to hide sensitive content on the lock screen shows only
+     * "Hobbies" (no title, progress or buttons); a phone set to show everything still shows it all. A notification that
+     * already has its own rule (the secret personal reminder) is left exactly as it is.
+     */
+    internal fun lockSafe(c: Context, n: android.app.Notification): android.app.Notification {
+        if (!LockScreen.needsPublicVersion(n.visibility, n.publicVersion != null)) return n
+        n.visibility = android.app.Notification.VISIBILITY_PRIVATE
+        n.publicVersion = NotificationCompat.Builder(c, n.channelId ?: CH_ACH)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(n.color)
+            .setContentTitle(LockScreen.PUBLIC_TITLE)
+            .setContentText(LockScreen.publicText(ongoing = (n.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0))
+            .setShowWhen(false)
+            .build()
+        return n
     }
 
     /**
@@ -144,7 +163,7 @@ object Notifier {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
         timeoutMs?.takeIf { it > 0 }?.let { b.setTimeoutAfter(it) }
-        return try { NotificationManagerCompat.from(c).notify(ID_RITUAL, b.build()); true } catch (_: SecurityException) { false }
+        return try { NotificationManagerCompat.from(c).notify(ID_RITUAL, lockSafe(c, b.build())); true } catch (_: SecurityException) { false }
     }
 
     fun openApp(c: Context, itemId: Long? = null, req: Int = 0): PendingIntent {
