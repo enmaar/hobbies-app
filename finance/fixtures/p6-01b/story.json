@@ -1,0 +1,180 @@
+{
+ "note": "P6-01b (D695/D697): story briefs, their hashes/targets and the free mock answers, read by finance/tests/p6-01b.test.mjs and the app TextWire tests. Invented content only.",
+ "good": [
+  {
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "main",
+     "beat": "2",
+     "form": "panels",
+     "reach": "none",
+     "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d character Morrow Vane: an invented \"ferryman\" who asks questions — café ☕ \\ 🦊",
+     "f2": "fact_9f8e7d6c9f8e7d6c9f8e7d6c9f8e7d6c place The Sunken Ford: an invented crossing"
+    }
+   },
+   "hash": "6f372b094d74bc5eb8b3305994c3cec78ea785573ca9a2cf841872fc28533f92",
+   "target": "b.6f372b094d74bc5eb8b3305994c3cec78ea78557",
+   "mock": "{\"text\":\"Mock story beat 2 of the main road. The lanterns burn low, and the road goes on.\",\"panels\":[{\"picture\":\"A lantern post on a dark road.\",\"caption\":\"The road goes on.\",\"lines\":[{\"speaker\":\"hero\",\"text\":\"Onward.\"}]}],\"cites\":[\"fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d\",\"fact_9f8e7d6c9f8e7d6c9f8e7d6c9f8e7d6c\"],\"speakers\":[\"hero\"],\"reach\":null,\"facts\":[]}"
+  },
+  {
+   "brief": {
+    "kind": "story",
+    "v": 1,
+    "fields": {
+     "arc": "side",
+     "beat": "1",
+     "form": "chapter",
+     "reach": "12.500"
+    }
+   },
+   "hash": "fad248abec355ed4bf6eb02b1d854517ae7662e767a3ccf41ba289e7916ee63d",
+   "target": "b.fad248abec355ed4bf6eb02b1d854517ae7662e7",
+   "mock": "{\"text\":\"Mock story beat 1 of the side road. The lanterns burn low, and the road goes on.\",\"panels\":[],\"cites\":[],\"speakers\":[\"hero\"],\"reach\":null,\"facts\":[]}"
+  }
+ ],
+ "bad": [
+  {
+   "arc": "up",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none"
+  },
+  {
+   "arc": "main",
+   "beat": "0",
+   "form": "chapter",
+   "reach": "none"
+  },
+  {
+   "arc": "main",
+   "beat": "01",
+   "form": "chapter",
+   "reach": "none"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "novel",
+   "reach": "none"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "1.5"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "-1.000"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f2": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_zz place x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d person x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place  x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place x "
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place x",
+   "f2": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place y"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f01": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "title": "x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_11111111111111111111111111111111 place x",
+   "f2": "fact_22222222222222222222222222222222 place x",
+   "f3": "fact_33333333333333333333333333333333 place x",
+   "f4": "fact_44444444444444444444444444444444 place x",
+   "f5": "fact_55555555555555555555555555555555 place x",
+   "f6": "fact_66666666666666666666666666666666 place x",
+   "f7": "fact_77777777777777777777777777777777 place x"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place ﻿Bom start"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place Nextline"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place  nbsp start"
+  },
+  {
+   "arc": "main",
+   "beat": "1",
+   "form": "chapter",
+   "reach": "none",
+   "f1": "fact_0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d place C1  inside"
+  }
+ ]
+}

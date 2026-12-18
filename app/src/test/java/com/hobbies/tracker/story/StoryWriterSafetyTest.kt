@@ -33,7 +33,7 @@ class StoryWriterSafetyTest {
     /** A writer that counts its calls per node. */
     private class Counting(val inner: StoryEngine.Writer) : StoryEngine.Writer {
         val calls = mutableMapOf<String, Int>()
-        override fun write(s: StoryState, nodeId: String): String { calls.merge(nodeId, 1, Int::plus); return inner.write(s, nodeId) }
+        override fun write(s: StoryState, nodeId: String): String? { calls.merge(nodeId, 1, Int::plus); return inner.write(s, nodeId) }
     }
 
     private fun tries() = StoryTries.OnFile(tmp.newFile("story-tries.txt").also { it.delete() })

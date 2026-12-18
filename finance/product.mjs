@@ -446,6 +446,8 @@ async function runJob(batch, j, ctx, depth = 0) {
       if (d.refuse) return answer(j, "REFUSED", { intent: st?.intent ?? null, reason: d.refuse });
       extra = { draft: d.draft };
     }
+    // P6-01b (D697): the story check reads the brief it answers (cited facts, speakers, form, reach).
+    if (RECIPES[route.recipe].needsBrief) extra = { ...extra, brief: j.brief };
     if (!ctx.textSends.has(j.logicalKey) && ctx.textSends.size >= 1) return answer(j, "DEFERRED", { intent: st?.intent ?? null, reason: "one text request at a time; asked again" });
     ctx.textSends.add(j.logicalKey);
   }
