@@ -140,6 +140,21 @@ object HeroSections {
         return acc
     }
 
+    /**
+     * ChatGPT F02 (P6-11b): the online hero as this phone reads it (one decoder for `RpgStore.canRead` and
+     * `replaceFromCloud`). When only `stable.ascend` is malformed (wrong types, missing fields), the hero is read without
+     * it (cosmetic marks; the ranks stay reached; [Ascension.forReplace] then checks well-formed marks). Any other damage
+     * still refuses the hero. Backups stay strict: they never come through here.
+     */
+    fun decodeOnline(json: kotlinx.serialization.json.Json, o: kotlinx.serialization.json.JsonObject): RpgState? {
+        val body = kotlinx.serialization.json.JsonObject(o - "summary")
+        runCatching { json.decodeFromJsonElement(RpgState.serializer(), body) }.getOrNull()?.let { return it }
+        val stable = body["stable"] as? kotlinx.serialization.json.JsonObject ?: return null
+        if (Ascension.FIELD !in stable) return null
+        val without = kotlinx.serialization.json.JsonObject(body + ("stable" to kotlinx.serialization.json.JsonObject(stable - Ascension.FIELD)))
+        return runCatching { json.decodeFromJsonElement(RpgState.serializer(), without) }.getOrNull()
+    }
+
     // ------------------------------------------------------------------ the format gate (design §4.2)
 
     /**

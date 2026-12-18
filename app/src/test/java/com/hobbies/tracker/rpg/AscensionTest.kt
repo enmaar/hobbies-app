@@ -155,4 +155,74 @@ class AscensionTest {
         val undone = Ascension.cancel(st, 1, t0 + min)!!
         assertTrue(Ascension.titles(undone).isEmpty())
     }
+
+    // ------------------------------------------------------------------ ChatGPT closeout (F01-F03)
+
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private fun backupOk(st: RpgState) = BackupCheck.inspect(BackupFormat.encode(BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0)), true) is Inspection.Ok
+
+    @Test fun f01_unknownRulesVersion_detachedCancel_expiredCancel_areRefused_inBackupAndOnline() {
+        val ok = Ascension.ascend(hero(52), 1, t0)!!
+        fun with(vararg m: AscMark) = ok.copy(stable = ok.stable.copy(ascend = m.toList()))
+        val future = with(AscMark(t0, 1, def = 999))
+        val detached = with(AscMark(t0, 1), AscMark(t0 + 1, 2), AscMark(t0 + 2, 2, cancel = true), AscMark(t0 + 3, 1, cancel = true))
+        val expired = with(AscMark(t0, 1), AscMark(t0 + 11 * min, 1, cancel = true))
+        val good = with(AscMark(t0, 1), AscMark(t0 + 9 * min, 1, cancel = true), AscMark(t0 + 20 * min, 1))
+        for (bad in listOf(future, detached, expired)) {
+            assertNotNull(Ascension.problem(bad))
+            assertFalse("backup refused", backupOk(bad))
+            assertTrue("online marks dropped", HeroSections.compose(hero(52), bad, bad.identity).stable.ascend.isEmpty())
+        }
+        assertNull(Ascension.problem(good))
+        assertTrue(backupOk(good))
+        assertEquals(good.stable.ascend, HeroSections.compose(hero(52), good, good.identity).stable.ascend)
+    }
+
+    @Test fun f01_theWriterNeverStampsACancelPastTheWindow_evenWhenTheMarkClockIsAhead() {
+        val st = Ascension.ascend(hero(31), 1, t0)!!
+        // Another mark clock source moved 15 minutes ahead of the real clock: Undo is refused, never written expired.
+        val ahead = st.copy(stable = st.stable.copy(from = t0 + 15 * min))
+        assertEquals(1, Ascension.undoable(ahead, t0 + min))
+        assertNull(Ascension.cancel(ahead, 1, t0 + min))
+        val c = Ascension.cancel(st, 1, t0 + 9 * min)!!
+        assertNull(Ascension.problem(c))
+    }
+
+    @Test fun f02_malformedOnlineMarks_heroReadWithoutThem_otherDamageRefused_backupStaysStrict() {
+        val st = Ascension.ascend(hero(52), 1, t0)!!
+        val o = json.encodeToJsonElement(RpgState.serializer(), st) as JsonObject
+        fun withStable(k: String, v: kotlinx.serialization.json.JsonElement): JsonObject {
+            val stable = o.getValue("stable") as JsonObject
+            return JsonObject(o + ("stable" to JsonObject(stable + (k to v))))
+        }
+        assertEquals(st.stable.ascend, HeroSections.decodeOnline(json, o)!!.stable.ascend)
+        val wrongType = withStable("ascend", kotlinx.serialization.json.JsonPrimitive("x"))
+        val missingField = withStable("ascend", kotlinx.serialization.json.JsonArray(listOf(JsonObject(mapOf("at" to kotlinx.serialization.json.JsonPrimitive(t0))))))
+        for (bad in listOf(wrongType, missingField)) {
+            val d = HeroSections.decodeOnline(json, bad)
+            assertNotNull(d)
+            assertTrue(d!!.stable.ascend.isEmpty())
+            assertEquals(st.gold, d.gold)
+            // A backup holding the same hero is refused whole (strict).
+            val file = BackupFormat.make(emptyList(), emptyList(), st, PortableSettings(), true, "test", t0)
+            val sealed = BackupFormat.seal(file.copy(rpg = bad, checksum = null))
+            assertFalse(BackupCheck.inspect(BackupFormat.encode(sealed), true) is Inspection.Ok)
+        }
+        // Unrelated damage (gold not a number) is still refused, with or without marks.
+        val goldBad = JsonObject(wrongType + ("gold" to kotlinx.serialization.json.JsonPrimitive("lots")))
+        assertNull(HeroSections.decodeOnline(json, goldBad))
+        assertNull(HeroSections.decodeOnline(json, JsonObject(o + ("gold" to kotlinx.serialization.json.JsonPrimitive("lots")))))
+    }
+
+    @Test fun f03_aDelayedUndoNeverCancelsARankTakenAgain() {
+        val st = Ascension.ascend(hero(31), 1, t0)!!
+        val shown = Ascension.seen(st)            // the card offered "Undo" here
+        val undone = Ascension.cancel(st, 1, t0 + min)!!   // Undo tapped (another tap or screen)
+        val again = Ascension.ascend(undone, 1, t0 + 2 * min)!!  // taken again
+        assertEquals(1, Ascension.undoable(again, t0 + 3 * min))
+        // The old card's delayed Undo arrives: the saved marks are not what it showed, so the store refuses it.
+        assertFalse(Ascension.stillSeen(again, shown))
+        assertTrue(Ascension.stillSeen(again, Ascension.seen(again)))
+        assertEquals(1, Ascension.held(again.stable))
+    }
 }

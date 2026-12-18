@@ -155,12 +155,14 @@ fun RanksOverviewCard(h: Hero, readOnly: Boolean = false) {
     var busy by remember { mutableStateOf(false) }
     // Review F2/F4: the tap is bound to the hero this card was drawn from (a restore or online copy since then voids it).
     val token = remember(h.state) { ctx.rpgStore.identityToken() }
+    // ChatGPT F03: the marks this card showed; a tap is saved only while they are unchanged.
+    val seen = remember(h.state) { Ascension.seen(h.state) }
     fun tap(rank: Int, cancel: Boolean) {
         if (busy) return
         busy = true
         scope.launch {
             val store = ctx.rpgStore
-            val r = if (cancel) store.cancelAscend(token, rank) else store.ascend(token, rank)
+            val r = if (cancel) store.cancelAscend(token, rank, seen) else store.ascend(token, rank, seen)
             RanksPreview.lastResult = r.name
             msg = when (r) {
                 RpgStore.IdentityResult.SAVED -> if (cancel) "Ascension undone. You can take this rank again any time." else

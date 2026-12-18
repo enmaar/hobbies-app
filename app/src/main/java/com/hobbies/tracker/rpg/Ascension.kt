@@ -41,11 +41,18 @@ object Ascension {
     private fun replay(marks: List<AscMark>): Int? {
         var n = 0
         var last = 0L
+        var prev: AscMark? = null
         for (m in marks) {
-            if (m.at <= 0 || m.at < last || m.def < 1) return null
+            // ChatGPT F01: only rules versions this app knows; a cancel directly after its own opt-in and inside the
+            // window on the mark clock (the writer never stamps one later: [cancel]).
+            if (m.at <= 0 || m.at < last || m.def !in 1..DEF) return null
             last = m.at
-            if (m.cancel) { if (m.rank != n || n == 0) return null; n-- }
-            else { if (m.rank != n + 1) return null; n++ }
+            if (m.cancel) {
+                val opt = prev
+                if (m.rank != n || n == 0 || opt == null || opt.cancel || opt.rank != m.rank || m.at - opt.at >= Surprises.UNDO_WINDOW_MS) return null
+                n--
+            } else { if (m.rank != n + 1) return null; n++ }
+            prev = m
         }
         return n
     }
@@ -80,12 +87,27 @@ object Ascension {
         return st.copy(stable = sr.copy(ascend = sr.ascend + AscMark(markTime(st, now), rank, DEF)))
     }
 
-    /** Undoes [rank] (append-only cancel mark): null = refused (not the highest held, window passed). */
+    /**
+     * Undoes [rank] (append-only cancel mark): null = refused (not the highest held, window passed, or the mark clock is
+     * already past the window, so a saved cancel is always inside it: ChatGPT F01).
+     */
     fun cancel(st: RpgState, rank: Int, now: Long): RpgState? {
         if (undoable(st, now) != rank) return null
         val sr = st.stable
-        return st.copy(stable = sr.copy(ascend = sr.ascend + AscMark(markTime(st, now), rank, DEF, cancel = true)))
+        val at = markTime(st, now)
+        if (at - sr.ascend.last().at >= Surprises.UNDO_WINDOW_MS) return null
+        return st.copy(stable = sr.copy(ascend = sr.ascend + AscMark(at, rank, DEF, cancel = true)))
     }
+
+    /**
+     * ChatGPT F03: what a screen saw when it offered a tap (the marks' count and newest mark). A tap is saved only while the
+     * saved marks are still exactly that, so a delayed Undo can never cancel a rank taken again after it was drawn.
+     */
+    data class Seen(val size: Int, val last: AscMark?)
+
+    fun seen(st: RpgState) = Seen(st.stable.ascend.size, st.stable.ascend.lastOrNull())
+
+    fun stillSeen(st: RpgState, s: Seen?): Boolean = s == null || seen(st) == s
 
     /** One title per held rank (looks only, D269 A); ids `asc:<n>`. */
     fun titles(st: RpgState): List<Title> = AscensionRanks.ALL.take(held(st.stable)).map {

@@ -928,10 +928,12 @@ class RpgStore(private val context: Context) {
     @Volatile internal var ascendCopyFor: MarkGuard.Token? = null
 
     /** The owner's opt-in tap for [rank] (the rank the screen showed), bound to [token]. Looks only: nothing is paid. */
-    suspend fun ascend(token: MarkGuard.Token?, rank: Int): IdentityResult = ascensionWrite(token) { st, now -> Ascension.ascend(st, rank, now) }
+    suspend fun ascend(token: MarkGuard.Token?, rank: Int, seen: Ascension.Seen? = null): IdentityResult =
+        ascensionWrite(token) { st, now -> if (Ascension.stillSeen(st, seen)) Ascension.ascend(st, rank, now) else null }
 
     /** Undo of [rank] inside the window (an append-only cancel mark), bound to [token]. */
-    suspend fun cancelAscend(token: MarkGuard.Token?, rank: Int): IdentityResult = ascensionWrite(token) { st, now -> Ascension.cancel(st, rank, now) }
+    suspend fun cancelAscend(token: MarkGuard.Token?, rank: Int, seen: Ascension.Seen? = null): IdentityResult =
+        ascensionWrite(token) { st, now -> if (Ascension.stillSeen(st, seen)) Ascension.cancel(st, rank, now) else null }
 
     /**
      * One ascension mark ([f] returns null = refused). Bound to [token] (a tap from before a restore or an online
@@ -1078,14 +1080,17 @@ class RpgStore(private val context: Context) {
      * B04b: the hero exactly as it is online (when another device is its writer, or when recovering the profile).
      * Never merged. False when the online hero can't be read (nothing changes then).
      */
-    fun canRead(e: JsonElement): Boolean = (e as? JsonObject)?.let { o -> runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.isSuccess } ?: false
+    fun canRead(e: JsonElement): Boolean = (e as? JsonObject)?.let { decodeOnline(it) } != null
+
+    /** ChatGPT F02: the online hero as this phone reads it (one decoder for [canRead] and [replaceFromCloud]). */
+    internal fun decodeOnline(o: JsonObject): RpgState? = HeroSections.decodeOnline(json, o)
 
     suspend fun replaceFromCloud(e: JsonElement): Boolean {
         val o = e as? JsonObject ?: return false
         // P7-04a (D531): a hero written by a newer app (or with a malformed format) never replaces this one (the sync engine
         // checks first; this is the second line).
         if (HeroSections.newerThanMe(o)) return false
-        val decoded = runCatching { json.decodeFromJsonElement(RpgState.serializer(), JsonObject(o - "summary")) }.getOrNull() ?: return false
+        val decoded = decodeOnline(o) ?: return false
         // P4-14b closeout F01-R: a favourite, look or Cozy mark started on the hero being replaced never lands on this one.
         // P4-07 closeout (finding 2): this phone's full hero (its ledger never goes online) is kept in a checked local copy
         // first; if that fails, nothing is replaced.

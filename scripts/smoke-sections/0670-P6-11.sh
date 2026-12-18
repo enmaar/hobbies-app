@@ -46,6 +46,8 @@ r=$(hook --es test_p611 "cancel:3")
 p611 "Undo inside the window adds a cancel mark" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" MARKS)/$(val "$r" CANCELS)" "SAVED/2/4/1"
 r=$(hook --es test_p611 "ascend:3")
 p611 "the rank can be taken again" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" UNDOABLE)" "SAVED/3/3"
+r=$(hook --es test_p611 "delayed:3")
+p611 "a delayed Undo never cancels the rank taken again" "$(val "$r" DELAYED_STEPS)/$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" PROBLEM)" "SAVED/SAVED/REFUSED/3/none"
 r=$(hook --es test_p611 "age,cancel:3")
 p611 "after the window the rank stays" "$(val "$r" RESULT)/$(val "$r" HELD)/$(val "$r" UNDOABLE)/$(val "$r" PROBLEM)" "REFUSED/3/none/none"
 r=$(hook --es test_p611 backup); echo "$r" | grep -E "^(BACKUP|FILE_VERSION|FILE_SAME|OLDER_APP_REFUSES)="

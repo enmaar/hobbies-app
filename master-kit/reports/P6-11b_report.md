@@ -48,6 +48,17 @@ Round 1 on `7efb2dc0`: A 8.5, B 8.4 (both BLOCK on the device step). Fixed in th
   reached rank can be taken (B-F5).
 - Docs: R7 answer, wardrobe look variant deferred (A-F4).
 
+## ChatGPT review (8.3, BLOCK) closeout
+- F01 (HIGH): `Ascension.replay` now refuses unknown rules versions (`def` only 1..DEF), a cancel that does not directly
+  follow its own opt-in, and a cancel stamped 10 minutes or more after it on the mark clock; `cancel` never writes one
+  (refused when the mark clock is already past the window). Backup refuses, online drops (tests `f01_…`).
+- F02 (MEDIUM): one online decoder `HeroSections.decodeOnline` for `canRead` and `replaceFromCloud`: a malformed
+  `stable.ascend` (wrong type, missing fields) is read as no marks; any other damage still refuses; backups stay strict
+  (test `f02_…`).
+- F03 (MEDIUM): taps carry what the card saw (`Ascension.Seen`: mark count + newest mark), re-checked under the lock with
+  the MarkGuard token; a delayed Undo after Undo + take again is refused (test `f03_…`, smoke `delayed:3`).
+- F04, F05 (LOW): DEFERRED P6-11b-7/8. No format change.
+
 ## Owner phone test
 RISKY batch: one short look in the next relaxed phone session (DEFERRED P6-11b-3); not a merge condition (D310).
 

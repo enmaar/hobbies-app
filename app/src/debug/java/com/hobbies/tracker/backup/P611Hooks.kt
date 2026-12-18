@@ -24,6 +24,7 @@ import java.security.MessageDigest
  *                      level claims, so no round pays or celebrates the jump)
  *   unlift             TEST ONLY: writes the kept hero back exactly (the section leaves the device as it found it)
  *   ascend:<n> / cancel:<n>  the Overview card's taps (RpgStore.ascend / cancelAscend with a fresh token): RESULT
+ *   delayed:<n>        Undo + take again, then a late Undo with what the first card saw: RESULT (must be REFUSED)
  *   stale:<n>          an ascend tap with a token from before a restore: RESULT (must be BLOCKED)
  *   failcopy           the next first-ascension safety copy fails (fail closed); nocopy forgets the copy made
  *   age                TEST ONLY: moves every mark 11 minutes back, order kept (the Undo window has passed)
@@ -90,6 +91,14 @@ object P611Hooks {
                     val n = p.getOrNull(1)?.toIntOrNull() ?: 0
                     val s = app.rpgStore
                     line("RESULT", (if (p[0] == "ascend") s.ascend(s.identityToken(), n) else s.cancelAscend(s.identityToken(), n)).name)
+                }
+                // ChatGPT F03: a card shows Undo for rank n; meanwhile Undo + take again; the old card's Undo arrives late.
+                "delayed" -> {
+                    val n = p.getOrNull(1)?.toIntOrNull() ?: 0
+                    val s = app.rpgStore
+                    val shown = com.hobbies.tracker.rpg.Ascension.seen(s.state.value)
+                    line("DELAYED_STEPS", "${s.cancelAscend(s.identityToken(), n).name}/${s.ascend(s.identityToken(), n).name}")
+                    line("RESULT", s.cancelAscend(s.identityToken(), n, shown).name)
                 }
                 "stale" -> line("RESULT", app.rpgStore.ascend(staleToken, p.getOrNull(1)?.toIntOrNull() ?: 0).name)
                 "failcopy" -> app.rpgStore.failNextAscendCopyForTest = true

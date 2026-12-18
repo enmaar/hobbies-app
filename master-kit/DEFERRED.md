@@ -1156,4 +1156,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - P6-11b-4: an ascension look variant through the wardrobe (design §4 "look variant", paid art via gateway + G07): not built (D685 scope); with the paid-art work.
 - P6-11b-5 (verify N1, LOW): a mark stamped at the mark-clock floor (later than the real clock after a clock or zone change) gets no Undo straight away, and Undo may appear once real time passes it; looks only (the rank can be taken again). Fix: measure Undo on the other marks' clock or word the message.
 - P6-11b-6 (verify N2, LOW): the ranks card's remembered token can stay stale after a restore that produces an identical hero (taps fail safe as BLOCKED until the hero changes). Fix: also key on the restore guard / replacement generation (same pattern in HeroCreatorUi).
+- P6-11b-7 (ChatGPT F04, LOW): a clock rolled back into an Undo window that had already passed can reopen Undo until real time passes it again; looks only.
+- P6-11b-8 (ChatGPT F05, LOW): at the 60-mark limit the "Undo is possible for 10 minutes" / "take it again any time" wording can promise an action that is no longer offered; reword for the full list.
 - P6-11b-3: owner phone look (relaxed session): Settings › Home & moments › Ascension ranks on; Hero › Overview › Ascension ranks card (only from hobby level 30, so on the real hero later).
