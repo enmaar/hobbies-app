@@ -123,6 +123,8 @@ object WorldLive {
     @Volatile var builds: Int = 0; internal set
     @Volatile var motionT: Float = 0f; internal set
     @Volatile var previewBuilds: Int = 0; internal set
+    /** D671: Home previews drawn once into one flat bitmap (the layers dropped). */
+    @Volatile var previewFlat: Int = 0; internal set
 
     fun skyNow(): String = forceSky ?: HeroArt.currentSky()
     fun weatherNow(): VillageMotion.Weather = VillageMotion.weatherFor(java.time.LocalDate.now().toEpochDay())
@@ -280,7 +282,7 @@ private fun DeriveWorld() {
     }
     // P6-06 (D411): the regions read the same save: switched-on moments, finished titles per family, story chapters.
     val off = p?.ui?.offMoments.orEmpty()
-    val rf = remember(items, off, ch) { WorldFacts.regions(items, off, ch ?: 0) }
+    val rf = remember(items, off, ch, st) { WorldFacts.regions(items, off, ch ?: 0, com.hobbies.tracker.rpg.Runs.history(st.stable)) }
     androidx.compose.runtime.SideEffect {
         if (WorldLive.view != v) WorldLive.view = v; WorldLive.syncFollowers(WorldLive.crew(v).size)
         if (RegionsLive.save != rf) RegionsLive.save = rf
@@ -298,6 +300,16 @@ private fun sanctuarySnapshot(): com.hobbies.tracker.rpg.SanctuaryLayout.Snapsho
 }
 
 /** The picture: built once per view / sky / places / size, then drawn per frame while on screen ([preview]: one still frame). */
+private val PREVIEW_PAINT = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+/** D671: Home's still village frame, drawn once at the layers' own size (the same frame the preview drew every time). */
+internal fun flatPreview(L: VillageMapScene.Layers, tun: com.hobbies.tracker.rpg.SceneTuning, crew: List<VillageScene.Crew>): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(L.wPx, L.hPx, android.graphics.Bitmap.Config.ARGB_8888)
+    VillageMapScene.draw(android.graphics.Canvas(bmp), L, VillageMapScene.Frame(0f, VillageMotion.MAP_HOME_CAM, null, 0, WorldLive.weatherNow(), tun, false, 0, crew = crew))
+    WorldLive.previewFlat++
+    return bmp
+}
+
 @Composable
 private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?) -> Unit = {}) {
     val ctx = LocalContext.current.applicationContext
@@ -317,11 +329,15 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
         .semantics { contentDescription = if (preview) "Small village picture. Opens the village." else if (mode == WorldLive.Mode.MAP) "Village map. Every place is also in the list below." else "Village. Tap to walk there. Every place is also in the list below." }) {
         // Sized to the view (DEFERRED P6-05p: smaller layers than the proof's fixed 1080 px).
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(240, 1080)
-        val layers by produceState<Any?>(null, mode, sky, map, strip, wPx) {
+        val layers by produceState<Any?>(null, mode, sky, map, strip, wPx, crew) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 runCatching<Any> {
-                    if (mode == WorldLive.Mode.MAP) VillageMapScene.build(ctx, wPx, sky, v.homeTier, false, style, map)
-                    else VillageScene.build(ctx, wPx, sky, v.homeTier, false, style, places = strip)
+                    if (mode == WorldLive.Mode.MAP) {
+                        val m = VillageMapScene.build(ctx, wPx, sky, v.homeTier, false, style, map)
+                        // D671: Home's small picture is one still frame: draw it once into one view-sized bitmap and keep
+                        // only that (the map layers, ~20 MB at 1080 px, are dropped here instead of living while Home shows).
+                        if (preview) flatPreview(m, tun, crew) else m
+                    } else VillageScene.build(ctx, wPx, sky, v.homeTier, false, style, places = strip)
                 }
                     .onSuccess { if (preview) WorldLive.previewBuilds++ else WorldLive.builds++; WorldLive.lastError = null }
                     .onFailure { WorldLive.lastError = it.toString().take(300); CrashLog.error(ctx, "world picture", it) }
@@ -362,6 +378,7 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
                     val start = System.nanoTime()
                     n.save()
                     when (L) {
+                        is android.graphics.Bitmap -> n.drawBitmap(L, null, android.graphics.RectF(0f, 0f, size.width, size.height), PREVIEW_PAINT)
                         is VillageMapScene.Layers -> {
                             n.scale(size.width / L.wPx, size.height / L.hPx)
                             VillageMapScene.draw(n, L, VillageMapScene.Frame(if (preview) 0f else t, if (preview) VillageMotion.MAP_HOME_CAM else WorldLive.mapCam,

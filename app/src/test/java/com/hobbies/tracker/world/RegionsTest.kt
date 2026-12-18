@@ -151,6 +151,25 @@ class RegionsTest {
         assertTrue("rgn:stacks" in Regions.views(f.copy(on = Moment.entries.toSet()), Regions.LIVE).filter { it.open }.map { it.id })
     }
 
+    /** D670: a title finished before keeps its region open after a re-read or a delete; an Undo (withdrawn record) does not count. */
+    @Test fun liveFactsRememberEarlierFinishes() {
+        fun it(id: Long, m: Moment, s: com.hobbies.tracker.data.Status) =
+            com.hobbies.tracker.data.Item(id, "Made-up $id", com.hobbies.tracker.data.MediaType.MANGA, m, s)
+        fun rec(id: Long, m: Moment, withdrawn: Boolean = false) = com.hobbies.tracker.rpg.CompletionRecord(
+            "r$id-$withdrawn", id, 1, "Made-up $id", com.hobbies.tracker.data.MediaType.MANGA, m, finishedAt = 1_000L * id, withdrawn = withdrawn)
+        val items = listOf(it(1, Moment.CAR, com.hobbies.tracker.data.Status.ACTIVE), // re-read: active again
+            it(2, Moment.CAR, com.hobbies.tracker.data.Status.FINISHED),             // finished now and in the history: once
+            it(5, Moment.DECK, com.hobbies.tracker.data.Status.ACTIVE))              // finish undone
+        val records = listOf(rec(1, Moment.CAR), rec(2, Moment.CAR), rec(3, Moment.QUICK) /* title deleted */, rec(5, Moment.DECK, withdrawn = true))
+        val f = com.hobbies.tracker.ui.screens.WorldFacts.regions(items, emptySet(), 0, records)
+        assertEquals(mapOf(Moment.CAR to 2, Moment.QUICK to 1), f.finished)
+        // without the history only the title finished now counts (the old P6-06 rule)
+        assertEquals(mapOf(Moment.CAR to 1), com.hobbies.tracker.ui.screens.WorldFacts.regions(items, emptySet(), 0).finished)
+        // a title moved to another moment counts under its current moment
+        val moved = com.hobbies.tracker.ui.screens.WorldFacts.regions(listOf(it(1, Moment.BEDTIME, com.hobbies.tracker.data.Status.ACTIVE)), emptySet(), 0, listOf(rec(1, Moment.CAR)))
+        assertEquals(mapOf(Moment.BEDTIME to 1), moved.finished)
+    }
+
     /** The live view's driver (the regions half of the village screen and its hook) reaches no reward, money or save write. */
     @Test fun liveRegionsDriverWritesNothing() {
         val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
