@@ -448,6 +448,9 @@ class P708SaveTest {
         // Known only from an odd online marker (kept in extra): a row without it keeps it there.
         val odd = own.copy(id = 12, extra = """{"importId":7}""")
         assertTrue(Imports.isImported(Imports.keepMarker(odd, odd.copy(extra = null))))
+        // Review N4: other unknown fields that changed online are kept next to it.
+        val merged = Imports.keepMarker(odd, odd.copy(extra = """{"webOnly":2}"""))
+        assertTrue(Imports.isImported(merged)); assertTrue(merged.extra!!.contains("\"webOnly\":2"))
     }
 
     /**
@@ -471,11 +474,62 @@ class P708SaveTest {
             p.add(p.db.items[20]!!.copy(minutesLeft = left)); ev += p.process()
         }
         val drops = ev.map { it.id }.filter { it.startsWith("drop:20:") }.toSet()
-        assertEquals("the frozen imported part stays as it was at the import", setOf(Runs.dropId(20, 1, 1)), Imports.frozenIds(p.db.items[20]!!))
-        assertTrue("the new listening pays its drops: $drops", drops.isNotEmpty())
-        assertTrue("never the imported drop", Runs.dropId(20, 1, 1) !in drops)
-        // A later length change never moves the imported part.
-        assertEquals(setOf(Runs.dropId(20, 1, 1)), Imports.frozenIds(p.db.items[20]!!.copy(totalMinutes = 2000)))
+        val logs = p.db.logs.values.filter { it.itemId == 20L }
+        assertEquals("the frozen imported part stays as it was at the import", setOf(Runs.dropId(20, 1, 1)), Imports.frozenIds(p.db.items[20]!!, logs))
+        assertEquals("the new listening pays exactly its drops", (2..8).map { Runs.dropId(20, 1, it) }.toSet(), drops)
+    }
+
+    private fun audiobook(id: Long, ml: Int?, tm: Int?): Item {
+        val i0 = Item(id = id, title = "Imported audiobook $id", type = MediaType.AUDIOBOOK, moment = Moment.CAR, status = Status.ON_HOLD,
+            minutesLeft = ml, totalMinutes = tm, addedAt = t0 - 300 * day, importId = imp)
+        return i0.copy(importBase = Imports.encode(Imports.Base(t0 - hour, ImportSource.PORTABLE, "book:$id", ml = ml, tm = tm, fp = Imports.editFp(i0))))
+    }
+
+    /** Wakes [id] as the current pick and runs a few rounds; the drops of [id] paid on the way. */
+    private fun wakeAndRun(p: Phone, id: Long): Set<String> {
+        val ev = mutableListOf<RpgEvent>()
+        p.now += hour; p.add(p.db.items[id]!!.copy(status = Status.ACTIVE, startedAt = p.now)); ev += p.process()
+        repeat(3) { p.now += hour; ev += p.process() }
+        return ev.map { it.id }.filter { it.startsWith("drop:$id:") }.toSet()
+    }
+
+    /** Review round 1 N1: a length raised while dormant never pays the imported part (no listening, no drop). */
+    @Test fun f03_aLengthChangeWhileDormantPaysNoDrop() {
+        val p = Phone(own(), ownLogs())
+        p.add(audiobook(20, 500, 600)); p.process()
+        p.now += hour; p.add(p.db.items[20]!!.copy(totalMinutes = 6000)); p.process()
+        assertTrue(Imports.dormant(p.db.items[20]!!, emptyList()))
+        assertEquals("no listening, no drop", emptySet<String>(), wakeAndRun(p, 20))
+    }
+
+    /** Review round 1 N1/N2: imported with no time left known, a position entered later pays nothing until real listening. */
+    @Test fun f03_aFirstPositionEnteredLaterPaysNothingUntilListening() {
+        val p = Phone(own(), ownLogs())
+        p.add(audiobook(21, null, null)); p.process()
+        p.now += hour; p.add(p.db.items[21]!!.copy(minutesLeft = 300, totalMinutes = 1000)); p.process()
+        assertEquals("the position from before the import pays nothing", emptySet<String>(), wakeAndRun(p, 21))
+        // Logged listening (300 minutes) pays its own drops, and only those.
+        p.now += hour
+        p.db.logs[2100] = LogEntry(id = 2100, itemId = 21, moment = Moment.CAR, type = MediaType.AUDIOBOOK, at = p.now, minutes = 300, units = 300.0, kind = "PLUS")
+        p.add(p.db.items[21]!!.copy(minutesLeft = 0, totalMinutes = 1000))
+        val ev = p.process().map { it.id }.filter { it.startsWith("drop:21:") }.toSet()
+        assertEquals((8..9).map { Runs.dropId(21, 1, it) }.toSet(), ev)
+    }
+
+    /** Review round 1 N1: an imported e-book's imported part never pays XP after a length is set (always at today's length). */
+    @Test fun f03_anEbookLengthSetLaterNeverPaysTheImportedPart() {
+        val i0 = Item(id = 22, title = "Imported e-book", type = MediaType.EBOOK, moment = Moment.KOBO, status = Status.ON_HOLD, percent = 60,
+            addedAt = t0 - 300 * day, importId = imp)
+        val i = i0.copy(importBase = Imports.encode(Imports.Base(t0 - hour, ImportSource.GOODREADS, "book:22", pct = 60, fp = Imports.editFp(i0))))
+        val p = Phone(own(), ownLogs())
+        p.add(i); p.process()
+        val raw0 = p.raw()
+        p.now += hour; p.add(p.db.items[22]!!.copy(status = Status.ACTIVE, startedAt = p.now, totalMinutes = 1000)); p.process()
+        p.now += hour; p.process()
+        val w = p.db.items[22]!!
+        assertFalse(Imports.dormant(w, emptyList()))
+        assertEquals(0.0, Rpg.legacyMinutes(w, 0.0), 0.0)
+        assertEquals(raw0, p.raw(), 0.0)
     }
 
     /** F03: the v2 marker is strict and keeps time left / length; v1 (test builds) is still read. */

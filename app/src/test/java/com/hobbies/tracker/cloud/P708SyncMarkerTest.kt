@@ -87,4 +87,22 @@ class P708SyncMarkerTest {
         assertEquals(imported(5).importBase, a.local.store.items[5]!!.importBase)
         assertEquals(imported(5).importBase, a.remote.row("item", "5")!!.data.jsonObject["importBase"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content })
     }
+
+    /** Review N3: "Use my online profile" never brings back an imported title here without its mark. */
+    @Test fun n3_useMyOnlineProfileRefusesWhileAMarkIsMissingOnline() = runBlocking {
+        TestDb.require()
+        val user = UUID.randomUUID().toString().also { DbRemote.addUser(dbUrl!!, it) }
+        val a = Dev(user, "phoneA")
+        a.local.store.items[5] = imported(5)
+        assertEquals(Outcome.Done, a.sync())
+        strip(user, "5", alsoTitle = false)
+        val r = a.engine.recoverOnline(user, a.engine.preview { null })
+        assertTrue("$r", r is SyncEngine.Choice.Failed && r.message.contains("lost their import mark"))
+        assertEquals(imported(5), a.local.store.items[5])
+        // A normal sync puts the mark back online; then the profile can be used.
+        now += 1000; assertEquals(Outcome.Done, a.sync())
+        val r2 = a.engine.recoverOnline(user, a.engine.preview { null })
+        assertTrue("$r2", r2 !is SyncEngine.Choice.Failed)
+        assertEquals(imported(5).importBase, a.local.store.items[5]!!.importBase)
+    }
 }

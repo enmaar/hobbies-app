@@ -477,7 +477,7 @@ class Repository(
         if (picks.isEmpty()) return ImportResult.Empty
         // ChatGPT F04: the safety copy is of this save; a restore after it (or one still running) makes the write stale.
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
-        if (com.hobbies.tracker.backup.RestoreGuard.active) return ImportResult.Stale
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return ImportResult.Busy
         val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, "history-import") }.getOrElse {
             return ImportResult.Failed(com.hobbies.tracker.system.Redact.text(it.message ?: "the safety copy failed"))
         }
@@ -516,7 +516,7 @@ class Repository(
      */
     suspend fun undoImport(importId: String): UndoImportResult {
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
-        if (com.hobbies.tracker.backup.RestoreGuard.active) return UndoImportResult.Stale
+        if (com.hobbies.tracker.backup.RestoreGuard.active) return UndoImportResult.Busy
         val copy = runCatching { com.hobbies.tracker.backup.Backups.safetyCopy(context, "history-undo") }
         if (copy.isFailure) return UndoImportResult.Failed(com.hobbies.tracker.system.Redact.text(copy.exceptionOrNull()?.message ?: "the safety copy failed"))
         return edits.run<UndoImportResult>(UndoImportResult.Busy) {

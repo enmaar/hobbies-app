@@ -159,15 +159,14 @@ object Imports {
     }
 
     /**
-     * The title as it was imported (its own metadata now, its imported progress and status). ChatGPT F03: an audiobook's
-     * progress is its time left against its length, so both are taken from the base as they were at the import (v2):
-     * later listening never makes the imported part look bigger (its new drops pay), and a later length change never
-     * moves it. A v1 marker (test builds only) recorded neither: today's values are used there (fewer drops pay, never more).
+     * The title as it was imported: its own metadata and length now, its imported progress and status. Used for the XP
+     * part ([importedMinutes]: always at today's length, so a length change never pays the imported part) and, except
+     * for an audiobook's time left, for the boss ([frozenIds]).
      */
     fun atImport(i: Item, b: Base): Item = i.copy(
         chapter = b.ch, percent = b.pct, hoursPlayed = b.hm / 60.0, season = b.s, episode = b.ep,
         status = if (b.fin) Status.FINISHED else Status.ON_HOLD,
-    ).let { if (b.v1) it else it.copy(minutesLeft = b.ml, totalMinutes = b.tm) }
+    )
 
     /** Minutes of progress the import brought, at the title's minutes per unit now; 0 for every other title. */
     fun importedMinutes(i: Item): Double {
@@ -178,19 +177,47 @@ object Imports {
     /**
      * The boss rewards an imported title's imported part reached (run 1): its drops, and the kill of an imported finish.
      * Claimed without pay in every reward round ([com.hobbies.tracker.rpg.RewardRound.prepare]); never more than run 1.
+     *
+     * ChatGPT F03 (round 2): an audiobook's progress is its time left against its length, which today's values can't
+     * tell apart from listening done since the import. So its imported part is the larger of two views, both at most
+     * what it has reached now: (1) the time left and length at the import ([Base.ml]/[Base.tm], v2), and (2) today's
+     * progress minus the minutes logged on it since the import ([logs] = its logs; none given = nothing logged, fail
+     * closed). Only logged listening pays new drops; a length change or a first position entered later never pays the
+     * imported part.
      */
-    fun frozenIds(i: Item): Set<String> {
+    fun frozenIds(i: Item, logs: List<LogEntry> = emptyList()): Set<String> {
         val b = baseOf(i) ?: return emptySet()
         val at = atImport(i, b)
-        val reached = if (b.fin) 9 else Rpg.boss(at).drops.coerceIn(0, 9)
+        // An audiobook's time left is judged only by [audiobookImported] (today's would include new listening).
+        val plain = if (i.type == com.hobbies.tracker.data.MediaType.AUDIOBOOK) at.copy(minutesLeft = null) else at
+        val reached = if (b.fin) 9 else maxOf(Rpg.boss(plain).drops, audiobookImported(i, b, logs)).coerceIn(0, 9)
         val out = LinkedHashSet<String>()
         for (n in 1..reached) out += Runs.dropId(i.id, 1, n)
         if (b.fin) out += Runs.killId(i.id, 1)
         return out
     }
 
-    /** [frozenIds] of every imported title in [items]. */
-    fun frozenIds(items: List<Item>): Set<String> = items.filter(::isImported).flatMapTo(LinkedHashSet()) { frozenIds(it) }
+    /** The run-1 drops an imported audiobook's imported part reached by its time left (see [frozenIds]); 0 otherwise. */
+    private fun audiobookImported(i: Item, b: Base, logs: List<LogEntry>): Int {
+        if (i.type != com.hobbies.tracker.data.MediaType.AUDIOBOOK) return 0
+        val atBase = if (b.v1) 0 else if (b.ml != null && (b.tm ?: 0) > 0)
+            Rpg.boss(i.copy(chapter = b.ch, minutesLeft = b.ml, totalMinutes = b.tm, status = Status.ON_HOLD)).drops else 0
+        val left = i.minutesLeft; val total = i.totalMinutes ?: 0
+        val now = if (left == null || total <= 0) 0 else {
+            val logged = logs.filter { it.itemId == i.id && it.at > b.t && it.minutes > 0 }.sumOf { it.minutes.toLong() }
+            val beforeImport = ((total - left).toLong() - logged).coerceIn(0L, total.toLong())
+            Rpg.boss(i.copy(chapter = b.ch, minutesLeft = (total - beforeImport).toInt(), status = Status.ON_HOLD)).drops
+        }
+        // v1 (test builds): today's time left, as before (fewer drops pay, never more).
+        val v1 = if (b.v1) Rpg.boss(i.copy(chapter = b.ch, status = Status.ON_HOLD)).drops else 0
+        return maxOf(atBase, now, v1)
+    }
+
+    /** [frozenIds] of every imported title in [items] ([logs]: their logs, see [frozenIds]). */
+    fun frozenIds(items: List<Item>, logs: List<LogEntry> = emptyList()): Set<String> {
+        val byItem = logs.groupBy { it.itemId }
+        return items.filter(::isImported).flatMapTo(LinkedHashSet()) { frozenIds(it, byItem[it.id].orEmpty()) }
+    }
 
     /**
      * ChatGPT F05: claimed next to an imported kill that the reward round claimed without pay (`unpaid:kill:<item>`), so
@@ -207,8 +234,9 @@ object Imports {
      */
     fun editFp(i: Item): String {
         val o = FP_JSON.encodeToJsonElement(Item.serializer(), i).let { it as kotlinx.serialization.json.JsonObject }
-        val s = Item.serializer().descriptor.let { d -> (0 until d.elementsCount).map(d::getElementName) }
-            .filter { it !in EDIT_FP_SKIPPED }.joinToString("\u001f") { k -> "$k=${o[k] ?: "\u0000"}" }
+        // Review N2: only the fields the title has (not at their default), sorted: a field added to Item later changes no
+        // fingerprint of an earlier import until it is actually set.
+        val s = o.keys.filter { it !in EDIT_FP_SKIPPED }.sorted().joinToString("\u001f") { k -> "$k=${o[k]}" }
         return Portable.sha256(s.toByteArray()).take(16)
     }
 
@@ -217,7 +245,7 @@ object Imports {
      * used (set by logs, which an Undo checks on its own) and the marker itself.
      */
     val EDIT_FP_SKIPPED = setOf("id", "queueOrder", "lastActivityAt", "importId", "importBase")
-    private val FP_JSON = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
+    private val FP_JSON = kotlinx.serialization.json.Json { encodeDefaults = false; explicitNulls = false }
 
     /**
      * ChatGPT F02: the marker is set once at the import and never taken away. A title read from online ([next]) that has
@@ -229,9 +257,17 @@ object Imports {
     fun keepMarker(cur: Item?, next: Item): Item {
         if (cur == null || !isImported(cur)) return next
         // This phone only knows it from an odd online marker (kept in extra): keep that, fail closed.
-        if (cur.importId == null && cur.importBase == null) return if (isImported(next)) next else next.copy(extra = cur.extra)
+        if (cur.importId == null && cur.importBase == null) return if (isImported(next)) next else next.copy(extra = withMarkerOf(cur.extra, next.extra))
         if (next.importId == cur.importId && next.importBase == cur.importBase) return next
         return next.copy(importId = cur.importId, importBase = cur.importBase, extra = withoutMarker(next.extra))
+    }
+
+    /** [next]'s unknown fields plus the odd marker keys of [mine] (review N4: other online fields are kept). */
+    private fun withMarkerOf(mine: String?, next: String?): String? {
+        fun obj(t: String?) = t?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject }.getOrNull() }
+        val m = obj(mine) ?: return mine
+        val n = if (next == null) kotlinx.serialization.json.JsonObject(emptyMap()) else obj(next) ?: return mine
+        return kotlinx.serialization.json.JsonObject(n + m.filterKeys { it == "importId" || it == "importBase" }).toString()
     }
 
     /** [extra] without an odd online marker (the title's own marker replaces it). */

@@ -102,17 +102,17 @@ object P708Hooks {
                     val ok = app.repo.plusOne(t.id) != null
                     line("WAKE_ROUND1", round(app))
                     val h1 = heroNow(app)
-                    val frozen = Imports.frozenIds(t)
+                    val s1 = app.repo.snapshotNow()
+                    val i1 = s1.items.first { it.id == t.id }
+                    val frozen = Imports.frozenIds(i1, s1.logs.filter { it.itemId == t.id })
                     // The pre-claim reached the hero file on disk, and nothing new in the ledger paid an imported reward.
                     line("WAKE_PERSISTED", claimedOnDisk(app)?.containsAll(frozen) ?: "unreadable")
                     line("WAKE_UNPAID", app.rpgStore.state.value.ledger.entries.filter { it.seq > seq0 }.none { it.ref in frozen })
-                    val s1 = app.repo.snapshotNow()
-                    val i1 = s1.items.first { it.id == t.id }
                     line("WAKE", if (ok) "ok" else "refused")
                     line("WAKE_AWAKE", !Imports.dormant(i1, s1.logs.filter { it.itemId == t.id }))
                     line("WAKE_XP", h1.xp - h0.xp)
                     // The run-1 drops reached at import were claimed without pay before the +1 (pre-claim in the reward round).
-                    line("WAKE_PRECLAIMED", Imports.frozenIds(t).all { it in h1.claimed && it !in h0.claimed })
+                    line("WAKE_PRECLAIMED", frozen.isNotEmpty() && frozen.all { it in h1.claimed && it !in h0.claimed })
                 }
                 st == "finplus" -> {
                     val s0 = app.repo.snapshotNow()
