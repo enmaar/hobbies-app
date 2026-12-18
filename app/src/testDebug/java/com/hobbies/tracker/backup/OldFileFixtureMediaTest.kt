@@ -66,4 +66,19 @@ class OldFileFixtureMediaTest {
         assertTrue("format 31 fixture accepted: $ok", ok is Inspection.Ok)
         assertEquals(st, BackupFormat.decodeHero((ok as Inspection.Ok).data.rpg!!))
     }
+
+    /** Collection marks (format 29, switched on by itself) in a format-22/23 fixture were refused the same way. */
+    @Test fun olderFormatFixtures_carryNoCollectionMarks() {
+        val st0 = heroWithMediaCards()
+        val st = st0.copy(stable = st0.stable.copy(collectionsFrom = t0 + 2 * min))
+        assertTrue(com.hobbies.tracker.rpg.CollectionBook.present(st.stable))
+        assertTrue("a format-22 file with collection marks is refused", BackupCheck.inspect(BackupFormat.encode(BackupFormat.seal(data(st).copy(version = 22, checksum = null))), true) is Inspection.Problem)
+        for (v in listOf(13, 22, 23, 28)) {
+            val ok = BackupCheck.inspect(BackupFormat.encode(OldFileFixture.asFormat(data(st), v)), true)
+            assertTrue("format $v fixture accepted: $ok", ok is Inspection.Ok)
+            assertTrue(!com.hobbies.tracker.rpg.CollectionBook.present(BackupFormat.decodeHero((ok as Inspection.Ok).data.rpg!!).stable))
+        }
+        val keep = BackupCheck.inspect(BackupFormat.encode(OldFileFixture.asFormat(data(st), 29)), true)
+        assertTrue("format 29 keeps the marks: $keep", keep is Inspection.Ok && BackupFormat.decodeHero(keep.data.rpg!!).stable.collectionsFrom == t0 + 2 * min)
+    }
 }

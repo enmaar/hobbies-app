@@ -33,6 +33,8 @@ p514 "restore brings the counters back exactly" "$(val "$r" RESTORE)/$(val "$r" 
 p514 "a craft after the restore gets a new, never used ref" "$(val "$r" CRAFT)/$(val "$r" CRAFT_NEW_REF)/$(val "$r" CRAFTS)/$(val "$r" INV)/$(val "$r" PROBLEM)/$(val "$r" AUDIT)" "ok/true/3/true/none/true"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
 dump_ui p514-book > /dev/null
+# Full-run fix (2026-12-18): when the hint is missing, print what the screen shows instead (CI artifacts can't be read here).
+grep -q 'Tap a missing card to craft it' smoke/p514-book-ui.xml 2>/dev/null || echo "P5-14 card book screen texts: $(grep -o 'text="[^"]\{1,60\}' smoke/p514-book-ui.xml 2>/dev/null | cut -c7- | grep -v '^$' | head -30 | tr '\n' '|')"
 p514 "the card book says missing cards can be crafted" "$(grep -c 'Tap a missing card to craft it' smoke/p514-book-ui.xml | tr -d ' ')" "1"
 # Review A-F3 (D230): the shop sells no sticker pack any more (the streak freeze row proves the shop is on screen).
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/shop > /dev/null; sleep 6
