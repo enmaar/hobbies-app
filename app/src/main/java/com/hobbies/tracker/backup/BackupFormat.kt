@@ -189,9 +189,25 @@ import java.security.MessageDigest
  *   the block when it rewrites the hero (its decoder skips unknown keys), so its cards would lose their source and a redo
  *   could pay twice; the version goes up and those apps refuse the file. v1–v29 files still restore exactly with an empty
  *   block; a `media` key in a file older than 30 is refused.
+ * - v31 (media cards C2, D650–D657): the same layout; a frozen media card may carry its back texts (`why` the settled tier
+ *   reason, `src` 0–2 https sources, `role`, `scene`). A format-30 app would drop them when it rewrites the hero, so the
+ *   version goes up and those apps refuse the file. v1–v30 files restore exactly (cards without backs); any of these
+ *   keys in a file older than 31 is refused.
  */
 object BackupFormat {
-    const val CURRENT = 30
+    const val CURRENT = 31
+
+    /** C2: whether any saved media card names a format-31 key (`why`, `src`, `role`, `scene`), whatever its value. */
+    internal fun backKeys(rpg: kotlinx.serialization.json.JsonElement?): Boolean {
+        val sets = (((rpg as? kotlinx.serialization.json.JsonObject)?.get("cards") as? kotlinx.serialization.json.JsonObject)
+            ?.get("media") as? kotlinx.serialization.json.JsonObject)?.get("sets") as? kotlinx.serialization.json.JsonObject ?: return false
+        return sets.values.any { set ->
+            ((set as? kotlinx.serialization.json.JsonObject)?.get("cards") as? kotlinx.serialization.json.JsonArray)?.any { c ->
+                (c as? kotlinx.serialization.json.JsonObject)?.keys?.any { it in BACK_KEYS } == true
+            } == true
+        }
+    }
+    private val BACK_KEYS = setOf("why", "src", "role", "scene")
     const val FORMAT_ID = "hobbies-backup"
     const val ENV_PRODUCTION = "production"
     const val ENV_TEST = "test"
@@ -615,6 +631,10 @@ object BackupCheck {
         val cardKeys = (((data.rpg as? kotlinx.serialization.json.JsonObject)?.get("cards") as? kotlinx.serialization.json.JsonObject)?.keys).orEmpty()
         if (hero != null && data.version < 30 && (!hero.cards.media.empty || "media" in cardKeys))
             return Inspection.Problem("The cards in this backup are damaged: media cards in a format ${data.version} file.")
+        // Media cards C2 (format 31): a card's back texts only in a format-31 (or newer) file, by the saved keys too.
+        if (hero != null && data.version < 31 && (hero.cards.media.sets.values.any { s -> s.cards.any { com.hobbies.tracker.rpg.MediaCards.hasBack(it) } } ||
+                BackupFormat.backKeys(data.rpg)))
+            return Inspection.Problem("The cards in this backup are damaged: media card backs in a format ${data.version} file.")
         // D385: a look key appears only in format 25+; a malformed key is refused (never "fixed" into a new name).
         if (hero != null && hero.wardrobe.key.isNotEmpty() && (data.version < 25 || !com.hobbies.tracker.rpg.Wardrobe.KEY.matches(hero.wardrobe.key)))
             return Inspection.Problem("The hero looks in this backup are damaged: a wrong look key.")

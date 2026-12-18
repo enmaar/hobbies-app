@@ -27,7 +27,9 @@ object MediaShelf {
     enum class State { OWNED, READY, LOCKED }
 
     /** One card of a title's frozen list (media cards A will store these; here only shown). [step] is 0, 20, … 100. */
-    data class Card(val id: String, val name: String, val rarity: Rarity, val step: Int, val route: Route, val spoiler: Boolean = false)
+    data class Card(val id: String, val name: String, val rarity: Rarity, val step: Int, val route: Route, val spoiler: Boolean = false,
+                    /** Media cards C2 (D547 step 4): the back's tier reason and sources (empty for a list without them). */
+                    val why: String = "", val src: List<String> = emptyList())
 
     /** One title's set: its frozen list and how far you are (0–100 %, the app's own progress per media type). */
     data class Title(val key: String, val title: String, val progress: Int, val cards: List<Card>)
