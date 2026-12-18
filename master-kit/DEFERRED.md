@@ -1175,6 +1175,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - **ChatGPT closeout F04 (MUST before the pilot / any paid send):** re-check the ticket right before the dispatch (OPEN, recorded in this phone's try list, node still PLANNED with no `src` and not refused, same save generation), coordinated with branch cancellation (wire `cancelNodes` next to `chooseStored`, the A-3/B-F4 row above), so a choice between the pass and the send can't let a cancelled beat's request go out.
 - **ChatGPT closeout F05 (MUST before the pilot / any paid send):** verify the privacy provenance of the fact wording sent in the brief (`f1`..`f6`): show it holds only story canon the engine wrote (no title name, hero/companion name, personality text, private record or user-typed text), with a test over the real fact sources; decide B-F6 below with it.
 - Review B-F6 (for the owner's pilot card / ChatGPT): the brief sends each cited fact's FIRST non-draft version, which can be canon text of a beat nobody has read yet (a foreshadowed truth). It leaves the phone only to the writer (story text, no private data), but it is wider than "visible canon" in D246's wording; the phone's spoiler check still guards the reader.
+## P6-12a (Phase 6 polish part a, 2026-12-18; D710-D712)
+- P6-12a-1 (LOW, for P7-10): the museum (`hall`) has no Continue bar, so +1 is one Back away instead of on the screen (the village views have it). A look choice for the integrated polish pass.
+- P6-12a-2 (LOW, review B F7, pre-existing): the Year in review lantern loop (`YearReviewScreen.kt`) wakes on every vsync (no frame sleep) and does not follow battery mode; VaultReveal/CinematicPlayer are short uncapped presentations. Cap with `SceneMotion.frameDue(…, PowerSave.fps)` + `frameSleepMs` in P6-12b or P7-10.
+
 
 ## P7-09f rest of the security pass (2026-12-18, D715-D719)
 | Source | Item | Target | Status |

@@ -64,6 +64,9 @@ object HeroSceneChoice {
     @Volatile var lastError: String? = null
     /** Times the living picture was composed (Hobbies Test hook: tells "not on screen" apart from "not built"). */
     @Volatile var composed: Int = 0
+    /** P6-12 (D711): the living scene's frame cap now and its frame ticks (Hobbies Test hook reads them). */
+    @Volatile var fps: Int = SceneMotion.FPS
+    @Volatile var ticks: Long = 0
 
     fun effective(): SceneStyle = SceneMotion.effective(style, allowed)
 }
@@ -76,7 +79,9 @@ object HeroSceneChoice {
 @Composable
 internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Boolean, motion: MotionLevel, style: SceneStyle, fadeMs: Int, figure: android.graphics.Bitmap? = null) {
     val ctx = LocalContext.current
-    val tun = SceneMotion.tuning(style, motion) ?: return
+    // P6-12 (D711): battery saver on = fewer particles and light dots, half the frames.
+    val tun = com.hobbies.tracker.ui.fx.PowerSave.apply(SceneMotion.tuning(style, motion) ?: return)
+    val fps = com.hobbies.tracker.ui.fx.PowerSave.fps
     androidx.compose.runtime.SideEffect { HeroSceneChoice.composed++ }
     BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(720f / 400f).semantics { contentDescription = "Your hero and home" }) {
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }.toInt().coerceIn(360, 1080)
@@ -93,20 +98,22 @@ internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Bo
             }
         }
         var t by remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(tun.speed) {
+        LaunchedEffect(tun.speed, fps) {
+            HeroSceneChoice.fps = fps
             if (tun.speed == 0f) return@LaunchedEffect // a still frame: nothing asks for new frames
             var last = 0L
             var clock = t
             while (true) {
                 withFrameNanos { now ->
-                    if (SceneMotion.frameDue(now, last)) {
+                    if (SceneMotion.frameDue(now, last, fps)) {
                         if (last != 0L) clock += (now - last) / 1_000_000_000f * tun.speed
                         last = now
                         t = clock
+                        HeroSceneChoice.ticks++
                     }
                 }
                 // Sleep until the next frame is nearly due, so the app is not woken on every screen refresh (60-120 Hz).
-                kotlinx.coroutines.delay(SceneMotion.FRAME_SLEEP_MS)
+                kotlinx.coroutines.delay(SceneMotion.frameSleepMs(fps))
             }
         }
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { HeroSceneChoice.shown = null; HeroSceneChoice.heroMatrix720 = null } }
