@@ -14,3 +14,5 @@
 **Failing first:** on the old code the two new Kotlin tests fail (`PaidStoryWriterTest` 12 run, 2 failed) and the F03 finance test fails (6 passed, 1 failed). With the fixes: `PaidStoryWriterTest` 12/0, all story + generation unit tests green, finance `p6-01b` 7/0 (Node + Deno), `p5-picb2` 32/0, `p5-picb` 22/0, `closeout` 44/0.
 
 **D699 (owner card 16:46 UTC):** pilot up to €2, 15 beats, approved; it starts only after this closeout is merged and F04/F05 + the DEFERRED pilot MUSTs are done.
+
+**ChatGPT verification 9.3 (2026-12-18 17:26 UTC):** one F03 gap, C1 controls (U+0080–U+009F) in shown text. Fixed in `storyShownOk` (`[\p{Cf}\u0080-\u009f]`), with tests for U+0085 and U+009F in prose, picture, caption, line and new fact; empty captions and prose line breaks still pass. Failing first: `p6-01b` 6/1 on the old check; now 7/0 (Node + Deno), `p5-picb2` 32/0.

@@ -150,6 +150,10 @@ test("closeout F03: shown text is never blank and holds no control or invisible 
     goodDraft({ panels: panel({ caption: "  " }) }), goodDraft({ panels: panel({ caption: "Night\u2066" }) }),
     goodDraft({ panels: panel({ lines: [{ speaker: A, text: " " }] }) }), goodDraft({ panels: panel({ lines: [{ speaker: A, text: "Who\u200b comes?" }] }) }),
     goodDraft({ facts: [{ kind: "place", text: "   " }] }), goodDraft({ facts: [{ kind: "place", text: "The Far Bank\u00ad: a shore" }] }),
+    // C1 controls (final verification): U+0085 (next line) and U+009F in every shown text.
+    goodDraft({ text: "The hero waded in.\u0085The companion followed." }), goodDraft({ text: "The hero waded in.\u009f" }),
+    goodDraft({ panels: panel({ picture: "A ford\u0085 at night." }) }), goodDraft({ panels: panel({ caption: "Night\u009f" }) }),
+    goodDraft({ panels: panel({ lines: [{ speaker: A, text: "Who\u0085 comes?" }] }) }), goodDraft({ facts: [{ kind: "place", text: "The Far Bank\u009f: a shore" }] }),
   ];
   for (const d of bad) ok(storyProblem(d, x) !== null, "refused: " + JSON.stringify(d).slice(0, 80));
   eq(storyProblem(goodDraft({ panels: panel({ caption: "" }) }), x), null, "an empty caption is fine");

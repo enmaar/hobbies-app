@@ -213,9 +213,9 @@ const proseOk = (s, max) => typeof s === "string" && s.trim().length >= 1 && s.l
 /**
  * Closeout F03: what a story draft shows, aligned with the phone's DraftCheck (problems + contentProblems): not blank
  * (whitespace only), no control character (prose keeps its line breaks) and no invisible format character (Cf: bidi
- * marks, zero-width spaces, the BOM). An empty caption stays allowed (DraftCheck lets a panel have none).
+ * marks, zero-width spaces, the BOM) or C1 control (U+0080-U+009F). An empty caption stays allowed (DraftCheck lets a panel have none).
  */
-const STORY_CF_RX = /\p{Cf}/u;
+const STORY_CF_RX = /[\p{Cf}\u0080-\u009f]/u; // Cf, plus the C1 controls (U+0080-U+009F; review: U+0085, U+009F)
 const storyShownOk = (s, max, prose = false) => (prose ? proseOk(s, max) : oneLineOk(s, max)) && !/^\s*$/u.test(s) && !STORY_CF_RX.test(s);
 
 export function storyProblem(o, extra) {
