@@ -444,6 +444,8 @@ object TestHooks {
         // Media cards B (D571): fills the switched-off media shelves with made-up titles (see MediaCardsHooks).
         "test_mediacards" to { app, arg, out -> MediaCardsHooks.step(app, arg, out) },
         "test_mediaa" to { app, arg, out -> MediaAHooks.step(app, arg, out) },
+        // Media cards C1 (D650-D655): the list pipeline on made-up mock answers and the mock picture pass (see MediaCHooks).
+        "test_mediac" to { app, arg, out -> MediaCHooks.step(app, arg, out) },
         // P6-04a: characters talk on the real Hero screen (see P604aHooks).
         "test_p604a" to { app, arg, out -> P604aHooks.step(app, arg, out) },
         // P6-04a save part (D403): the characters' memories in story.db, backup format 28 (see P604a2Hooks).
