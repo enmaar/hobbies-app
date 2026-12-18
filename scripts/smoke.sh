@@ -8,7 +8,10 @@ ACT=$PKG/com.hobbies.tracker.MainActivity
 # Phase 6 end full run (2026-12-18): Hobbies Test's Hero screen drafts free mock media card lists for every started title
 # (since media cards C2), and those titles then pay media cards in other sections' exact checks. The run switches that
 # automatic pass off with a flag file (MediaListJobs.AUTO_OFF, read only by Hobbies Test); MEDIA-C runs its passes by hook.
-media_auto_off() { adb shell "run-as $PKG sh -c 'mkdir -p no_backup && touch no_backup/media-lists-auto-off'" > /dev/null 2>&1 || true; }
+media_auto_off() {
+  local f; f=$(adb shell "run-as $PKG sh -c 'mkdir -p no_backup && touch no_backup/media-lists-auto-off && ls no_backup/media-lists-auto-off'" 2>&1 | tr -d '\r')
+  echo "Media lists automatic pass off: $(echo "$f" | grep -q 'media-lists-auto-off$' && echo yes || echo "NO ($f)")"
+}
 APK=app/build/outputs/apk/debug/app-debug.apk
 mkdir -p smoke
 # Everything is also written to smoke/console.txt, so the log survives even if the job is stopped for taking too long.
