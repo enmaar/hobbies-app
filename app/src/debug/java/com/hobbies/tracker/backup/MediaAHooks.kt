@@ -139,15 +139,19 @@ object MediaAHooks {
         }
         val st = store.state.value
         val m = st.cards.media
-        val live = m.ents.values.filter { !it.revoked }
+        // P6-12b full run: other titles can hold lists too (the Hero screen's free mock list pass drafts them for the
+        // shard's earlier titles), so every count is scoped to this hook's own made-up titles.
+        val own = made(app)
+        val mine = m.ents.values.filter { it.item in own || it.ev in own }
+        val live = mine.filter { !it.revoked }
         line("ON", MediaCards.approved)
-        line("SETS", m.sets.size)
+        line("SETS", m.sets.keys.count { it in own })
         line("EARNED", live.count { it.how == "earn" })
         line("DROPS", live.count { it.how == "drop" })
         line("BUYS", live.count { it.how == "buy" })
-        line("REVOKED", m.ents.values.count { it.revoked })
-        line("OWNED", m.ents.values.map { it.card }.distinct().count { (st.stickers[it] ?: 0) > 0 })
-        line("SHELF", MediaShelf.sets.count { MediaCards.itemOf(it.key) != null })
+        line("REVOKED", mine.count { it.revoked })
+        line("OWNED", mine.map { it.card }.distinct().count { (st.stickers[it] ?: 0) > 0 })
+        line("SHELF", MediaShelf.sets.count { MediaCards.itemOf(it.key)?.let { id -> id in own } == true })
         val cloud = kotlinx.serialization.json.Json.encodeToString(com.hobbies.tracker.rpg.CardBook.serializer(), Cards.forCloud(st.cards))
         line("CLOUD_CLEAN", Cards.forCloud(st.cards).media.empty && !cloud.contains("MCA card"))
         line("PROBLEM", Cards.problem(st) ?: "none")
