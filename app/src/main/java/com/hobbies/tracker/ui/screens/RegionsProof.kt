@@ -39,27 +39,16 @@ import com.hobbies.tracker.world.Regions
 import kotlinx.coroutines.delay
 
 /**
- * P6-06 proof (P6-06p, Hobbies Test only, design `master-kit/reports/P6-05-07_design.md` §3.3-3.4): the world map with a
- * village in the middle and one region per switched-on moment family, opened only by real activity (a finished title in
- * that family) or a validated story unlock (D260 option A, shown for the owner's card). Locked places are silhouettes
- * without name. Tap an open place: the hero walks there and its NPC card shows. Every place and shortcut is also a row.
- * Made-up facts in memory: nothing is saved, synced, paid or rewarded.
+ * The walking state of a regions map (hero position, walk goal, NPC card), shared by the P6-06p proof page and the
+ * village's live Regions view (P6-06, D411). Pure UI state in memory: never saved, synced or rewarded.
  */
-object RegionsProof {
-    val allowed: Boolean get() = BuildConfig.IS_TEST
-
-    var on by mutableStateOf(Moment.entries.toSet() - Moment.KOBO)
-    var finished by mutableStateOf(mapOf<Moment, Int>())
-    var storyRead by mutableStateOf(false)
+abstract class RegionsWalker(private val catalog: List<Regions.Place>) {
     var hero by mutableStateOf(Pair(0.5f, 0.5f))
     var goal by mutableStateOf<String?>(null)
     var card by mutableStateOf<String?>(null)
 
-    fun facts() = Regions.Facts(on, finished, if (storyRead) setOf("unlock:proof.ford") else emptySet())
-    fun views() = Regions.views(facts())
-
-    fun reset() { on = Moment.entries.toSet() - Moment.KOBO; finished = emptyMap(); storyRead = false; hero = Pair(0.5f, 0.5f); goal = null; card = null }
-    fun finish(m: Moment) { finished = finished + (m to (finished[m] ?: 0) + 1) }
+    abstract fun facts(): Regions.Facts
+    fun views() = Regions.views(facts(), catalog)
 
     /** Tap a place: an open one becomes the walk goal; a locked one does nothing (no name, no card). */
     fun tap(id: String) {
@@ -76,16 +65,74 @@ object RegionsProof {
     }
 
     fun arrive() { var n = 0; while (stepWalk() && n++ < 500) Unit }
+
+    /** Back to the village, no goal, no card. */
+    fun home() { hero = Pair(0.5f, 0.5f); goal = null; card = null }
+}
+
+/**
+ * P6-06 proof (P6-06p, Hobbies Test only, design `master-kit/reports/P6-05-07_design.md` §3.3-3.4): the world map with a
+ * village in the middle and one region per switched-on moment family, opened only by real activity (a finished title in
+ * that family) or a validated story unlock (D260 option A, shown for the owner's card). Locked places are silhouettes
+ * without name. Tap an open place: the hero walks there and its NPC card shows. Every place and shortcut is also a row.
+ * Made-up facts in memory: nothing is saved, synced, paid or rewarded.
+ */
+object RegionsProof : RegionsWalker(Regions.CATALOG) {
+    val allowed: Boolean get() = BuildConfig.IS_TEST
+
+    var on by mutableStateOf(Moment.entries.toSet() - Moment.KOBO)
+    var finished by mutableStateOf(mapOf<Moment, Int>())
+    var storyRead by mutableStateOf(false)
+
+    override fun facts() = Regions.Facts(on, finished, if (storyRead) setOf("unlock:proof.ford") else emptySet())
+
+    fun reset() { on = Moment.entries.toSet() - Moment.KOBO; finished = emptyMap(); storyRead = false; home() }
+    fun finish(m: Moment) { finished = finished + (m to (finished[m] ?: 0) + 1) }
+}
+
+/**
+ * P6-06 (D411): the village's Regions view on the real save. [save] is set from the save by the village screen (read
+ * only: switched-on moments, finished titles per family, validated story chapters); [testFacts] is the Hobbies Test
+ * hook's made-up facts (in memory only).
+ */
+object RegionsLive : RegionsWalker(Regions.LIVE) {
+    /** null until the save, settings and story were read (never a first "everything locked" map). */
+    var save by mutableStateOf<Regions.Facts?>(null)
+    var testFacts by mutableStateOf<Regions.Facts?>(null)
+    val ready: Boolean get() = testFacts != null || save != null
+    override fun facts() = testFacts ?: save ?: Regions.Facts(emptySet())
 }
 
 fun LazyListScope.regionsProofItems() {
     if (!RegionsProof.allowed) return
+    regionsMapItems(RegionsProof, "Regions proof (P6-06)", "Hobbies Test only. Places open from real activity or a read story chapter, never from gold. Made-up facts, nothing saved.",
+        Regions.SHORTCUTS.map { it to null }) {}
     item {
         val p = RegionsProof
+        HCard {
+            CardTitle("Made-up activity", "Finish a title in a moment to open its region. Switching a moment off hides its region; its unlock comes back with it.")
+            Moment.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    row.forEach { m -> SecondaryButton("${m.emoji} finish (${p.finished[m] ?: 0})", { p.finish(m) }, Modifier.weight(1f)) }
+                }
+            }
+            SwitchRow("Kobo moment on", null, Moment.KOBO in p.on) { p.on = if (it) p.on + Moment.KOBO else p.on - Moment.KOBO }
+            SwitchRow("Story: the ford chapter was read", "A validated story unlock opens the Wide Ford.", p.storyRead) { p.storyRead = it }
+            SecondaryButton("Reset", { p.reset() }, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/**
+ * The regions map card and its list card. [shortcuts] = label and route (null route = the proof's inert buttons);
+ * [open] opens a route. Every place is also a row (B40-T03); the shortcuts stay on the map, so logging never needs a walk.
+ */
+fun LazyListScope.regionsMapItems(p: RegionsWalker, title: String, subtitle: String, shortcuts: List<Pair<String, String?>>, open: (String) -> Unit) {
+    item(key = "regions-map") {
         val views = p.views()
         LaunchedEffect(p.goal) { while (p.goal != null) { delay(16); p.stepWalk() } }
         HCard {
-            CardTitle("Regions proof (P6-06)", "Hobbies Test only. Places open from real activity or a read story chapter, never from gold. Made-up facts, nothing saved.")
+            CardTitle(title, subtitle)
             Canvas(Modifier.fillMaxWidth().aspectRatio(1.2f)
                 .semantics { contentDescription = "World map: " + views.joinToString(", ") { it.label } }
                 .pointerInput(views) {
@@ -111,13 +158,12 @@ fun LazyListScope.regionsProofItems() {
             }
             p.card?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Regions.SHORTCUTS.forEach { s -> SecondaryButton(s, {}, Modifier.weight(1f)) }
+                shortcuts.forEach { (label, route) -> SecondaryButton(label, { route?.let(open) }, Modifier.weight(1f)) }
             }
-            Note("Shortcuts stay here on the map in the real build, so you never have to walk anywhere to log.")
+            Note("Walking and visiting never change your progress. The shortcuts stay here, so you never have to walk anywhere to log.")
         }
     }
-    item {
-        val p = RegionsProof
+    item(key = "regions-list") {
         HCard {
             CardTitle("Places (list)", "The same map as rows, for TalkBack and quick taps.")
             p.views().forEach { v ->
@@ -127,20 +173,6 @@ fun LazyListScope.regionsProofItems() {
                         .semantics(mergeDescendants = true) { contentDescription = if (v.open) v.label + (v.blurb?.let { ", $it" } ?: "") else "${Regions.LOCKED_LABEL}, not open yet" }
                         .padding(vertical = Space.xs))
             }
-        }
-    }
-    item {
-        val p = RegionsProof
-        HCard {
-            CardTitle("Made-up activity", "Finish a title in a moment to open its region. Switching a moment off hides its region; its unlock comes back with it.")
-            Moment.entries.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    row.forEach { m -> SecondaryButton("${m.emoji} finish (${p.finished[m] ?: 0})", { p.finish(m) }, Modifier.weight(1f)) }
-                }
-            }
-            SwitchRow("Kobo moment on", null, Moment.KOBO in p.on) { p.on = if (it) p.on + Moment.KOBO else p.on - Moment.KOBO }
-            SwitchRow("Story: the ford chapter was read", "A validated story unlock opens the Wide Ford.", p.storyRead) { p.storyRead = it }
-            SecondaryButton("Reset", { p.reset() }, Modifier.fillMaxWidth())
         }
     }
 }

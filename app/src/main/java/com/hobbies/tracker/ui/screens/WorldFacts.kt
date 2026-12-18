@@ -29,4 +29,16 @@ object WorldFacts {
 
     fun of(st: RpgState, items: List<Item>, achievements: Set<String>, storyChapters: Int): World.Facts =
         World.Facts(homeTier(st), achievements, kills(st), storyChapters.coerceAtLeast(0), crew(st, items))
+
+    /**
+     * P6-06 (D411): the regions' facts read from the save (pure, read only): switched-on moments (all but [off]),
+     * finished titles per moment family (status Finished; an Undo of the finish is already in the title's status) and
+     * the validated story chapters past the spoiler wall (the same count the village uses).
+     */
+    fun regions(items: List<Item>, off: Set<com.hobbies.tracker.data.Moment>, chapters: Int): com.hobbies.tracker.world.Regions.Facts =
+        com.hobbies.tracker.world.Regions.Facts(
+            com.hobbies.tracker.data.Moment.entries.toSet() - off,
+            items.filter { it.status == com.hobbies.tracker.data.Status.FINISHED }.groupingBy { it.moment }.eachCount(),
+            emptySet(), chapters.coerceAtLeast(0),
+        )
 }

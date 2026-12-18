@@ -86,7 +86,8 @@ object WorldLive {
     /** G06 + G22 are OPEN: the Hobbies Test only, until the owner's world approval switches the real app on. */
     val live: Boolean get() = BuildConfig.IS_TEST
 
-    enum class Mode(val label: String) { MAP("Map"), STRIP("Walk the village") }
+    /** P6-06+07 (D411/D412): the regions map and the sanctuary are two more views of the same village screen. */
+    enum class Mode(val label: String, val village: Boolean = false) { MAP("Map", true), STRIP("Walk the village", true), REGIONS("Regions"), SANCTUARY("Sanctuary") }
 
     var mode by mutableStateOf(Mode.MAP)
     /** The derived world (null until the catalog and facts are read). */
@@ -277,7 +278,23 @@ private fun DeriveWorld() {
     val v = remember(catalog, st, items, unlocked, ch, test) {
         World.derive(catalog, test ?: WorldFacts.of(st, items, unlocked, ch ?: 0))
     }
-    androidx.compose.runtime.SideEffect { if (WorldLive.view != v) WorldLive.view = v; WorldLive.syncFollowers(WorldLive.crew(v).size) }
+    // P6-06 (D411): the regions read the same save: switched-on moments, finished titles per family, story chapters.
+    val off = p?.ui?.offMoments.orEmpty()
+    val rf = remember(items, off, ch) { WorldFacts.regions(items, off, ch ?: 0) }
+    androidx.compose.runtime.SideEffect {
+        if (WorldLive.view != v) WorldLive.view = v; WorldLive.syncFollowers(WorldLive.crew(v).size)
+        if (RegionsLive.save != rf) RegionsLive.save = rf
+    }
+}
+
+/** P6-07 (D412): the sanctuary, memorial and expedition grounds from the save (read only), or null until it is read. */
+@Composable
+private fun sanctuarySnapshot(): com.hobbies.tracker.rpg.SanctuaryLayout.Snapshot? {
+    val ctx = LocalContext.current.applicationContext
+    val st by ctx.rpgStore.state.collectAsState()
+    val snap by ctx.repo.snapshot.collectAsState(initial = null)
+    val s = snap ?: return null
+    return remember(st, s.items, s.logs) { com.hobbies.tracker.rpg.SanctuaryFromSave.snapshot(st, s.items, s.logs) }
 }
 
 /** The picture: built once per view / sky / places / size, then drawn per frame while on screen ([preview]: one still frame). */
@@ -378,6 +395,10 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val ctx = LocalContext.current.applicationContext
     remember { WorldPrefs.load(ctx); true }
     DeriveWorld()
+    val sanctuary = if (WorldLive.mode == WorldLive.Mode.SANCTUARY) sanctuarySnapshot() else null
+    // Leaving the Sanctuary view (or the screen) hands the shared picture back to the proof's demo.
+    if (WorldLive.mode != WorldLive.Mode.SANCTUARY) androidx.compose.runtime.SideEffect { SanctuaryProof.useDemo() }
+    DisposableEffect(Unit) { onDispose { SanctuaryProof.useDemo() } }
     fun open(route: String) = onOpen(route)
     PageScaffold("Village", onBack) {
         if (!WorldLive.live) { item { Note("The village is not switched on yet.") }; return@PageScaffold }
@@ -386,10 +407,29 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     WorldLive.Mode.entries.forEach { m -> Chip(m.label, WorldLive.mode == m) { WorldPrefs.setMode(ctx, m) } }
                 }
-                WorldPicture(preview = false)
-                if (WorldLive.mode == WorldLive.Mode.MAP) SelectedPlace(::open)
-                else Note("Tap the picture to walk. Walking and visiting never change your progress.")
+                if (WorldLive.mode.village) {
+                    WorldPicture(preview = false)
+                    if (WorldLive.mode == WorldLive.Mode.MAP) SelectedPlace(::open)
+                    else Note("Tap the picture to walk. Walking and visiting never change your progress.")
+                }
             }
+        }
+        if (WorldLive.mode == WorldLive.Mode.REGIONS) {
+            if (!RegionsLive.ready) { item(key = "regions-wait") { Note("Reading your places…") }; return@PageScaffold }
+            regionsMapItems(RegionsLive, "Regions", "A region opens when you finish a title in its moment; the far ford opens with your story. Never with gold.",
+                listOf("Log" to "home", "Library" to "library", "Hero" to "hero", "Stats" to "stats"), ::open)
+            return@PageScaffold
+        }
+        if (WorldLive.mode == WorldLive.Mode.SANCTUARY) {
+            // The tracker stays one tap away here too (design §3.4).
+            item(key = "sanct-shortcuts") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    SHORTCUTS.forEach { (label, route) -> Chip(label, false) { open(route) } }
+                }
+            }
+            val snap = sanctuary
+            if (snap == null) item(key = "sanct-wait") { Note("Reading your companions…") } else sanctuaryLiveItems(snap)
+            return@PageScaffold
         }
         item(key = "bar") { NowBar(state, BarScreen.HOME, onSettings = { open("home") }) }
         item(key = "shortcuts") {

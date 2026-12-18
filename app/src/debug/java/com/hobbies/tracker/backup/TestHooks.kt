@@ -90,6 +90,7 @@ import java.io.File
  *   P6-08p: test_p608p get | set:tab=...,demo=1|0,rows=N,filter=all|real|rpg,scroll=N,force=,still=,off= | page:N (the museum proof, read-only; see P608pHooks)
  *   P6-08: test_p608 get | set:tab=..,room=1,real=..,sort=..,family=..,stars=N,spoiler=1,query=..,export=1,scroll=N (museum, see P608Hooks)
  *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
+ *   P6-06+07: test_p606 get | set:facts=save | set:on=..,finished=CAR:1+..,chapters=N | tap:<id> | home | view:SANCTUARY|GROUNDS|MEMORIAL (see P606Hooks)
  *   P6-06 proof: test_p606p reset | finish:<MOMENT> | kobo:on|off | story:on|off | tap:<id> | get (see P606pHooks)
  *   P6-05 (village): test_p605 get | set:mode=MAP,crowd=N,motion=FULL,sky=dusk,facts=save,ach=a+b,kills=N,story=N,tier=N,preview=1 | walk:<x> | select:<id> | tap:<fx>,<fy> | probe (see P605Hooks)
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
@@ -424,6 +425,8 @@ object TestHooks {
         // P7-07 (D282/D283): the real widgets in the Widget lab (see P707Hooks).
         "test_p707" to { app, arg, out -> P707Hooks.step(app, arg, out) },
         "test_p606p" to { _, arg, out -> P606pHooks.step(arg, out) },
+        // P6-06+07 (D411/D412): the village's Regions and Sanctuary views on the save (see P606Hooks).
+        "test_p606" to { app, arg, out -> P606Hooks.step(app, arg, out) },
         "test_p607p" to { app, arg, out -> P607pHooks.step(app, arg, out) },
         // P6-08p proof: the museum, read-only (see P608pHooks).
         "test_p608p" to { _, arg, out -> P608pHooks.step(arg, out) },
