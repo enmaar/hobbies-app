@@ -63,7 +63,8 @@ object Story {
         // takes the story lock, so the two are never held the other way round).
         val paid = if (inputs != null && PaidStoryWriter.on) com.hobbies.tracker.generation.Generation.text(c) else null
         val history = com.hobbies.tracker.generation.Generation.history(c)
-        if (paid != null) PaidStoryWriter.prepare(paid, lock.withLock { store(c).read() }, StoryTries.of(c), PaidStoryWriter.MOCK_ROUTE, history)
+        if (paid != null) PaidStoryWriter.prepare(paid, lock.withLock { store(c).read() }, StoryTries.of(c), PaidStoryWriter.MOCK_ROUTE, history,
+            stillOurs = { !guard.active && guard.generation == gen })
         val queued = paid?.let { PaidStoryWriter.byNode(it.jobs(), history) }
         val events = lock.withLock {
             if (guard.active || guard.generation != gen) return@withLock emptyList()

@@ -5,6 +5,7 @@ the phone side (the text queue's dispatch), so two internal reviewers at high ef
 IDs or save format). The lab runner is a separate PR into the owner-only `lab` branch (owner-merged).
 **Money:** €0 here. The paid app route stays `approved: false`; the pilot spends only from the D699 envelope (€2) once the
 owner merges the lab PR, raises the OpenAI lab project's monthly limit and starts the run.
+**Reviewers:** A 9.2 / B 9.3 (fixes applied, one round).
 **Decisions:** D700 (dispatch re-check + choice step), D701 (fact provenance), D702 (pilot runner), D703 (B-F6: v1 canon only). D704 stays reserved (the sizing card).
 **Coordinator GO:** 2026-12-18 19:08 UTC (after P6-01b #238/#241/#242 merged).
 
@@ -33,6 +34,13 @@ copied. Envelope (D699 words "Up to €2, 15 story beats"): INITIAL/LAB, 200 cen
 
 ## Executed results
 - Local: Kotlin unit tests 2768/0 before the pilot test's final form; `PaidStoryWriterTest` 18/0, `PilotBriefsTest` 1/0; lab tests above. CI build and emulator: see the PR.
+
+## Review round (two fresh reviewers, high effort, R1–R7)
+Reviewer A 9.2 ACCEPT WITH FIXES, reviewer B 9.3 ACCEPT; no blocker, no money, privacy, data-loss or restore finding; lock
+order queue → story everywhere, no ungated story dispatch. Applied (LOW-RISK, one round): `prepare` also cancels a never-sent
+request whose beat now asks another question (A-M1/B-L3) and only for the save it read (A-L1, `stillOurs`), and no longer
+re-cancels SENT jobs every pass (A-L2); the F05 scene case builds its own scene node (A-L3/B-L1); wording of D701's limit
+(B-L4) and the lab header's money sentence (B-L5). New test "review M1 - …". Deferred: DEFERRED "P6-01b" pilot-ready row.
 
 ## Owner steps (pilot)
 1. Raise the OpenAI **hobbies-lab** project's monthly limit (now $9.05 of $10 used): the pilot can cost up to €2.

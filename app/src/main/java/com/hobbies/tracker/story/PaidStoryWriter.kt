@@ -101,7 +101,9 @@ object PaidStoryWriter {
      * rendered from the hero's and a title's names), and either the planner's exact fixed sentence for that beat's own
      * title arc, or part of a draft the desk stored for that beat (StoryRules.problem already ties a node's `src` to a
      * STORED ticket of that node). The writer only ever receives briefs, so its facts hold only story canon. A fact made
-     * any other way (a P5-01 hand-made world, an imported or edited file, a future feature) is not sent.
+     * any other way (a P5-01 hand-made world, a future feature, an imported fact without the desk's provenance) is not
+     * sent. Limit (DEFERRED): provenance is read from story.db itself, so a story file the owner edits by hand to forge a
+     * `src` and a STORED ticket would pass; every in-app path is honest (only [StoryDesk.receive] sets `src`).
      */
     fun factSource(s: StoryState, f: Fact): FactSource? {
         val v = f.versions.firstOrNull() ?: return null
@@ -167,7 +169,8 @@ object PaidStoryWriter {
      * request yet; and asks the queue to read again a text it delivered that the story lost (an older story.db restored:
      * the node is planned again, nothing of it was refused). Planning sends nothing; the send waits for an open ticket.
      */
-    suspend fun prepare(q: TextQueue, s: StoryState, tries: StoryEngine.Tries, route: String, history: String?, max: Int = StoryEngine.MAX_REQUESTS): Prepared {
+    suspend fun prepare(q: TextQueue, s: StoryState, tries: StoryEngine.Tries, route: String, history: String?, max: Int = StoryEngine.MAX_REQUESTS,
+                        stillOurs: () -> Boolean = { true }): Prepared {
         if (!s.active || s.scenesFrom <= 0 || history == null) return Prepared(0, 0, 0)
         val have = byNode(q.jobs(), history)
         var planned = 0; var redelivered = 0; var notPlanned = 0
@@ -192,12 +195,18 @@ object PaidStoryWriter {
                 if (q.redeliver(j.jobId) !is TextQueue.Planned.Refused) redelivered++
             }
         }
-        // Review A-3 (with F04, D700): a never-delivered request whose beat is gone or cancelled (a choice, a stale read before
-        // a restore) is cancelled, so it can't wait for a ticket forever or hold a place in the queue. A delivered one stays.
+        // Review A-3 (with F04, D700): a never-sent request whose beat is gone or cancelled (a choice), or whose beat now asks
+        // another question (pilot-ready review M1: a writer fact lost its provenance, or an older build's wording), is
+        // cancelled, so it can't hold a counted ticket open or a place in the queue forever. A request that was sent once is
+        // left to the journal (never cancelled from here on every pass); a delivered one stays. Only for the save [s] was
+        // read from (review L1: a restore that finished since then is another story).
         var cancelled = 0
         for ((node, j) in have) {
+            if (!stillOurs()) break
             val n = s.node(node)
-            if ((n == null || n.state == StoryRules.CANCELLED) && !j.state.final && j.state != TextState.RECEIVED && j.sha256 == null) {
+            val gone = n == null || n.state == StoryRules.CANCELLED
+            val changed = n != null && n.state == StoryRules.PLANNED && n.src == null && request(s, node, j.route)?.fields != j.fields
+            if ((gone || changed) && !j.sent && !j.state.final && j.state != TextState.RECEIVED && j.sha256 == null) {
                 if (try { q.cancel(j.jobId) is TextQueue.CancelResult.Done } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }) cancelled++
             }
         }

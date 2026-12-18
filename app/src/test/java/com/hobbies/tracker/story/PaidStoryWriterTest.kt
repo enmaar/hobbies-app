@@ -388,9 +388,12 @@ class PaidStoryWriterTest {
         val written = asWriterCanon(s, reveal)
         assertNull(PaidStoryWriter.factSource(written, written.facts.first { it.id == fid }))
         // A fact introduced by a scene node (scene texts carry the hero's and a title's names): never sent.
-        val scene = s0.nodes.firstOrNull { it.kind == "SCENE" } ?: return
-        val sf = Fact(mint(StoryRules.FACT), "place", listOf(FactVersion(1, "Somewhere", scene.id, StoryRules.CANON)))
-        val withScene = asWriterCanon(s0.copy(facts = (s0.facts + sf).sortedBy { it.id }), scene.id)
+        val sceneId = mint(StoryRules.NODE)
+        val pos = s0.nodes.filter { it.arc == StoryRules.MAIN }.maxOf { it.position } + 1
+        val withNode = StoryRules.prepare(StoryRules.plan(s0, Node(sceneId, StoryRules.MAIN, pos, "SCENE", StoryRules.SCENE, StoryRules.PLANNED, 1)), sceneId, "Ilse and Cinder at the gate.", emptyList())
+        val sf = Fact(mint(StoryRules.FACT), "place", listOf(FactVersion(1, "Somewhere", sceneId, StoryRules.CANON)))
+        val withScene = asWriterCanon(withNode.copy(facts = (withNode.facts + sf).sortedBy { it.id }), sceneId)
+        assertEquals("SCENE", withScene.node(sceneId)!!.kind)
         assertNull(PaidStoryWriter.factSource(withScene, sf))
     }
 
@@ -458,7 +461,7 @@ class PaidStoryWriterTest {
         val (s, j) = ready(q, t, s0, node)
         val only = PaidStoryWriter.sendable(s)           // the pass's filter, from the snapshot before the choice
         assertTrue(only(j))
-        var now = s.copy(nodes = s.nodes.map { if (it.id == node) it.copy(state = StoryRules.CANCELLED) else it }) // the choice lands
+        val now = s.copy(nodes = s.nodes.map { if (it.id == node) it.copy(state = StoryRules.CANCELLED) else it }) // the choice lands
         val sends = gw.state.sends
         val r = q.runOnce(TextSink { _, _, _ -> true }, only = only, dispatch = { job -> PaidStoryWriter.dispatchable(now, job, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
         assertEquals(sends, gw.state.sends)
@@ -470,7 +473,6 @@ class PaidStoryWriterTest {
         assertEquals(1, p.cancelled)
         assertEquals(TextState.CANCELLED, q.job(j.jobId)!!.state)
         assertEquals(sends, gw.state.sends)
-        now = now.copy()
     }
 
     @Test fun `F04 - a choice tapped during a running pass stops the pass before its next send, then cancels the other branch's request`() = runBlocking {
@@ -515,5 +517,32 @@ class PaidStoryWriterTest {
         q.runOnce(TextSink { _, _, _ -> true }, only = PaidStoryWriter.sendable(story),
             dispatch = { job -> PaidStoryWriter.dispatchable(story, job, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
         assertEquals(sends + 1, gw.state.sends)
+    }
+
+    @Test fun `review M1 - a never-sent request whose beat now asks another question is cancelled, its ticket closed, nothing sent`() = runBlocking {
+        val q = queue(); val t = tries()
+        val s0 = withFactBeat()
+        val node = s0.nodes.first { it.kind == "PANELS" && it.position == 40 }.id
+        val (s, j) = ready(q, t, s0, node)
+        // The writer fact's beat is revised (src cleared): the beat's brief no longer exists in that form.
+        val revised = s.copy(nodes = s.nodes.map { if (it.id == SyntheticWorld.T1) it.copy(src = null) else it })
+        assertFalse(PaidStoryWriter.dispatchable(revised, j, t::jobs, PaidStoryWriter.MOCK_ROUTE))
+        val sends = gw.state.sends
+        // Not while another save is loaded (review L1): nothing is cancelled.
+        assertEquals(0, PaidStoryWriter.prepare(q, revised, t, PaidStoryWriter.MOCK_ROUTE, history, stillOurs = { false }).cancelled)
+        assertEquals(TextState.PLANNED, q.job(j.jobId)!!.state)
+        assertEquals(1, PaidStoryWriter.prepare(q, revised, t, PaidStoryWriter.MOCK_ROUTE, history).cancelled)
+        assertEquals(TextState.CANCELLED, q.job(j.jobId)!!.state)
+        val jobs = PaidStoryWriter.byNode(q.jobs(), history)
+        val closed = StoryDesk.closeOrphans(revised, PaidStoryWriter.Queued(jobs, revised.tickets, t::jobs)::inFlight)
+        assertTrue(closed.tickets.none { it.node == node && it.state == StoryRules.TICKET_OPEN })
+        assertEquals(sends, gw.state.sends)
+        // A request that was sent once is never cancelled from prepare (the journal answers it).
+        val (s2, j2) = ready(q, t, s0, s0.nodes.first { it.state == StoryRules.PLANNED && it.kind != "SCENE" && it.id != node && PaidStoryWriter.brief(s0, it.id) != null }.id)
+        q.runOnce(TextSink { _, _, _ -> false }, only = PaidStoryWriter.sendable(s2), dispatch = { PaidStoryWriter.dispatchable(s2, it, t::jobs, PaidStoryWriter.MOCK_ROUTE) })
+        val gone = s2.copy(nodes = s2.nodes.map { if (it.id == PaidStoryWriter.nodeOf(j2.entitlementRef)) it.copy(state = StoryRules.CANCELLED) else it })
+        assertTrue(q.job(j2.jobId)!!.sent)
+        PaidStoryWriter.prepare(q, gone, t, PaidStoryWriter.MOCK_ROUTE, history)
+        assertTrue(q.job(j2.jobId)!!.state != TextState.CANCELLED)
     }
 }
