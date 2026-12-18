@@ -64,7 +64,7 @@ object HeroSceneChoice {
     @Volatile var lastError: String? = null
     /** Times the living picture was composed (Hobbies Test hook: tells "not on screen" apart from "not built"). */
     @Volatile var composed: Int = 0
-    /** P6-12 (D701): the living scene's frame cap now and its frame ticks (Hobbies Test hook reads them). */
+    /** P6-12 (D711): the living scene's frame cap now and its frame ticks (Hobbies Test hook reads them). */
     @Volatile var fps: Int = SceneMotion.FPS
     @Volatile var ticks: Long = 0
 
@@ -79,7 +79,7 @@ object HeroSceneChoice {
 @Composable
 internal fun LivingHeroPicture(h: Hero, frame: Int?, sky: String, withWeapon: Boolean, motion: MotionLevel, style: SceneStyle, fadeMs: Int, figure: android.graphics.Bitmap? = null) {
     val ctx = LocalContext.current
-    // P6-12 (D701): battery saver on = fewer particles and light dots, half the frames.
+    // P6-12 (D711): battery saver on = fewer particles and light dots, half the frames.
     val tun = com.hobbies.tracker.ui.fx.PowerSave.apply(SceneMotion.tuning(style, motion) ?: return)
     val fps = com.hobbies.tracker.ui.fx.PowerSave.fps
     androidx.compose.runtime.SideEffect { HeroSceneChoice.composed++ }

@@ -153,7 +153,7 @@ fun ProvideMotion(content: @Composable () -> Unit) {
     // P6-03 review: the Hobbies Test clock (null in use) is a key too, so a test clock change is seen at once.
     val testClock by QuietHours.clockForTestFlow.collectAsState()
     val level = remember(settings.driveStart, tick, pref, testClock) { Motion.withPref(Motion.level(ctx, settings), pref) }
-    PowerSave.Observe() // P6-12 (D701): battery saver -> calmer living scenes
+    PowerSave.Observe() // P6-12 (D711): battery saver -> calmer living scenes
     CompositionLocalProvider(LocalMotion provides level, content = content)
 }
 

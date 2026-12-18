@@ -140,6 +140,25 @@ test("answer check: exact fields, cites = the brief's facts, speakers from the b
   eq(storyProblem(goodDraft({ panels: [] , speakers: []}), { brief: brief({ form: "chapter" }) }), null, "a chapter needs no panels");
 });
 
+test("closeout F03: shown text is never blank and holds no control or invisible format character (DraftCheck), an empty caption stays allowed", async () => {
+  const x = { brief: brief() };
+  const panel = (o) => [{ picture: "A ford at night.", caption: "", lines: [{ speaker: A, text: "Who comes?" }], ...o }];
+  const bad = [
+    goodDraft({ text: "  \n\n \t" }), goodDraft({ text: "\u00a0\u2003" }), goodDraft({ text: "The hero\u200b waded in." }),
+    goodDraft({ text: "\u202eThe hero waded in." }), goodDraft({ text: "\ufeffThe hero waded in." }),
+    goodDraft({ panels: panel({ picture: "   " }) }), goodDraft({ panels: panel({ picture: "\u00a0" }) }), goodDraft({ panels: panel({ picture: "A ford\u200d at night." }) }),
+    goodDraft({ panels: panel({ caption: "  " }) }), goodDraft({ panels: panel({ caption: "Night\u2066" }) }),
+    goodDraft({ panels: panel({ lines: [{ speaker: A, text: " " }] }) }), goodDraft({ panels: panel({ lines: [{ speaker: A, text: "Who\u200b comes?" }] }) }),
+    goodDraft({ facts: [{ kind: "place", text: "   " }] }), goodDraft({ facts: [{ kind: "place", text: "The Far Bank\u00ad: a shore" }] }),
+  ];
+  for (const d of bad) ok(storyProblem(d, x) !== null, "refused: " + JSON.stringify(d).slice(0, 80));
+  eq(storyProblem(goodDraft({ panels: panel({ caption: "" }) }), x), null, "an empty caption is fine");
+  eq(storyProblem(goodDraft({ panels: panel({ caption: "The ford is cold." }) }), x), null, "a caption is fine");
+  eq(storyProblem(goodDraft({ text: "The hero waded in.\n\nThe companion followed. \u00e9t\u00e9" }), x), null, "prose keeps line breaks and letters");
+  // The free mock answer passes the stricter check (both sides' fixtures).
+  for (const g of FIX.good) eq(storyProblem(JSON.parse(g.mock), { brief: g.brief }), null, "fixture mock " + g.brief.fields.beat);
+});
+
 test("paid adapter (fake fetch): no web search tool, the route's output maximum, the beat's facts in the input; a draft citing the wrong facts is a billed failure and try 2 delivers", async () => {
   const t = await paidSetup([{ draft: goodDraft({ cites: [A] }) }, {}]);
   try {

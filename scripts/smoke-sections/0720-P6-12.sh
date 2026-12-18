@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by scripts/smoke.sh in file-name order (see scripts/smoke-sections/README.md).
 if smoke_want "P6-12"; then
-step "P6-12 battery mode of the living scenes (D701): follows Android's battery saver, half the frames, fewer particles; no frames in the background"
+step "P6-12 battery mode of the living scenes (D711): follows Android's battery saver, half the frames, fewer particles; no frames in the background"
 # Battery saver is forced through the Hobbies Test hook (in memory, never stored); Android's real switch is checked once
 # with `cmd power set-mode` on an "unplugged" emulator. Checks: the village loop runs at 30 fps normally and at 15 with
 # battery saver (still moving, about half the tick rate), fewer particles and no light dots, the hero scene follows too,

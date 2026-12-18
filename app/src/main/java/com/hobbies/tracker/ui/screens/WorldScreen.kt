@@ -117,9 +117,9 @@ object WorldLive {
     // Hobbies Test hook numbers.
     val stats = VillageMotion.FrameStats()
     @Volatile var frames: Long = 0; internal set
-    /** P6-12 (D701): the frame cap the loop runs at now (Hobbies Test hook reads it). */
+    /** P6-12 (D711): the frame cap the loop runs at now (Hobbies Test hook reads it). */
     @Volatile var fps: Int = SceneMotion.FPS; internal set
-    /** P6-12 (D701): the particles and light dots of the last drawn frame (Hobbies Test hook reads them). */
+    /** P6-12 (D711): the particles and light dots of the last drawn frame (Hobbies Test hook reads them). */
     @Volatile var drawnParticles: Int = -1; internal set
     @Volatile var drawnBokeh: Int = -1; internal set
     @Volatile var loopTicks: Long = 0; internal set
@@ -325,7 +325,7 @@ private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?)
     val full = SceneMotion.tuning(style, MotionLevel.FULL) ?: return
     // A still frame in calm hours, car and bedtime too (design §3.1, D187/D188): the same light, nothing moves.
     val still = motion != MotionLevel.FULL
-    // P6-12 (D701): battery saver on = fewer particles and light dots, half the frames (no rebuild, same look).
+    // P6-12 (D711): battery saver on = fewer particles and light dots, half the frames (no rebuild, same look).
     val tun = PowerSave.apply(if (still) full.copy(speed = 0f) else full)
     val fps = PowerSave.fps
     val sky = WorldLive.skyNow()
@@ -442,7 +442,7 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
             }
         }
         if (WorldLive.mode == WorldLive.Mode.REGIONS) {
-            // P6-12a (D702): +1 and the timer one tap away in every village view (design §3.4).
+            // P6-12a (D712): +1 and the timer one tap away in every village view (design §3.4).
             item(key = "bar") { NowBar(state, BarScreen.HOME, onSettings = { open("home") }) }
             if (!RegionsLive.ready) { item(key = "regions-wait") { Note("Reading your places…") }; return@PageScaffold }
             regionsMapItems(RegionsLive, "Regions", "A region opens when you finish a title in its moment; the far ford opens with your story. Never with gold.",
@@ -450,7 +450,7 @@ fun WorldScreen(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
             return@PageScaffold
         }
         if (WorldLive.mode == WorldLive.Mode.SANCTUARY) {
-            // The tracker stays one tap away here too (design §3.4); P6-12a (D702): with the Continue bar (+1, timer).
+            // The tracker stays one tap away here too (design §3.4); P6-12a (D712): with the Continue bar (+1, timer).
             item(key = "bar") { NowBar(state, BarScreen.HOME, onSettings = { open("home") }) }
             item(key = "sanct-shortcuts") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {

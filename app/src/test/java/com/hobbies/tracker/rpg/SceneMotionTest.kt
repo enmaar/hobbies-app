@@ -204,7 +204,7 @@ class SceneMotionTest {
         for (v in dark + light.map { it - 255f }) assertTrue(kotlin.math.abs(v) <= 26f)
     }
 
-    // P6-12 (D701): battery saver = fewer particles and light dots, softer rays, half the frames; the look stays.
+    // P6-12 (D711): battery saver = fewer particles and light dots, softer rays, half the frames; the look stays.
     @Test fun batterySaverIsCalmerWithTheSameLook() {
         for (s in listOf(SceneStyle.GENTLE, SceneStyle.LIVELY, SceneStyle.CINEMATIC)) {
             for (level in listOf(MotionLevel.FULL, MotionLevel.CALM, MotionLevel.OFF)) {

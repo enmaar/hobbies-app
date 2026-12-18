@@ -221,7 +221,7 @@ object SanctuaryProof {
 private fun SanctuaryPicture() {
     val ctx = LocalContext.current.applicationContext
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
-    // P6-12 (D701): battery saver on = fewer particles and light dots, half the frames.
+    // P6-12 (D711): battery saver on = fewer particles and light dots, half the frames.
     val tun = com.hobbies.tracker.ui.fx.PowerSave.apply(SceneMotion.tuning(SanctuaryProof.style, motion) ?: return)
     val fps = com.hobbies.tracker.ui.fx.PowerSave.fps
     val still = tun.speed == 0f

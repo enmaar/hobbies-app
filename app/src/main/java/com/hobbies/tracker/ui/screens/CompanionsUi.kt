@@ -387,7 +387,7 @@ internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signat
     var clipDone by remember(c.id, clipFrom) { mutableStateOf(false) }
     val done = androidx.compose.runtime.rememberUpdatedState(onClipDone)
     LaunchedEffect(signature) { if (signature > 0) sigAt = t }
-    val fps = com.hobbies.tracker.ui.fx.PowerSave.fps // P6-12 (D701): half the frames while battery saver is on
+    val fps = com.hobbies.tracker.ui.fx.PowerSave.fps // P6-12 (D711): half the frames while battery saver is on
     LaunchedEffect(speed, fps) {
         if (speed == 0f) return@LaunchedEffect
         var last = 0L

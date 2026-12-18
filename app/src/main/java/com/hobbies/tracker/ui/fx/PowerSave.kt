@@ -15,7 +15,7 @@ import com.hobbies.tracker.rpg.SceneMotion
 import com.hobbies.tracker.rpg.SceneTuning
 
 /**
- * P6-12 (D701): the living scenes (village, sanctuary, hero, companions) get calmer while Android's battery saver is on:
+ * P6-12 (D711): the living scenes (village, sanctuary, hero, companions) get calmer while Android's battery saver is on:
  * half the frames and fewer particles ([SceneMotion.saver]). It follows the system switch only, so there is **no new
  * stored setting** (nothing saved, backed up or synced); the Motion setting still decides first (Off and Reduced stay a
  * still frame or the calm scene). Compose state, so a scene recomposes when the switch flips.
