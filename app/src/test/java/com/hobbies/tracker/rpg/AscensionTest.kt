@@ -80,12 +80,11 @@ class AscensionTest {
         assertNull(Ascension.problem(ok))
     }
 
-    @Test fun highLevelFixtures_level50_100_200_allFiveRanks_thenNothingMore() {
-        for (lvl in listOf(50, 100, 200)) {
+    @Test fun highLevelFixtures_level50_100_200_everyReachedRank_thenNothingMore() {
+        for ((lvl, want) in listOf(50 to 3, 100 to 5, 200 to 5)) {
             var st = hero(lvl)
             var t = t0
             while (true) { val n = Ascension.available(st) ?: break; st = Ascension.ascend(st, n, t)!!; t += min }
-            val want = AscensionRanks.rankOf(lvl)
             assertEquals("level $lvl", want, Ascension.held(st.stable))
             assertNull(Ascension.ascend(st, want + 1, t))
             assertNull(Ascension.problem(st))

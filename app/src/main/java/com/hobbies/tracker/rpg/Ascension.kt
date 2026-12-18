@@ -66,7 +66,7 @@ object Ascension {
         if (n == 0 || !Stable.canMark(st) || st.stable.ascend.size >= MAX_MARKS) return null
         val opt = st.stable.ascend.lastOrNull { !it.cancel && it.rank == n } ?: return null
         // The opt-in must be the newest mark (a later cancel of the same rank would make it a re-take, also fine: then
-        // this mark is newest again) and still inside the window on the mark clock.
+        // this mark is newest again) and still inside the window by the real clock (below).
         if (st.stable.ascend.last() !== opt) return null
         // Review B-F2: the real clock (as MediaCards' undo): a clock before the mark refuses, so moving it back never reopens Undo.
         val age = now - opt.at

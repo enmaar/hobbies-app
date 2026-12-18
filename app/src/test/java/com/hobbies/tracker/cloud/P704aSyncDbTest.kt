@@ -432,7 +432,7 @@ class P704aSyncDbTest {
         assertTrue(b.engine.recoverOnline(user, b.engine.preview { null }) is SyncEngine.Choice.Done)
         assertEquals(Outcome.Done, b.sync())
         // B's hero row now says it was written by a newer app.
-        setOnline(user, HeroSections.FORMAT_KEY, "5")
+        setOnline(user, HeroSections.FORMAT_KEY, "${HeroSections.HERO_FORMAT + 1}")
         val aHero = a.local.hero
         // A learns it lost the hero (heroLost): the newer online hero is never taken.
         assertEquals(Outcome.Done, a.sync())
