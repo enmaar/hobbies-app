@@ -50,6 +50,8 @@ class RpgStore(private val context: Context) {
         const val ENCOUNTERS_TAG = "p506b"
         /** P6-09: the safety copy before collection rewards are switched on (`collectionsFrom` stamped once, D262). */
         const val COLLECTIONS_TAG = "p609"
+        /** P6-11b: the safety copy before the hero's first ascension mark ever (D686). */
+        const val ASCEND_TAG = "p611"
         /** P4-14b: what an in-flight mark is tied to (restore generation + online hero replacements). */
         internal val markGuard = MarkGuard(com.hobbies.tracker.backup.RestoreGuard.epoch)
     }
@@ -917,6 +919,53 @@ class RpgStore(private val context: Context) {
     suspend fun setTitle(id: String?) { update { it.copy(title = id) }; WidgetUpdater.update(context) }
     /** P6-09 (D265): the collections opt-out (pauses claims and marks; earned ones stay). Never while read-only. */
     suspend fun setCollectionsOff(off: Boolean) { update { CollectionBook.setOff(it, off) } }
+
+    // ------------------------------------------------------------------ P6-11b: ascension marks (D269 A, D685–D687)
+
+    /** Hobbies Test only (P611Hooks): the next ascension safety copy fails (fail closed: no mark is written). */
+    @Volatile internal var failNextAscendCopyForTest = false
+    /** The save the first-ascension safety copy was made for (like [identityCopyFor]). */
+    @Volatile internal var ascendCopyFor: MarkGuard.Token? = null
+
+    /** The owner's opt-in tap for [rank] (the rank the screen showed), bound to [token]. Looks only: nothing is paid. */
+    suspend fun ascend(token: MarkGuard.Token?, rank: Int): IdentityResult = ascensionWrite(token) { st, now -> Ascension.ascend(st, rank, now) }
+
+    /** Undo of [rank] inside the window (an append-only cancel mark), bound to [token]. */
+    suspend fun cancelAscend(token: MarkGuard.Token?, rank: Int): IdentityResult = ascensionWrite(token) { st, now -> Ascension.cancel(st, rank, now) }
+
+    /**
+     * One ascension mark ([f] returns null = refused). Bound to [token] (a tap from before a restore or an online
+     * replacement saves nothing). Before the hero's FIRST mark ever, one checked safety copy (fail closed: without it
+     * nothing is written). Only `stable.ascend` may change (checked here): no number, claim, ledger line or other field.
+     */
+    private suspend fun ascensionWrite(token: MarkGuard.Token?, f: (RpgState, Long) -> RpgState?): IdentityResult {
+        if (token == null || !markGuard.still(token) || !canChangeIdentity() || !Stable.canMark(_state.value)) return IdentityResult.BLOCKED
+        if (_state.value.stable.ascend.isEmpty() && ascendCopyFor != token) {
+            f(_state.value, System.currentTimeMillis()) ?: return IdentityResult.REFUSED
+            val ok = runCatching {
+                if (failNextAscendCopyForTest) { failNextAscendCopyForTest = false; error("safety copy refused (Hobbies Test fault)") }
+                com.hobbies.tracker.backup.Backups.safetyCopy(context, ASCEND_TAG)
+            }.onFailure { CrashLog.error(context, "P6-11b safety copy", it) }.isSuccess
+            if (!ok) return IdentityResult.NO_BACKUP
+            ascendCopyFor = token
+        }
+        var refused = false
+        var blocked = false
+        val c = book.update { st ->
+            if (!markGuard.still(token)) { blocked = true; return@update st }
+            val n = f(st, System.currentTimeMillis()) ?: run { refused = true; return@update st }
+            if (n.copy(stable = n.stable.copy(ascend = st.stable.ascend)) != st || Ascension.problem(n) != null) { refused = true; return@update st }
+            n
+        }
+        WidgetUpdater.update(context)
+        return when {
+            c.outcome == HeroBook.Outcome.BLOCKED || blocked -> IdentityResult.BLOCKED
+            c.outcome == HeroBook.Outcome.FAILED -> IdentityResult.FAILED
+            refused -> IdentityResult.REFUSED
+            c.saved -> IdentityResult.SAVED
+            else -> IdentityResult.UNCHANGED
+        }
+    }
 
     suspend fun rename(name: String) { update { it.copy(name = name.trim().ifBlank { "Hero" }) }; WidgetUpdater.update(context) }
     /**

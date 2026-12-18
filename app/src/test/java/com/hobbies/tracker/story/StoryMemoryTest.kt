@@ -320,7 +320,7 @@ class StoryMemoryTest {
     @Test fun `format 28 carries the memories exactly, an older app refuses it, and a forgotten memory stays forgotten after a restore`() = runBlocking {
         val s = canon()
         val backup = RestoreEngine(Phone(s), tmp(), true, "t").snapshot()
-        assertEquals(31, backup.version) // Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28
+        assertEquals(32, backup.version) // P6-11b: 32 (ascension marks); Media cards C2: 31 (card backs); Media cards A: 30 (cards.media); P6-09: 29 (collections); P6-04a: 28
         val text = BackupFormat.encode(backup)
         assertTrue(BackupCheck.inspect(text, true, current = 27) is Inspection.Problem)
         val ok = BackupCheck.inspect(text, true) as Inspection.Ok

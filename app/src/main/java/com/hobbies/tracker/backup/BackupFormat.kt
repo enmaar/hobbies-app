@@ -193,9 +193,14 @@ import java.security.MessageDigest
  *   reason, `src` 0–2 https sources, `role`, `scene`). A format-30 app would drop them when it rewrites the hero, so the
  *   version goes up and those apps refuse the file. v1–v30 files restore exactly (cards without backs); any of these
  *   keys in a file older than 31 is refused.
+ * - v32 (P6-11b, D269 A, D685–D687; save chain after media cards C2): the same layout; the hero's `stable` may carry
+ *   `ascend`, the owner's opt-in ascension marks (rank, time, rules version, cancel), append-only and looks only (no
+ *   claim, gold or number). A format-31 app would drop them when it rewrites the hero, so a held rank would vanish; the
+ *   version goes up and those apps refuse the file. v1–v31 files restore exactly with no marks (ranks stay reached and
+ *   can be taken again); an `ascend` key in a file older than 32 is refused, and damaged marks refuse the file.
  */
 object BackupFormat {
-    const val CURRENT = 31
+    const val CURRENT = 32
 
     /** C2: whether any saved media card names a format-31 key (`why`, `src`, `role`, `scene`), whatever its value. */
     internal fun backKeys(rpg: kotlinx.serialization.json.JsonElement?): Boolean {
@@ -627,6 +632,12 @@ object BackupCheck {
         val stableKeys = ((data.rpg as? kotlinx.serialization.json.JsonObject)?.get("stable") as? kotlinx.serialization.json.JsonObject)?.keys.orEmpty()
         if (hero != null && data.version < 29 && (com.hobbies.tracker.rpg.CollectionBook.present(hero.stable) || stableKeys.any { it in com.hobbies.tracker.rpg.CollectionBook.FIELDS }))
             return Inspection.Problem("The collections in this backup are damaged: collection marks in a format ${data.version} file.")
+        // P6-11b (D687): the ascension marks must be valid, and only a format-32 (or newer) file can carry them (by key too).
+        hero?.let { com.hobbies.tracker.rpg.Ascension.problem(it) }?.let {
+            return Inspection.Problem("The ascension ranks in this backup are damaged: $it.")
+        }
+        if (hero != null && data.version < 32 && (com.hobbies.tracker.rpg.Ascension.present(hero.stable) || com.hobbies.tracker.rpg.Ascension.FIELD in stableKeys))
+            return Inspection.Problem("The ascension ranks in this backup are damaged: ascension marks in a format ${data.version} file.")
         // Media cards A (D630): only a format-30 (or newer) file can carry the media block, by its saved key (not its value).
         val cardKeys = (((data.rpg as? kotlinx.serialization.json.JsonObject)?.get("cards") as? kotlinx.serialization.json.JsonObject)?.keys).orEmpty()
         if (hero != null && data.version < 30 && (!hero.cards.media.empty || "media" in cardKeys))
