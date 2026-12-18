@@ -15,10 +15,13 @@ p601c_settle() {
     if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur
   done
 }
+# The queue keys every request to this save's history, which starts with the hero (as in P5-PICB2): make one first
+# (a hero that already exists is kept).
+r=$(hook --es test_create_hero MONK); p601c "a hero exists (the queue's save history)" "$([ "$(val "$r" CREATE)" != "none" ] && [ -n "$(val "$r" CREATE)" ] && echo yes || echo no)" "yes"
 r=$(hook --es test_p601a store:on:all)
 p601c "the stored engine is on" "$(val "$r" S_ON):$(val "$r" S_ERROR)" "true:none"
 r=$(hook --es test_p601a store:paid:on)
-p601c "the queued writer is on (mock route)" "$(val "$r" P_ON)" "true"
+p601c "the queued writer is on (mock route), the save has its history" "$(val "$r" P_ON):$(val "$r" P_HISTORY)" "true:true"
 p601c_settle
 p601c "passes settle with the queued writer" "$settled:$(val "$r" P_ON):$(val "$r" S_VALID):$(val "$r" S_OPEN)" "yes:true:ok:0"
 r=$(hook --es test_p601a store:orphan)

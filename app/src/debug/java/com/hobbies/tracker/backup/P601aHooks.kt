@@ -33,7 +33,7 @@ import com.hobbies.tracker.story.StoryShadow
  * Stored report: S_ON, S_VERSION (story.db rows' version, 0 = none), S_PLANNED, S_PREPARED, S_READ, S_OWED, S_SCENES,
  * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies),
  * S_CANCELLED (cancelled requests), TRY_LINES / TRY_MAX (D596: this phone's try list outside every backup: lines, most
- * tries of one beat); P_ON, P_JOBS, P_READY, P_OPEN (story text jobs), P_SENDS (the mock gateway's paid sends so far).
+ * tries of one beat); P_ON, P_HISTORY (this save has a history: a hero), P_JOBS, P_READY, P_OPEN (story text jobs), P_SENDS (the mock gateway's paid sends so far).
  */
 object P601aHooks {
     /** story.db as it was right before and right after the hook's own last step (the real Story.reconcile may change it
@@ -108,6 +108,7 @@ object P601aHooks {
         val q = com.hobbies.tracker.generation.Generation.text(c)
         val jobs = q?.jobs().orEmpty().filter { it.kind == com.hobbies.tracker.story.PaidStoryWriter.KIND }
         line("P_ON", com.hobbies.tracker.story.PaidStoryWriter.on)
+        line("P_HISTORY", com.hobbies.tracker.generation.Generation.history(c) != null)
         line("P_JOBS", jobs.size); line("P_READY", jobs.count { it.state == com.hobbies.tracker.generation.TextState.READY })
         line("P_OPEN", jobs.count { !it.state.final })
         line("P_SENDS", com.hobbies.tracker.generation.Generation.mock(c)?.state?.sends ?: -1)
