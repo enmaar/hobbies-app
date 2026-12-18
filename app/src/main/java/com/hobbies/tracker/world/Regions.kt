@@ -23,6 +23,8 @@ object Regions {
         data class Finished(val moment: Moment, val count: Int) : Rule()
         /** Open after this exact validated story unlock id (I09); never from gold (D260 A). */
         data class Story(val unlockId: String) : Rule()
+        /** P6-06 (D411): open after [count] validated story chapters past the spoiler wall (the village's own rule). */
+        data class Chapters(val count: Int) : Rule()
     }
 
     /**
@@ -42,8 +44,14 @@ object Regions {
         Place("rgn:ford", null, Rule.Story("unlock:proof.ford"), "The Wide Ford", "Where the side tale crossed the river.", 0.5f, 0.12f, listOf("npc.ford.hermit")),
     )
 
+    /**
+     * P6-06 live catalog (D411): the proof's places and slugs, with the ford opened by two validated story chapters (the
+     * app has no per-chapter unlock ids yet; the village uses the same chapter count). Slugs are permanent.
+     */
+    val LIVE: List<Place> = CATALOG.map { if (it.id == "rgn:ford") it.copy(rule = Rule.Chapters(2), blurb = "Where your story crossed the river.") else it }
+
     /** The facts the world is derived from (all already saved elsewhere; the proof fills them in memory). */
-    data class Facts(val on: Set<Moment>, val finished: Map<Moment, Int> = emptyMap(), val unlocks: Set<String> = emptySet())
+    data class Facts(val on: Set<Moment>, val finished: Map<Moment, Int> = emptyMap(), val unlocks: Set<String> = emptySet(), val chapters: Int = 0)
 
     /** What the map shows. A locked place has NO name, blurb or NPC (spoiler wall): only a neutral silhouette label. */
     data class View(val id: String, val open: Boolean, val name: String?, val blurb: String?, val x: Float, val y: Float, val npcs: List<String>) {
@@ -57,6 +65,7 @@ object Regions {
         Rule.Always -> true
         is Rule.Finished -> (f.finished[r.moment] ?: 0) >= r.count
         is Rule.Story -> r.unlockId in f.unlocks
+        is Rule.Chapters -> f.chapters >= r.count
     }
 
     /** The map: places of switched-on families (and family-free places), in catalog order. */

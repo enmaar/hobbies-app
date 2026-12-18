@@ -124,4 +124,37 @@ class RegionsTest {
         val forbidden = Regex("com\\.hobbies\\.tracker\\.(rpg|generation|backup\\.(?!P606p)|sync|cloud|pictures|privatebox|data\\.(?!Moment\\b))|\\brepo\\b|rpgStore|Ledger|claim")
         drivers.forEach { f -> assertTrue("missing ${f.path}", f.isFile); assertFalse(f.path, forbidden.containsMatchIn(f.readText())) }
     }
+
+    // ---- P6-06 live (D411) -------------------------------------------------------------------------------------
+
+    @Test fun liveCatalogKeepsEverySlugAndOpensTheFordWithTwoChapters() {
+        assertEquals(Regions.CATALOG.map { it.id }, Regions.LIVE.map { it.id })
+        val all = Moment.entries.toSet()
+        fun ford(ch: Int) = "rgn:ford" in Regions.views(Regions.Facts(all, chapters = ch), Regions.LIVE).filter { it.open }.map { it.id }
+        assertFalse(ford(0)); assertFalse(ford(1)); assertTrue(ford(2)); assertTrue(ford(5))
+        // a made-up unlock id never opens the live ford
+        assertFalse("rgn:ford" in Regions.views(Regions.Facts(all, unlocks = setOf("unlock:proof.ford")), Regions.LIVE).filter { it.open }.map { it.id })
+    }
+
+    @Test fun liveFactsComeFromTheSave() {
+        fun it(id: Long, m: Moment, s: com.hobbies.tracker.data.Status) =
+            com.hobbies.tracker.data.Item(id, "Made-up $id", com.hobbies.tracker.data.MediaType.MANGA, m, s)
+        val items = listOf(it(1, Moment.CAR, com.hobbies.tracker.data.Status.FINISHED), it(2, Moment.CAR, com.hobbies.tracker.data.Status.FINISHED),
+            it(3, Moment.DECK, com.hobbies.tracker.data.Status.ACTIVE), it(4, Moment.KOBO, com.hobbies.tracker.data.Status.FINISHED))
+        val f = com.hobbies.tracker.ui.screens.WorldFacts.regions(items, setOf(Moment.KOBO), -3)
+        assertEquals(Moment.entries.toSet() - Moment.KOBO, f.on)
+        assertEquals(mapOf(Moment.CAR to 2, Moment.KOBO to 1), f.finished)
+        assertEquals(0, f.chapters)
+        val open = Regions.views(f, Regions.LIVE).filter { it.open }.map { it.id }
+        assertEquals(listOf(Regions.VILLAGE, "rgn:road"), open)
+        // Kobo switched off: its region is hidden; switched on again it is open (derived, never stored)
+        assertTrue("rgn:stacks" in Regions.views(f.copy(on = Moment.entries.toSet()), Regions.LIVE).filter { it.open }.map { it.id })
+    }
+
+    /** The live view's driver (the regions half of the village screen and its hook) reaches no reward, money or save write. */
+    @Test fun liveRegionsDriverWritesNothing() {
+        val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.isDirectory }
+        val hook = File(root.path.replace("main", "debug"), "backup/P606Hooks.kt").readText()
+        listOf("persist(", "write(", "Ledger.", ".pay(", "claim(", "setMode(").forEach { assertFalse(it, it in hook) }
+    }
 }
