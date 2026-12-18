@@ -143,10 +143,11 @@ export function openaiText(route, job, extra, store, { apiKey, fetchImpl = globa
       // Found before anything leaves (so: a documented free refusal, the reservation is released in one locked step):
       // a model or maxima mismatch, or our own request (instructions, input and output schema, counted in UTF-8 bytes:
       // a token is at least one byte, review A-F4) above half the declared input maximum; the other half is the room
-      // for search results. The rehearsal measures the real numbers (DEFERRED "P5-PICb2").
+      // for search results. The rehearsal measures the real numbers (DEFERRED "P5-PICb2"). D704: a route without web search
+      // has no search results, so its own request may use the whole input maximum.
       if (req.model !== route.model) return { kind: "free_refusal", requestId: null };
       for (const [k, v] of Object.entries(maxima)) if (Number(req.maxima?.[k]) !== v) return { kind: "free_refusal", requestId: null };
-      if (ownBytes > maxima.text_in / 2) return { kind: "free_refusal", requestId: null };
+      if (ownBytes > (maxima.web_search === 0 ? maxima.text_in : maxima.text_in / 2)) return { kind: "free_refusal", requestId: null };
       sent.push({ idemKey: req.idemKey });
       let res;
       try {

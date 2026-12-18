@@ -28,12 +28,12 @@ S3 staging project use; S4 the D71 reinstall on the real phone; S5 final phone t
       on a disposable Postgres (isolated database only; not run in the 2026-12-16 dry run, DEFERRED "Bug Check dry run").
 
 ## 2. Full emulator regression (RELEASE_GATE step 2; D164)
-- [ ] Commit `C` with `[smoke]` alone (no `[smoke-only:…]`). All six shards green **on `C`** (D435; three before 2026-12-16); each log says
+- [ ] Commit `C` with `[smoke]` alone (no `[smoke-only:…]`). All shards green **on `C`** (seven since D714; six from D435, three before 2026-12-16; `SMOKE_SHARDS` gives the count); each log says
       "SMOKE MODE: FULL (shard n/6)"; selector self-test "union … exactly every section" passed; shard 1's update started from
       `hobbies-test-228`; "Full run result (all shards)" green.
 - [ ] Every section present today runs: B03a … B25, B04b, B05a, B12-B14, B15-B16, P4-02 … P4-17, P4-SAFE, P5-01 … P5-08a,
       P5-PIC, P5-09 … P5-15, P6-xx, P7-xx (87 sections on 2026-12-17, `scripts/smoke-sections/`), plus every section later batches add. Unlisted sections fall in shard 3 (check the log lists them).
-- [ ] Record the six run ids, head sha, Hobbies Test build number. A re-run of a flaky step is noted, not hidden (D32).
+- [ ] Record every shard's run id, head sha, Hobbies Test build number. A re-run of a flaky step is noted, not hidden (D32).
 
 ## 3. Phone checklists on build `N` (RELEASE_GATE step 3; short form D165)
 Owner, one evening session if possible, Hobbies Test only, next to the real app. Each line points to the report's tap-by-tap steps.

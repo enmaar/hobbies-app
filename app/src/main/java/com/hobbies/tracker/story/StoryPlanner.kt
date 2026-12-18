@@ -50,7 +50,7 @@ object StoryPlanner {
                 added += id
                 if (done.isEmpty()) {
                     val f = mint(StoryRules.FACT)
-                    s = StoryRules.addFact(s, f, "character", "${sideName(itemId)}: someone the hero meets there", id, StoryRules.CANON)
+                    s = StoryRules.addFact(s, f, "character", sideFact(itemId), id, StoryRules.CANON)
                     facts += f
                 }
             }
@@ -83,6 +83,9 @@ object StoryPlanner {
         val a = StoryRules.addFact(s, factId, "mystery", hint, seedNode, StoryRules.DRAFT)
         return StoryRules.addFact(a, factId, "mystery", truth, revealNode, StoryRules.CANON)
     }
+
+    /** The planner's fixed side-character sentence for a title (P6-01b F05: sent only as [PaidStoryWriter.PLANNER_WORDING]). */
+    fun sideFact(itemId: Long) = "${sideName(itemId)}: someone the hero meets there"
 
     /** A neutral working name for a title's side adventure (never the title text: the plan holds ids only). */
     fun sideName(itemId: Long) = "Side tale $itemId"

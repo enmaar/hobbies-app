@@ -388,6 +388,8 @@ export function textRouteProblem(r) {
   if (!Array.isArray(t.free_refusals) || t.free_refusals.length > 12 || t.free_refusals.some((x) => typeof x !== "string" || !/^[45][0-9]{2}:(\*|[a-z0-9_]{1,60})$/.test(x))) return "bad free refusal list";
   const max = Object.fromEntries((r.dims ?? []).map((d) => [d.name, Number(d.max)]));
   if (r.dims?.length !== 3 || ["text_in", "text_out", "web_search"].some((n) => !Number.isInteger(max[n]))) return "a paid text route declares exactly text_in, text_out, web_search";
-  if (max.text_in < 20_000 || max.text_out < 1000 || max.web_search > 20) return "text maxima out of range";
+  // D704: a route without web search sends only the recipe's own bounded request (story: at most 7,227 UTF-8 bytes, which
+  // the adapter's byte check compares with text_in), so its floor is 4,000; web search pulls in page text, so 20,000.
+  if (max.text_in < (max.web_search === 0 ? 4_000 : 20_000) || max.text_out < 1000 || max.web_search > 20) return "text maxima out of range";
   return null;
 }

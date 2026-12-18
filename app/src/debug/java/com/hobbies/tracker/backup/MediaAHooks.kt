@@ -44,6 +44,8 @@ object MediaAHooks {
     private var mark: String? = null
     private var gold0 = 0
     private var issues0: List<String>? = null
+    // Review A F1: the titles `reset` just removed stay counted, so "removed again" still checks that their lists are gone.
+    private var lastOwn: Set<Long> = emptySet()
     private var drift0 = 0
 
     /** ChatGPT F10: the ids of the titles this hook made (a small file in the app's own folder). */
@@ -76,6 +78,7 @@ object MediaAHooks {
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "reset" -> {
                 val ids = made(app)
+                lastOwn = ids
                 store.updateForTest { st -> MediaCards.wipe(st, System.currentTimeMillis(), ids) }
                 ids.forEach { id -> repo.get(id)?.let { repo.delete(id) } }
                 remember(app, emptySet())
@@ -139,15 +142,19 @@ object MediaAHooks {
         }
         val st = store.state.value
         val m = st.cards.media
-        val live = m.ents.values.filter { !it.revoked }
+        // P6-12b full run: other titles can hold lists too (the Hero screen's free mock list pass drafts them for the
+        // shard's earlier titles), so every count is scoped to this hook's own made-up titles.
+        val own = made(app) + lastOwn
+        val ownEnts = m.ents.values.filter { it.item in own || it.ev in own }
+        val live = ownEnts.filter { !it.revoked }
         line("ON", MediaCards.approved)
-        line("SETS", m.sets.size)
+        line("SETS", m.sets.keys.count { it in own })
         line("EARNED", live.count { it.how == "earn" })
         line("DROPS", live.count { it.how == "drop" })
         line("BUYS", live.count { it.how == "buy" })
-        line("REVOKED", m.ents.values.count { it.revoked })
-        line("OWNED", m.ents.values.map { it.card }.distinct().count { (st.stickers[it] ?: 0) > 0 })
-        line("SHELF", MediaShelf.sets.count { MediaCards.itemOf(it.key) != null })
+        line("REVOKED", ownEnts.count { it.revoked })
+        line("OWNED", ownEnts.map { it.card }.distinct().count { (st.stickers[it] ?: 0) > 0 })
+        line("SHELF", MediaShelf.sets.count { MediaCards.itemOf(it.key)?.let { id -> id in own } == true })
         val cloud = kotlinx.serialization.json.Json.encodeToString(com.hobbies.tracker.rpg.CardBook.serializer(), Cards.forCloud(st.cards))
         line("CLOUD_CLEAN", Cards.forCloud(st.cards).media.empty && !cloud.contains("MCA card"))
         line("PROBLEM", Cards.problem(st) ?: "none")
