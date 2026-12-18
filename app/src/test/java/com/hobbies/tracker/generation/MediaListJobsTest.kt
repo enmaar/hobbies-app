@@ -406,4 +406,56 @@ class MediaListJobsTest {
         assertEquals(1, pass(a).installed)
         assertEquals(3, gw.state.sends)   // list 1 (refused), list 2, its check
     }
+
+    @Test fun c3b1_tryAgain_afterALostQueue_plansTheFrozenBriefAgain_withoutBuyingTwice() = runBlocking {
+        val a = App(hero(), listOf(manga(1, title = "MCC Kept Name")))
+        val ent = MediaListJobs.listEnt(4242L, 1L)
+        pass(a, runs = 0)
+        val first = q.jobs().single()
+        q.cancel(first.jobId)
+        assertEquals(0, pass(a).asked)
+        assertTrue(files.ended(ent))
+        loseQueue()
+        a.items = listOf(manga(1, title = "MCC Renamed Since"))
+        assertEquals(listOf(1L), MediaListJobs.retryable(q, files, a.st, a.items, histA).map { it.id })
+        assertEquals(0, gw.state.sends)
+        // The tap plans the frozen brief again (same fields, same key: the journal answers what it has), nothing is sent yet.
+        assertEquals(1, MediaListJobs.retry(q, files, a.st, a.items, histA))
+        val again = q.jobs().single()
+        assertEquals(first.fields, again.fields); assertEquals(first.logicalKey, again.logicalKey)
+        assertFalse(files.ended(ent))
+        assertEquals(0, gw.state.sends)
+        // It was cancelled before it was sent, so this is its first and only ask (list + check), as ordinal 1.
+        assertEquals(1, pass(a).installed)
+        assertEquals(2, gw.state.sends)
+        assertEquals(1, q.jobs().single { it.kind == MediaListJobs.LIST }.ordinal)
+        assertTrue(MediaListJobs.retryable(q, files, a.st, a.items, histA).isEmpty())
+    }
+
+    @Test fun c3b1_tryAgain_afterALostQueue_aDeliveredListComesBackFree_neverBoughtTwice() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        val ent = MediaListJobs.listEnt(4242L, 1L)
+        pass(a, runs = 0)
+        q.runOnce(TextSink { _, _, _ -> files.refuse(ent, "list refused") })   // delivered, but the app refused it
+        assertEquals(1, gw.state.sends)
+        loseQueue()
+        assertEquals(listOf(1L), MediaListJobs.retryable(q, files, a.st, a.items, histA).map { it.id })
+        assertEquals(1, MediaListJobs.retry(q, files, a.st, a.items, histA))
+        // The same key: the journal hands back the list it already sold (free); only its check is a new ask.
+        assertEquals(1, pass(a).installed)
+        assertEquals(2, gw.state.sends)
+    }
+
+    @Test fun c3b1_tryAgain_afterALostQueue_withoutABriefFile_asksNothing() = runBlocking {
+        val a = App(hero(), listOf(manga(1)))
+        val ent = MediaListJobs.listEnt(4242L, 1L)
+        pass(a, runs = 0)
+        q.cancel(q.jobs().single().jobId)
+        pass(a)
+        loseQueue()
+        files.briefFile(ent).delete()
+        assertEquals(0, MediaListJobs.retry(q, files, a.st, a.items, histA))
+        assertTrue(q.jobs().isEmpty())
+        assertEquals(0, gw.state.sends)
+    }
 }
