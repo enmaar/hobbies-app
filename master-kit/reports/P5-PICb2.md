@@ -102,6 +102,40 @@ six-hour wait, a sink that calls the queue waits for itself (documented in the c
 the phone) are a money and a privacy rule. They take effect only when a paid text route is approved; the free-refusal
 list is approved with that route's card.
 
+## ChatGPT external review: 8.3, closeout done (one targeted round)
+
+Owner relayed ChatGPT 8.3 / CLOSEOUT REQUIRED (2026-12-18 08:40 UTC), findings F01-F09. Every finding was reproduced on
+the old code first (head 72f9c527), then fixed in **e8745e1d** with a regression test. Fresh internal verifier on the final
+code: **9.3** (all nine fixed; no paid-twice, wrong-release, data-loss or crash-mid-save risk; R1-R7 safe).
+
+| # | Reproduced on the old code | Correction | Regression test(s) |
+|---|---|---|---|
+| F01 HIGH | 429 + `{"error":{}}` + no request id -> `free_refusal` -> released | `freeRefusal(route, status, body, requestId)`: needs a valid request id (`REQUEST_ID`) AND an error object with a non-blank message and a type or code; else thrown -> HELD at the worst case. Local pre-send refusals unchanged | JS "free-refusal list ... (closeout F01)" (unit cases); "closeout F01" (5 ambiguous cases on the real journal: HELD, worst case committed, try 2 never starts, 1 send; a real listed refusal still releases) |
+| F02 HIGH | same draft sha + question via t1 vs t2 key: keys different, 3 provider calls, 12c committed | a check names its draft only by the **canonical try-1 key** (`DRAFT_REF_RX` / `draftRef` in recipes.mjs, `DRAFT_KEY` / `draftRef` in TextWire.kt); the gateway still accepts a booking on try 1 OR try 2 of that list (app, history, title target, PAID checksum, bytes hash, valid list unchanged); hook uses `draftRef` | "closeout F02" (real journal: list delivered on try 2, two phones/job ids -> one key, **1** provider call; t2 form refused at parse); Kotlin "closeout F02" |
+| F03 MED | null / number / unknown-kind items filtered -> answer; incomplete message in a completed response -> answer | `outputKnown`: every item must be `message`, `web_search_call` or `reasoning`, else usage unknown -> HELD; the one message must itself be `completed` | "closeout F03" (4 malformed kinds: HELD, nothing stored; incomplete message = billed failure, try 2 delivers) |
+| F04 MED | unrelated names / agree with another tier accepted | `cardcheckProblem(o, {draft})`: one verdict per draft entry, same order, exact names, `agree === (tier === draft tier)`; no draft = refused; `textFromAnswer(kind, raw, extra)`; instructions say so. Final tier stays in media cards C | "closeout F04" (unit cases + an unrelated set through the paid adapter = FAILED_OUTPUT, never DELIVERED) |
+| F05 MED | corrupted ordinal + entitlement: 1 send; duplicate ids kept (2) | `TextJob.seal` = sha256 over the whole spending identity and state, written on every change; strict entry-by-entry decode (no `coerceInputValues`); duplicate job ids or requests dropped; impossible state combinations refused; re-checked right before a send | Kotlin "closeout F05" x3 (9 edited fields + cancelled->PLANNED: 0 sends; duplicates; unknown state / wrong type / missing seal drop only that entry) |
+| F06 MED | caller mutation after plan changed the key; 1 send | fields copied + frozen (`unmodifiableMap(LinkedHashMap)`) before checking, and on load; valid() re-checked before DISPATCHED | Kotlin "closeout F06" (caller mutation: key unchanged; cast mutation throws, in memory and from the file) |
+| F07 MED | cancel from another history -> Done (CANCELLED) | cancel refused during a restore or for another history; after the gateway answers, nothing is written if the save changed (the job's own save reads the journal's CANCELLED next pass) | Kotlin "closeout F07" (switch before, restore running, restore during the cancel; ends CANCELLED, 1 send) |
+| F08 LOW | gateway took any draftKey <= 260 chars; phone parse took unknown kinds | phone `recipeProblem` refuses unknown kinds and runs in `jobBatch`/`parseJobBatch`; server draft key grammar; shared negative fixture `finance/fixtures/p5-picb2/bad-briefs.json` (16 cases) | JS + Kotlin "closeout F08" (both refuse all 16, accept the good briefs) |
+| F09 LOW | mock: COMMON disagreeing but staying COMMON (79 of 400) | disagreeing verdict = one tier lower, COMMON -> RARE, identical on both sides | JS + Kotlin "closeout F09" (200 drafts + all-COMMON list; agree always matches the tier; passes F04) |
+
+Failing-first: the new JS tests run against the old server code: 7 of 32 failed (F01 x2, F02 via the canonical-key and
+fixture checks, F03, F04, F08, F09). The Kotlin repros ran before the fix (old API has no seal/draftRef, so the new tests
+do not compile there).
+
+Results on e8745e1d: unit 2651/0; finance Node: arith 12, f01-f02 6, f03 10, f04-f06 15, enforcement 7, round1 9,
+round2 9, closeout 44, p4-10 21, p4-13 51, p5-pic 18, p5-picb 22, **p5-picb2 32/32**, runner 5, restart 1+1; Deno
+p5-pic 18, p5-picb 22, p5-picb2 32; deno check clean; hooks 97/97; smoke-select self-test 0 failures; ids 304. CI and the
+targeted emulator run on e8745e1d: build success, targeted smoke success (core set, P5-PIC device checks failed: 0, P5-PICB2 12/12 ok, failed: 0).
+
+Verifier lows (accepted, DEFERRED "P5-PICb2"): (V1) an entry dropped for a damaged seal or a duplicate (and every text
+job of a pre-closeout file, which has no seal: Hobbies Test only) also drops the phone's "one entitlement = one brief"
+freeze for it; same class as D665's lost file. (V2) the in-pass re-check re-seals a damaged record as FAILED instead of
+dropping it (unreachable: the record came from `all()`, already valid). (V3) stricter answer checks can turn a real
+answer without message `status` or with slightly different names into a billed failure (try 2 may run, still max 2):
+the rehearsal confirms the real shape.
+
 ## Known limits (also in DEFERRED "P5-PICb2")
 1. **MUST before the price card:** `text_in` is not a hard provider cap once web search feeds results back. A rehearsal
    (own owner envelope) must measure tokens in/out, searches and latency and re-size the maxima; an overrun freezes the
