@@ -50,10 +50,31 @@ export function costFromTextUsage(route, body) {
   if (i === null || o === null) return null;
   if (u.total_tokens !== undefined && count(u.total_tokens) !== i + o) return null;
   const details = (d, key, cap) => d === undefined || (plain(d) && Object.keys(d).every((k) => k === key) && (d[key] === undefined || (count(d[key]) !== null && d[key] <= cap)));
-  if (!details(u.input_tokens_details, "cached_tokens", i) || !details(u.output_tokens_details, "reasoning_tokens", o)) return null;
+  // Media cards C3b rehearsal (2026-12-18, the real usage shape): input_tokens_details also reports cache writes
+  // (`cache_write_tokens`, optionally `cache_write_tokens_details` {ttl_30m_tokens, ttl_12h_tokens}). They are billed
+  // above the input price, so only an answer with NO cache writes (every write count exactly 0) is priced here; any
+  // write, or any other key, leaves the cost unknown (held at the worst case). Cached reads stay priced as input.
+  const zero = (v) => v === 0;
+  const inputDetails = (d) => {
+    if (d === undefined) return true;
+    if (!plain(d) || Object.keys(d).some((k) => !["cached_tokens", "cache_write_tokens", "cache_write_tokens_details"].includes(k))) return false;
+    if (d.cached_tokens !== undefined && (count(d.cached_tokens) === null || d.cached_tokens > i)) return false;
+    if (d.cache_write_tokens !== undefined && !zero(d.cache_write_tokens)) return false;
+    const w = d.cache_write_tokens_details;
+    return w === undefined || (plain(w) && Object.keys(w).every((k) => ["ttl_30m_tokens", "ttl_12h_tokens"].includes(k) && zero(w[k])));
+  };
+  if (!inputDetails(u.input_tokens_details) || !details(u.output_tokens_details, "reasoning_tokens", o)) return null;
+  // Review (C3b usage fix): search results feed the input, so the provider does not cap it. Above the route's own
+  // text_in maximum the provider's long-context rates may apply (gpt-6.1-terra, pricing page read 2026-12-18: $2 in /
+  // $7.50 out against $1 / $5), so such an answer is priced at those multiples (never under-booked); it is above the
+  // worst case anyway, so the journal settles it and freezes (D134).
+  const maxIn = Number(route.dims?.find((d) => d.name === "text_in")?.max);
+  if (!Number.isFinite(maxIn)) return null;
+  const long = i > maxIn;
   if (Object.keys(u).some((k) => !["input_tokens", "output_tokens", "total_tokens", "input_tokens_details", "output_tokens_details"].includes(k))) return null;
   const price = Object.fromEntries(route.dims.map((x) => [x.name, x.price]));
-  const total = BigInt(i) * nano(price.text_in) + BigInt(o) * nano(price.text_out) + BigInt(calls) * nano(price.web_search);
+  const total = (long ? 2n * BigInt(i) * nano(price.text_in) + 3n * BigInt(o) * nano(price.text_out) / 2n : BigInt(i) * nano(price.text_in) + BigInt(o) * nano(price.text_out))
+    + BigInt(calls) * nano(price.web_search);
   const s = total.toString().padStart(10, "0");
   return `${s.slice(0, -9)}.${s.slice(-9)}`;
 }
@@ -83,6 +104,12 @@ export function textRequest(route, brief, extra = {}) {
   const q = RECIPES[route.recipe].request(brief, extra);
   return {
     model: route.model, instructions: q.instructions, input: q.input, max_output_tokens: maxima.text_out, store: false,
+    // Media cards C3b rehearsal (2026-12-18): the provider now bills prompt-cache WRITES above the input price ($1.25 /
+    // $2.50 per million against $1 for gpt-6.1-terra), so the route's worst case would not hold them. Explicit cache mode
+    // with no breakpoints = no cache writes; an answer that still reports any is held (costFromTextUsage). The field is
+    // in OpenAI's POST /v1/responses reference (read 2026-12-18: "Supported for gpt-5.6 and later models"; mode
+    // `explicit` disables the implicit breakpoint). If it were refused, the request is held and the run stops (fail closed).
+    prompt_cache_options: { mode: "explicit" },
     reasoning: { effort: route.text.reasoning },
     text: { format: { type: "json_schema", name: q.schemaName, schema: q.schema, strict: true } },
     ...(maxima.web_search > 0 ? { tools: [{ type: "web_search", search_context_size: route.text.search_context }], max_tool_calls: maxima.web_search } : {}),
