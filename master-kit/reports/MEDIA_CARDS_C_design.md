@@ -160,5 +160,22 @@ Steps, in order (each its own PR; nothing merges into `main`):
 Worst case per title in the app today (unmeasured, current route maxima): 2 questions × 2 tries × ≈ EUR 0.16 ≈ EUR 0.64; typical ≈ EUR 0.03–0.05 per
 question. Step 3 replaces these with measured numbers. Pictures stay on the mock route (picture recipes batch: C-1, C-4).
 
+**Rehearsal results (lab runs #67 + #68, 2026-12-18; D680 envelope EUR 3; 6 of 7 requests used):**
+| Request | Input tokens | Output (reasoning) | Searches | Latency | Result |
+|---|---|---|---|---|---|
+| title 1 list (#67) | 9,198 | 2,251 (68) | 1 | 42 s | valid 30-card list, HELD (cache-write field; fixed, PR #235) |
+| title 2 list | 9,059 | 2,333 (74) | 1 | 45 s | 30 entries, 30 links, no repeats |
+| title 2 check | 11,279 | 1,589 (87) | 1 | 25 s | 30 verdicts, 29 agree |
+| title 3 list | 9,031 | 1,848 (60) | 1 | 37 s | 21 entries, 23 links, no repeats |
+| title 3 check | 15,021 | 1,215 (98) | 1 | 20 s | 21 verdicts, 21 agree |
+| fake key | – | – | – | 0.3 s | `401:invalid_api_key` (type `invalid_request_error`), HELD until reconciled |
+
+All answers: response and message `completed`, only `output_text` parts, cache writes 0 with explicit cache mode, exact
+draft-name echo (V3: every check passed the recipe). Own request size 2.5 KB (list) / 9.6–12 KB (check), far below half
+of `text_in`. Real cost ≈ $0.031 per question (≈ EUR 0.06 per title), against the current app route worst case $0.13 per
+question. The current app maxima (60,000 in / 6,000 out / 4 searches) hold ≥ 4× / 2.5× / 4× margin over the measured
+maxima: no re-size needed. Still open for D681: `reconcile_total` with the owner's OpenAI usage figure (shows whether the
+401 was free), then the owner disposes of the two held calls.
+
 **Owner cards:** D680 (now): rehearsal envelope (this replaces §6's D653: a lab envelope now, because the real app has no paid calls before the release; the real app's lists then run under the monthly AI cap, a change from D650/D658's "first real run inside an envelope" that the card states). D681 (after the rehearsal): prices, route approval, D664/D668.
 D682 (with step 4): redeploy OK. D654 (last): switch-on. D683–D684 reserved.
