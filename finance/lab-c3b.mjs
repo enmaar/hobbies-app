@@ -144,6 +144,10 @@ export function textNumbers(kind, body) {
  * Measures each provider call (numbers and states only) and keeps every request in flight, so a late answer after the
  * Gateway's timeout is still waited for. measure.calls = one record per call, in order.
  */
+const num = (v) => (v === undefined ? undefined : typeof v === "number" && Number.isFinite(v) ? v : "non-number");
+/** Review: only numbers from a provider object reach the public log (its keys, each value a number or "non-number"). */
+const plainNums = (o) => (o === undefined ? undefined : o === null || typeof o !== "object" || Array.isArray(o) ? "not an object"
+  : Object.fromEntries(Object.keys(o).slice(0, 8).map((k) => [String(k).replace(/[^a-z0-9_]/gi, "").slice(0, 40), num(o[k])])));
 export function measuringFetch(fetchImpl = globalThis.fetch) {
   const pending = new Set(), calls = [];
   const f = async (url, init) => {
@@ -162,7 +166,8 @@ export function measuringFetch(fetchImpl = globalThis.fetch) {
           rec.usage = { input: u.input_tokens, cached: u.input_tokens_details?.cached_tokens, output: u.output_tokens,
             reasoning: u.output_tokens_details?.reasoning_tokens, total: u.total_tokens, keys: Object.keys(u).sort(),
             inKeys: Object.keys(u.input_tokens_details ?? {}).sort(), outKeys: Object.keys(u.output_tokens_details ?? {}).sort(),
-            cacheWrite: u.input_tokens_details?.cache_write_tokens, cacheWriteDetails: u.input_tokens_details?.cache_write_tokens_details };
+            cacheWrite: num(u.input_tokens_details?.cache_write_tokens),
+            cacheWriteDetails: plainNums(u.input_tokens_details?.cache_write_tokens_details) };
           const kinds = {}; for (const o of b?.output ?? []) kinds[o?.type] = (kinds[o?.type] ?? 0) + 1;
           rec.output = kinds;
           rec.response = b?.status;

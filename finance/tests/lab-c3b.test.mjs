@@ -159,6 +159,10 @@ test("part 2: after part 1 held title 1's list (cache writes in its usage), titl
     const f3 = measuringFetch(fake().fetchImpl);
     await rehearse({ db, apiKey: KEY, fetchImpl: f3, fx: { rate: "1.1600", date: todayStr() }, env: labEnv, routes: loadRoutes(), variant: VARIANT_2 });
     eq(f3.sent(), 0, "part 2 runs once");
+    eq(p2.results.at(-1).label, "fake key", "the fake-key call comes last");
+    const f4 = measuringFetch(fake().fetchImpl);
+    await rehearse({ db, apiKey: KEY, fetchImpl: f4, fx: { rate: "1.1600", date: todayStr() }, env: labEnv, routes: loadRoutes() });
+    eq(f4.sent(), 0, "part 1 never runs again");
     const committed = Number((await j.admin.query("select committed_cents c from fin.v_balance where account = 'INITIAL/LAB'")).rows[0].c);
     ok(committed <= 300, "inside EUR 3");
   } finally { await j.close(); }
