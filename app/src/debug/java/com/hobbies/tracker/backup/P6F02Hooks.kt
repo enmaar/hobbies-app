@@ -41,13 +41,14 @@ object P6F02Hooks {
         repo.save(repo.get(x)!!.copy(totalChapters = 100, chapter = 30, status = Status.ACTIVE, startedAt = now, lastActivityAt = now))
         store.updateForTest { st -> MediaCards.install(st, x, list(), now) ?: st }
         store.process()
-        // The audit's case: the title kept media records but no claim the old rule reads (a drop or kill claim would already
-        // have lifted the floor before F02). Its other claims are taken off, so the check fails without the fix.
-        store.updateForTest { st -> st.copy(claimed = st.claimed.filterNot { com.hobbies.tracker.data.Ids.claimedFloors(setOf(it)).first >= x }.toSet()) }
-        line("F02_OLD_RULE_MISSES", com.hobbies.tracker.data.Ids.claimedFloors(store.state.value.claimed).first < x)
         val earned = store.state.value.cards.media.ents.values.count { it.item == x || it.ev == x }
         line("F02_EARNED", store.state.value.cards.media.sets.containsKey(x) && earned > 0)
         repo.delete(x)
+        // The audit's case: the title kept media records but no claim the old rule reads (a drop or kill claim would already
+        // have lifted the floor before F02). Its other claims are taken off once the title is gone (while it exists, the
+        // next pass pays them again from its history), so the check fails without the fix.
+        val stripped = store.updateForTest { st -> st.copy(claimed = st.claimed.filterNot { com.hobbies.tracker.data.Ids.claimedFloors(setOf(it)).first >= x }.toSet()) }
+        line("F02_OLD_RULE_MISSES", com.hobbies.tracker.data.Ids.claimedFloors(stripped.claimed).first < x)
         val withRecords = Backups.build(app)
         // Fresh phone: no number floors and no title-table counter (a fresh install has neither, so before F02 the next
         // title took the deleted title's number: the highest one left in the restored table + 1).
