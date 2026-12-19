@@ -14,7 +14,7 @@ import com.hobbies.tracker.rpgStore
  * card list and earns cards, then is deleted (its media records stay in the hero). A backup of that save is restored on a
  * phone without number floors (like a fresh install, offline), then a NEW title is added: it must get a number above the
  * deleted one and inherit no list, card or entitlement. The original save is restored at the end (floors stay raised).
- *   test_p6f02 run  ->  F02_OLD_RULE_MISSES, F02_EARNED, F02_FLOORS_CLEARED, F02_RESTORE, F02_FLOOR_SET, F02_NEW_ABOVE, F02_NO_INHERIT, F02_BACK
+ *   test_p6f02 run  ->  F02_OLD_RULE_MISSES, F02_EARNED, F02_OLD_RULE_REUSES, F02_FLOORS_CLEARED, F02_RESTORE, F02_FLOOR_SET, F02_NEW_ABOVE, F02_NO_INHERIT, F02_BACK
  */
 object P6F02Hooks {
     private fun dbOf(app: Context): com.hobbies.tracker.data.AppDatabase =
@@ -51,8 +51,20 @@ object P6F02Hooks {
         val withRecords = Backups.build(app)
         // Fresh phone: no number floors and no title-table counter (a fresh install has neither, so before F02 the next
         // title took the deleted title's number: the highest one left in the restored table + 1).
-        dbOf(app).openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence WHERE name IN (?, ?, ?)",
+        fun freshPhone() = dbOf(app).openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence WHERE name IN (?, ?, ?)",
             arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs", "items"))
+        // Failing-first on the device: the same restore with the floors the rule before F02 raised (claimed ids only,
+        // exactly what AndroidSaveStores.raiseIdFloors did) hands the deleted title's number to the next new title.
+        freshPhone()
+        Backups.restore(app, withRecords)
+        freshPhone()
+        val (oldItems, oldLogs) = com.hobbies.tracker.data.Ids.claimedFloors(store.state.value.claimed)
+        if (oldItems > 0) repo.raisePhoneFloor("items", oldItems)
+        if (oldLogs > 0) repo.raisePhoneFloor("logs", oldLogs)
+        val z = repo.add("F02 old rule title", MediaType.MANGA, Moment.QUICK, someday = true)
+        line("F02_OLD_RULE_REUSES", z == x)
+        repo.delete(z)
+        freshPhone()
         line("F02_FLOORS_CLEARED", floor(app, "items") == null)
         line("F02_RESTORE", Backups.restore(app, withRecords).javaClass.simpleName)
         line("F02_FLOOR_SET", (floor(app, "items") ?: -1L) >= x)
