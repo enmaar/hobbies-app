@@ -126,26 +126,21 @@ object FitnessApp {
     fun hasBackground(c: Context) = Build.VERSION.SDK_INT < 29 ||
         ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    /**
-     * One current reading (fused on API 31+, then network, then GPS; 20 s). Null on any refusal or no fix.
-     * P7-09 BAT-3: [background] (automatic detection) never starts the GPS itself when the fused provider is there: fused
-     * already uses the GPS when it needs to, so a separate GPS try only costs battery indoors.
-     */
-    suspend fun readOnce(c: Context, background: Boolean = false): Fix? {
+    /** One current reading (fused on API 31+, then network, then GPS; 20 s). Null on any refusal or no fix. */
+    suspend fun readOnce(c: Context): Fix? {
         testReading?.let { return it() }
         // Review F4: one 20 s budget for all providers together (well inside a background receiver's time).
-        return withTimeoutOrNull(20_000) { readProviders(c, background) }
+        return withTimeoutOrNull(20_000) { readProviders(c) }
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun readProviders(c: Context, background: Boolean): Fix? {
+    private suspend fun readProviders(c: Context): Fix? {
         if (!hasFine(c)) return null
         val lm = c.getSystemService(LocationManager::class.java) ?: return null
-        val enabled = buildList {
+        val providers = buildList {
             if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER); add(LocationManager.GPS_PROVIDER)
         }.filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-        val providers = Presence.providersFor(enabled, background)
         for (p in providers) {
             val l = try { one(c, lm, p) } catch (e: SecurityException) { null } catch (e: IllegalArgumentException) { null }
             if (l != null) {
@@ -299,7 +294,7 @@ object FitnessApp {
         if (!PrivateBox.isOn(c)) { removeAlert(c, spotId); cancelAlarm(c, spotId); return "off" }
         val o = PrivateBox.guarded(c, FitnessDetect.Outcome("error")) {
             FitnessDetect.event(store(c), spotId, kind, clock, ::today, zone().id, { s, now -> autoActive(c, s, now) }) { spot ->
-                readOnce(c, background = true)?.let { Presence.reading(spot, it.lat, it.lng, it.accuracy, it.mock) }
+                readOnce(c)?.let { Presence.reading(spot, it.lat, it.lng, it.accuracy, it.mock) }
             }
         }
         Habits.refresh(c)

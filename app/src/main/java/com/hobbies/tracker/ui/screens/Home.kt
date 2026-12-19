@@ -294,13 +294,12 @@ fun GoalRing(done: Int, goal: Int, size: Int = 58) {
 private fun WhatNowButton(onClick: () -> Unit) {
     // B12: the soft pulse only with Full motion; otherwise a still, quieter glow.
     val moving = com.hobbies.tracker.ui.fx.LocalMotion.current == com.hobbies.tracker.ui.fx.MotionLevel.FULL
-    // P7-09 PERF-10: the pulse is read while drawing (no recomposition of the button on every frame).
-    val pulse: androidx.compose.runtime.State<Float>? = if (moving) {
+    val pulse = if (moving) {
         val t = rememberInfiniteTransition(label = "wn")
-        t.animateFloat(0.25f, 0.5f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "p")
-    } else null
+        t.animateFloat(0.25f, 0.5f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "p").value
+    } else 0.25f
     Box(
-        Modifier.fillMaxWidth().glow(C.Violet, 14.dp) { pulse?.value ?: 0.25f }.clip(RoundedCornerShape(22.dp))
+        Modifier.fillMaxWidth().glow(C.Violet, 14.dp, pulse).clip(RoundedCornerShape(22.dp))
             .background(Brush.horizontalGradient(listOf(Color(0xFF6D4AFF), Color(0xFFB65CFF), Color(0xFFFF7AB6))))
             .clickable(onClick = onClick).padding(vertical = 16.dp, horizontal = 20.dp),
     ) {
@@ -308,10 +307,8 @@ private fun WhatNowButton(onClick: () -> Unit) {
             Icon(Icons.Filled.AutoAwesome, null, tint = Color.White)
             Spacer(Modifier.width(12.dp))
             Column {
-                // P7-09 A11Y-3: full white with a soft dark shadow, so both lines stay readable over the pink end.
-                val shade = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xB3000000), blurRadius = 8f))
-                Text("What now?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = shade)
-                Text("Not feeling it? Pick another hobby for now", color = Color.White, fontSize = 13.sp, style = shade)
+                Text("What now?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Not feeling it? Pick another hobby for now", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
             }
         }
     }
