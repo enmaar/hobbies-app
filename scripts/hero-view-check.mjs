@@ -170,7 +170,7 @@ const webJs = readdirSync(new URL("../web/", import.meta.url)).filter((f) => f.e
 for (const f of webJs) ok(`${f} writes no rpg row`, !/kind\s*:\s*["']rpg["']/.test(src(`web/${f}`)));
 ok("hero.js / heroview.js never write", !/hobbies_write|\.insert\(|\.update\(|\.upsert\(/.test(src("web/hero.js") + src("web/heroview.js")));
 ok("the hero row's summary words are not read any more (view words only)", !/heroDescription|heroPersonality|heroRelationship/.test(webJs.map((f) => src(`web/${f}`)).join("\n")));
-ok("no reward maths on the page: no xp/level formula", !/xpFor|levelFor|Math\.pow|\*\*\s*1\.5/.test(src("web/hero.js") + src("web/heroview.js")));
+ok("no reward maths on the page: no xp/level formula", !/xpFor|levelFor|Math\.pow|\*\*\s*1\.5/.test(src("web/hero.js") + src("web/heroview.js") + src("web/herotext.js")));
 ok("no picture fetched by the Hero tab", !/<img|fetch\(|url\(/.test(src("web/hero.js")));
 
 console.log(fail === 0 ? `PASS: ${ran} hero view checks (phone reader and freshness verdicts, page states, wording tables, no hero writes)` : `${fail} FAILURES of ${ran}`);

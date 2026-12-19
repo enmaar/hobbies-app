@@ -1,4 +1,4 @@
-
+// @ts-nocheck: exact copy of web/heroview.js (checked by scripts/web-parity-check.mjs), for the Claude connector (P7-06 C4, D768).
 // P7-06 C2 (plan §3.4, D605/D606): the web's strict readers for the hero's two display rows, `rpg/hero_view` (version 2)
 // and `rpg/hero_today`, and their freshness rules. A port of the phone's readers (app/.../cloud/HeroView.kt read/shown/
 // fallback, HeroToday.kt read/shown, RowSpec.kt, the section shapes in HeroViewSections.kt and HeroToday.kt); both run the

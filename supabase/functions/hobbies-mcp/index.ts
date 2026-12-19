@@ -543,8 +543,11 @@ type Tool = {
  * judged by the web's strict readers (herotools.ts heroState). Display only: never written back (rule 6).
  */
 async function heroRead(s: Store) {
-  const [hero, view, today, status, head] = await Promise.all([s.one("rpg", "hero"), s.one("rpg", "hero_view"), s.one("rpg", "hero_today"), s.one("status", "phone"), s.head()]);
-  return HT.heroState({ hero, view, today, head }, Date.now(), status?.data?.timeZone ?? "Europe/Brussels");
+  // Review: the head and the display rows first, the hero row last. Revisions only rise, so a display row judged fresh
+  // against the hero row read after it was fresh at that moment (never a mix of an older hero with newer rows).
+  const [view, today, status, head] = await Promise.all([s.one("rpg", "hero_view"), s.one("rpg", "hero_today"), s.one("status", "phone"), s.head()]);
+  const hero = await s.one("rpg", "hero");
+  return HT.heroState({ hero, view, today, head }, Date.now(), phoneZone(status));
 }
 const byId = (items: Item[]) => new Map(items.map((i) => [String(i.id), i]));
 
@@ -630,7 +633,7 @@ const tools: Record<string, Tool> = {
     run: async (s, a) => {
       let id: number | null = null;
       if (a.id != null && a.id !== "") {
-        id = idNumber(typeof a.id === "string" ? a.id : Number(a.id));
+        id = typeof a.id === "string" || typeof a.id === "number" ? idNumber(typeof a.id === "string" ? a.id : a.id) : null;
         if (id == null) throw new UserError(`No item with id ${a.id}. Use list_items to find the right id.`);
       }
       const [st, items] = await Promise.all([heroRead(s), s.items()]);

@@ -10,19 +10,20 @@
 //   "olderApp"); no hero.
 import { readHero, questsOfDay, fallback, OWN_LOOK } from "./heroview.ts";
 import { PERKS, TIERS, questText, replayWord, goalText, goalUnit } from "./herotext.ts";
-import { gameDay, zoneAt } from "./dayrules.ts";
+import { gameDay, calendarDay, zoneAt } from "./dayrules.ts";
 
 const own = (o: any, k: any) => (typeof k === "string" && o && Object.hasOwn(o, k) ? o[k] : undefined);
-const iso = (ms: number) => new Date(ms).toISOString();
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** A moment as an ISO time, or null when it is out of a date's range (the readers allow up to 2^53 - 1; never throws). */
+const iso = (ms: number) => { const d = new Date(ms); return Number.isFinite(d.getTime()) ? d.toISOString() : null; };
 
-export const NO_HERO = "No hero yet: the user hasn't picked a class in the app (Hero tab).";
+export const NO_HERO = { state: "noHero", note: "No hero yet: the user hasn't picked a class in the app (Hero tab)." };
 const NEWER = "Written by a newer Hobbies app on the phone; this connector can't read this part yet.";
 const NOTES = {
   updating: "The phone hasn't synced this hero yet. Only the hero's summary is shown; the rest comes when the phone syncs (open Hobbies on the phone).",
-  olderApp: "The phone's Hobbies app is older than this connector. Only the hero's summary is shown; update Hobbies on the phone to see more.",
+  olderApp: "There is no readable hero summary for Claude from the phone yet (an older Hobbies app, or it hasn't written one). Only the hero's summary is shown; updating Hobbies on the phone and opening it fixes this.",
   todayUpdating: "Today's numbers come when the phone syncs (open Hobbies on the phone).",
   fresh: "Worked out on the phone; it updates when the phone syncs.",
+  summary: "The top-level level, XP and gold are as of the last hero save; `today` holds the current numbers.",
 };
 
 /**
@@ -32,12 +33,18 @@ const NOTES = {
  * [reportedZone] = the zone the phone last reported (used only before the hero has a zone history).
  */
 export function heroState(rows: { hero: any; view: any; today: any; head: any }, now: number, reportedZone: string) {
-  // The game day in the zone the phone was in now (the hero's zone history, strictly read; never returned).
+  // The zone the phone was in at a moment (the hero's zone history, strictly read; never returned); the reported zone
+  // only when it is a real zone (review: a bad one must never make a tool fail).
   const zones = rows.hero?.data ? fallback(rows.hero.data).zones : [];
-  const day = gameDay(now, zoneAt(zones, now, reportedZone));
+  const reported = validZone(reportedZone) ? reportedZone : "Europe/Brussels";
+  const zoneOf = (ms: number) => zoneAt(zones, ms, reported);
+  const day = gameDay(now, zoneOf(now));
   const r = readHero({ hero: rows.hero, view: rows.view, today: rows.today, head: rows.head }, day);
-  return { r, hero: rows.hero, gameDay: day };
+  /** The phone's local calendar day of a moment (finish dates on the phone's screens), or null out of range. */
+  const localDay = (ms: number) => (iso(ms) == null ? null : calendarDay(ms, zoneOf(ms)));
+  return { r, hero: rows.hero, gameDay: day, localDay };
 }
+function validZone(z: any) { if (typeof z !== "string" || !z) return false; try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } }
 
 type St = ReturnType<typeof heroState>;
 
@@ -67,7 +74,7 @@ export function heroOut(st: St): any {
     return { ...notFresh(st), ...fb.summary, name: fb.name, lastUpdated };
   }
   const sec = v.sections, hidden = new Set(v.hidden);
-  const out: any = { state: "fresh", note: NOTES.fresh, ...v.view.summary, name: v.view.name, heroClass: v.view.heroClass, bosses: v.view.bosses };
+  const out: any = { state: "fresh", note: `${NOTES.fresh} ${NOTES.summary}`, ...v.view.summary, name: v.view.name, heroClass: v.view.heroClass, bosses: v.view.bosses };
   if (v.view.look === OWN_LOOK) out.look = OWN_LOOK;
   if (sec.words) out.words = { description: sec.words.description, personality: sec.words.personality, relationship: sec.words.relationship };
   else if (hidden.has("words")) out.words = NEWER;
@@ -144,6 +151,7 @@ export function questsOut(st: St, items: Map<string, any>, momentLabel: (m: stri
       return e;
     });
     if (sec.goals.more) out.moreGoals = sec.goals.more;
+    if (th.has("progress")) out.goalProgress = NEWER;
   } else if (hidden.has("goals")) out.goals = NEWER;
 
   if (ts.next) out.nextReward = { emoji: ts.next.emoji, line: ts.next.line, confidence: ts.next.confidence };
@@ -165,9 +173,10 @@ export function collectionOut(st: St, items: Map<string, any>): any {
   part("fights", () => {
     const f = sec.fights;
     const o: any = {
-      open: f.open.map((x: any) => ({ itemId: x.item, title: titleOf(items, x.item), run: x.run, scope: x.scope, stagePct: x.stagePct })),
+      // stagePct is the phone's stage plan (a boss stage every 10 or 15 %), 0 = no plan yet: never a percentage done.
+      open: f.open.map((x: any) => ({ itemId: x.item, title: titleOf(items, x.item), run: x.run, scope: x.scope, stageEveryPct: x.stagePct || null })),
       won: f.won.map((x: any) => {
-        const e: any = { itemId: x.item, title: titleOf(items, x.item), run: x.run, wonOn: isoDay(x.wonAt), tier: x.tier };
+        const e: any = { itemId: x.item, title: titleOf(items, x.item), run: x.run, wonOn: st.localDay(x.wonAt), tier: x.tier };
         if (x.cause) e.how = x.cause === "CATCH_UP" ? "caught up" : "finished";
         if (x.boss) e.boss = x.boss; // the phone names a boss only once won and spoiler-safe
         return e;
@@ -193,7 +202,7 @@ export function collectionOut(st: St, items: Map<string, any>): any {
     if (c.locked != null) o.stillToFind = c.locked;
     return o;
   });
-  part("sets", () => sec.sets.done.map((x: any) => ({ set: x.slug, finishedOn: isoDay(x.at) })));
+  part("sets", () => sec.sets.done.map((x: any) => ({ set: x.slug, finishedOn: st.localDay(x.at) })));
   return out;
 }
 
@@ -211,8 +220,9 @@ export function historyOut(st: St, items: Map<string, any>, itemId: number | nul
     state: "fresh",
     runs: list.map((x: any) => {
       const item = items.get(String(x.item));
-      const e: any = { itemId: x.item, title: titleOf(items, x.item), run: x.run, label: x.run > 1 ? `${replayWord(item?.type)} #${x.run}` : "First time", finishedOn: isoDay(x.finishedAt) };
-      if (x.startedAt != null) e.startedOn = isoDay(x.startedAt);
+      const again = item ? replayWord(item.type) : "Run";
+      const e: any = { itemId: x.item, title: titleOf(items, x.item), run: x.run, label: x.run > 1 ? `${again} #${x.run}` : "First time", finishedOn: st.localDay(x.finishedAt) };
+      if (x.startedAt != null) e.startedOn = st.localDay(x.startedAt);
       if (x.progress) e.progress = x.progress;
       if (x.minutes) e.minutes = x.minutes;
       if (x.rating != null) e.rating = x.rating;
@@ -220,7 +230,8 @@ export function historyOut(st: St, items: Map<string, any>, itemId: number | nul
       return e;
     }),
   };
-  if (runs.more) out.olderRunsOnPhone = runs.more;
+  // The count is over all titles; for one title only "there may be older ones".
+  if (runs.more) { if (itemId == null) out.olderRunsOnPhone = runs.more; else out.olderRunsMayBeOnPhone = true; }
   return out;
 }
 
@@ -240,16 +251,16 @@ export const OUT: Record<string, string[]> = {
     "quests[].progress", "quests[].target", "quests[].done", "questsClosed", "raid", "raid.minutes", "raid.targetMinutes", "raid.moments",
     "raid.targetMoments", "raid.endsOn", "raid.closed", "raid.done", "goals", "goals[]", "goals[].kind", "goals[].label", "goals[].period",
     "goals[].state", "goals[].pinned", "goals[].itemId", "goals[].moment", "goals[].due", "goals[].progress", "goals[].target", "goals[].unit",
-    "moreGoals", "nextReward", "nextReward.emoji", "nextReward.line", "nextReward.confidence", "gameMaster"],
+    "moreGoals", "goalProgress", "nextReward", "nextReward.emoji", "nextReward.line", "nextReward.confidence", "gameMaster"],
   get_collection: ["state", "note", "bossesDefeated", "fights", "fights.open", "fights.open[]", "fights.open[].itemId", "fights.open[].title",
-    "fights.open[].run", "fights.open[].scope", "fights.open[].stagePct", "fights.won", "fights.won[]", "fights.won[].itemId", "fights.won[].title",
+    "fights.open[].run", "fights.open[].scope", "fights.open[].stageEveryPct", "fights.won", "fights.won[]", "fights.won[].itemId", "fights.won[].title",
     "fights.won[].run", "fights.won[].wonOn", "fights.won[].tier", "fights.won[].how", "fights.won[].boss", "fights.moreWon", "companions",
     "companions.list", "companions.list[]", "companions.list[].itemId", "companions.list[].title", "companions.list[].name",
     "companions.list[].bodyPlan", "companions.list[].form", "companions.list[].forms", "companions.list[].born", "companions.list[].life",
     "companions.list[].life[]", "companions.list[].life[].kind", "companions.list[].life[].at", "companions.more", "cards", "cards.different",
     "cards.copies", "cards.favourites", "cards.hiddenUntilLater", "cards.stillToFind", "sets", "sets[]", "sets[].set", "sets[].finishedOn"],
   get_title_history: ["state", "note", "runs", "runs[]", "runs[].itemId", "runs[].title", "runs[].run", "runs[].label", "runs[].finishedOn",
-    "runs[].startedOn", "runs[].progress", "runs[].minutes", "runs[].rating", "runs[].takenBack", "olderRunsOnPhone"],
+    "runs[].startedOn", "runs[].progress", "runs[].minutes", "runs[].rating", "runs[].takenBack", "olderRunsOnPhone", "olderRunsMayBeOnPhone"],
 };
 /** Paths whose child keys are the phone's fixed names (shown as "*"). */
 export const MAP_PATHS = new Set(["perks", "today.stats"]);

@@ -1263,7 +1263,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P7-06 C4 (Claude hero tools, 2026-12-19)
 | ID | Finding | Sev | Target |
 |---|---|---|---|
-| P7-06C4-1 | The connector reads hero, view, today and head separately (no consistent snapshot); the freshness rule keeps it safe (never an old row as fresh), a race only shows "updating" once. `hobbies_hero_read` (P7-04b draft) removes it. | L | P7-13 |
+| P7-06C4-1 | The connector reads head, view and today, then the hero row last (review B-F5: revisions only rise, so a display row is judged against a hero row at least as new; no mix of an older hero with newer rows); still separate reads, so a race can show "updating" once. `hobbies_hero_read` (P7-04b draft) removes it. | L | P7-13 |
 | P7-06C4-2 | `get_collection` and `get_title_history` show only the view's newest 50 wins/runs (`more` counts); older ones stay on the phone. | L | — |
 
 ## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)

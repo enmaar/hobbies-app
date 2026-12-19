@@ -44,7 +44,7 @@ const NEVER_TEXT = [
 ];
 const NEVER_KEYS = ["zones", "seed", "claimed", "events", "lines", "stable", "log", "lookId", "wornLook", "vault", "ledger", "heroDescription", "story", "assets"];
 function scan(name, tool, out) {
-  if (typeof out === "string") { ok(`${name} ${tool}: a plain answer`, out === T.NO_HERO); return; }
+  if (out?.state === "noHero") { check(`${name} ${tool}: the no-hero answer`, out, T.NO_HERO); return; }
   const allowed = new Set(T.OUT[tool]);
   const extra = [...new Set(T.pathsOf(out))].filter((p) => !allowed.has(p));
   check(`${name} ${tool}: only allow-listed keys`, extra, []);
@@ -98,6 +98,39 @@ check("get_collection fresh: fights (boss named only when the phone names it), c
     ["fell", "revived"], { different: 3, copies: 4, favourites: 1, hiddenUntilLater: 1, stillToFind: 26 }, [{ set: "invented-set", finishedOn: new Date(view.sec.sets.done[0].at).toISOString().slice(0, 10) }]]);
 check("get_title_history fresh: the finished run", f.get_title_history.runs.map((r) => [r.title, r.label, r.progress, r.minutes, r.rating]), [["Golden <Game>", "First time", "Chapter 120", 600, 4]]);
 check("get_title_history of a title without runs", T.historyOut(states["fresh + today"], items, 1).runs, []);
+check("open fight: the stage plan, never read as percent done", [f.get_collection.fights.open[0].stageEveryPct, "stagePct" in f.get_collection.fights.open[0]], [null, false]);
+ok("fresh get_hero says which level is current", /today/.test(f.get_hero.note));
+
+// ------------------------------------------------------------------ review fixes: local dates, out-of-range moments, bad zones
+{
+  // A finish at 00:30 Brussels on 20 Dec (23:30 UTC on 19 Dec) is the 20th on the phone's screens.
+  const late = Date.UTC(2026, 11, 19, 23, 30);
+  const v2 = structuredClone(view); v2.sec.runs.list[0].finishedAt = late; v2.sec.runs.list[0].startedAt = late; v2.sec.fights.won[0].wonAt = late; v2.sec.sets.done[0].at = late;
+  const s2 = st({ view: { data: v2, rev: view.heroRev + 1 } });
+  check("local calendar days in the hero's zone (finish just after midnight)", [T.historyOut(s2, items, null).runs[0].finishedOn, T.historyOut(s2, items, null).runs[0].startedOn,
+    T.collectionOut(s2, items).fights.won[0].wonOn, T.collectionOut(s2, items).sets[0].finishedOn], ["2026-12-20", "2026-12-20", "2026-12-20", "2026-12-20"]);
+  // The readers allow whole numbers up to 2^53 - 1; a moment beyond a date's range is null, never an error.
+  const v3 = structuredClone(view); v3.sec.runs.list[0].finishedAt = 9e15; v3.sec.companions.list[0].born = 9e15; v3.sec.companions.list[0].life[0].at = 9e15; v3.sec.fights.won[0].wonAt = 9e15;
+  const s3 = st({ view: { data: v3, rev: view.heroRev + 1 } });
+  check("moments out of a date's range: null, no error", [T.historyOut(s3, items, null).runs[0].finishedOn, T.collectionOut(s3, items).companions.list[0].born,
+    T.collectionOut(s3, items).companions.list[0].life[0].at, T.collectionOut(s3, items).fights.won[0].wonOn], [null, null, null, null]);
+  // A bad reported zone (no hero zone history) never makes a tool fail: Europe/Brussels, as phoneZone.
+  const noZones = { data: { ...heroData, stable: { ...heroData.stable, zones: [] } }, rev: view.heroRev };
+  for (const z of ["", "GMT+01:00", "Not/AZone", null]) {
+    let got; try { got = T.heroOut(T.heroState(rows({ hero: noZones }), NOW, z)).state; } catch (e) { got = String(e); }
+    check(`bad reported zone ${JSON.stringify(z)}: answers`, got, "fresh");
+  }
+  check("no hero and a bad zone: the no-hero answer", T.heroOut(T.heroState(rows({ hero: null }), NOW, "")), T.NO_HERO);
+  // One title's history: no global count of older runs; a title unknown to Claude says "Run #n", not a guessed word.
+  const v4 = structuredClone(view); v4.sec.runs.more = 7; v4.sec.runs.list.push({ ...v4.sec.runs.list[0], item: 99, run: 2 });
+  const s4 = st({ view: { data: v4, rev: view.heroRev + 1 } });
+  check("one title: older runs only maybe", [T.historyOut(s4, items, 2).olderRunsOnPhone, T.historyOut(s4, items, 2).olderRunsMayBeOnPhone, T.historyOut(s4, items, null).olderRunsOnPhone], [undefined, true, 7]);
+  check("unknown title's replay", T.historyOut(s4, items, 99).runs[0].label, "Run #2");
+  // Goals with today's progress section newer than the reader: said, not silently left out.
+  const t5 = structuredClone(today); t5.sec.progress.v = 9;
+  check("goal progress newer than the reader: said", typeof T.questsOut(st({ today: { data: t5, rev: 60 } }), items, momentLabel).goalProgress, "string");
+  for (const sx of [s2, s3, s4]) for (const [tool, out] of Object.entries(all(sx))) scan("review states", tool, out);
+}
 
 // ------------------------------------------------------------------ the other states (plan §3.4)
 const od = all(states["fresh, today of another day"]);
@@ -114,7 +147,7 @@ for (const [name, want] of [["view of another hero row", "updating"], ["view of 
     [want, heroData.name, heroData.summary.level, false, false, false]);
   check(`${name}: the other tools say so`, [o.get_quests.state, o.get_collection.state, o.get_title_history.state, Object.keys(o.get_quests).sort()], [want, want, want, ["note", "state"]]);
 }
-check("no hero: the old answer", Object.values(all(states["no hero"])), Array(4).fill(T.NO_HERO));
+check("no hero: the no-hero answer (an object, as MCP structured content wants)", Object.values(all(states["no hero"])), Array(4).fill(T.NO_HERO));
 check("a hero row without a class: no hero yet", T.heroOut(T.heroState(rows({ hero: { data: { seed: 1 }, rev: 3 }, view: null }), NOW, "UTC")), T.NO_HERO);
 {
   const o = all(states["sections newer than the reader"]);
@@ -132,6 +165,8 @@ check("a hero row without a class: no hero yet", T.heroOut(T.heroState(rows({ he
 {
   const src = readFileSync(new URL("../supabase/functions/hobbies-mcp/index.ts", import.meta.url), "utf8")
     + readFileSync(new URL("../supabase/functions/hobbies-mcp/herotools.ts", import.meta.url), "utf8");
+  const shown = readFileSync(new URL("../supabase/functions/hobbies-mcp/herotools.ts", import.meta.url), "utf8") + readFileSync(new URL("../web/herotext.js", import.meta.url), "utf8");
+  ok("no reward maths in the hero tools or the shared wording", !/xpFor|levelFor|Math\.pow|\*\*\s*1\.5|hobbies_write|\.insert\(|\.update\(|\.upsert\(/.test(shown));
   ok("no write of kind rpg anywhere in the connector", !/kind:\s*["']rpg["']/.test(src) && !/put\(\s*["']rpg["']/.test(src));
   for (const t of ["get_hero", "get_quests", "get_collection", "get_title_history"])
     ok(`${t} is marked read-only`, new RegExp(`${t}: \\{[\\s\\S]*?annotations: \\{ readOnlyHint: true \\}`).test(src));
