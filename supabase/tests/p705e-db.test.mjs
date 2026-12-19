@@ -312,6 +312,63 @@ r = await beforeWrite(() => other("item", 30, { length: { minutes: 450, source: 
 g = await get(30);
 check("L6 a look-up that lands meanwhile is kept as the remembered look-up", !r.error && g.length.minutes === 90 && g.length.found?.source === "hltb", JSON.stringify(g.length));
 
+// ------------------------------------------------------------------ ChatGPT closeout (8.3 BLOCK, F01-F05)
+await put("item", item({ id: 40, title: "Retry note", chapter: 41, note: "x" }));
+r = await call("update_item", { id: 40, changes: { chapter: 41, note: "old" }, operation_id: "f01-a" });
+await other("item", 40, { note: "newer", lastActivityAt: Date.now() });
+const f01a = await call("update_item", { id: 40, changes: { chapter: 41, note: "old" }, operation_id: "f01-a" });
+check("F01 an explicit operation_id with progress already as asked is still one operation: its retry is a duplicate and keeps the newer note",
+  !r.error && f01a.duplicate === true && (await get(40)).note === "newer" && (await get(40)).chapter === 41, JSON.stringify([r, f01a, await get(40)]));
+await put("item", item({ id: 41, title: "Retry then plus", chapter: 41 }));
+r = await call("update_item", { id: 41, changes: { chapter: 41, note: "a" }, operation_id: "f01-b" });
+await other("item", 41, { chapter: 42, lastActivityAt: Date.now() });
+const f01b = await call("update_item", { id: 41, changes: { chapter: 41, note: "a" }, operation_id: "f01-b" });
+const f01c = await call("update_item", { id: 41, changes: { chapter: 41, note: "b" }, operation_id: "f01-b" });
+check("F01 matching progress, then a +1 elsewhere: the retry is a duplicate (the +1 stays); the same id for another request is refused",
+  f01b.duplicate === true && (await get(41)).chapter === 42 && (await get(41)).note === "a" && /different request/.test(f01c.error ?? ""), JSON.stringify([f01b, f01c, await get(41)]));
+await put("item", item({ id: 42, title: "Plain merge", chapter: 3, note: "x" }));
+r = await call("update_item", { id: 42, changes: { note: "y" } });
+check("F01 an ordinary edit without operation_id stays a merge", !r.error && (await get(42)).note === "y" && (await get(42)).chapter === 3, JSON.stringify(r));
+
+await put("item", item({ id: 43, title: "Session id", chapter: 1 }));
+r = await call("log_progress", { id: 43, operation_id: "caller-text-xyz" });
+code = r.undo;
+check("F03 the undo code never shows the caller's operation id text", !Buffer.from(code.split(".")[0], "base64url").toString().includes("caller-text-xyz"));
+await su("update public.records set data = jsonb_set(data, '{opId}', '\"claude:other\"') where user_id = $1 and kind = 'log' and id = $2", [U, String((await logsOf(43))[0].id)]);
+r = await call("undo_progress", { undo: code });
+check("F03 a session whose Claude operation id changed (claude:A -> claude:B) is not the one the code names", /stays/.test(r.error ?? "") && (await get(43)).chapter === 2 && (await logsOf(43)).length === 1, JSON.stringify(r));
+
+await put("item", item({ id: 44, title: "Undo then stale plus", chapter: 1 }));
+r = await call("log_progress", { id: 44 });
+code = r.undo;
+const staleRev = +(await row("item", 44)).rev;
+r = await call("undo_progress", { undo: code });
+const head44 = (await su("select epoch from public.sync_heads where user_id = $1", [U])).rows[0];
+const late = await asService((c) => c.query("select public.hobbies_write(p_writes => $1::jsonb, p_atomic => true, p_epoch => $2, p_device => 'phoneA', p_source => 'phone', p_user => $3::uuid) as r",
+  [JSON.stringify([{ kind: "item", id: "44", mode: "replace", base_rev: staleRev, data: { ...item({ id: 44, title: "Undo then stale plus" }), chapter: 3 } }]), head44?.epoch ?? null, U])).then((x) => x.rows[0].r.status);
+check("Reverse order: Undo first, then a +1 planned on the title before the Undo: the late write is refused (compare-and-set), the Undo stands",
+  r.undone === true && late === "conflict" && (await get(44)).chapter === 1, JSON.stringify([r, late, await get(44)]));
+
+await put("item", { ...item({ id: 45, title: "Clear twice", status: "UP_NEXT", queueOrder: 40 }), length: { minutes: 500, source: "igdb", at: 5 } });
+await call("update_item", { id: 45, changes: { ownLength: 600 } });
+r = await call("update_item", { id: 45, changes: { ownLength: null }, operation_id: "f04-clear" });
+await other("item", 45, { length: { minutes: 700, source: "manual", confidence: "HIGH", at: 9, found: { minutes: 500, source: "igdb", at: 5 } } });
+const f04 = await call("update_item", { id: 45, changes: { ownLength: null }, operation_id: "f04-clear" });
+check("F04 a retried clear is a duplicate success and keeps the newer own length set elsewhere",
+  !r.error && f04.duplicate === true && (await get(45)).length.minutes === 700, JSON.stringify([r, f04, (await get(45)).length]));
+await put("item", { ...item({ id: 48, title: "Clear retried at once", status: "UP_NEXT", queueOrder: 42 }), length: { minutes: 500, source: "igdb", at: 5 } });
+await call("update_item", { id: 48, changes: { ownLength: 600 } });
+r = await call("update_item", { id: 48, changes: { ownLength: null }, operation_id: "f04-again" });
+const f04b = await call("update_item", { id: 48, changes: { ownLength: null }, operation_id: "f04-again" });
+check("F04 the same clear retried right away (nothing of yours left now) is a duplicate success, not a refusal",
+  !r.error && f04b.duplicate === true && (await get(48)).length.source === "igdb", JSON.stringify([r, f04b]));
+await put("item", { ...item({ id: 47, title: "Nothing to clear", status: "UP_NEXT", queueOrder: 41 }), length: { minutes: 50, source: "igdb", at: 5 } });
+r = await call("update_item", { id: 47, changes: { ownLength: null }, operation_id: "f04-new" });
+check("F04 a genuinely new clear with nothing of yours to clear still refuses", /no own length to clear/.test(r.error ?? "") && (await get(47)).length.source === "igdb", JSON.stringify(r));
+
+r = [await call("update_item", { id: 47, changes: { ownLength: "" } }), await call("update_item", { id: 47, changes: { ownLength: "clear" } })];
+check("F05 only null clears: \"\" and \"clear\" are refused", r.every((x) => /ownLength/.test(x.error ?? "")), JSON.stringify(r));
+
 await pool.end();
 await admin.query(`drop database if exists ${DB}`);
 await admin.end();

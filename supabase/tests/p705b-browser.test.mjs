@@ -346,6 +346,35 @@ await check("browser P7-05e: Log time on a game: 90 minutes = 1.5 hours played; 
   eq(errors, []); await ctx.close();
 });
 
+// ChatGPT closeout F02: a +1 planned again after a conflict is checked again on the newer title.
+async function raceOnPlus(u, X, patch, clickTimed) {
+  let race = null;
+  const { ctx, page, errors } = await openPage(u, { beforeRpc: async (name, args) => { if (name === "hobbies_write" && String(args.p_op_id ?? "").startsWith("web:plus") && race) { const r = race; race = null; await r(); } } });
+  await page.waitForSelector(`[data-plus="${X}"]`);
+  const cur = await rowOf(u, "item", X);
+  race = () => writeAs(u, { p_writes: [{ kind: "item", id: String(X), mode: "replace", base_rev: +cur.rev, data: { ...cur.data, ...patch } }], p_atomic: true, p_device: "phoneA", p_source: "phone" });
+  await clickTimed(page);
+  return { ctx, page, errors };
+}
+await check("browser F02: a title set aside on another device while a +1 is saving: the retry logs nothing", async () => {
+  const u = await newUser(); const X = newWebId();
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(X), mode: "create", data: title(X) }] });
+  const { ctx, page, errors } = await raceOnPlus(u, X, { status: "ON_HOLD", shelf: "SOMEDAY" }, (p) => p.click(`[data-plus="${X}"]`));
+  await waitToast(page, /Someday|set aside|nothing was|isn't logged|no session/i);
+  eq([(await rowOf(u, "item", X)).data.chapter, (await sessionsOf(u, X)).length], [10, 0]);
+  eq(errors, []); await ctx.close();
+});
+await check("browser F02: the title's type changed on another device while a timed +1 is saving: the retry logs nothing", async () => {
+  const u = await newUser(); const X = newWebId();
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(X), mode: "create", data: title(X) }] });
+  const { ctx, page, errors } = await raceOnPlus(u, X, { type: "ANIME" }, async (p) => {
+    await p.click(`[data-time="${X}"]`); await p.fill("dialog #t-min", "30"); await p.fill("dialog #t-amount", "2"); await p.click("dialog #t-ok");
+  });
+  await waitToast(page, /changed|nothing was/i);
+  eq([(await rowOf(u, "item", X)).data.episode, (await rowOf(u, "item", X)).data.chapter, (await sessionsOf(u, X)).length], [0, 10, 0]);
+  eq(errors, []); await ctx.close();
+});
+
 await browser.close();
 server.close();
 await pool.end();

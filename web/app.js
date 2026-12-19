@@ -172,14 +172,16 @@ async function plusOne(id, timed = null) {
       return runOperation({
         call: (args) => opCall(args, epoch),
         opId, intent: { kind: "PLUS", itemId: i.id, logId, ...(timed ? { amount, minutes } : {}) }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
-        plan: (cur) => { const p = planPlus(cur, amount, now, minutes); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after, before: cur, logId }; },
+        // ChatGPT closeout F02: checked again on the newer title of every conflict retry: set aside meanwhile = nothing
+        // logged; a timed +1 whose title changed type meanwhile (its units no longer mean the same) = nothing logged.
+        plan: (cur) => { if (setAside(cur)) return { refused: "SET_ASIDE" }; if (timed && cur.type !== i.type) return { refused: "TYPE" }; const p = planPlus(cur, amount, now, minutes); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after, before: cur, logId }; },
         source: SOURCE,
       });
     });
   } finally { plusBusy.delete(key); }
   if (res.status !== "applied" && res.status !== "duplicate") {
     state.items.set(key, seen.get(`item:${key}`)?.data ?? i); render();
-    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? `${i.title} is already at the end.` : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
+    toast(res.status === "deleted" ? `${i.title} was deleted on another device.` : res.status === "refused" ? (res.reason === "SET_ASIDE" ? `${i.title} was set aside on another device, so nothing was logged.` : res.reason === "TYPE" ? `${i.title} changed on another device, so nothing was logged.` : `${i.title} is already at the end.`) : (profile.wireBlock ?? "Couldn't save; nothing was changed."));
     return;
   }
   render();

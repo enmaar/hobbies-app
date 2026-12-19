@@ -26,7 +26,7 @@ import * as Fame from "./fame.ts";
 import { uiFromPrefs, outMoments } from "./look.ts";
 // P7-05e (D755-D757): the web's Undo, correction (SET) and own-length rules (an exact copy of web/opsb.js, whose rules run
 // the phone's shared cases in CI: test-fixtures/p7-05b, P705bFixtureTest).
-import { undoOperation, editOperation, editSpec, needsOp, progressOk, undoOpen, canon, PROGRESS, NOT_STORABLE, CLEARED_ELSEWHERE, MAX_LENGTH_MINUTES } from "./opsb.ts";
+import { undoOperation, editOperation, editSpec, needsOp, progressOk, progressOf, undoOpen, canon, PROGRESS, NOT_STORABLE, CLEARED_ELSEWHERE, MAX_LENGTH_MINUTES } from "./opsb.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -330,13 +330,14 @@ function undoSigner(): Promise<CryptoKey> {
  * An Undo code for a +1 this connector just applied: which session, when, and the fields that +1 changed (before and after,
  * as the database stored them). Signed, so a changed or made-up code is refused; it names the user it was made for.
  */
-async function undoCode(user: string, log: { id: string; at: number; minutes: number; units: number }, before: any, after: any): Promise<string | null> {
+async function undoCode(user: string, log: { id: string; at: number; minutes: number; units: number; opId: string }, before: any, after: any): Promise<string | null> {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => UNDO_KEYS.has(k) && canon(before[k]) !== canon(after[k]));
   if (!keys.length) return null;
   const pick = (o: any) => Object.fromEntries([...keys, "id", "status", "moment"].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   // Review F3: the user is bound through the signature only (never readable in the code); review A3: the session's minutes
   // and units too, so a session changed elsewhere after Claude logged it is not removed by this code.
-  const body = { v: 1, item: String(after.id), log: log.id, at: log.at, minutes: log.minutes, units: log.units, before: pick(before), after: pick(after) };
+  // ChatGPT closeout F03: the session's exact operation id is bound too, as its SHA-256 (the caller's text never shows).
+  const body = { v: 1, item: String(after.id), log: log.id, at: log.at, minutes: log.minutes, units: log.units, op: await sha256(log.opId), before: pick(before), after: pick(after) };
   const text = new TextEncoder().encode(JSON.stringify(body));
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await undoSigner(), signed(user, text)));
   return `${b64u(text)}.${b64u(sig)}`;
@@ -358,7 +359,7 @@ async function readUndoCode(user: string, code: unknown): Promise<any | null> {
     const text = unb64u(parts[0]), sig = unb64u(parts[1]);
     if (!(await crypto.subtle.verify("HMAC", await undoSigner(), sig, signed(user, text)))) return null;
     const t = JSON.parse(new TextDecoder().decode(text));
-    if (t?.v !== 1 || typeof t.minutes !== "number" || typeof t.units !== "number" || typeof t.item !== "string" || typeof t.log !== "string" || typeof t.at !== "number") return null;
+    if (t?.v !== 1 || typeof t.op !== "string" || typeof t.minutes !== "number" || typeof t.units !== "number" || typeof t.item !== "string" || typeof t.log !== "string" || typeof t.at !== "number") return null;
     if (!t.before || !t.after || typeof t.before !== "object" || typeof t.after !== "object") return null;
     if ([...Object.keys(t.before), ...Object.keys(t.after)].some((k) => !UNDO_KEYS.has(k))) return null;
     if (String(t.before.id) !== t.item || String(t.after.id) !== t.item) return null;
@@ -695,7 +696,7 @@ const tools: Record<string, Tool> = {
       let lengthAsk: { minutes?: number; clear?: boolean } | null = null;
       if (Object.prototype.hasOwnProperty.call(asked, "ownLength")) {
         const v = asked.ownLength; delete asked.ownLength;
-        if (v === null || v === "" || v === "clear") lengthAsk = { clear: true };
+        if (v === null) lengthAsk = { clear: true }; // ChatGPT closeout F05: only null clears
         else {
           // Review F5: a number (or whole-number text) only; never true, a list or other text read as a number.
           const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,6}$/.test(v.trim()) ? Number(v) : NaN;
@@ -734,7 +735,12 @@ const tools: Record<string, Tool> = {
       // length is worked out on the title as it is online; both go as ONE operation with an id, planned again on a newer
       // title (the latest correction wins; other fields changed elsewhere stay). A plain edit stays a merge (unchanged).
       const spec = editSpec(before, item, lengthAsk);
-      if (!needsOp(spec)) {
+      // ChatGPT closeout F01: with an explicit operation_id the whole request is ONE operation (known by the request as
+      // asked), also when the progress asked already equals the title's: a retry is then a duplicate, never a merge that
+      // puts older values back over a newer edit. Progress named in such a request is a correction (SET) as asked.
+      const explicit = a.operation_id != null;
+      if (explicit && !spec.set && Object.keys(asked).some((k) => PROGRESS.includes(k))) spec.set = progressOf(item);
+      if (!needsOp(spec) && !explicit) {
         await s.putItems([item, ...changes]);
         return { updated: brief(item), movedToUpNext: changes.map((c) => c.title) };
       }
@@ -747,6 +753,17 @@ const tools: Record<string, Tool> = {
         call: (args: any) => s.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
         id: item.id, spec, others: changes, seen: s.seen, opId, source: SOURCE, intent,
       }));
+      if (res.status === "refused" && explicit) {
+        // ChatGPT closeout F04: a request refused on the title as it is now (e.g. a clear whose own length is already
+        // gone) may be the retry of one that was applied: the database's own operation check decides, with a write that
+        // can only conflict (an unknown operation writes and records nothing; same probe as log_progress).
+        const probe = await s.write([{ kind: "item", id: String(item.id), mode: "replace", base_rev: -1, data: before }], { atomic: true, opId, opHash: opHash(intent) });
+        if (probe?.status === "duplicate") {
+          const old = (probe.result?.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(item.id))?.data;
+          return { duplicate: true, ...(old ? { updated: brief(old) } : {}) };
+        }
+        if (probe?.status === "mismatch" || probe?.status === "stale") settled(probe); // explains and stops
+      }
       if (res.status === "refused") {
         // Review nit (L3): "already cleared elsewhere" only when there was an own length to clear.
         if (res.reason === CLEARED_ELSEWHERE && before.length?.source !== "manual") throw new UserError(`${before.title} has no own length to clear, so nothing changed.`);
@@ -898,7 +915,7 @@ const tools: Record<string, Tool> = {
       // P7-05e (D755): an Undo code for this +1 (5 minutes, Claude's own +1 only), made from the title as the database
       // stored it. A repeated call (duplicate) gets none: its +1 was made by the first call.
       const wrote = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(i.id) && r.status === "applied");
-      const undo = wrote?.data && planned ? await undoCode(s.user, { id: usedLog, at: logged.at, minutes: logged.minutes, units: logged.units }, planned, wrote.data) : null;
+      const undo = wrote?.data && planned ? await undoCode(s.user, { id: usedLog, at: logged.at, minutes: logged.minutes, units: logged.units, opId }, planned, wrote.data) : null;
       return { item: brief(after), logged: { minutes: logged.minutes, units: logged.units }, ...(undo ? { undo, undoNote: "To take this session back within 5 minutes, call undo_progress with this undo code." } : {}) };
     },
   },
@@ -914,7 +931,7 @@ const tools: Record<string, Tool> = {
       const t = await readUndoCode(s.user, a.undo);
       if (!t) throw new UserError("That undo code isn't valid. Use the code log_progress gave for the session.");
       const log = await s.one("log", t.log);
-      if (!log || log.data?.kind !== "PLUS" || String(log.data.itemId) !== t.item || log.data.at !== t.at || log.data.minutes !== t.minutes || log.data.units !== t.units || !String(log.data.opId ?? "").startsWith("claude:")) {
+      if (!log || log.data?.kind !== "PLUS" || String(log.data.itemId) !== t.item || log.data.at !== t.at || log.data.minutes !== t.minutes || log.data.units !== t.units || !String(log.data.opId ?? "").startsWith("claude:") || (await sha256(String(log.data.opId))) !== t.op) {
         // Already undone here (same operation id: the database answers "duplicate") or removed elsewhere: say which.
         if (!log) {
           const again = await s.write([{ kind: "log", id: t.log, mode: "replace", base_rev: -1, data: {} }], { atomic: true, opId: `claude-undo:${t.log}`, opHash: opHash({ kind: "UNDO", itemId: t.item, logId: t.log }) });

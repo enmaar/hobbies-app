@@ -1,6 +1,6 @@
 # P7-05e report: Undo, corrections and own length for Claude; "Log time" on the web
 
-**Status:** READY FOR REVIEW (ChatGPT, rule 19: touches sync/operations). LOW-RISK by D144 (no backup format, migration,
+**Status:** ChatGPT 8.3 BLOCK -> closeout F01-F05 done (D760), focused re-check pending. LOW-RISK by D144 (no backup format, migration,
 signing or release). D755-D759. Source: parity audit rows T6, T10, T11, T25 (Claude side) and T25 (web), DEFERRED row
 "P7-05b (2026-12-16)". The web's own Undo, correction and length were done in P7-05b (#161, D465-D469); this batch gives
 Claude the same rules. **One PR, owner-merged** (it touches `supabase/` and `.github/`). **Nothing is deployed:** the live
@@ -63,10 +63,26 @@ the code (A3); strict `ownLength` (F5); clock-skew and message nits; 8 new check
   strictly, fail closed; strict numbers (U11, S2, L4). R5 IDs: none re-keyed; separate namespace (U19). R6 privacy:
   key never leaves the server, no account id in codes, made-up test data (U17). R7 stale: re-planned on the newer title
   in both orders (U14, U18, S1, L6).
-- Deferred (DEFERRED "P7-05e"): a retried correction whose progress already equals the ask goes the plain-merge way and
-  can put a plain field (e.g. note) back over a newer edit elsewhere (same before this batch); no browser test for a
+- Deferred (DEFERRED "P7-05e"): (the plain-merge retry case was fixed in the ChatGPT closeout, F01); no browser test for a
   profile replaced while the Log time dialog is open (same code path as Finish); duplicate answers show the first call's
   title summary; Undo of a title corrected back to the same values proceeds (same value rule as the phone).
+
+## ChatGPT closeout (8.3 BLOCK, F01-F05, D760; no schema or server contract change)
+Failing first (recorded before the fixes): 5 database checks FAIL (F01 x2, F03, F04, F05) and 2 browser checks FAIL (F02 x2).
+- **F01** `update_item` with an explicit `operation_id` is always one operation known by the request as asked, also when
+  the progress asked already equals the title's (progress named in it = a correction); its retry is a duplicate and
+  never puts an older note back. Without an id, plain edits stay merges.
+- **F02** Web +1 (plain and timed): every conflict retry checks the newer title again: set aside meanwhile, or (timed) its
+  type changed = nothing logged, with a message.
+- **F03** The undo code binds the session's exact operation id (as SHA-256; the caller's text never shows): `claude:A`
+  changed to `claude:B` is refused.
+- **F04** A refused request with an explicit id asks the database's own operation check first (a write that can only
+  conflict, as in `log_progress`): an applied clear retried = duplicate success, a newer own length set elsewhere stays,
+  a genuinely new clear with nothing to clear still refuses.
+- **F05** Only `null` clears `ownLength` (`""` and `"clear"` are refused).
+- Plus a reverse-order check: Undo first, then a +1 planned before it arrives late: refused by compare-and-set.
+Evidence: `p705e-db` **48 PASS / 0 FAIL** (+10), `p705b-browser` **12 PASS** (+2), connector-db, sync-db 56/0, p406 17/0
+and 16/0, p705a3 38, p705b 38, web-parity-check 1668 (opsb copies unchanged), connector-check 36.
 
 ## Owner steps
 1. ChatGPT review of this PR (pack in the project files `p7-05e/`).

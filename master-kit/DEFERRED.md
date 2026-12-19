@@ -774,9 +774,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
 
 ## P7-05e (Claude Undo/corrections/own length, web Log time; LOW + sync, D755-D759)
-- A retried `update_item` correction whose progress already equals the ask goes the plain-merge way (no operation id),
-  so a plain field asked with it (e.g. a note) can be put back over a newer edit made elsewhere (fix check, probe P1;
-  same before this batch). Fix: send every update_item with an `operation_id` as an operation.
+- ~~A retried `update_item` correction whose progress already equals the ask goes the plain-merge way~~ **Done (ChatGPT
+  closeout F01, D760):** an explicit `operation_id` always makes one operation. Without an id a repeated plain edit is
+  still a merge (by design: no id, no retry identity).
 - No browser test for a profile replaced while the web "Log time" dialog is open (same `editBase` path as Finish).
 - Duplicate answers (`update_item`, `undo_progress` race) show the first call's title summary (marked `duplicate`).
 - Undo of a title corrected back to exactly the +1's values proceeds (value rule, same as the phone's `threeWay`).
