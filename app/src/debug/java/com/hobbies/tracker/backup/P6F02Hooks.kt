@@ -54,6 +54,12 @@ object P6F02Hooks {
         // title took the deleted title's number: the highest one left in the restored table + 1).
         fun freshPhone() = dbOf(app).openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence WHERE name IN (?, ?, ?)",
             arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs", "items"))
+        // A fresh install has no saved sync state either (it would name every number this phone used before, deleted ones
+        // too): it is moved aside for the fresh-phone part and put back before the original save returns.
+        val syncFile = java.io.File(app.filesDir, "cloud_sync_state.json")
+        val hidden = listOf(syncFile, java.io.File(syncFile.path + ".tmp")).filter { it.exists() }
+            .map { f -> f to java.io.File(f.path + ".f02") }.onEach { (f, h) -> h.delete(); check(f.renameTo(h)) }
+        try {
         // Failing-first on the device: the same restore with the floors the rule before F02 raised (claimed ids only,
         // exactly what AndroidSaveStores.raiseIdFloors did) hands the deleted title's number to the next new title.
         freshPhone()
@@ -62,7 +68,9 @@ object P6F02Hooks {
         val (oldItems, oldLogs) = com.hobbies.tracker.data.Ids.claimedFloors(store.state.value.claimed)
         if (oldItems > 0) repo.raisePhoneFloor("items", oldItems)
         if (oldLogs > 0) repo.raisePhoneFloor("logs", oldLogs)
+        line("F02_OLD_SETUP", "x=$x old=$oldItems hidden=${hidden.size} seen=${com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(syncFile)}")
         val z = repo.add("F02 old rule title", MediaType.MANGA, Moment.QUICK, someday = true)
+        line("F02_OLD_Z", z)
         line("F02_OLD_RULE_REUSES", z == x)
         repo.delete(z)
         freshPhone()
@@ -74,6 +82,9 @@ object P6F02Hooks {
         val m = store.state.value.cards.media
         line("F02_NO_INHERIT", y !in m.sets && m.ents.values.none { it.item == y || it.ev == y } && y !in m.base && y !in m.reached)
         repo.delete(y)
+        } finally {
+            hidden.forEach { (f, h) -> f.delete(); h.renameTo(f) }
+        }
         line("F02_BACK", Backups.restore(app, original).javaClass.simpleName)
     }
 }
