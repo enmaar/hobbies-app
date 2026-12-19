@@ -198,6 +198,12 @@ check("a hero row without a class: no hero yet", T.heroOut(T.heroState(rows({ he
     const its = new Map([...items, ["1", { id: 1, title: "Europe/Brussels Diaries", type: "MANGA" }]]);
     const s2 = st({ today: td((t) => { t.sec.gm.line = "Read Europe/Brussels Diaries with Fïnn tonight."; }) });
     check("F02 a real title and companion name in the game master line stay", T.questsOut(s2, its, momentLabel).gameMaster, "Read Europe/Brussels Diaries with Fïnn tonight.");
+    // Verifier notes: whole words only (a custom goal "Read" doesn't hide "ready"), and a private value next to a title still counts.
+    const s3 = st({ view: vw((v) => { v.sec.goals.list.find((g) => g.kind === "custom").name = "Read"; }), today: td((t) => { t.sec.gm.line = "You're ready for more!"; t.sec.next.line = "Read Golden Manga daily"; }) });
+    const q3 = T.questsOut(s3, items, momentLabel);
+    check("F02 whole words: 'ready' is not the custom goal 'Read'; 'Read Golden Manga daily' is", [q3.gameMaster, q3.nextReward.line], ["You're ready for more!", HIDDEN]);
+    const s4 = st({ view: vw((v) => { v.sec.goals.list.find((g) => g.kind === "custom").name = "Read Golden Manga daily"; }), today: td((t) => { t.sec.gm.line = "Plan: Read Golden Manga daily!"; }) });
+    check("F02 a custom goal holding a title is still matched", T.questsOut(s4, items, momentLabel).gameMaster, HIDDEN);
     check("F02 the plain golden lines stay", [f.get_quests.gameMaster, f.get_quests.nextReward.line], [today0.sec.gm.line, today0.sec.next.line]);
     // Fallback text: a look id, the seed or a claim in a summary text field is left out.
     const fb = T.heroOut(st({ view: null, hero: hr((h) => { h.summary = { ...h.summary, title: "goal:secretclaim", home: `Home ${h.seed}`, weapon: "wlk_0123456789abcdef0123456789abcdef", armor: "Leather" }; }) }));

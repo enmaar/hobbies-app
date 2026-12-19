@@ -71,14 +71,27 @@ function hasId(t: string) {
 }
 export const HIDDEN_TEXT = "(Hidden: this line holds something that stays on the phone.)";
 /**
- * F02: a text field Claude may get, unless it holds a private value of these rows or an app id. Real titles and names
- * ([keep]: hobby titles, the hero's and the companions' names) are masked first, so they never count as a match.
+ * F02: a text field Claude may get, unless it holds a private value of these rows (as a whole word or phrase, anywhere
+ * outside a real name) or an app id. Real titles and names ([keep]: hobby titles, the hero's and the companions' names)
+ * never count as a match by themselves; a private value that only appears inside one of them is not a leak.
  */
+const WORD = /[\p{L}\p{N}]/u;
 function safeText(st: St, t: any, keep: string[]): string | null {
   if (typeof t !== "string") return null;
-  let low = t.toLowerCase();
-  for (const k of keep) if (typeof k === "string" && k) low = low.split(k.toLowerCase()).join("\u0000");
-  return hasId(low) || st.priv.some((p) => low.includes(p)) ? null : t;
+  const low = t.toLowerCase();
+  const spans: [number, number][] = [];
+  for (const k of keep) if (typeof k === "string" && k) for (let i = low.indexOf(k.toLowerCase()); i >= 0; i = low.indexOf(k.toLowerCase(), i + 1)) spans.push([i, i + k.length]);
+  let masked = low;
+  for (const [a, b] of spans) masked = masked.slice(0, a) + "\u0000".repeat(b - a) + masked.slice(b);
+  if (hasId(masked)) return null;
+  for (const p of st.priv) {
+    for (let i = low.indexOf(p); i >= 0; i = low.indexOf(p, i + 1)) {
+      const j = i + p.length;
+      const whole = !(WORD.test(low[i - 1] ?? "") && WORD.test(p[0])) && !(WORD.test(low[j] ?? "") && WORD.test(p[p.length - 1]));
+      if (whole && !spans.some(([a, b]) => a <= i && j <= b)) return null;
+    }
+  }
+  return t;
 }
 /** The names a line may legitimately hold: the titles, the hero's name, the companions' names (longest first). */
 function keepOf(st: St, items?: Map<string, any>) {
