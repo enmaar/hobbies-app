@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
  *   rows  ROUND (the reward round run first), VIEW_V, VIEW_READ (strict reader: ok / refused), SEC_UNKNOWN (a section the reader doesn't know: none / name),
  *         SEC_HIDDEN (sections the reader hides: count), TODAY (built / none = rewards still to pay or no class),
  *         TODAY_READ, TODAY_SECS (shown section count), TODAY_SAME (a second build at the same clock is identical),
- *         LEAK (a never-listed or private key anywhere in either row: none / the key), SIZE_OK (view under the cap)
+ *         LEAK (a never-listed or private key in the view's sections or the today row, or a core look other than "own look": none / the key), SIZE_OK (view under the cap)
  */
 object P706Hooks {
     private val private = HeroViewSections.NEVER_KEYS + setOf("secrets", "prayer", "gym", "habit", "fitness", "story", "chapter")
@@ -44,7 +44,11 @@ object P706Hooks {
                 line("TODAY_READ", if (tr != null) "ok" else "refused")
                 line("TODAY_SECS", tr?.sections?.size ?: 0)
                 line("TODAY_SAME", content != null && store.cloudToday(now, zone).third == content)
-                line("LEAK", (keysOf(view) + (today?.let { keysOf(it) } ?: emptyList())).firstOrNull { k -> private.any { k.equals(it, ignoreCase = true) } } ?: "none")
+                // The never-list holds inside the sections and the today row; the view's v1 core key `look` is allowed but
+                // only ever "own look" or null (never a look id).
+                val coreLook = (view["look"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val leak = (keysOf(view["sec"] ?: JsonObject(emptyMap())) + (today?.let { keysOf(it) } ?: emptyList())).firstOrNull { k -> private.any { k.equals(it, ignoreCase = true) } }
+                line("LEAK", leak ?: if (coreLook != null && coreLook != HeroView.OWN_LOOK) "look-value" else "none")
             }
             else -> line("UNKNOWN", cmd)
         }
