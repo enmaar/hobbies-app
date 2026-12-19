@@ -7,7 +7,16 @@ spending, Phase 8 work or Bug Check, and is **not** the Phase 7 sign-off (that i
 
 ## F01 (HIGH): emulator shard 7 dies in the P6-08p museum proof
 Diagnosed and fixed in its own thread (coordinator split; root cause, fix and targeted run in that thread's report).
-**F01_LINE**
+**Root cause: emulator limit, not an app regression.** The same app code passed shard 7's exact section order
+(P7-07, P6-11, P6-05, P6-06, P5-14, P6-08p) in diagnostic run 50511473496 with normal app memory (~240 MB PSS, as in the
+Phase 6 run). The CI emulator's software GPU sometimes gives out while drawing the museum on the phone's own history with
+every card frame, cover and glow (the limit already known for HALLS).
+**Fix (test script only, `scripts/smoke-sections/0710-P6-08p.sh`, PR #273 merged into this branch; no app code):** the
+read-only browse of the phone's own history (proves: opens, every tab, hero file unchanged) draws without frames, covers
+and glow, like HALLS; the framed look is still drawn, counted and screenshotted on the demo history, so no check is
+removed. A lost device is now caught after each step, counts as a failure and prints the phone log, app CPU/frames and
+runner memory.
+**Evidence:** targeted run 50514874020 on 5fabdc7a green (P6-08p 0 failed); full seven-shard run: **FULL_LINE**
 
 ## F02 (MEDIUM): web and Claude counted imported history differently from the phone (D782)
 **Root cause.** P7-08 (D720) taught the phone's readers to leave imported history out: `Snapshot` counts only awake
