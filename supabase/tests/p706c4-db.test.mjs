@@ -73,6 +73,7 @@ const W = (id, data, baseRev) => ({ kind: "rpg", id, mode: "replace", base_rev: 
 const keys = new Map(); // sha256(secret) -> user
 let hobbiesWrites = 0;
 let handler = null;
+let onRead = null; // { when(query), run() } (F04)
 globalThis.Deno = { env: { get: (k) => (k === "SUPABASE_URL" ? "http://db.invalid" : "service-key") }, serve: (h) => { handler = h; } };
 const TYPES = { p_writes: "jsonb", p_atomic: "boolean", p_user: "uuid", p_hero_gen: "integer" };
 globalThis.fetch = async (url, init = {}) => {
@@ -90,6 +91,8 @@ globalThis.fetch = async (url, init = {}) => {
     return okR(r.rows[0].r);
   }
   if (path !== "records") return new Response("no", { status: 404 });
+  // ChatGPT closeout F04: a concurrent profile replacement, run once just before the matching records read is answered.
+  if (onRead && onRead.when(q)) { const f = onRead.run; onRead = null; await f(); }
   const where = []; const vals = [];
   for (const [k, v] of q) {
     const m = /^(eq|is)\.(.*)$/.exec(v); if (!m || k === "select") continue;
@@ -235,6 +238,33 @@ await check("title history of one title; an id that isn't a title number is refu
   eq((await claudeA("get_title_history", { id: 2 })).runs.length, 1);
   eq((await claudeA("get_title_history", { id: 1 })).runs, []);
   for (const bad of ["007", true, 1.5, { n: 2 }]) ok(/No item with id/.test((await claudeA("get_title_history", { id: bad })).error ?? ""), JSON.stringify(bad));
+});
+
+// ------------------------------------------------------------------ ChatGPT closeout F04: no mixed history
+// The phone replaces the profile (new save history and hero generation, as hobbies_replace does) while a tool is reading:
+// the tool must not answer from a mix of the old head and newer rows (it says "updating" instead).
+const replace = (u) => async () => { await su("update public.sync_heads set hero_gen = hero_gen + 1, epoch = md5(random()::text) where user_id = $1", [u]); };
+await check("F04 a profile replacement while the title pages are read: get_quests says updating, nothing mixed", async () => {
+  eq((await claudeA("get_quests")).state, "fresh", "fresh before");
+  onRead = { when: (q) => q.get("kind") === "eq.item", run: replace(A) };
+  const q = await claudeA("get_quests");
+  eq([onRead, q], [null, HT.REPLACED]);
+});
+await check("F04 a profile replacement right after the hero row is read: get_hero says updating", async () => {
+  // Make the rows fresh for the new head again, then replace once more during the read.
+  const h = await head(A);
+  const r = await phone(A, [W("hero", heroData(5), await rev(A, "hero")), W("hero_view", viewOf(h), await rev(A, "hero_view")), W("hero_today", todayOf(h), await rev(A, "hero_today"))]);
+  eq(r.status, "applied", JSON.stringify(r));
+  eq((await claudeA("get_hero")).state, "fresh", "fresh before");
+  onRead = { when: (q) => q.get("kind") === "eq.rpg" && q.get("id") === "eq.hero", run: replace(A) };
+  const o = await claudeA("get_hero");
+  eq([onRead, o], [null, HT.REPLACED]);
+  for (const t of ["get_collection", "get_title_history"]) {
+    const h2 = await head(A);
+    eq((await phone(A, [W("hero", heroData(6), await rev(A, "hero")), W("hero_view", viewOf(h2), await rev(A, "hero_view"))])).status, "applied");
+    onRead = { when: (q) => q.get("kind") === "eq.item", run: replace(A) };
+    eq(await claudeA(t), HT.REPLACED, t);
+  }
 });
 
 await pool.end();

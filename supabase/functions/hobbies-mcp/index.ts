@@ -542,12 +542,19 @@ type Tool = {
  * P7-06 C4 (D768): the hero's rows for Claude's hero tools, read separately (hero, the two display rows, the head) and
  * judged by the web's strict readers (herotools.ts heroState). Display only: never written back (rule 6).
  */
-async function heroRead(s: Store) {
+async function heroRead(s: Store): Promise<ReturnType<typeof HT.heroState> | null>;
+async function heroRead(s: Store, withItems: true): Promise<{ st: ReturnType<typeof HT.heroState>; items: Item[] } | null>;
+async function heroRead(s: Store, withItems = false): Promise<any> {
   // Review: the head and the display rows first, the hero row last. Revisions only rise, so a display row judged fresh
   // against the hero row read after it was fresh at that moment (never a mix of an older hero with newer rows).
-  const [view, today, status, head] = await Promise.all([s.one("rpg", "hero_view"), s.one("rpg", "hero_today"), s.one("status", "phone"), s.head()]);
+  const [view, today, status, head, items] = await Promise.all([s.one("rpg", "hero_view"), s.one("rpg", "hero_today"), s.one("status", "phone"), s.head(), withItems ? s.items() : null]);
   const hero = await s.one("rpg", "hero");
-  return HT.heroState({ hero, view, today, head }, Date.now(), phoneZone(status));
+  // ChatGPT closeout F04: after every read (the title pages too) the head is asked again, uncached. Another save history
+  // or hero generation means the profile was replaced meanwhile: nothing read here is shown (null = HT.REPLACED).
+  const again = await s.rpc("hobbies_head", {});
+  if ((head?.epoch ?? null) !== (again?.epoch ?? null) || (head?.heroGen ?? null) !== (again?.heroGen ?? null)) return null;
+  const st = HT.heroState({ hero, view, today, head }, Date.now(), phoneZone(status));
+  return withItems ? { st, items } : st;
 }
 const byId = (items: Item[]) => new Map(items.map((i) => [String(i.id), i]));
 
@@ -601,7 +608,7 @@ const tools: Record<string, Tool> = {
       "The user's RPG hero (synced from the phone): class, level, XP, gold, home, gear, title, sticker count, the hero's words, perks and freeze tokens, and today's HP, stats, missed days and streak. Everything is worked out on the phone; `state` says how fresh it is (\"updating\" = only the summary until the phone syncs).",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (s) => HT.heroOut(await heroRead(s)),
+    run: async (s) => { const st = await heroRead(s); return st ? HT.heroOut(st) : HT.REPLACED; },
   },
 
   get_quests: {
@@ -610,7 +617,9 @@ const tools: Record<string, Tool> = {
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     run: async (s) => {
-      const [st, items] = await Promise.all([heroRead(s), s.items()]);
+      const got = await heroRead(s, true);
+      if (!got) return HT.REPLACED;
+      const { st, items } = got;
       return HT.questsOut(st, byId(items), (m) => MOMENTS[m]?.label);
     },
   },
@@ -621,7 +630,9 @@ const tools: Record<string, Tool> = {
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     run: async (s) => {
-      const [st, items] = await Promise.all([heroRead(s), s.items()]);
+      const got = await heroRead(s, true);
+      if (!got) return HT.REPLACED;
+      const { st, items } = got;
       return HT.collectionOut(st, byId(items));
     },
   },
@@ -636,7 +647,9 @@ const tools: Record<string, Tool> = {
         id = typeof a.id === "string" || typeof a.id === "number" ? idNumber(typeof a.id === "string" ? a.id : a.id) : null;
         if (id == null) throw new UserError(`No item with id ${typeof a.id === "object" ? "(not a number)" : String(a.id)}. Use list_items to find the right id.`);
       }
-      const [st, items] = await Promise.all([heroRead(s), s.items()]);
+      const got = await heroRead(s, true);
+      if (!got) return HT.REPLACED;
+      const { st, items } = got;
       return HT.historyOut(st, byId(items), id);
     },
   },

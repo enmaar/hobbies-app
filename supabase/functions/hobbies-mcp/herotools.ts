@@ -9,13 +9,16 @@
 //   row ("today": "updating"); the view not fresh: the hero row's allow-listed summary and name only ("updating" or
 //   "olderApp"); no hero.
 import { readHero, questsOfDay, fallback, OWN_LOOK } from "./heroview.ts";
-import { PERKS, TIERS, questText, replayWord, goalText, goalUnit } from "./herotext.ts";
+import { PERKS, TIERS, CLASS_LABEL, questText, replayWord, goalText, goalUnit } from "./herotext.ts";
 import { gameDay, calendarDay, zoneAt } from "./dayrules.ts";
+import { isNewKindId } from "./ids.ts";
 
 const own = (o: any, k: any) => (typeof k === "string" && o && Object.hasOwn(o, k) ? o[k] : undefined);
 /** A moment as an ISO time, or null when it is out of a date's range (the readers allow up to 2^53 - 1; never throws). */
 const iso = (ms: number) => { const d = new Date(ms); return Number.isFinite(d.getTime()) ? d.toISOString() : null; };
 
+/** ChatGPT closeout F04: the profile was replaced (new history or hero generation) while a tool read it: nothing mixed is shown. */
+export const REPLACED = { state: "updating", note: "The online profile was just replaced from the phone while this was read. Ask again in a moment." };
 export const NO_HERO = { state: "noHero", note: "No hero yet: the user hasn't picked a class in the app (Hero tab)." };
 const NEWER = "Written by a newer Hobbies app on the phone; this connector can't read this part yet.";
 const NOTES = {
@@ -42,7 +45,60 @@ export function heroState(rows: { hero: any; view: any; today: any; head: any },
   const r = readHero({ hero: rows.hero, view: rows.view, today: rows.today, head: rows.head }, day);
   /** The phone's local calendar day of a moment (finish dates on the phone's screens), or null out of range. */
   const localDay = (ms: number) => (iso(ms) == null ? null : calendarDay(ms, zoneOf(ms)));
-  return { r, hero: rows.hero, gameDay: day, localDay };
+  return { r, hero: rows.hero, gameDay: day, localDay, priv: privateValues(rows, zones) };
+}
+/**
+ * ChatGPT closeout F02: the values of these rows that never go to Claude (D609), as lower-case text: custom goal words
+ * and goal ids, the event lines, the zones, a look id, the seed, claims. Read from the raw rows (also from parts the
+ * readers hide), only to keep them out of the text fields Claude does get. Values under 3 characters aren't matched.
+ */
+function privateValues(rows: any, zones: any[]) {
+  const v = rows.view?.data, h = rows.hero?.data, out: string[] = [];
+  const add = (x: any) => { if ((typeof x === "string" || typeof x === "number") && String(x).trim().length >= 3) out.push(String(x).trim().toLowerCase()); };
+  const list = (x: any) => (Array.isArray(x) ? x : []);
+  for (const g of list(v?.sec?.goals?.list)) { add(g?.name); add(g?.id); }
+  for (const l of list(v?.sec?.events?.lines)) add(l);
+  for (const z of [...zones, ...list(v?.zones)]) add(z?.zone);
+  if (v?.look !== OWN_LOOK) add(v?.look);
+  add(h?.seed);
+  for (const c of Array.isArray(h?.claimed) ? h.claimed : h?.claimed && typeof h.claimed === "object" ? Object.keys(h.claimed) : []) add(c);
+  return out;
+}
+/** Text that names an id of the app's own kinds (minted `<kind>_<32 hex>` or derived `<kind>:<part>`), as ids.ts reads them. */
+function hasId(t: string) {
+  for (const m of t.toLowerCase().matchAll(/(?<![a-z0-9_])[a-z]{2,6}(?:_[0-9a-f]{32}|(?::[a-z0-9-]+)+)/g)) if (isNewKindId(m[0])) return true;
+  return false;
+}
+export const HIDDEN_TEXT = "(Hidden: this line holds something that stays on the phone.)";
+/**
+ * F02: a text field Claude may get, unless it holds a private value of these rows or an app id. Real titles and names
+ * ([keep]: hobby titles, the hero's and the companions' names) are masked first, so they never count as a match.
+ */
+function safeText(st: St, t: any, keep: string[]): string | null {
+  if (typeof t !== "string") return null;
+  let low = t.toLowerCase();
+  for (const k of keep) if (typeof k === "string" && k) low = low.split(k.toLowerCase()).join("\u0000");
+  return hasId(low) || st.priv.some((p) => low.includes(p)) ? null : t;
+}
+/** The names a line may legitimately hold: the titles, the hero's name, the companions' names (longest first). */
+function keepOf(st: St, items?: Map<string, any>) {
+  const v = st.r.view, k: string[] = [];
+  for (const i of items?.values() ?? []) if (typeof i?.title === "string") k.push(i.title);
+  if (v.kind === "fresh") { k.push(v.view.name); for (const c of v.sections.companions?.list ?? []) k.push(c.name); }
+  return k.filter((x) => typeof x === "string" && x).sort((a, b) => b.length - a.length);
+}
+const STATS = ["strength", "dexterity", "intelligence", "wisdom", "luck"]; // HeroToday.kt: Stat.entries' labels, lower case
+const SUM_NUM = ["level", "xp", "xpToNextLevel", "gold", "stickersOwned", "stickersTotal", "houseTier", "wornWeapon", "wornArmor"];
+const SUM_TEXT = ["home", "weapon", "armor", "title", "wornHome"];
+/** F01/F02: the summary keys Claude gets: whole numbers (or their digits), a phone class, text without ids or private values. */
+function summaryOut(st: St, s: any) {
+  const o: any = {};
+  for (const [k, x] of Object.entries(s ?? {})) {
+    if (SUM_NUM.includes(k)) { if ((Number.isSafeInteger(x) && (x as number) >= 0) || (typeof x === "string" && /^[0-9]{1,30}$/.test(x))) o[k] = x; }
+    else if (k === "class") { if (Object.values(CLASS_LABEL).includes(x as string)) o[k] = x; }
+    else if (SUM_TEXT.includes(k)) { const t = safeText(st, x, keepOf(st)); if (t != null) o[k] = t; }
+  }
+  return o;
 }
 function validZone(z: any) { if (typeof z !== "string" || !z) return false; try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; } }
 
@@ -71,15 +127,16 @@ export function heroOut(st: St): any {
   const lastUpdated = st.hero?.updated_at ?? null;
   if (v.kind !== "fresh") {
     const fb = v.fallback; // summary (allow-listed keys) and name; its zones are never returned
-    return { ...notFresh(st), ...fb.summary, name: fb.name, lastUpdated };
+    return { ...notFresh(st), ...summaryOut(st, fb.summary), name: fb.name, lastUpdated };
   }
   const sec = v.sections, hidden = new Set(v.hidden);
-  const out: any = { state: "fresh", note: `${NOTES.fresh} ${NOTES.summary}`, ...v.view.summary, name: v.view.name, heroClass: v.view.heroClass, bosses: v.view.bosses };
+  const out: any = { state: "fresh", note: `${NOTES.fresh} ${NOTES.summary}`, ...summaryOut(st, v.view.summary), name: v.view.name, heroClass: v.view.heroClass, bosses: v.view.bosses };
   if (v.view.look === OWN_LOOK) out.look = OWN_LOOK;
-  if (sec.words) out.words = { description: sec.words.description, personality: sec.words.personality, relationship: sec.words.relationship };
+  const said = (t: any) => safeText(st, t, keepOf(st)) ?? HIDDEN_TEXT;
+  if (sec.words) out.words = { description: said(sec.words.description), personality: said(sec.words.personality), relationship: said(sec.words.relationship) };
   else if (hidden.has("words")) out.words = NEWER;
   if (sec.perks) {
-    out.perks = Object.fromEntries(Object.entries(sec.perks.perks).filter(([, lv]: any) => lv > 0).map(([k, lv]) => [own(PERKS, k)?.[1] ?? k, lv]));
+    out.perks = Object.fromEntries(Object.entries(sec.perks.perks).filter(([k, lv]: any) => lv > 0 && own(PERKS, k)).map(([k, lv]) => [own(PERKS, k)[1], lv]));
     out.freezeTokens = sec.perks.tokens;
   } else if (hidden.has("perks")) out.perks = NEWER;
   const t = todayOf(st);
@@ -89,7 +146,7 @@ export function heroOut(st: St): any {
     const today: any = { state: t.state, gameDay: t.row.day };
     if (t.asOf) today.asOf = t.asOf;
     const n = ts.numbers;
-    if (n) Object.assign(today, { level: n.level, xp: n.xp, xpToNextLevel: n.xpToNextLevel, hp: n.hp, maxHp: n.maxHp, missedDays: n.missedDays, stats: { ...n.stats } });
+    if (n) Object.assign(today, { level: n.level, xp: n.xp, xpToNextLevel: n.xpToNextLevel, hp: n.hp, maxHp: n.maxHp, missedDays: n.missedDays, stats: Object.fromEntries(STATS.filter((k) => Object.hasOwn(n.stats, k)).map((k) => [k, n.stats[k]])) });
     else if (th.has("numbers")) today.numbers = NEWER;
     const s = ts.streak;
     if (s) {
@@ -141,7 +198,7 @@ export function questsOut(st: St, items: Map<string, any>, momentLabel: (m: stri
     const prog = ts.progress?.goals ?? [];
     out.goals = sec.goals.list.map((g: any) => {
       const item = g.item == null ? null : items.get(String(g.item));
-      const what = item?.title ?? (g.moment ? momentLabel(g.moment) : null) ?? "a title";
+      const what = (typeof item?.title === "string" ? item.title : null) ?? (g.moment ? momentLabel(g.moment) : null) ?? "a title";
       const e: any = { kind: g.kind, label: goalText({ ...g, name: null }, what, item?.type), period: g.period, state: g.state, pinned: g.pinned };
       if (g.item != null) e.itemId = g.item;
       if (g.moment) e.moment = g.moment;
@@ -154,9 +211,10 @@ export function questsOut(st: St, items: Map<string, any>, momentLabel: (m: stri
     if (th.has("progress")) out.goalProgress = NEWER;
   } else if (hidden.has("goals")) out.goals = NEWER;
 
-  if (ts.next) out.nextReward = { emoji: ts.next.emoji, line: ts.next.line, confidence: ts.next.confidence };
+  const said = (t: any) => safeText(st, t, keepOf(st, items)) ?? HIDDEN_TEXT;
+  if (ts.next) out.nextReward = { emoji: said(ts.next.emoji), line: said(ts.next.line), confidence: ts.next.confidence };
   else if (th.has("next")) out.nextReward = NEWER;
-  if (ts.gm) out.gameMaster = ts.gm.line;
+  if (ts.gm) out.gameMaster = said(ts.gm.line);
   return out;
 }
 
@@ -178,7 +236,7 @@ export function collectionOut(st: St, items: Map<string, any>): any {
       won: f.won.map((x: any) => {
         const e: any = { itemId: x.item, title: titleOf(items, x.item), run: x.run, wonOn: st.localDay(x.wonAt), tier: x.tier };
         if (x.cause) e.how = x.cause === "CATCH_UP" ? "caught up" : "finished";
-        if (x.boss) e.boss = x.boss; // the phone names a boss only once won and spoiler-safe
+        if (x.boss) e.boss = safeText(st, x.boss, keepOf(st, items)) ?? HIDDEN_TEXT; // the phone names a boss only once won and spoiler-safe
         return e;
       }),
     };
@@ -238,14 +296,14 @@ export function historyOut(st: St, items: Map<string, any>, itemId: number | nul
 // ------------------------------------------------------------------ the written output allow-lists (plan §3.5)
 
 /**
- * Every key path a tool may return ("a.b", "[]" = any list entry, "*" = a key of a map whose keys are the phone's own
- * fixed names: perk and stat names). Nothing else; checked by scripts/hero-tools-check.mjs on every state.
+ * Every key path a tool may return ("a.b", "[]" = any list entry; perks and stats by each of the phone's own names, F01).
+ * Nothing else; checked by scripts/hero-tools-check.mjs on every state.
  */
 const SUMMARY = ["class", "level", "xp", "xpToNextLevel", "gold", "home", "weapon", "armor", "title", "stickersOwned", "stickersTotal", "houseTier", "wornWeapon", "wornArmor", "wornHome"];
 export const OUT: Record<string, string[]> = {
   get_hero: ["state", "note", ...SUMMARY, "name", "heroClass", "bosses", "look", "words", "words.description", "words.personality", "words.relationship",
-    "perks", "perks.*", "freezeTokens", "today", "today.state", "today.note", "today.gameDay", "today.asOf", "today.level", "today.xp", "today.xpToNextLevel",
-    "today.hp", "today.maxHp", "today.missedDays", "today.stats", "today.stats.*", "today.numbers", "today.streak", "today.streak.days",
+    "perks", ...Object.values(PERKS).map(([, name]) => `perks.${name}`), "freezeTokens", "today", "today.state", "today.note", "today.gameDay", "today.asOf", "today.level", "today.xp", "today.xpToNextLevel",
+    "today.hp", "today.maxHp", "today.missedDays", "today.stats", ...STATS.map((k) => `today.stats.${k}`), "today.numbers", "today.streak", "today.streak.days",
     "today.streak.tier", "today.streak.freezesLeft", "today.streak.firstWinToday", "today.streak.combo", "lastUpdated"],
   get_quests: ["state", "note", "gameDay", "today", "asOf", "quests", "quests[]", "quests[].text", "quests[].tier", "quests[].state", "quests[].moment",
     "quests[].progress", "quests[].target", "quests[].done", "questsClosed", "raid", "raid.minutes", "raid.targetMinutes", "raid.moments",
@@ -262,16 +320,13 @@ export const OUT: Record<string, string[]> = {
   get_title_history: ["state", "note", "runs", "runs[]", "runs[].itemId", "runs[].title", "runs[].run", "runs[].label", "runs[].finishedOn",
     "runs[].startedOn", "runs[].progress", "runs[].minutes", "runs[].rating", "runs[].takenBack", "olderRunsOnPhone", "olderRunsMayBeOnPhone"],
 };
-/** Paths whose child keys are the phone's fixed names (shown as "*"). */
-export const MAP_PATHS = new Set(["perks", "today.stats"]);
-
 /** Every key path of [o] in the OUT spelling. */
 export function pathsOf(o: any, at = ""): string[] {
   if (Array.isArray(o)) return [at + "[]", ...o.flatMap((x) => pathsOf(x, at + "[]")).filter((p) => p !== at + "[]")];
   if (o === null || typeof o !== "object") return [];
   const out: string[] = [];
   for (const [k, x] of Object.entries(o)) {
-    const p = MAP_PATHS.has(at) ? `${at}.*` : at ? `${at}.${k}` : k;
+    const p = at ? `${at}.${k}` : k;
     out.push(p, ...pathsOf(x, p));
   }
   return out;

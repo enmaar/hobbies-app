@@ -161,6 +161,58 @@ check("a hero row without a class: no hero yet", T.heroOut(T.heroState(rows({ he
   check("game day after 04:00 Brussels", T.heroState(rows(), Date.UTC(2026, 11, 20, 3, 30), "UTC").gameDay, "2026-12-20");
 }
 
+// ------------------------------------------------------------------ ChatGPT closeout F01-F03 (failing first)
+{
+  const HIDDEN = T.HIDDEN_TEXT;
+  const vw = (f) => { const v = structuredClone(view); f(v); return { data: v, rev: view.heroRev + 1 }; };
+  const td = (f) => { const t = structuredClone(today); f(t); return { data: t, rev: view.heroRev + 2 }; };
+  const hr = (f) => { const h = structuredClone(heroData); f(h); return { data: h, rev: view.heroRev, updated_at: "2026-12-19T10:00:00Z" }; };
+  // F01: perk and stat names are only the phone's registered names; unknown keys never reach Claude.
+  {
+    const s = st({ view: vw((v) => { v.sec.perks.perks = { SCHOLAR: 1, goal_cccccccccccccccccccccccccccccccc: 2, "Custom goal words 7f3a": 3 }; }),
+      today: td((t) => { t.sec.numbers.stats = { strength: 2, luck: 1, "Europe/Brussels": 7, wlk_0123456789abcdef0123456789abcdef: 1 }; }) });
+    const o = T.heroOut(s);
+    check("F01 perks: only registered perks, by the phone's names", o.perks, { Scholar: 1 });
+    check("F01 stats: only the phone's five stat names", o.today.stats, { strength: 2, luck: 1 });
+    scan("F01 unknown perk/stat keys", "get_hero", o);
+    ok("F01 the allow-list names each perk and stat (no wildcard)", !T.OUT.get_hero.some((p) => p.includes("*")) && T.OUT.get_hero.includes("perks.Frost Ward") && T.OUT.get_hero.includes("today.stats.luck"));
+    check("F01 a made-up perk key is outside the allow-list", T.pathsOf({ perks: { Secret: 1 } }).filter((p) => !T.OUT.get_hero.includes(p)), ["perks.Secret"]);
+    // The fallback summary (view not fresh): numbers must be whole numbers, the class one of the phone's classes.
+    const fb = T.heroOut(st({ view: null, hero: hr((h) => { h.summary = { ...h.summary, level: "Custom goal words 7f3a", xp: 1.5, gold: "12", class: "Secret class", stickersOwned: -3, houseTier: "x9" }; }) }));
+    check("F01 fallback: invalid numbers and an unknown class are left out", [fb.state, fb.level, fb.xp, fb.gold, fb.class, fb.stickersOwned, fb.houseTier, fb.stickersTotal], ["olderApp", undefined, undefined, "12", undefined, undefined, undefined, 30]);
+  }
+  // F02: identifiers and the hero's private values never leave through allowed text; real titles and companion names stay.
+  {
+    const s = st({
+      view: vw((v) => { v.sec.words = { v: 1, description: "Loves Custom goal words 7f3a", personality: "Lives in europe/brussels", relationship: "Patient" };
+        v.sec.fights.won[0].boss = "Boss of goal_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; }),
+      today: td((t) => { t.sec.gm.line = "You claimed kill:1 today"; t.sec.next.line = `Next: ${view.sec.events.lines[3]}`; }),
+    });
+    const o = all(s);
+    check("F02 words with a custom goal's words or a zone: hidden; plain words kept", o.get_hero.words, { description: HIDDEN, personality: HIDDEN, relationship: "Patient" });
+    check("F02 game master line with a claim id: hidden", o.get_quests.gameMaster, HIDDEN);
+    check("F02 next-reward line with an event line: hidden", o.get_quests.nextReward.line, HIDDEN);
+    check("F02 boss name with a goal id: hidden", o.get_collection.fights.won[0].boss, HIDDEN);
+    for (const [tool, out] of Object.entries(o)) scan("F02 leaky text", tool, out);
+    // Real hobby titles and companion names are kept, also when they look like a private value.
+    const its = new Map([...items, ["1", { id: 1, title: "Europe/Brussels Diaries", type: "MANGA" }]]);
+    const s2 = st({ today: td((t) => { t.sec.gm.line = "Read Europe/Brussels Diaries with Fïnn tonight."; }) });
+    check("F02 a real title and companion name in the game master line stay", T.questsOut(s2, its, momentLabel).gameMaster, "Read Europe/Brussels Diaries with Fïnn tonight.");
+    check("F02 the plain golden lines stay", [f.get_quests.gameMaster, f.get_quests.nextReward.line], [today0.sec.gm.line, today0.sec.next.line]);
+    // Fallback text: a look id, the seed or a claim in a summary text field is left out.
+    const fb = T.heroOut(st({ view: null, hero: hr((h) => { h.summary = { ...h.summary, title: "goal:secretclaim", home: `Home ${h.seed}`, weapon: "wlk_0123456789abcdef0123456789abcdef", armor: "Leather" }; }) }));
+    check("F02 fallback text with an id, the seed or a claim: left out; plain text kept", [fb.title, fb.home, fb.weapon, fb.armor], [undefined, undefined, undefined, "Leather"]);
+  }
+  // F04: the answer when the profile is replaced during a read is inside every tool's allow-list.
+  for (const tool of Object.keys(T.OUT)) scan("F04 replaced during the read", tool, T.REPLACED);
+  // F03: a goal's title is used only when it is text.
+  {
+    const its = new Map([["2", { id: 2, title: { secret: "Custom goal words 7f3a" }, type: "GAME" }]]);
+    const g = T.questsOut(states["fresh + today"], its, momentLabel).goals.find((x) => x.itemId === 2);
+    ok("F03 a title that isn't text is never written into a goal label", typeof g.label === "string" && !/object|secret|Custom/.test(g.label) && /a title/.test(g.label));
+  }
+}
+
 // ------------------------------------------------------------------ read only: the connector has no hero write
 {
   const src = readFileSync(new URL("../supabase/functions/hobbies-mcp/index.ts", import.meta.url), "utf8")
