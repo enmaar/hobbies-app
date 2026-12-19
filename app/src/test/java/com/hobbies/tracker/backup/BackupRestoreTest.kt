@@ -77,11 +77,11 @@ class BackupRestoreTest {
         }
         override suspend fun clearRestoreMark() { mark = false }
         /** ChatGPT P4-SAFE F01: the floors raised, in order, and what the journal said at that moment. */
-        val floorCalls = mutableListOf<Set<String>>()
+        val floorCalls = mutableListOf<Pair<Long, Long>>()
         var journalAtFloors: String? = null
         var journalFile: File? = null
-        override suspend fun raiseIdFloors(claimed: Set<String>) {
-            step("floors"); floorCalls += claimed; journalAtFloors = journalFile?.takeIf { it.exists() }?.readText()
+        override suspend fun raiseIdFloors(items: Long, logs: Long) {
+            step("floors"); floorCalls += items to logs; journalAtFloors = journalFile?.takeIf { it.exists() }?.readText()
         }
         fun fp() = BackupFormat.fingerprint(items, logs, hero, settings)
     }
@@ -631,7 +631,11 @@ class BackupRestoreTest {
             val data = ok(v3Text()).data
             val r = engine(s).restore(data)
             assertTrue(r.toString(), r is RestoreResult.Restored)
-            assertEquals(listOf(s.hero.claimed), s.floorCalls)
+            assertEquals(listOf(com.hobbies.tracker.rpg.HeroIdRefs.floors(s.hero)), s.floorCalls)
+            // Never below what the rule before F02 raised (claimed kill/drop/boss/enc and session ids).
+            val old = com.hobbies.tracker.data.Ids.claimedFloors(s.hero.claimed)
+            assertTrue("${s.floorCalls} vs $old", s.floorCalls.single().first >= old.first && s.floorCalls.single().second >= old.second)
+            assertTrue("the restored hero names title 1 (boss:1)", s.floorCalls.single().first >= 1)
             val j = s.journalAtFloors
             assertTrue("the restore journal is still open (not committed) when the floors are raised", j != null && !j.contains("\"committed\":true"))
         }
@@ -660,7 +664,7 @@ class BackupRestoreTest {
             val s = phone()
             val e = RestoreEngine(s, dir, true, "test", checkpoint = { if (it == "committed") throw Killed() })
             try { e.restore(ok(v3Text()).data); fail() } catch (_: Killed) {}
-            assertEquals(listOf(s.hero.claimed), s.floorCalls)
+            assertEquals(listOf(com.hobbies.tracker.rpg.HeroIdRefs.floors(s.hero)), s.floorCalls)
             assertTrue(engine(s).recoverIfNeeded() is RestoreResult.Restored)
         }
     }

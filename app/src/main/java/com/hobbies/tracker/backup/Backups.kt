@@ -52,8 +52,7 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
     override suspend fun writeHero(s: RpgState) = c.rpgStore.replaceExact(s)
     override suspend fun writeHero(s: RpgState, imported: Boolean) = c.rpgStore.replaceExact(s, imported = imported)
     override suspend fun clearRestoreMark() = c.rpgStore.clearRestoreMark()
-    override suspend fun raiseIdFloors(claimed: Set<String>) {
-        val (items, logs) = com.hobbies.tracker.data.Ids.claimedFloors(claimed)
+    override suspend fun raiseIdFloors(items: Long, logs: Long) {
         if (items > 0) c.repo.raisePhoneFloor("items", items)
         if (logs > 0) c.repo.raisePhoneFloor("logs", logs)
     }
