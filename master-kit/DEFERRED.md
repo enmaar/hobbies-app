@@ -1243,4 +1243,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | Phase 6 audit F04 (MEDIUM) | A reveal that is already open must calm down at once when driving, quiet hours or the motion setting change (today it reads them when it opens) | P7-10 polish (before release) | Open |
 | Phase 6 audit F05 (LOW) | Mark the stored story → reveal binding and the village monuments as PARTIAL in the seam table (I08/I09) until their consumers are live in the real app | P7-10 / next seam table | Open |
 | Phase 6 audit F06 (LOW) | A precise test that a hidden living scene draws no frames (today: background ticks vs a foreground control window) and a short note on what a visible idle scene still draws | P7-10 | Open |
+| F02 review (LOW) | Crafting marks `x:<event>#<card>` are not read by `HeroIdRefs` (they name surprise events, not titles; add a rule if an event id ever names a title) | When crafting ids change | Open |
+| F02 review (LOW) | Optional sanity cap: a crafted backup naming a number near `Ids.PHONE_END` could push the restored floor there and use up the phone band (refuse a floor far above the restored table) | Ultimate Bug Check | Open |
 
