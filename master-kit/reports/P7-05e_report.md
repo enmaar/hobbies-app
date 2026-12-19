@@ -1,6 +1,6 @@
 # P7-05e report: Undo, corrections and own length for Claude; "Log time" on the web
 
-**Status:** ChatGPT 8.3 BLOCK -> closeout F01-F05 done (D760), focused re-check pending. LOW-RISK by D144 (no backup format, migration,
+**Status:** ACCEPTED 2026-12-19 (ChatGPT 8.3 BLOCK -> closeout F01-F05 (D760) -> external closeout **ACCEPT 9.5**; internal 9.2/9.1, fix checks 9.4 and 9.3). Owner-merged PR #257. LOW-RISK by D144 (no backup format, migration,
 signing or release). D755-D759. Source: parity audit rows T6, T10, T11, T25 (Claude side) and T25 (web), DEFERRED row
 "P7-05b (2026-12-16)". The web's own Undo, correction and length were done in P7-05b (#161, D465-D469); this batch gives
 Claude the same rules. **One PR, owner-merged** (it touches `supabase/` and `.github/`). **Nothing is deployed:** the live
