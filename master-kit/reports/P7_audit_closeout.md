@@ -16,7 +16,7 @@ read-only browse of the phone's own history (proves: opens, every tab, hero file
 and glow, like HALLS; the framed look is still drawn, counted and screenshotted on the demo history, so no check is
 removed. A lost device is now caught after each step, counts as a failure and prints the phone log, app CPU/frames and
 runner memory.
-**Evidence:** targeted run 50514874020 on 5fabdc7a green (P6-08p 0 failed); full seven-shard run: **FULL_LINE**
+**Evidence:** targeted run 50514874020 on 5fabdc7a green (P6-08p 0 failed); full seven-shard run: run 50518526729 on `b74dcb92` (F01 + F02 together): **all 7 shards green on the first try**, P6-08p 0 failed.
 
 ## F02 (MEDIUM): web and Claude counted imported history differently from the phone (D782)
 **Root cause.** P7-08 (D720) taught the phone's readers to leave imported history out: `Snapshot` counts only awake
@@ -43,7 +43,7 @@ connector runs exact copies. So one imported, finished, rated manga with no sess
 - Web, failing first (before the fix): `7 FAILURES of 1684` (values and unlocks in both worlds, Stats MONTH/YEAR/ALL).
 - After the fix: `PASS: 1685 web parity checks` (incl. the connector copy check), 364 shared ID cases, hero view/tool checks green.
 - Reviewers (fresh context, R1–R8): A 9.3 / B 9.3, no blocker; both probed the edge cases (log at the import time, 0/0 log, v1 marker, damaged markers) against the Kotlin and found them equal; small leftovers moved to DEFERRED.
-- Full unit suite and CI: **UNIT_LINE**
+- Full unit suite and CI: `Build APK` green on `690e3c75` (run 50512869268, Hobbies Test 1270) and on the final code `b74dcb92` (run 50518526705, Hobbies Test 1273); unit tests run there and pass (never skipped).
 
 ## F03–F05 and R8: documentation dispositions
 | Item | Disposition |
@@ -67,7 +67,7 @@ B04b real-save read-back, the Ultimate Bug Check (after Phase 8 wave 2), every o
 live Supabase, signing, release). Nothing deployed.
 
 ## Owner phone checklist (one short session, after F01 lands; D165 style)
-1. Install the Hobbies Test build linked in the closeout message.
+1. Install Hobbies Test 1273: https://github.com/enmaar/hobbies-app/releases/tag/hobbies-test-1273
 2. Hero tab → Museum (or Hall of fame) → tap each tab (Trophies, Journal, Halls, Collections): every tab opens, no freeze.
 3. Turn on TalkBack → Home: a loot or streak banner (log a +1) is read out once. Turn TalkBack off.
 4. Settings → Motion: Reduced → Home: the banner stays still. Set it back.
