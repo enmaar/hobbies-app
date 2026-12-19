@@ -1296,3 +1296,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 |---|---|---|---|
 | Review A-F2 / B-F6 (LOW) | The hero creator's preview scene and identity/wardrobe thumbnails (`HeroCreatorUi` `IdentityImage`, `HeroCreator.bitmap`) still show the mock's opaque square in Hobbies Test; apply the same cut-out rule there if rule 30 should cover thumbnails | P7-10 polish | Open |
 | Review B-F2 (LOW) | The scene check uses `Bitmap.hasAlpha()` (format can hold transparency); an RGBA picture with an opaque background would still pass. Imports already check the corners; a display-side corner check would match them | P7-10 polish | Open |
+
+## P7-04b hosted staging rehearsal (2026-12-19, D780)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| hosted Security Advisor | `hobbies_caller(uuid)` is reachable over `/rest/v1/rpc/` by signed-in users (it only returns their own id or refuses); revoke EXECUTE from `authenticated`/`anon` in a later migration (the other `hobbies_*` functions call it as definer). Low. | before or at P7-13 L2 | OPEN |
+| hosted Security Advisor | Leaked-password protection is off by default on a new project; the apps sign in by e-mail link, so optional. Owner may switch it on for the live project at L3. | P7-13 owner settings | OPEN |
+| staging scope | Not covered on staging: e-mail-link mail delivery, Realtime delivery, the real web page and the real `hobbies-mcp`/`hobbies-pair` deployments (covered by Node/DB CI jobs and the L3 live checks). | P7-13 L3 checks | OPEN |
