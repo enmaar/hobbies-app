@@ -23,6 +23,37 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** A row of the online profile. */
+/**
+ * P7-09 part 2 (DEFERRED P7-04c-1): the per-row answers of a write, read as strictly as pulled rows. Every row must carry
+ * its kind, id and status as text. A row that exists online (its `data` is an object, or the write applied it) must also
+ * carry a whole-number change number (0 or more) and its deleted flag; a row that doesn't exist online answers neither
+ * (null), and then reads as change number 0, not deleted. Anything else refuses the whole answer ([ServerError]): nothing
+ * of it is applied and the change stays in the outbox, whose operation id makes the next try safe.
+ */
+internal fun writeResults(res: JsonObject): List<RemoteRow> {
+    val bad = ServerError("The online profile sent a write answer that can't be read.")
+    val list = res["results"] ?: (res["result"] as? JsonObject)?.get("results") ?: return emptyList()
+    if (list is JsonNull) return emptyList()
+    val arr = list as? JsonArray ?: throw bad
+    return arr.map { e ->
+        val o = e as? JsonObject ?: throw bad
+        fun text(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw bad
+        val kind = text("kind"); val id = text("id"); val status = text("status")
+        val data = o["data"] ?: JsonNull
+        val revEl = o["rev"]; val delEl = o["deleted"]
+        val exists = data is JsonObject || status == "applied" || status == "demoted" || (revEl != null && revEl !is JsonNull)
+        val rev: Long; val deleted: Boolean
+        if (exists) {
+            rev = (revEl as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 } ?: throw bad
+            deleted = (delEl as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: throw bad
+        } else {
+            if (data !is JsonNull || (delEl != null && delEl !is JsonNull)) throw bad
+            rev = 0; deleted = false
+        }
+        RemoteRow(kind, id, data, deleted, rev, status)
+    }
+}
+
 data class RemoteRow(val kind: String, val id: String, val data: JsonElement, val deleted: Boolean, val rev: Long, val updatedBy: String?) {
     val key get() = "$kind:$id"
 }
@@ -859,12 +890,7 @@ class SyncEngine(
     /** Fields the online row has but this write doesn't (e.g. added by a newer web version) are kept. */
     private fun withExtraOf(data: JsonObject, online: JsonObject): JsonObject = JsonObject(online + data)
 
-    private fun results(res: JsonObject): List<RemoteRow> =
-        (res["results"] as? JsonArray ?: (res["result"] as? JsonObject)?.get("results") as? JsonArray ?: JsonArray(emptyList())).mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            RemoteRow(str(o, "kind") ?: return@mapNotNull null, str(o, "id") ?: return@mapNotNull null, o["data"] ?: JsonNull,
-                o["deleted"]?.jsonPrimitive?.booleanOrNull ?: false, lng(o, "rev") ?: 0, str(o, "status"))
-        }
+    private fun results(res: JsonObject): List<RemoteRow> = writeResults(res)
 
     // ------------------------------------------------------------------ outgoing edits
 

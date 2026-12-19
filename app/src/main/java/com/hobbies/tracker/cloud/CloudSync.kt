@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -343,9 +344,11 @@ class CloudSync(
         scope.launch {
             repo.prefs.flow.map { prefsJson(it).toString() }.distinctUntilChanged().drop(1).collect { requestSync() }
         }
-        // Hero changes (gold, stickers, home, perks, …).
+        // Hero changes (gold, stickers, home, perks, …). P7-09 PERF-4a: the whole hero is encoded to compare it only once
+        // a burst of changes has settled (1 s), not on every single change; [requestSync] waits longer than that anyway.
         scope.launch {
-            rpg.state.map { rpg.fingerprintSource() }.distinctUntilChanged().drop(1).collect { requestSync() }
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            rpg.state.debounce(1_000).map { rpg.fingerprintSource(it) }.distinctUntilChanged().drop(1).collect { requestSync() }
         }
         // Signing in or out.
         scope.launch {
@@ -393,6 +396,8 @@ class CloudSync(
         private var ref = 0
         private var sentToken = ""
         private var wanted = false
+        /** P7-09 BAT-8: failed connections in a row (reset by a successful join or [disconnect]). */
+        @Volatile private var attempts = 0
 
         fun connect() {
             wanted = true
@@ -412,6 +417,7 @@ class CloudSync(
 
         fun disconnect() {
             wanted = false
+            attempts = 0
             beat?.cancel(); beat = null
             synchronized(this) { socket?.close(1000, null); socket = null }
             _state.value = _state.value.copy(live = false)
@@ -463,7 +469,12 @@ class CloudSync(
                 when (o["event"]?.jsonPrimitive?.contentOrNull) {
                     "phx_reply" -> {
                         val ok = o["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull == "ok"
-                        if (ok && o["topic"]?.jsonPrimitive?.contentOrNull == topic) _state.value = _state.value.copy(live = true)
+                        if (ok && o["topic"]?.jsonPrimitive?.contentOrNull == topic) {
+                            _state.value = _state.value.copy(live = true)
+                            // P7-09 BAT-8: back after a dropped connection: one sync catches up what was missed meanwhile
+                            // (before, every failed reconnect forced a sync, which also cancelled the sync backoff).
+                            if (attempts > 0) { attempts = 0; requestSync(0) }
+                        }
                     }
                     "postgres_changes" -> {
                         val rec = runCatching { o["payload"]!!.jsonObject["data"]!!.jsonObject["record"]!!.jsonObject }.getOrNull()
@@ -484,16 +495,24 @@ class CloudSync(
                 synchronized(this@Live) { if (socket === webSocket) socket = null }
                 beat?.cancel()
                 _state.value = _state.value.copy(live = false)
+                // P7-09 BAT-8: 5 s, 10 s, 20 s … up to 5 minutes between tries (offline with the app open no longer
+                // connects and syncs every 5 s).
                 if (wanted) scope.launch {
-                    delay(5_000)
-                    if (wanted) { requestSync(0); connect() }
+                    delay(liveRetryMs(attempts++))
+                    if (wanted) connect()
                 }
             }
         }
     }
 }
 
-/** Every 15 minutes in the background, so widgets show changes made on the web or by Claude. */
+/** P7-09 BAT-8: wait before live reconnect try number [attempt] (0-based): 5 s doubling, at most 5 minutes. */
+internal fun liveRetryMs(attempt: Int): Long = minOf(5_000L shl attempt.coerceIn(0, 6), 300_000L)
+
+/**
+ * Every 30 minutes in the background (P7-09 BAT-7, was 15), so widgets show changes made on the web or by Claude; not
+ * while the battery is low. A change on this phone still syncs at once while the app runs.
+ */
 class CloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as com.hobbies.tracker.HobbiesApp
@@ -502,11 +521,15 @@ class CloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     }
 
     companion object {
+        const val PERIOD_MIN = 30L
+
         fun ensureScheduled(c: Context) {
-            val req = PeriodicWorkRequestBuilder<CloudWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            val req = PeriodicWorkRequestBuilder<CloudWorker>(PERIOD_MIN, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
                 .build()
-            WorkManager.getInstance(c).enqueueUniquePeriodicWork("cloud-sync", ExistingPeriodicWorkPolicy.KEEP, req)
+            // UPDATE (not KEEP): an install that already has the 15-minute job gets the new period and constraint; the
+            // job keeps its id and is not run again at once.
+            WorkManager.getInstance(c).enqueueUniquePeriodicWork("cloud-sync", ExistingPeriodicWorkPolicy.UPDATE, req)
         }
     }
 }

@@ -640,7 +640,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 
 ## Bug Check dry run (2026-12-16, D380; integration 9e089fe; report `reports/BUGCHECK_dryrun_2026-12-16.md`)
 Severity in brackets. Security items are only in the owner's private notes (rule 16); two of them are already fixed by open PRs #111 and #123.
-- [Medium] A token refresh answered 408 or 429 signs the phone out of the online profile (`CloudAuth` treats every 4xx as "session gone"); sync stops until an email sign-in. Treat 408/429 as "can't reach right now". After PR #111 (same file); cloud code = ChatGPT review. | P7-09 | Open
+- [Medium] A token refresh answered 408 or 429 signs the phone out of the online profile (`CloudAuth` treats every 4xx as "session gone"); sync stops until an email sign-in. Treat 408/429 as "can't reach right now". After PR #111 (same file); cloud code = ChatGPT review. | P7-09 | Done (P7-09 part 2, D773)
 - [Low] Server rows are read loosely (`HttpRemote.rows`: missing `rev` = 0, missing `deleted` = false, missing `kind`/`id` = NPE) and the pull cursor takes the page maximum, so a malformed answer could move it back. Refuse such a page whole; cursor `max(state.rev, page max)`. Sync = ChatGPT review. | P7-09 / P7-04 | Done (P7-04c, D747)
 - [Low] `RewardRound.mergeRemote` takes gold, shards, stickers and freezes from the online copy while claims are united: an older online hero would lower gold without repaying. Only test hooks call it today. Never wire it into sync as it is. | P7-04 | Open
 - [Low] A stale widget or notification +1 can still log progress on a switched-off moment (only the shortcut checks `offMoments`, P4-03 F04). Owner taste: same rule everywhere? | P7-07 / P7-10 | Open
@@ -1230,7 +1230,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 
 | ID | Finding | Sev | Where next |
 |---|---|---|---|
-| P7-04c-1 | Write answers (`SyncEngine.results()`) are still read loosely (missing kind/id skipped, missing rev 0); they answer this phone's own writes. Make them as strict as pulled rows. | L | P7-09 |
+| P7-04c-1 | Write answers (`SyncEngine.results()`) are still read loosely (missing kind/id skipped, missing rev 0); they answer this phone's own writes. Make them as strict as pulled rows. | L | P7-09: done in P7-09 part 2 (D773) |
 | P7-04c-2 | Tests: no test drives the `readAll` older-row/stall refusal, and none checks that an unchanged held-back hero makes no recovery copy (fix check nits). | L | next sync batch |
 | P7-04c-3 | A refused `merge` of the current pick (ACTIVE) is resent every sync, as before P7-04c (the server only applies the two-picks rule to non-merge writes; the phone skips remembering every ACTIVE refusal to stay safe). | L | next sync batch |
 | P7-04c-4 | ChatGPT closeout check N3: a refusal is also forgotten when its row is skipped for another reason this round (set aside, deleted online, session of a set-aside title); when the row comes back it is sent once more and the "refused" note may show again. Noise only. | L | next sync batch |
@@ -1284,9 +1284,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | review B (A11Y-8) | Whether TalkBack announces the banner's polite live region on its first appearance is unproven (Compose may not announce a node's first appearance); owner TalkBack phone step, else announce explicitly | P7-09 part 2 / owner phone | Open |
 | review A2 (BAT-12) | Below Android 13 a listener switched off while bound stays bound (inert) until its next connect (BAT-12 itself moved to P7-09 part 2: `sync/` needs ChatGPT) | Known limit | Open (info) |
 | review A3 (BAT-3) | A stay longer than ~90 min with patchy accuracy gets readings every 30 min (fewer chances to confirm) | Known limit (D771) | Open (info) |
-| P7-09M | +1 on a 20,000-log library waits ~0.5 s for its reward round (PERF-2) | P7-09 part 2 | Open |
+| P7-09M | +1 on a 20,000-log library waits ~0.5 s for its reward round (PERF-2) | P7-11 | Known limit (D773): hooks and emulator sections read rewards right after a +1; normal library +1 = 183 ms |
 | P7-09M | Two Library and two Hero clickable nodes are small or unlabelled in the dump; name them (print bounds) and fix | P7-09 part 2 | Open |
-| D771 | Sync items BAT-7, BAT-8, PERF-4a, PERF-8a, token refresh 408/429 sign-out (DEFERRED L643), loose write answers (P7-04c-1) | P7-09 part 2 (ChatGPT) | Open |
+| D771 | Sync items BAT-7, BAT-8, PERF-4a, PERF-8a, token refresh 408/429 sign-out (DEFERRED L643), loose write answers (P7-04c-1) | P7-09 part 2 (ChatGPT) | Done in part 2 (D773) except PERF-8a: known limit, P7-11 |
 
 ### Hero scene blank square fix (owner screenshot 2026-12-19, D318 display guard; reviews 9.2 / 9.1)
 | Source | Item | Target | Status |

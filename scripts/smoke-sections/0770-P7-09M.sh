@@ -63,6 +63,12 @@ for n in clk:
     b = [int(v) for v in re.findall(r'\d+', n.get('bounds', ''))]
     if len(b) == 4 and min(b[2] - b[0], b[3] - b[1]) * 160 / dpi < 47.5: small += 1
 print(f"A11Y {route} (text x{scale}): clickable={len(clk)} unlabelled={sum(1 for n in clk if not said(n))} small={small}")
+# P7-09 part 2: name the nodes (bounds in px, the words nearest them), so they can be found in the code.
+def words(n): return next(((m.get('text') or m.get('content-desc'))[:30] for m in n.iter() if (m.get('text') or m.get('content-desc'))), '')
+for n in clk:
+    b = [int(v) for v in re.findall(r'\d+', n.get('bounds', ''))]
+    sm = len(b) == 4 and min(b[2] - b[0], b[3] - b[1]) * 160 / dpi < 47.5
+    if sm or not said(n): print(f"A11Y_NODE {route} x{scale} {'small' if sm else ''}{' unlabelled' if not said(n) else ''} {n.get('bounds')} {n.get('class','').split('.')[-1]} '{words(n)}'")
 PY
 }
 echo "--- normal library ---"
