@@ -131,4 +131,73 @@ class P706GoldenTest {
             put("today", buildJsonArray { todayCases.forEach { (name, r) -> val x = HeroToday.read(r); add(buildJsonObject { put("name", name); put("row", r); put("expect", verdict(x?.sections?.keys, x?.hidden)) }) } })
         })
     }
+
+    /**
+     * P7-06 C2 (plan §5 AC 11): the freshness verdicts the web port must give, with the phone's own [HeroView.shown] /
+     * [HeroToday.shown]: fresh, older than the hero, sent alone for the right or an older hero row, another generation or
+     * history, from an older app, no hero, another game day, and a whole number beyond 2^53 (refused whole).
+     */
+    @Test fun goldenShownCases() {
+        val hero = P706ViewTest.row(P706ViewTest.richState())
+        val withHero = HeroView.build(hero, 3, "golden-epoch")
+        val alone12 = HeroView.build(hero, 3, "golden-epoch", heroRev = 12)
+        val today = HeroToday.wrap(todayContent(), 3, "golden-epoch", null)
+        val todayAlone12 = HeroToday.wrap(todayContent(), 3, "golden-epoch", 12)
+        val day = HeroToday.dayOf(today)!!
+        fun with(o: JsonObject, k: String, v: JsonElement) = JsonObject(o + (k to v))
+        val big = with(withHero, "bosses", JsonPrimitive(9_007_199_254_740_993L))
+        val bigToday = with(today, "heroGen", JsonPrimitive(9_007_199_254_740_992L))
+        data class V(val name: String, val heroRev: Long?, val hero: JsonElement?, val viewRev: Long?, val view: JsonElement?, val gen: Long, val epoch: String?)
+        val views = listOf(
+            V("sent with its hero, newer rev", 10, hero, 11, withHero, 3, "golden-epoch"),
+            V("sent with its hero, hero written again later", 12, hero, 11, withHero, 3, "golden-epoch"),
+            V("same rev never counts", 11, hero, 11, withHero, 3, "golden-epoch"),
+            V("sent alone for this hero row", 12, hero, 13, alone12, 3, "golden-epoch"),
+            V("sent alone, reader holds an older hero row", 10, hero, 13, alone12, 3, "golden-epoch"),
+            V("sent alone, hero written again after it", 14, hero, 13, alone12, 3, "golden-epoch"),
+            V("another hero generation", 10, hero, 11, withHero, 4, "golden-epoch"),
+            V("another save history", 10, hero, 11, withHero, 3, "other-epoch"),
+            V("older app (view v1)", 10, hero, 11, with(withHero, "v", JsonPrimitive(1)), 3, "golden-epoch"),
+            V("no view row", 10, hero, null, null, 3, "golden-epoch"),
+            V("whole number beyond 2^53", 10, hero, 11, big, 3, "golden-epoch"),
+            V("no hero online", null, null, 11, withHero, 3, "golden-epoch"),
+        )
+        fun viewVerdict(s: HeroView.Shown) = when (s) {
+            is HeroView.Shown.Fresh -> buildJsonObject { put("kind", "fresh"); put("shown", buildJsonArray { s.sections.keys.sorted().forEach { add(JsonPrimitive(it)) } }) }
+            is HeroView.Shown.Updating -> buildJsonObject { put("kind", "updating"); put("fallback", s.summary) }
+            is HeroView.Shown.OlderApp -> buildJsonObject { put("kind", "older"); put("fallback", s.summary) }
+            HeroView.Shown.None -> buildJsonObject { put("kind", "none") }
+        }
+        data class T(val name: String, val heroRev: Long?, val todayRev: Long?, val today: JsonElement?, val gen: Long, val epoch: String?, val gameDay: String)
+        val todays = listOf(
+            T("sent with its hero, today's game day", 10, 11, today, 3, "golden-epoch", day),
+            T("sent with its hero, another game day", 10, 11, today, 3, "golden-epoch", "2099-01-01"),
+            T("older than the hero", 10, 9, today, 3, "golden-epoch", day),
+            T("sent alone for this hero row", 12, 30, todayAlone12, 3, "golden-epoch", day),
+            T("sent alone for an older hero row", 14, 30, todayAlone12, 3, "golden-epoch", day),
+            T("another hero generation", 10, 11, today, 4, "golden-epoch", day),
+            T("another save history", 10, 11, today, 3, "other-epoch", day),
+            T("whole number beyond 2^53", 10, 11, bigToday, 3, "golden-epoch", day),
+            T("no today row", 10, null, null, 3, "golden-epoch", day),
+            T("no hero online", null, 11, today, 3, "golden-epoch", day),
+        )
+        fun todayVerdict(s: HeroToday.Shown) = when (s) {
+            is HeroToday.Shown.Fresh -> buildJsonObject { put("kind", "fresh"); put("day", s.row.day) }
+            is HeroToday.Shown.OtherDay -> buildJsonObject { put("kind", "otherDay"); put("day", s.row.day) }
+            HeroToday.Shown.No -> buildJsonObject { put("kind", "no") }
+        }
+        check("shown-cases.json", buildJsonObject {
+            put("hero", hero)
+            put("view", buildJsonArray { views.forEach { c -> add(buildJsonObject {
+                put("name", c.name); put("heroRev", c.heroRev); put("hasHero", c.hero != null); put("viewRev", c.viewRev); put("row", c.view ?: kotlinx.serialization.json.JsonNull)
+                put("headGen", c.gen); put("headEpoch", c.epoch)
+                put("expect", viewVerdict(HeroView.shown(c.heroRev, c.hero, c.viewRev, c.view, c.gen, c.epoch)))
+            }) } })
+            put("today", buildJsonArray { todays.forEach { c -> add(buildJsonObject {
+                put("name", c.name); put("heroRev", c.heroRev); put("todayRev", c.todayRev); put("row", c.today ?: kotlinx.serialization.json.JsonNull)
+                put("headGen", c.gen); put("headEpoch", c.epoch); put("gameDay", c.gameDay)
+                put("expect", todayVerdict(HeroToday.shown(c.heroRev, c.todayRev, c.today, c.gen, c.epoch, c.gameDay)))
+            }) } })
+        })
+    }
 }
