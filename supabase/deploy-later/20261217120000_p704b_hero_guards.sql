@@ -700,6 +700,7 @@ end $$;
 -- A view left over from before a profile replacement (P7-04a-2) has the old epoch: not fresh.
 -- P7-06 C1 (D606): today's row `hero_today` with the same rule (todayFresh; its data only when fresh); whether it is of
 -- today's game day is the reader's check (web day rules), never the server's.
+-- ChatGPT closeout F06 (P7-06 C1): `v` and `heroGen` must be JSON numbers in both checks ("2" as text is not fresh).
 -- Display only: nothing reads rewards, claims or money from it (R3).
 create or replace function public.hobbies_hero_read(p_user uuid default null) returns jsonb
 language sql stable security definer set search_path = '' as $$
@@ -709,14 +710,18 @@ language sql stable security definer set search_path = '' as $$
   v as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero_view'),
   t as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero_today'),
   w as (select * from public.hobbies_wire limit 1),
-  ft as (select coalesce((select not hero.deleted and not t.deleted and jsonb_typeof(t.data) = 'object' and (t.data ->> 'v') = '1'
+  ft as (select coalesce((select not hero.deleted and not t.deleted and jsonb_typeof(t.data) = 'object'
+                                and jsonb_typeof(t.data -> 'v') = 'number' and jsonb_typeof(t.data -> 'heroGen') = 'number'
+                                and (t.data ->> 'v') = '1'
                                 and (t.data ->> 'heroGen') = coalesce((select hero_gen from h), 0)::text
                                 and (t.data ->> 'epoch') is not distinct from (select epoch from h)
                                 and case when jsonb_typeof(t.data -> 'heroRev') is null or jsonb_typeof(t.data -> 'heroRev') = 'null'
                                          then t.rev > hero.rev
                                          else jsonb_typeof(t.data -> 'heroRev') = 'number' and (t.data ->> 'heroRev') = hero.rev::text end
                          from hero, t), false) as fresh),
-  f as (select coalesce((select not hero.deleted and not v.deleted and jsonb_typeof(v.data) = 'object' and (v.data ->> 'v') = '2'
+  f as (select coalesce((select not hero.deleted and not v.deleted and jsonb_typeof(v.data) = 'object'
+                                and jsonb_typeof(v.data -> 'v') = 'number' and jsonb_typeof(v.data -> 'heroGen') = 'number'
+                                and (v.data ->> 'v') = '2'
                                 and (v.data ->> 'heroGen') = coalesce((select hero_gen from h), 0)::text
                                 and (v.data ->> 'epoch') is not distinct from (select epoch from h)
                                 and case when jsonb_typeof(v.data -> 'heroRev') is null or jsonb_typeof(v.data -> 'heroRev') = 'null'

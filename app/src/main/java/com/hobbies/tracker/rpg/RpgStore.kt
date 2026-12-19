@@ -1139,7 +1139,7 @@ class RpgStore(private val context: Context) {
      * value. The content is null when the reward round still has something to pay on this snapshot (or the switch kept
      * moving): the today row then waits for a later sync.
      */
-    suspend fun cloudToday(now: Long, zone: java.time.ZoneId): Triple<JsonElement, Int, kotlinx.serialization.json.JsonObject?> {
+    suspend fun cloudToday(now: Long, zone: java.time.ZoneId): com.hobbies.tracker.cloud.TodayBuild {
         val repo = context.repo
         val prefs = repo.prefs.get()
         var held: RpgState? = null
@@ -1148,13 +1148,20 @@ class RpgStore(private val context: Context) {
         val st = held ?: _state.value
         val row = cloudJson(st)
         val fp = fingerprintSource(st).hashCode()
-        if (read == null || st.cls == null) return Triple(row, fp, null)
+        if (read == null || st.cls == null) return com.hobbies.tracker.cloud.TodayBuild(row, fp, null, emptyList(), emptyList(), null)
         val (off, snap) = read.first to read.second.second
         val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             runCatching { com.hobbies.tracker.cloud.HeroToday.content(st, snap, com.hobbies.tracker.cloud.HeroToday.Inputs(prefs.unlocked, prefs.streakFreeze, prefs.reward.pinned, off, now, zone)) }
                 .onFailure { CrashLog.error(context, "hero today", it) }.getOrNull()
         }
-        return Triple(row, fp, content)
+        // ChatGPT closeout F02: the change key's inputs as this content really used them (its snapshot's titles, sessions and
+        // replays, these settings, this hero's game day). Settings that moved during the build = not sure: no key text,
+        // so the key is not cached and the next sync builds again.
+        val after = repo.prefs.get()
+        val keyText = if (after != prefs || off != prefs.ui.offMoments) null else com.hobbies.tracker.cloud.HeroToday.keyText(prefs.streakFreeze,
+            com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(prefs)), prefs.dayRuleAt, off, prefs.reward.pinned,
+            prefs.unlocked, snap.replays.toList(), zone, Stable.clockOf(st, zone).gameDay(now).toString())
+        return com.hobbies.tracker.cloud.TodayBuild(row, fp, content, snap.items, snap.logs, keyText)
     }
 
     /** P7-06 C1: the game day of [now] on this hero's own clock (for today's change key). */

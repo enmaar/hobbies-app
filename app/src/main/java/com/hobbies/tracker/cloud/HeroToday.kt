@@ -157,13 +157,15 @@ object HeroToday {
         mapOf(
             NUMBERS to r.obj(v, "level" to r.int(0), "xp" to r.int(0), "xpToNextLevel" to r.int(0), "hp" to r.int(0), "maxHp" to r.int(0),
                 "missedDays" to r.int(0), "stats" to r.map(r.int(0))),
-            STREAK to r.obj(v, "days" to r.int(0), "tier" to r.text, "freezesLeft" to r.int(0), "firstWin" to r.nullable(r.bool), "combo" to r.nullable(r.int(0))),
+            STREAK to r.obj(v, "days" to r.int(0), "tier" to r.oneOf(*DayWins.Tier.entries.map { it.name }.toTypedArray()), "freezesLeft" to r.int(0),
+                "firstWin" to r.nullable(r.bool), "combo" to r.nullable(r.intOf(0, 2, 3))),
             PROGRESS to r.obj(v,
-                "quests" to r.arr(r.obj("id" to r.text, "key" to r.text, "progress" to r.num, "target" to r.num, "done" to r.bool)),
+                "quests" to r.arr(r.obj("id" to r.text, "key" to r.text, "progress" to r.numMin(0.0), "target" to r.numMin(0.0), "done" to r.bool)),
                 "raid" to r.obj("id" to r.text, "minutes" to r.int(0), "targetMinutes" to r.int(0), "moments" to r.int(0), "targetMoments" to r.int(0),
                     "endsOn" to r.day, "closed" to r.bool, "done" to r.bool),
-                "goals" to r.arr(r.obj("id" to r.text, "progress" to r.num, "target" to r.num))),
-            NEXT to r.obj(v, "key" to r.text, "emoji" to r.text, "line" to r.text, "confidence" to r.text),
+                "goals" to r.arr(r.obj("id" to r.text, "progress" to r.numMin(0.0), "target" to r.numMin(0.0)))),
+            NEXT to r.obj(v, "key" to r.text, "emoji" to r.text, "line" to r.text,
+                "confidence" to r.oneOf(*NextReward.Confidence.entries.map { it.name }.toTypedArray())),
             GM to r.obj(v, "line" to r.text),
         ).mapValues { (k, spec) -> VERSIONS.getValue(k) to spec }
     }
@@ -183,6 +185,15 @@ object HeroToday {
         if (!RowSpec.day.ok(o["day"])) return null
         val sec = RowSpec.sections(o["sec"], SPECS) ?: return null
         return Read(gen, epoch, heroRev, (o["day"] as JsonPrimitive).content, sec.shown, sec.hidden)
+    }
+
+    /**
+     * ChatGPT closeout F04 (P7-06 C1): today's row may leave the phone only when this app's own strict reader takes it whole
+     * (every number finite and safe, every section shown, none hidden). Otherwise it is not sent; the hero still is.
+     */
+    fun sendable(row: JsonObject?): Boolean {
+        val r = read(row) ?: return false
+        return r.hidden.isEmpty() && r.sections.keys == (row?.get("sec") as? JsonObject)?.keys
     }
 
     sealed interface Shown {

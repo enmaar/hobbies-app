@@ -110,11 +110,15 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     var todayExtra = "settings-1"
     var todayBuilds = 0
     override suspend fun heroTodayKey(now: Long): String? = if (today == null) null else "$todayExtra|${java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate()}"
-    override suspend fun heroCloudToday(now: Long): Triple<JsonElement, Int, JsonObject?>? {
+    /** ChatGPT closeout F02: runs at the start of each content build (after the change key was read), to change inputs. */
+    var onTodayBuild: (() -> Unit)? = null
+    override suspend fun heroCloudToday(now: Long): TodayBuild? {
         val f = today ?: return null
+        onTodayBuild?.invoke()
         val (h, fp) = heroCloudExact() ?: return null
         todayBuilds++
-        return Triple(h, fp, f(now))
+        // The inputs exactly as this build uses them (like RpgStore.cloudToday's own snapshot).
+        return TodayBuild(h, fp, f(now), items(), logs(), heroTodayKey(now))
     }
 
     /** A gain/progress hero, its 64-bit seed above 2^53 (must come back digit for digit). */

@@ -83,7 +83,7 @@ class AndroidLocalSave(
         HeroToday.keyText(p.streakFreeze, com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(p)), p.dayRuleAt,
             p.ui.offMoments, p.reward.pinned, p.unlocked, db.ops().replayOps(), zone, day)
     }.onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero today key", it) }.getOrNull()
-    override suspend fun heroCloudToday(now: Long): Triple<JsonElement, Int, JsonObject?>? = runCatching { rpg().cloudToday(now, java.time.ZoneId.systemDefault()) }
+    override suspend fun heroCloudToday(now: Long): TodayBuild? = runCatching { rpg().cloudToday(now, java.time.ZoneId.systemDefault()) }
         .onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero sync", it) }.getOrNull()
     override fun heroReadable(e: JsonElement): Boolean = rpg().canRead(e)
     override suspend fun replaceHero(e: JsonElement): Boolean = rpg().replaceFromCloud(e)

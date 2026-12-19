@@ -57,14 +57,20 @@ class P706SyncDbTest {
         val writes = mutableListOf<JsonArray>()
         var breakToday = false
         var loseAnswer = false
+        /** ChatGPT closeout F07: the online today row is moved on once, after the phone chose its base, before the call. */
+        var bumpTodayOnce: (() -> Unit)? = null
+        /** The answer status of every write call, in order. */
+        val statuses = mutableListOf<String>()
         override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject {
             val w = if (!breakToday) writes else JsonArray(writes.map { e ->
                 val o = e.jsonObject
                 if (o["id"]?.jsonPrimitive?.content == HeroToday.ID) JsonObject(o + ("data" to JsonObject(o["data"]!!.jsonObject + ("heroRev" to JsonPrimitive(999_999)))))
                 else o
             })
+            if (w.any { it.jsonObject["id"]?.jsonPrimitive?.content == HeroToday.ID }) bumpTodayOnce?.let { bumpTodayOnce = null; it() }
             this.writes += w
             val r = db.write(w, atomic, opId, opHash, epoch, device, heroGen)
+            statuses += r["status"]?.jsonPrimitive?.content.orEmpty()
             if (loseAnswer) { loseAnswer = false; throw OfflineError("answer lost") }
             return r
         }
@@ -81,6 +87,8 @@ class P706SyncDbTest {
         var unpaid = false
         /** The phone's time zone (hours east of UTC): the game day follows it, the change key names it. */
         var zoneHours = 0
+        /** ChatGPT closeout F04: a today content with a non-finite number (or another value the strict reader refuses). */
+        var badToday: JsonObject? = null
         fun make() = SyncEngine(remote, local, store, device, { now }, { "$device-${++ids}-${UUID.randomUUID()}" }, page = 3)
         suspend fun sync(): Outcome = engine.sync(user)
         fun restart() { local.restart(); engine = make() }
@@ -101,7 +109,7 @@ class P706SyncDbTest {
                                 put("missedDays", 0); put("stats", buildJsonObject { put("focus", local.store.items.values.sumOf { it.title.length }) })
                             })
                         })
-                    }
+                    }.let { c -> badToday?.let { b -> JsonObject(c + ("sec" to JsonObject(c["sec"]!!.jsonObject + b))) } ?: c }
                 }
             }
         }
@@ -355,17 +363,93 @@ class P706SyncDbTest {
 
     @Test fun ac2_aConflictOnTheTodayRow_isRetriedWithTheOnlineRev_andConverges() = runBlocking {
         val a = seeded(guarded)
-        // Another write moved the online today row on (a lost answer of an earlier write looks the same).
-        DbRemote.su(a.url, "update public.records set data = data where user_id = '${a.user}'::uuid and kind = 'rpg' and id = 'hero_today'")
+        // ChatGPT closeout F07: a genuine compare-and-set conflict. Another write moves the online today row on AFTER the
+        // phone chose its base (just before the call reaches the server; a lost answer of an earlier write looks the same).
+        // (As the hero writer: the rev trigger silently ignores an rpg write from anyone else, so a plain update moved nothing.)
+        a.remote.bumpTodayOnce = { DbRemote.su(a.url, "begin; select set_config('hobbies.device', (select hero_writer from public.sync_heads where user_id = '${a.user}'::uuid), true); " +
+            "update public.records set data = data where user_id = '${a.user}'::uuid and kind = 'rpg' and id = 'hero_today'; commit;") }
         val n = a.remote.writes.size
+        val s0 = a.remote.statuses.size
         a.local.store.logs[9] = log(9, 1, 33)
         assertEquals(Outcome.Done, a.sync())
-        assertTrue(a.rpgWrites(n).all { it == listOf(HeroToday.ID) })
+        assertNull("the bump ran", a.remote.bumpTodayOnce)
+        val todayCalls = a.rpgWrites(n)
+        assertTrue(todayCalls.all { it == listOf(HeroToday.ID) })
+        // The today call was answered "conflict" and retried with the online rev: the retry was applied.
+        val st = a.remote.statuses.drop(s0).takeLast(todayCalls.size)
+        assertEquals(listOf("conflict", "applied"), st)
         assertTrue(todayFresh(a))
         assertEquals(33 + 6, HeroToday.read(a.row(HeroToday.ID)!!.data)!!.sections.getValue(HeroToday.NUMBERS)["xp"]!!.jsonPrimitive.content.toInt())
         val m = a.remote.writes.size
         a.sync()
         assertEquals(m, a.remote.writes.size)
+    }
+
+    @Test fun closeoutF01_aLostTodayAnswer_thenTheInputUndone_theOnlineRowIsPutBack_thenQuiet() = runBlocking {
+        val a = seeded(guarded)
+        a.sync()
+        val contentA = a.row(HeroToday.ID)!!.data.jsonObject["day"]
+        // Content B (another game day in another zone): its today-only write is applied online, but the answer is lost.
+        a.zoneHours = -13; a.local.todayExtra = "zone-13"
+        a.remote.loseAnswer = true
+        runCatching { a.sync() }
+        assertTrue("B is online", a.row(HeroToday.ID)!!.data.jsonObject["day"] != contentA)
+        // The input is undone (back to A: the key this phone last confirmed) and the app restarts.
+        a.zoneHours = 0; a.local.todayExtra = "settings-1"
+        a.restart()
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("the online row is A again", contentA, a.row(HeroToday.ID)!!.data.jsonObject["day"])
+        assertEquals(a.local.today!!(now)!!["sec"], a.row(HeroToday.ID)!!.data.jsonObject["sec"])
+        assertTrue(todayFresh(a))
+        val n = a.remote.writes.size
+        a.sync(); a.sync()
+        assertEquals("quiet", n, a.remote.writes.size)
+    }
+
+    @Test fun closeoutF02_inputsChangeBetweenKeyAndBuild_AtoBtoA_theOnlineRowFollows_thenQuiet() = runBlocking {
+        val a = seeded(guarded)
+        a.sync()
+        val dayA = a.row(HeroToday.ID)!!.data.jsonObject["day"]
+        // A content change (a session) makes the key differ; between that key read and the build the zone moves to B.
+        a.local.store.logs[11] = log(11, 1, 20)
+        a.local.onTodayBuild = { a.local.onTodayBuild = null; a.zoneHours = -13; a.local.todayExtra = "zone-13" }
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue("B (what was built) is online", a.row(HeroToday.ID)!!.data.jsonObject["day"] != dayA)
+        assertNull("the key read before the build is not confirmed", a.engine.state.todayKey)
+        // Back to A's inputs: the earlier key again, so it must not be taken as already sent.
+        a.zoneHours = 0; a.local.todayExtra = "settings-1"
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(dayA, a.row(HeroToday.ID)!!.data.jsonObject["day"])
+        assertEquals(a.local.today!!(now)!!["sec"], a.row(HeroToday.ID)!!.data.jsonObject["sec"])
+        assertTrue(todayFresh(a))
+        val n = a.remote.writes.size
+        a.sync()
+        val builds = a.local.todayBuilds
+        a.sync(); a.sync()
+        assertEquals("quiet", n, a.remote.writes.size)
+        assertEquals("cheap again: nothing built", builds, a.local.todayBuilds)
+    }
+
+    @Test fun closeoutF04_anInvalidTodayRow_isNeverSent_theHeroStillUploads() = runBlocking {
+        val user = newUser(guarded)
+        val a = Dev(guarded, user, "phoneA")
+        a.local.store.items[1] = item(1, Status.ACTIVE)
+        a.local.makeHero()
+        for (bad in listOf(
+            buildJsonObject { put(HeroToday.NUMBERS, buildJsonObject { put("v", 1); put("level", Double.NaN) }) },
+            buildJsonObject { put(HeroToday.NUMBERS, buildJsonObject { put("v", 1); put("level", Double.POSITIVE_INFINITY) }) },
+        )) {
+            a.badToday = bad
+            val gold = 100 + a.remote.writes.size
+            a.local.makeHero(gold = gold)
+            assertEquals(Outcome.Done, a.sync())
+            assertEquals("the hero uploaded", gold, a.row("hero")!!.data.jsonObject["gold"]!!.jsonPrimitive.content.toInt())
+            assertTrue("no today row sent", a.rpgWrites().none { HeroToday.ID in it })
+        }
+        // Valid again: sent.
+        a.badToday = null
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(todayFresh(a))
     }
 
     @Test fun r5_todaysServer_takesTheRowAsAPlainRpgRow() = runBlocking {

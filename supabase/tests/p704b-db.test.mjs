@@ -365,9 +365,12 @@ await check("D604 read: hero + fresh view from one call; fresh only while rev, g
   eq((await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
   eq((await call(u, "hobbies_hero_read")).fresh, true);
   // Another generation, another view version or another save history: not fresh.
-  for (const bad of [{ v: VIEW_V, heroGen: gen + 1, epoch: h.epoch }, { v: 1, heroGen: gen, epoch: h.epoch }, { v: 3, heroGen: gen, epoch: h.epoch }, { v: VIEW_V, heroGen: gen, epoch: "other" }]) {
+  // ChatGPT closeout F06: `v` or `heroGen` as text ("2") is not fresh either, and its data is withheld.
+  for (const bad of [{ v: VIEW_V, heroGen: gen + 1, epoch: h.epoch }, { v: 1, heroGen: gen, epoch: h.epoch }, { v: 3, heroGen: gen, epoch: h.epoch }, { v: VIEW_V, heroGen: gen, epoch: "other" },
+                     { v: String(VIEW_V), heroGen: gen, epoch: h.epoch }, { v: VIEW_V, heroGen: String(gen), epoch: h.epoch }]) {
     eq((await phone(u, "phoneA", [viewW({ ...bad, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
-    eq((await call(u, "hobbies_hero_read")).fresh, false, JSON.stringify(bad));
+    const rb = await call(u, "hobbies_hero_read");
+    eq([rb.fresh, "data" in rb.view], [false, false], JSON.stringify(bad));
   }
 });
 
@@ -446,9 +449,11 @@ await check("P7-06 C1 (D606) today row: bound to its hero like the view; hobbies
   const other = await phone(u, "phoneB", [todayW(t({ heroRev: await heroRev(u) }), await trev())]);
   eq(other.status, "not_writer", JSON.stringify(other));
   // Another version, generation or save history: not fresh. Never deleted online (D600).
-  for (const bad of [{ v: 2 }, { heroGen: gen + 1 }, { epoch: "other" }]) {
+  // ChatGPT closeout F06: `v` or `heroGen` as text ("1") is not fresh either, and its data is withheld.
+  for (const bad of [{ v: 2 }, { heroGen: gen + 1 }, { epoch: "other" }, { v: "1" }, { heroGen: String(gen) }]) {
     eq((await phone(u, "phoneA", [todayW(t({ heroRev: await heroRev(u), ...bad }), await trev())])).status, "applied");
-    eq((await call(u, "hobbies_hero_read")).todayFresh, false, JSON.stringify(bad));
+    const rb = await call(u, "hobbies_hero_read");
+    eq([rb.todayFresh, "data" in rb.today], [false, false], JSON.stringify(bad));
   }
   eq((await phone(u, "phoneA", [{ kind: "rpg", id: "hero_today", mode: "delete" }])).status, "invalid");
   // Non-atomic call whose hero is refused: today in the same call is not applied (D604).

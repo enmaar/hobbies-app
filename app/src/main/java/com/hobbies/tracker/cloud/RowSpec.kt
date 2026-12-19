@@ -25,6 +25,12 @@ object RowSpec {
     val bool = Spec { e -> e is JsonPrimitive && e !is JsonNull && !e.isString && e.booleanOrNull != null }
     /** An ISO day "2026-12-19". */
     val day = Spec { e -> text.ok(e) && (e as JsonPrimitive).content.let { d -> Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(d) && runCatching { java.time.LocalDate.parse(d) }.isSuccess } }
+    /** ChatGPT F05: one of a fixed set of texts (an enum the phone writes). */
+    fun oneOf(vararg values: String): Spec { val set = values.toSet(); return Spec { e -> text.ok(e) && (e as JsonPrimitive).content in set } }
+    /** ChatGPT F05: one of a fixed set of whole numbers. */
+    fun intOf(vararg values: Long): Spec { val set = values.toSet(); return Spec { e -> int(Long.MIN_VALUE).ok(e) && (e as JsonPrimitive).longOrNull in set } }
+    /** ChatGPT F05: a finite number at least [min]. */
+    fun numMin(min: Double) = Spec { e -> num.ok(e) && (e as JsonPrimitive).doubleOrNull!! >= min }
     fun nullable(s: Spec) = Spec { e -> e is JsonNull || s.ok(e) }
     fun arr(s: Spec, max: Int = 10_000) = Spec { e -> e is JsonArray && e.size <= max && e.all { s.ok(it) } }
     /** An object with string keys and values of [s] (e.g. perk levels, owned cards). */

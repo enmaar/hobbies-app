@@ -245,6 +245,43 @@ class P706ViewTest {
         assertTrue(fresh is HeroView.Shown.Fresh && fresh.sections.keys == sec.keys)
     }
 
+    @Test fun closeoutF03_tooBigWithoutTrimmableLists_wholeSectionsLeftOut_deterministic_underTheCap() {
+        // A very long description (words: a section that is never trimmed) and every trimmable list already short.
+        val huge = "Ü🐉".repeat(60_000)
+        val r = row(st, defaultSummary() + ("heroDescription" to huge))
+        val v = HeroView.build(r, 3, "e1")
+        assertTrue(v.toString().toByteArray(Charsets.UTF_8).size <= HeroViewSections.MAX_BYTES)
+        assertEquals("deterministic", v, HeroView.build(r, 3, "e1"))
+        val s = v["sec"]!!.jsonObject
+        assertFalse("the oversized section is left out", HeroViewSections.WORDS in s)
+        assertTrue("the rest is kept", s.keys.containsAll(listOf(HeroViewSections.PERKS, HeroViewSections.QUESTS, HeroViewSections.GOALS)))
+        assertTrue(HeroView.sendable(v))
+    }
+
+    @Test fun closeoutF03_aCoreTooBigEvenWithoutSections_isNotSendable() {
+        val v = HeroView.build(row(st.copy(name = "N".repeat(HeroViewSections.MAX_BYTES + 10))), 3, "e1")
+        assertFalse(HeroView.sendable(v))
+        assertTrue(HeroView.sendable(view))
+    }
+
+    @Test fun closeoutF04_nonFiniteOrRefusedPayloads_areNotSendable() {
+        fun secWith(name: String, k: String, x: JsonElement) = JsonObject(view + ("sec" to JsonObject(sec + (name to JsonObject(sec[name]!!.jsonObject + (k to x))))))
+        assertFalse("NaN", HeroView.sendable(secWith(HeroViewSections.PERKS, "tokens", JsonPrimitive(Double.NaN))))
+        assertFalse("Infinity", HeroView.sendable(secWith(HeroViewSections.PERKS, "tokens", JsonPrimitive(Double.POSITIVE_INFINITY))))
+        assertFalse("a section the reader would hide", HeroView.sendable(secWith(HeroViewSections.PERKS, "v", JsonPrimitive(9))))
+        assertFalse("an unknown section", HeroView.sendable(JsonObject(view + ("sec" to JsonObject(sec + ("later" to buildJsonObject { put("v", 1) }))))))
+        assertFalse(HeroView.sendable(null))
+        val today = HeroToday.wrap(buildJsonObject { put("day", "2026-12-19"); put("sec", buildJsonObject {
+            put(HeroToday.STREAK, buildJsonObject { put("v", 1); put("days", 2); put("tier", "NONE"); put("freezesLeft", 0); put("firstWin", kotlinx.serialization.json.JsonNull); put("combo", kotlinx.serialization.json.JsonNull) })
+        }) }, 3, "e1", null)
+        assertTrue(HeroToday.sendable(today))
+        fun streak(k: String, x: JsonElement) = JsonObject(today + ("sec" to buildJsonObject { put(HeroToday.STREAK, JsonObject(today["sec"]!!.jsonObject[HeroToday.STREAK]!!.jsonObject + (k to x))) }))
+        assertFalse("NaN", HeroToday.sendable(streak("days", JsonPrimitive(Double.NaN))))
+        assertFalse("-Infinity", HeroToday.sendable(streak("days", JsonPrimitive(Double.NEGATIVE_INFINITY))))
+        assertFalse("combo 5 (F05)", HeroToday.sendable(streak("combo", JsonPrimitive(5))))
+        assertFalse("unknown tier (F05)", HeroToday.sendable(streak("tier", JsonPrimitive("MEGA"))))
+    }
+
     @Test fun ac7_size_anOversizedHeroIsTrimmedOldestFirst_underTheCap_moreCounted() {
         val long = "Ü🐉".repeat(3_000)
         val big = st.copy(log = List(60) { "$it $long" }, stable = st.stable.copy(runs = mapOf("2" to TitleRuns(records = List(60) { i ->

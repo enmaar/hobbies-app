@@ -27,6 +27,15 @@ data class RemoteRow(val kind: String, val id: String, val data: JsonElement, va
     val key get() = "$kind:$id"
 }
 
+/**
+ * P7-06 C1: one read for today's row ([LocalSave.heroCloudToday]): the hero row and its fingerprint, today's content (null:
+ * not now), and the exact inputs the content was built from (ChatGPT closeout F02): the title and session rows of its
+ * snapshot and the local key text ([HeroToday.keyText]) of the settings it used. The change key is confirmed only when
+ * these give the same key as the one read before the build.
+ */
+class TodayBuild(val hero: JsonElement, val fp: Int, val content: JsonObject?,
+    val items: List<com.hobbies.tracker.data.Item>, val logs: List<com.hobbies.tracker.data.LogEntry>, val keyText: String?)
+
 /** No connection (or the server couldn't be reached): changes stay on this phone and are sent later. */
 class OfflineError(message: String) : Exception(message)
 /** The sign-in has expired or was refused: changes stay on this phone until you sign in again. */
@@ -100,7 +109,7 @@ interface LocalSave {
      * snapshot read together (no reward round between them). A null content = not now (rewards still to pay). Null = no
      * today support (the sync then uses [heroCloudExact]).
      */
-    suspend fun heroCloudToday(now: Long): Triple<JsonElement, Int, JsonObject?>? = null
+    suspend fun heroCloudToday(now: Long): TodayBuild? = null
     /** Whether an online hero can be read by this app version. */
     fun heroReadable(e: JsonElement): Boolean
     /** Replaces the hero exactly with an online one (never merged). */
@@ -565,7 +574,12 @@ class SyncEngine(
             }
         }
         collision?.let { pause(it); return null }
-        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = s.localOnly, heroNewer = newer, heroTakeFailed = takeFailed))
+        // ChatGPT closeout F01 (P7-06 C1): a today row online at a rev this phone never confirmed (its own write whose answer
+        // was lost, or any other write) makes the confirmed today content and key unreliable: forget them, so the next
+        // push builds the row again and sends it if it differs from what this phone last confirmed.
+        val todayMoved = heroRows.any { it.id == HeroToday.ID && it.rev != s.revs[TODAY_KEY] }
+        save(state.copy(revs = revs, bases = bases, hashes = hashes, notes = notes.takeLast(10), localOnly = s.localOnly, heroNewer = newer, heroTakeFailed = takeFailed,
+            todayFp = if (todayMoved) null else state.todayFp, todayKey = if (todayMoved) null else state.todayKey))
         if (newer != s.heroNewer) local.setHeroReadOnly(state.heroElsewhere || newer)
         if (changed) local.changedFromRemote()
         return bad
@@ -946,17 +960,25 @@ class SyncEngine(
         val viewOk = state.hashes[VIEW_KEY] == viewFp(cur, gen, state.epoch)
         if (heroOk && viewOk && (key == null || key == state.todayKey)) return null
         val exact = if (key != null) local.heroCloudToday(now) else null
-        val (h, fp) = exact?.let { it.first to it.second } ?: local.heroCloudExact() ?: return null
+        val (h, fp) = exact?.let { it.hero to it.fp } ?: local.heroCloudExact() ?: return null
         val hero = h as? JsonObject ?: return null
-        val content = exact?.third
+        // ChatGPT closeout F04: a display row that isn't valid JSON for the server (a non-finite number) or that this app's
+        // own strict reader would refuse or partly hide is never sent; the hero still is.
+        val content = exact?.content?.takeIf { HeroToday.sendable(HeroToday.wrap(it, gen, state.epoch, null)) }
         val tFp = content?.let { todayFp(it, fp, gen, state.epoch) }
+        // ChatGPT closeout F02: the key is confirmed only when the inputs the content was really built from give the same
+        // key as the one read before (a change between the two reads, even one undone since, leaves no key: built again).
+        val builtKey = exact?.keyText?.let { keyOf(fp, gen, exact.items, exact.logs, it) }
+        val sureKey = key?.takeIf { it == builtKey }
         val acked = state.hashes["rpg:hero"] == fp
-        if (!acked) return HeroPush(hero, HeroView.build(hero, gen, state.epoch), fp, viewFp(fp, gen, state.epoch), gen,
-            today = content?.let { HeroToday.wrap(it, gen, state.epoch, null) }, todayFp = tFp, todayKey = key)
+        // ChatGPT closeout F03: a view that is still too big after its trim, or not sendable, is left out (the hero goes).
+        fun viewOf(row: JsonObject, rev: Long?) = HeroView.build(row, gen, state.epoch, heroRev = rev).takeIf { HeroView.sendable(it) }
+        if (!acked) return HeroPush(hero, viewOf(hero, null), fp, viewFp(fp, gen, state.epoch), gen,
+            today = content?.let { HeroToday.wrap(it, gen, state.epoch, null) }, todayFp = tFp, todayKey = sureKey)
         val viewNeeded = state.hashes[VIEW_KEY] != viewFp(fp, gen, state.epoch)
         // Nothing to send: the content online is this one; the key is remembered so the next sync with nothing changed
         // computes nothing. No content = rewards still to pay: looked at again next time.
-        fun quiet(): HeroPush? { if (key != null && tFp != null && key != state.todayKey) save(state.copy(todayKey = key)); return null }
+        fun quiet(): HeroPush? { if (sureKey != null && tFp != null && sureKey != state.todayKey) save(state.copy(todayKey = sureKey)); return null }
         if (!viewNeeded && (tFp == null || tFp == state.todayFp)) return quiet()
         // A today row refused in this exact form (this content naming the hero rev this phone knows): not sent again.
         if (!viewNeeded && state.todayRefused == "$tFp|${state.revs["rpg:hero"]}") return quiet()
@@ -968,9 +990,10 @@ class SyncEngine(
         val data = online.data as? JsonObject ?: return null
         if (HeroSections.newerThanMe(data)) { markHeroNewer(); return null }
         val todayNeeded = tFp != null && tFp != state.todayFp && "$tFp|${online.rev}" != state.todayRefused
-        if (!viewNeeded && !todayNeeded) return quiet()
-        return HeroPush(null, if (viewNeeded) HeroView.build(data, gen, state.epoch, heroRev = online.rev) else null, fp, viewFp(fp, gen, state.epoch), gen,
-            today = if (todayNeeded) HeroToday.wrap(content!!, gen, state.epoch, online.rev) else null, todayFp = tFp, todayKey = key)
+        val view = if (viewNeeded) viewOf(data, online.rev) else null
+        if (view == null && !todayNeeded) return quiet()
+        return HeroPush(null, view, fp, viewFp(fp, gen, state.epoch), gen,
+            today = if (todayNeeded) HeroToday.wrap(content!!, gen, state.epoch, online.rev) else null, todayFp = tFp, todayKey = sureKey)
     }
 
     /**
@@ -997,10 +1020,15 @@ class SyncEngine(
      */
     private suspend fun todayKey(heroFp: Int, gen: Int, now: Long, items: List<com.hobbies.tracker.data.Item>?): String? {
         val extra = local.heroTodayKey(now) ?: return null
+        return keyOf(heroFp, gen, items ?: local.items(), local.logs(), extra)
+    }
+
+    /** The change key of these rows and settings (shared by the cheap check and the build's own inputs, F02). */
+    private fun keyOf(heroFp: Int, gen: Int, items: List<com.hobbies.tracker.data.Item>, logs: List<com.hobbies.tracker.data.LogEntry>, extra: String): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
         fun add(t: String) { md.update(t.toByteArray(Charsets.UTF_8)); md.update(0) }
-        (items ?: local.items()).sortedBy { it.id }.forEach { add(it.toString()) }
-        local.logs().sortedBy { it.id }.forEach { add(it.toString()) }
+        items.sortedBy { it.id }.forEach { add(it.toString()) }
+        logs.sortedBy { it.id }.forEach { add(it.toString()) }
         add(extra); add("$heroFp|$gen|${state.epoch.orEmpty()}|${HeroToday.V}|${HeroView.V}")
         return md.digest().joinToString("") { "%02x".format(it) }
     }

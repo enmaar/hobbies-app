@@ -30,7 +30,7 @@ object P706Hooks {
                 line("ROUND", store.process())
                 val now = System.currentTimeMillis()
                 val zone = java.time.ZoneId.systemDefault()
-                val (hero, _, content) = store.cloudToday(now, zone)
+                val built = store.cloudToday(now, zone); val hero = built.hero; val content = built.content
                 val view = HeroView.build(hero as JsonObject, 1, "smoke-epoch")
                 val read = HeroView.read(view)
                 line("VIEW_V", (view["v"] as? JsonPrimitive)?.content)
@@ -43,7 +43,7 @@ object P706Hooks {
                 val tr = today?.let { HeroToday.read(it) }
                 line("TODAY_READ", if (tr != null) "ok" else "refused")
                 line("TODAY_SECS", tr?.sections?.size ?: 0)
-                line("TODAY_SAME", content != null && store.cloudToday(now, zone).third == content)
+                line("TODAY_SAME", content != null && store.cloudToday(now, zone).content == content)
                 // The never-list holds inside the sections and the today row; the view's v1 core key `look` is allowed but
                 // only ever "own look" or null (never a look id).
                 val coreLook = (view["look"] as? JsonPrimitive)?.takeIf { it.isString }?.content

@@ -248,3 +248,4 @@ Date | batch | commit/version | changes | tests/evidence | owner approval | deci
 - 2026-12-19: P7-05e ACCEPTED (external closeout ACCEPT 9.5, F01-F05 verified; owner 00:51 UTC). PR #257 waits the owner's merge.
 - 2026-12-19: P7-05e PR #257 merged by the owner (00:51 UTC).
 - 2026-12-19: P7-06 C1 (LOW-RISK, touches sync, D761-D763): `hero_view` v2 sections + new `hero_today` row (today's numbers, never ahead of the rewards, change key, strict readers), server draft binding (undeployed), golden rows for C2/C4; reviews 8.7/9.1 + one fix round; 2999 unit tests green. Report `reports/P7-06_C1.md`.
+- 2026-12-19: P7-06 C1 ChatGPT closeout (8.4 BLOCK, D764): F01-F07 fixed with failing-first regressions (stale today key after a lost answer, key bound to the build's inputs, 256 KiB hard cap, no non-finite or reader-refused display rows, enum/date/range validators, numeric v/heroGen in the draft read, a real today CAS conflict test). Deferred P7-06C1-3/-5 closed.

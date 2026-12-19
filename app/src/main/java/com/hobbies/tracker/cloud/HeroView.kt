@@ -160,6 +160,17 @@ object HeroView {
         }
     }
 
+    /**
+     * ChatGPT closeout F03/F04 (P7-06 C1): a view may leave the phone only when this app's own strict reader takes it whole
+     * (every number finite and safe, every section shown, none hidden) and it is at most [HeroViewSections.MAX_BYTES]
+     * bytes of UTF-8. Otherwise it is left out; the hero still goes.
+     */
+    fun sendable(view: JsonObject?): Boolean {
+        if (view == null || view.toString().toByteArray(Charsets.UTF_8).size > HeroViewSections.MAX_BYTES) return false
+        val r = read(view) ?: return false
+        return r.hidden.isEmpty() && r.sections.keys == (view["sec"] as? JsonObject)?.keys
+    }
+
     /** P7-06 C1: the same 2^53 check for the today row. */
     internal fun numbersSafeFor(e: JsonElement): Boolean = numbersSafe(e)
 

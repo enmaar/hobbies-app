@@ -1,6 +1,8 @@
 package com.hobbies.tracker.cloud
 
 import com.hobbies.tracker.rpg.CardShelf
+import com.hobbies.tracker.rpg.Companions
+import com.hobbies.tracker.rpg.Encounters
 import com.hobbies.tracker.rpg.GoalBook
 import com.hobbies.tracker.rpg.HeroSections
 import com.hobbies.tracker.rpg.QuestBook
@@ -57,6 +59,8 @@ object HeroViewSections {
     val VERSIONS: Map<String, Int> = linkedMapOf(WORDS to 1, PERKS to 1, QUESTS to 1, GOALS to 1, FIGHTS to 1, RUNS to 1,
         COMPANIONS to 1, CARDS to 1, EVENTS to 1, SETS to 1)
 
+    private val MOMENTS = com.hobbies.tracker.data.Moment.entries.map { it.name }.toTypedArray()
+
     /** The shape of every section this app reads (plan §3.2 rule 1: allow-list at the reading end too). */
     val SPECS: Map<String, Pair<Int, RowSpec.Spec>> = run {
         val r = RowSpec
@@ -66,22 +70,24 @@ object HeroViewSections {
             WORDS to r.obj(v, "description" to r.text, "personality" to r.text, "relationship" to r.text),
             PERKS to r.obj(v, "perks" to r.map(r.int(0)), "tokens" to r.int(0)),
             QUESTS to r.obj(v,
-                "days" to r.arr(r.obj("day" to r.day, "closed" to r.bool, "slots" to r.arr(r.obj("key" to r.text, "tier" to r.text,
-                    "target" to r.num, "moment" to r.text, "state" to r.text, "swap" to r.bool))), QUEST_DAYS),
+                "days" to r.arr(r.obj("day" to r.day, "closed" to r.bool, "slots" to r.arr(r.obj("key" to r.text,
+                    "tier" to r.oneOf(QuestBook.BUSY, QuestBook.EASY, QuestBook.ADVENTURE, QuestBook.EPIC), "target" to r.numMin(0.0),
+                    "moment" to r.oneOf("", *MOMENTS), "state" to r.oneOf(QuestBook.OPEN, QuestBook.REPLACED, QuestBook.SKIPPED), "swap" to r.bool))), QUEST_DAYS),
                 "weeks" to r.arr(r.obj("week" to r.day, "minutes" to r.int(0), "moments" to r.int(0), "closed" to r.bool), RAID_WEEKS)),
-            GOALS to r.obj(v, "list" to r.arr(r.obj("id" to r.text, "kind" to r.text, "name" to r.nullable(r.text), "item" to r.nullable(r.int(0)),
-                "moment" to r.nullable(r.text), "amount" to r.num, "period" to r.text, "due" to r.nullable(r.text), "state" to r.text,
+            GOALS to r.obj(v, "list" to r.arr(r.obj("id" to r.text, "kind" to r.oneOf(GoalBook.FINISH, GoalBook.AMOUNT, GoalBook.TIME, GoalBook.CUSTOM),
+                "name" to r.nullable(r.text), "item" to r.nullable(r.int(0)), "moment" to r.nullable(r.oneOf(*MOMENTS)), "amount" to r.numMin(0.0),
+                "period" to r.oneOf(GoalBook.ONCE, GoalBook.WEEK), "due" to r.nullable(r.day), "state" to r.oneOf(GoalBook.ACTIVE, GoalBook.PAUSED, GoalBook.DONE),
                 "pinned" to r.bool), GOALS_MAX), more),
             FIGHTS to r.obj(v,
-                "open" to r.arr(r.obj("item" to r.int(0), "run" to r.int(1), "ord" to r.int(1), "scope" to r.text, "stagePct" to r.int(0))),
-                "won" to r.arr(r.obj("item" to r.int(0), "run" to r.int(1), "ord" to r.int(1), "wonAt" to r.int(0), "cause" to r.text,
+                "open" to r.arr(r.obj("item" to r.int(0), "run" to r.int(1), "ord" to r.int(1), "scope" to r.oneOf(Encounters.WHOLE, Encounters.SEGMENT), "stagePct" to r.intOf(0, 10, 15))),
+                "won" to r.arr(r.obj("item" to r.int(0), "run" to r.int(1), "ord" to r.int(1), "wonAt" to r.int(0), "cause" to r.oneOf("", Encounters.FINISH, Encounters.CATCH_UP),
                     "family" to r.text, "tier" to r.int(0), "boss" to r.text, "legacy" to r.bool), WINS_MAX), more),
             RUNS to r.obj(v, "list" to r.arr(r.obj("item" to r.int(0), "run" to r.int(1), "startedAt" to r.nullable(r.int(0)),
                 "finishedAt" to r.int(0), "progress" to r.text, "minutes" to r.int(0), "rating" to r.nullable(r.int(0)),
                 "withdrawn" to r.bool), RUNS_MAX), more),
             COMPANIONS to r.obj(v, "list" to r.arr(r.obj("item" to r.int(0), "name" to r.text, "plan" to r.text, "form" to r.int(0),
                 "forms" to r.int(1), "born" to r.int(0), "legacy" to r.bool,
-                "life" to r.arr(r.obj("kind" to r.text, "at" to r.int(0), "undone" to r.bool))), COMPANIONS_MAX), more),
+                "life" to r.arr(r.obj("kind" to r.oneOf(Companions.FELL, Companions.REVIVED), "at" to r.int(0), "undone" to r.bool))), COMPANIONS_MAX), more),
             CARDS to r.obj(v, "owned" to r.map(r.int(1)), "fav" to r.arr(r.text), "hidden" to r.int(0), "locked" to r.nullable(r.int(0))),
             EVENTS to r.obj(v, "lines" to r.arr(r.text, EVENTS_MAX), more),
             SETS to r.obj(v, "done" to r.arr(r.obj("slug" to r.text, "at" to r.int(0)))),
@@ -120,7 +126,7 @@ object HeroViewSections {
     const val COMPANIONS_MAX = 50
     const val QUEST_DAYS = 2
     const val RAID_WEEKS = 2
-    /** Target size of the whole view (UTF-8 bytes): the long lists are trimmed to fit; short lists are not (DEFERRED P7-06C1-3). */
+    /** Hard cap of the whole view (UTF-8 bytes): long lists trimmed first, then whole sections left out ([fit]); a core over it = no view (F03). */
     const val MAX_BYTES = 256 * 1024
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -333,6 +339,14 @@ object HeroViewSections {
             val drop = (list.size / 4).coerceAtLeast(1)
             val more = ((o["more"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0) + drop
             cur = JsonObject(cur + (name to JsonObject(o + (key to JsonArray(list.dropLast(drop))) + ("more" to JsonPrimitive(more)))))
+        }
+        // ChatGPT closeout F03: still too big once the trimmable lists are as short as they get (very long text in a
+        // section that is never trimmed): the largest whole section is left out, again until it fits (same input, same
+        // result; equal sizes go by name). A reader shows a left-out section as "not there", never wrong. If even the core
+        // is too big, the caller leaves the view out (HeroView.sendable); the hero still goes.
+        while (size(cur) > MAX_BYTES && cur.isNotEmpty()) {
+            val biggest = cur.entries.sortedWith(compareByDescending<Map.Entry<String, JsonElement>> { it.value.toString().length }.thenBy { it.key }).first().key
+            cur = JsonObject(cur - biggest)
         }
         return cur
     }

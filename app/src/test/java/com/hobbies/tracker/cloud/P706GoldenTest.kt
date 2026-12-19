@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -79,6 +80,18 @@ class P706GoldenTest {
         val today = HeroToday.wrap(todayContent(), 3, "golden-epoch", 41)
         fun with(o: JsonObject, k: String, v: JsonElement) = JsonObject(o + (k to v))
         fun secWith(o: JsonObject, name: String, v: JsonElement) = with(o, "sec", JsonObject(o["sec"]!!.jsonObject + (name to v)))
+        fun listEntry(o: JsonObject, name: String, k: String, v: JsonElement): JsonObject {
+            val body = o["sec"]!!.jsonObject[name]!!.jsonObject
+            val list = body["list"]!!.jsonArray
+            return secWith(o, name, JsonObject(body + ("list" to JsonArray(listOf(JsonObject(list[0].jsonObject + (k to v))) + list.drop(1)))))
+        }
+        fun questSlot(o: JsonObject, k: String, v: JsonElement): JsonObject {
+            val body = o["sec"]!!.jsonObject[HeroViewSections.QUESTS]!!.jsonObject
+            val days = body["days"]!!.jsonArray
+            val d0 = days[0].jsonObject; val slots = d0["slots"]!!.jsonArray
+            val d = JsonObject(d0 + ("slots" to JsonArray(listOf(JsonObject(slots[0].jsonObject + (k to v))) + slots.drop(1))))
+            return secWith(o, HeroViewSections.QUESTS, JsonObject(body + ("days" to JsonArray(listOf(d) + days.drop(1)))))
+        }
         fun bad(o: JsonObject, name: String) = secWith(o, name, JsonObject(o["sec"]!!.jsonObject[name]!!.jsonObject + ("v" to JsonPrimitive(99))))
         val viewCases = linkedMapOf(
             "as built" to view,
@@ -91,6 +104,12 @@ class P706GoldenTest {
             "sec not an object" to with(view, "sec", JsonArray(emptyList())),
             "unknown section without v" to secWith(view, "later", buildJsonObject { put("x", 1) }),
             "known section, v as text" to secWith(view, HeroViewSections.PERKS, JsonObject(view["sec"]!!.jsonObject[HeroViewSections.PERKS]!!.jsonObject + ("v" to JsonPrimitive("1")))),
+            // ChatGPT closeout F05: fixed values, real dates and number ranges: only the section with the bad value is hidden.
+            "goal of an unknown kind" to listEntry(view, HeroViewSections.GOALS, "kind", JsonPrimitive("BOGUS")),
+            "goal due not a date" to listEntry(view, HeroViewSections.GOALS, "due", JsonPrimitive("2026-02-30")),
+            "goal amount below zero" to listEntry(view, HeroViewSections.GOALS, "amount", JsonPrimitive(-1)),
+            "quest slot of an unknown tier" to questSlot(view, "tier", JsonPrimitive("LEGENDARY")),
+            "quest slot of an unknown moment" to questSlot(view, "moment", JsonPrimitive("SOMEWHERE")),
         )
         val todayCases = linkedMapOf(
             "as built" to today,
@@ -99,6 +118,9 @@ class P706GoldenTest {
             "not a day" to with(today, "day", JsonPrimitive("2026-02-30")),
             "unknown section" to secWith(today, "later", buildJsonObject { put("v", 1) }),
             "known section, other version" to bad(today, HeroToday.NUMBERS),
+            "combo 5" to secWith(today, HeroToday.STREAK, JsonObject(today["sec"]!!.jsonObject[HeroToday.STREAK]!!.jsonObject + ("combo" to JsonPrimitive(5)))),
+            "streak tier unknown" to secWith(today, HeroToday.STREAK, JsonObject(today["sec"]!!.jsonObject[HeroToday.STREAK]!!.jsonObject + ("tier" to JsonPrimitive("MEGA")))),
+            "next of an unknown confidence" to secWith(today, HeroToday.NEXT, JsonObject(today["sec"]!!.jsonObject[HeroToday.NEXT]!!.jsonObject + ("confidence" to JsonPrimitive("SURE")))),
         )
         fun verdict(shown: Set<String>?, hidden: Set<String>?) = buildJsonObject {
             put("refused", shown == null)
