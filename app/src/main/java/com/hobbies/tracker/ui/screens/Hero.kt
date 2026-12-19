@@ -153,7 +153,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     }
     // Media cards C2 (design §8.5): Hobbies Test only (free mock text routes; the real app has no text queue until switch-on).
     LaunchedEffect(calmNow) { // review C2: once per screen visit (an install must not chain the next ask)
-        if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && !heroReadOnly)
+        if (com.hobbies.tracker.generation.Generation.textOn && !calmNow && !heroReadOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try { if (!com.hobbies.tracker.generation.MediaListJobs.autoOff(ctx)) com.hobbies.tracker.generation.MediaListJobs.pass(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "media lists", e) }
             }

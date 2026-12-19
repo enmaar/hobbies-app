@@ -139,7 +139,7 @@ private fun MediaBack(s: MediaShelf.Slot, onClose: () -> Unit) {
 /** C3a (D659): "N card lists couldn't be made · Try again" (shown only when there are some; the tap is the owner's ask). */
 @Composable
 private fun MediaRetry() {
-    if (!com.hobbies.tracker.generation.Generation.enabled) return
+    if (!com.hobbies.tracker.generation.Generation.textOn) return
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var n by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
