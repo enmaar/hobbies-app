@@ -41,7 +41,12 @@ r=$(hook --es test_p608p get)
 p608p "the Hobbies Test may show the proof" "$(val "$r" ALLOWED)" "true"
 # Read-only: the hero file is the same before and after browsing the phone's own history in every tab.
 h0=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d '\r' | cut -d' ' -f1)
-hook --es test_p608p set:demo=0,still=1,tab=TROPHIES > /dev/null
+# Phase 7 full run (50502307408, shard 7, both tries): the emulator's software GPU went away while drawing the phone's own
+# history with every card frame, cover and glow; the same app passed the same section order in a targeted run
+# (50511473496) and in the Phase 6 run, so this is the known emulator limit, not an app change. This read-only browse only
+# proves "opens, every tab, hero file unchanged", so it draws the tabs without frames, covers and glow, like HALLS below;
+# the framed look is still drawn and screenshotted on the demo history.
+hook --es test_p608p set:demo=0,still=1,tab=TROPHIES,off=live+frame+aura+cover > /dev/null
 museum_route 5
 p608p_ok "opening the museum on the phone's own history"
 for tb in JOURNAL HALLS COLLECTIONS TROPHIES; do p608p_ok "own history, before tab $tb" || break; hook --es test_p608p set:tab=$tb > /dev/null; sleep 2; done
@@ -53,7 +58,7 @@ p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "
 fi
 if p608p_ok "before the demo"; then
 # Part 1, still: the demo history (in memory only) with the hall held still: counts and a screenshot of every tab.
-hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,still=1 > /dev/null
+hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,still=1,off= > /dev/null
 sleep 3; echo "P6-08p: app memory after the demo switch: $(adb shell dumpsys meminfo "$PKG" | grep -E 'TOTAL PSS|Native Heap  |Java Heap|Graphics' | tr -s ' ' | tr -d '\r' | tr '\n' '|')"
 # Screenshots at the emulator's own small size: its software GPU needs seconds per frame of this screen, and at
 # 720x1440 it lost the device in some runs (larger owner screenshots were taken once and kept in the project files).
@@ -114,6 +119,7 @@ r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
 check p608p
 fi
+echo "P6-08p: app CPU and frames, last samples:"; tail -n 6 smoke/p608p-app.txt
 kill "$p608p_lc" "$p608p_host" "$p608p_app" 2>/dev/null
 echo "P6-08p device checks failed: $p608p_fail"
 crashes=$((crashes + p608p_fail))
