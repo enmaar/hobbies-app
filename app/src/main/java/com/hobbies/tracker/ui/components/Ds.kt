@@ -278,7 +278,8 @@ fun StatusPill(text: String, status: Status, modifier: Modifier = Modifier) {
 
 @Composable
 fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = C.Violet, unfocusedBorderColor = C.Faint.copy(alpha = 0.6f),
+    // P7-09 A11Y-12: the resting border at full Faint (about 4.9:1 on the cards) instead of 60 % (about 2.7:1).
+    focusedBorderColor = C.Violet, unfocusedBorderColor = C.Faint,
     focusedLabelColor = C.Violet, unfocusedLabelColor = C.Muted, cursorColor = C.Violet,
     focusedTextColor = C.Text, unfocusedTextColor = C.Text,
 )

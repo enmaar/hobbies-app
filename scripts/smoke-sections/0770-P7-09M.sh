@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by scripts/smoke.sh in file-name order (see scripts/smoke-sections/README.md).
 if smoke_want "P7-09M"; then
-step "P7-09 measurements (D767): start time, +1 time, frames, rows and file sizes; normal and large made-up library"
+step "P7-09 measurements (D772): start time, +1 time, frames, rows and file sizes; normal and large made-up library"
 # Numbers only (no titles). The same section runs on the commit before the fixes and on the final head; the report
 # compares the two. Emulator numbers say "faster or slower than before", not how fast a real phone is.
 # The large library (500 made-up manga, 20,000 made-up +1s over the last year) changes the hero, so this section runs

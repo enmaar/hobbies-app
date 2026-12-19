@@ -564,10 +564,12 @@ private fun WidgetsCard() {
         // B19: the "+" Quick add shortcut as its own home-screen icon (the launcher asks to confirm).
         val ctx = androidx.compose.ui.platform.LocalContext.current
         Note("Quick add: share a link from Steam, YouTube, a store, Goodreads or AniList to Hobbies, or tap the + shortcut and type a title.")
+        // P7-09 A11Y-9: the how-to stays on screen (a toast went away before it could be read or followed).
+        var pinFailed by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
         SecondaryButton("Put a + Quick add icon on your home screen", onClick = {
-            if (!com.hobbies.tracker.system.Shortcuts.pinQuickAdd(ctx))
-                android.widget.Toast.makeText(ctx, "Your launcher can't add it from here. Long-press the Hobbies icon and drag \"Quick add\" to your home screen.", android.widget.Toast.LENGTH_LONG).show()
+            pinFailed = !com.hobbies.tracker.system.Shortcuts.pinQuickAdd(ctx)
         }, modifier = Modifier.fillMaxWidth())
+        if (pinFailed) Note("Your launcher can't add it from here. Long-press the Hobbies icon and drag \"Quick add\" to your home screen.", color = C.Text)
     }
 }
 
