@@ -373,10 +373,10 @@ object HeroCreator {
      * (pinned), else the newest READY look of the shown version ("follow my power"), else the P5-04 scene figure; a look
      * whose picture is missing or broken is skipped, never an empty scene. [fitness] = the box's fitness looks.
      */
-    suspend fun figure(c: Context, st: RpgState, fitness: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList()): Bitmap? {
+    suspend fun figure(c: Context, st: RpgState, fitness: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), accept: (Bitmap) -> Boolean = { true }): Bitmap? {
         val ver = Identity.shown(st.identity) ?: return null
-        for ((asset, version) in lookChain(st, ver.v, fitness)) raw(c, asset, version)?.let { return it }
-        return bitmap(c, Identity.picture(ver, "scene"))
+        for ((asset, version) in lookChain(st, ver.v, fitness)) raw(c, asset, version)?.takeIf(accept)?.let { return it }
+        return bitmap(c, Identity.picture(ver, "scene"))?.takeIf(accept)
     }
 
     /** The evolution pictures to try, best first (pure order; see [figure]). */
