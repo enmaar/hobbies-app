@@ -26,7 +26,7 @@ import * as Fame from "./fame.ts";
 import { uiFromPrefs, outMoments } from "./look.ts";
 // P7-05e (D755-D757): the web's Undo, correction (SET) and own-length rules (an exact copy of web/opsb.js, whose rules run
 // the phone's shared cases in CI: test-fixtures/p7-05b, P705bFixtureTest).
-import { undoOperation, editOperation, editSpec, needsOp, progressOk, undoOpen, canon, PROGRESS, NOT_STORABLE, MAX_LENGTH_MINUTES } from "./opsb.ts";
+import { undoOperation, editOperation, editSpec, needsOp, progressOk, undoOpen, canon, PROGRESS, NOT_STORABLE, CLEARED_ELSEWHERE, MAX_LENGTH_MINUTES } from "./opsb.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -330,14 +330,23 @@ function undoSigner(): Promise<CryptoKey> {
  * An Undo code for a +1 this connector just applied: which session, when, and the fields that +1 changed (before and after,
  * as the database stored them). Signed, so a changed or made-up code is refused; it names the user it was made for.
  */
-async function undoCode(user: string, logId: string, at: number, before: any, after: any): Promise<string | null> {
+async function undoCode(user: string, log: { id: string; at: number; minutes: number; units: number }, before: any, after: any): Promise<string | null> {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => UNDO_KEYS.has(k) && canon(before[k]) !== canon(after[k]));
   if (!keys.length) return null;
   const pick = (o: any) => Object.fromEntries([...keys, "id", "status", "moment"].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-  const body = { v: 1, u: user, item: String(after.id), log: logId, at, before: pick(before), after: pick(after) };
+  // Review F3: the user is bound through the signature only (never readable in the code); review A3: the session's minutes
+  // and units too, so a session changed elsewhere after Claude logged it is not removed by this code.
+  const body = { v: 1, item: String(after.id), log: log.id, at: log.at, minutes: log.minutes, units: log.units, before: pick(before), after: pick(after) };
   const text = new TextEncoder().encode(JSON.stringify(body));
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await undoSigner(), text));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await undoSigner(), signed(user, text)));
   return `${b64u(text)}.${b64u(sig)}`;
+}
+
+/** What is signed: the user's id, then the code's text (so a code made for one user is refused for every other). */
+function signed(user: string, text: Uint8Array): Uint8Array {
+  const u = new TextEncoder().encode(`${user}\n`);
+  const out = new Uint8Array(u.length + text.length); out.set(u); out.set(text, u.length);
+  return out;
 }
 
 /** The checked content of an Undo code, or null when it isn't one this connector made for [user] (fail closed). */
@@ -347,9 +356,9 @@ async function readUndoCode(user: string, code: unknown): Promise<any | null> {
   if (parts.length !== 2) return null;
   try {
     const text = unb64u(parts[0]), sig = unb64u(parts[1]);
-    if (!(await crypto.subtle.verify("HMAC", await undoSigner(), sig, text))) return null;
+    if (!(await crypto.subtle.verify("HMAC", await undoSigner(), sig, signed(user, text)))) return null;
     const t = JSON.parse(new TextDecoder().decode(text));
-    if (t?.v !== 1 || t.u !== user || typeof t.item !== "string" || typeof t.log !== "string" || typeof t.at !== "number") return null;
+    if (t?.v !== 1 || typeof t.minutes !== "number" || typeof t.units !== "number" || typeof t.item !== "string" || typeof t.log !== "string" || typeof t.at !== "number") return null;
     if (!t.before || !t.after || typeof t.before !== "object" || typeof t.after !== "object") return null;
     if ([...Object.keys(t.before), ...Object.keys(t.after)].some((k) => !UNDO_KEYS.has(k))) return null;
     if (String(t.before.id) !== t.item || String(t.after.id) !== t.item) return null;
@@ -688,7 +697,8 @@ const tools: Record<string, Tool> = {
         const v = asked.ownLength; delete asked.ownLength;
         if (v === null || v === "" || v === "clear") lengthAsk = { clear: true };
         else {
-          const n = Number(v);
+          // Review F5: a number (or whole-number text) only; never true, a list or other text read as a number.
+          const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,6}$/.test(v.trim()) ? Number(v) : NaN;
           if (!Number.isInteger(n) || n < 1 || n > MAX_LENGTH_MINUTES) throw new UserError(`"ownLength" must be whole minutes from 1 to ${MAX_LENGTH_MINUTES}, or null to clear it.`);
           lengthAsk = { minutes: n };
         }
@@ -730,11 +740,18 @@ const tools: Record<string, Tool> = {
       }
       if (spec.set && !progressOk(spec.set)) throw new UserError(NOT_STORABLE);
       const opId = a.operation_id != null ? `claude:${String(a.operation_id).slice(0, 100)}` : newOpId("claude:set");
+      // Review F1: the operation is known by the request as asked (the changes and the length ask), so a retry after a +1
+      // elsewhere is still "the same request" (duplicate), never a different one.
+      const intent = { kind: "EDIT", itemId: String(item.id), changes: canon(asked), length: lengthAsk ? canon(lengthAsk) : null };
       const res = settled(await editOperation({
         call: (args: any) => s.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
-        id: item.id, spec, others: changes, seen: s.seen, opId, source: SOURCE,
+        id: item.id, spec, others: changes, seen: s.seen, opId, source: SOURCE, intent,
       }));
-      if (res.status === "refused") throw new UserError(String(res.reason));
+      if (res.status === "refused") {
+        // Review nit (L3): "already cleared elsewhere" only when there was an own length to clear.
+        if (res.reason === CLEARED_ELSEWHERE && before.length?.source !== "manual") throw new UserError(`${before.title} has no own length to clear, so nothing changed.`);
+        throw new UserError(String(res.reason));
+      }
       // A repeated call (same operation_id) answers with what the first call wrote.
       const wrote = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(item.id))?.data ?? item;
       return { ...(res.status === "duplicate" ? { duplicate: true } : {}), updated: brief(wrote), movedToUpNext: changes.map((c) => c.title), ...(lengthAsk ? { ownLength: wrote.length?.source === "manual" ? wrote.length.minutes : null } : {}) };
@@ -881,7 +898,7 @@ const tools: Record<string, Tool> = {
       // P7-05e (D755): an Undo code for this +1 (5 minutes, Claude's own +1 only), made from the title as the database
       // stored it. A repeated call (duplicate) gets none: its +1 was made by the first call.
       const wrote = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(i.id) && r.status === "applied");
-      const undo = wrote?.data && planned ? await undoCode(s.user, usedLog, logged.at, planned, wrote.data) : null;
+      const undo = wrote?.data && planned ? await undoCode(s.user, { id: usedLog, at: logged.at, minutes: logged.minutes, units: logged.units }, planned, wrote.data) : null;
       return { item: brief(after), logged: { minutes: logged.minutes, units: logged.units }, ...(undo ? { undo, undoNote: "To take this session back within 5 minutes, call undo_progress with this undo code." } : {}) };
     },
   },
@@ -897,20 +914,23 @@ const tools: Record<string, Tool> = {
       const t = await readUndoCode(s.user, a.undo);
       if (!t) throw new UserError("That undo code isn't valid. Use the code log_progress gave for the session.");
       const log = await s.one("log", t.log);
-      if (!log || log.data?.kind !== "PLUS" || String(log.data.itemId) !== t.item || log.data.at !== t.at || !String(log.data.opId ?? "").startsWith("claude:")) {
+      if (!log || log.data?.kind !== "PLUS" || String(log.data.itemId) !== t.item || log.data.at !== t.at || log.data.minutes !== t.minutes || log.data.units !== t.units || !String(log.data.opId ?? "").startsWith("claude:")) {
         // Already undone here (same operation id: the database answers "duplicate") or removed elsewhere: say which.
         if (!log) {
-          const again = await s.write([{ kind: "log", id: t.log, mode: "replace", base_rev: -1, data: {} }], { atomic: true, opId: `claude:undo:${t.log}`, opHash: opHash({ kind: "UNDO", itemId: t.item, logId: t.log }) });
+          const again = await s.write([{ kind: "log", id: t.log, mode: "replace", base_rev: -1, data: {} }], { atomic: true, opId: `claude-undo:${t.log}`, opHash: opHash({ kind: "UNDO", itemId: t.item, logId: t.log }) });
           if (again?.status === "duplicate") return { undone: true, duplicate: true };
+          throw new UserError("That session was already undone or removed, so nothing changed.");
         }
-        throw new UserError("That session was already undone or removed, so nothing changed.");
+        throw new UserError("That session isn't the one this code was made for (it was changed on another device), so it stays.");
       }
-      if (!undoOpen(log.data.at, Date.now())) throw new UserError("That session is more than 5 minutes old, so it stays. To fix the progress, use update_item.");
+      // Review nit: a server clock up to a minute behind the session's own time counts as "just now", never as "too old".
+      const now = Date.now();
+      if (!undoOpen(log.data.at, now < log.data.at && log.data.at - now <= 60_000 ? log.data.at : now)) throw new UserError("That session is more than 5 minutes old, so it stays. To fix the progress, use update_item.");
       const cur = await s.item(t.item);
       const seen = { get: (k: string) => { const v = s.seen.get(k); return v ? { ...v, deleted: false, exact: true } : undefined; } };
       const res = await undoOperation({
         call: (args: any) => s.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
-        note: { key: t.item, id: t.item, logId: t.log, before: t.before, after: t.after }, seen, opId: `claude:undo:${t.log}`, source: SOURCE,
+        note: { key: t.item, id: t.item, logId: t.log, before: t.before, after: t.after }, seen, opId: `claude-undo:${t.log}`, source: SOURCE,
       });
       if (res.status === "applied" || res.status === "duplicate") {
         const back = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === t.item)?.data;

@@ -13,6 +13,7 @@ const root = join(here, "..");
 const DB = `hobbies_p705e_conn_${process.pid}`;
 const base = { host: process.env.PGHOST ?? "localhost", port: +(process.env.PGPORT ?? 5432), user: process.env.PGUSER ?? "postgres", password: process.env.PGPASSWORD };
 const U = "33333333-3333-4333-8333-333333333333";
+const U2 = "44444444-4444-4444-8444-444444444444";
 
 const admin = new pg.Client({ ...base, database: "postgres" });
 await admin.connect();
@@ -37,6 +38,7 @@ async function asService(fn) {
   } catch (e) { await c.query("rollback").catch(() => {}); throw e; } finally { c.release(); }
 }
 let handler = null;
+let keyUser = U; // the user the Claude link belongs to (review F4: a second user tries another user's undo code)
 globalThis.Deno = { env: { get: (k) => (k === "SUPABASE_URL" ? "http://db.invalid" : "service-key") }, serve: (h) => { handler = h; } };
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url);
@@ -44,7 +46,7 @@ globalThis.fetch = async (url, init = {}) => {
   const q = u.searchParams;
   const ok = (body) => new Response(body == null ? "" : JSON.stringify(body), { status: 200 });
   const err = (status, text) => new Response(text, { status });
-  if (path === "claude_keys") return ok(init.method === "PATCH" ? null : [{ user_id: U }]);
+  if (path === "claude_keys") return ok(init.method === "PATCH" ? null : [{ user_id: keyUser }]);
   if (path.startsWith("rpc/")) {
     rpcCalls++;
     if (failNextRpc) { failNextRpc = false; return err(500, "injected failure"); }
@@ -221,11 +223,52 @@ r = await call("log_progress", { id: 14 });
 const l14 = (await logsOf(14))[0];
 await su("update public.records set data = jsonb_set(data, '{opId}', '\"phone:plus:x\"') where user_id = $1 and kind = 'log' and id = $2", [U, String(l14.id)]);
 r = await call("undo_progress", { undo: r.undo });
-check("U15 only Claude's own +1 is undone here (a session with another device's operation id is refused)", !!r.error && (await get(14)).chapter === 2 && (await logsOf(14)).length === 1, JSON.stringify(r));
+check("U15 only Claude's own +1 is undone here (a session with another device's operation id is refused)", /stays/.test(r.error ?? "") && (await get(14)).chapter === 2 && (await logsOf(14)).length === 1, JSON.stringify(r));
 
 r = await call("log_progress", { id: 1, operation_id: "dup-1" });
 const again = await call("log_progress", { id: 1, operation_id: "dup-1" });
 check("U16 a repeated log_progress (duplicate) gives no second undo code", typeof r.undo === "string" && again.duplicate === true && again.undo === undefined, JSON.stringify(again));
+
+// Review fixes (D759)
+await su("insert into auth.users(id, email) values ($1, 'c2@test.invalid')", [U2]);
+await put("item", item({ id: 15, title: "Other user's code", chapter: 1 }));
+r = await call("log_progress", { id: 15 });
+code = r.undo;
+keyUser = U2;
+try { r = await call("undo_progress", { undo: code }); } finally { keyUser = U; }
+check("U17 a code made for one user is refused for another (the user is in the signature, not readable in the code)",
+  /isn't valid/.test(r.error ?? "") && (await get(15)).chapter === 2 && !Buffer.from(code.split(".")[0], "base64url").toString().includes(U), JSON.stringify(r));
+r = await call("undo_progress", { undo: code });
+check("U17 the same code still works for its own user", r.undone === true && (await get(15)).chapter === 1, JSON.stringify(r));
+
+await put("item", item({ id: 16, title: "Retry then undo", chapter: 5, lastActivityAt: 1 }));
+r = await beforeWrite(() => other("item", 16, { chapter: 6, lastActivityAt: 77 }), () => call("log_progress", { id: 16 }));
+check("U18 a +1 elsewhere while log_progress saves: both count", (await get(16)).chapter === 7, JSON.stringify(await get(16)));
+r = await call("undo_progress", { undo: r.undo });
+g = await get(16);
+check("U18 the undo code holds the newer title: Undo goes back to the other device's +1 exactly", r.undone === true && g.chapter === 6 && g.lastActivityAt === 77, JSON.stringify([r, g]));
+
+await put("item", item({ id: 17, title: "Namespace", chapter: 1 }));
+r = await call("log_progress", { id: 17 });
+code = r.undo;
+const lid17 = (await logsOf(17))[0].id;
+await call("update_item", { id: 17, changes: { note: "x", chapter: 2 }, operation_id: `undo:${lid17}` });
+r = await call("undo_progress", { undo: code });
+check("U19 a chosen operation_id like 'undo:<session>' can't block the real Undo (its own namespace)", r.undone === true && (await get(17)).chapter === 1, JSON.stringify(r));
+
+await put("item", item({ id: 18, title: "Session edited", chapter: 1 }));
+r = await call("log_progress", { id: 18 });
+code = r.undo;
+await other("log", (await logsOf(18))[0].id, { minutes: 99 });
+r = await call("undo_progress", { undo: code });
+check("U20 a session changed elsewhere after Claude logged it is not removed by the old code", /changed on another device/.test(r.error ?? "") && (await get(18)).chapter === 2 && (await logsOf(18))[0].minutes === 99, JSON.stringify(r));
+
+await put("item", item({ id: 19, title: "Clock behind", chapter: 1 }));
+r = await call("log_progress", { id: 19 });
+code = r.undo;
+Date.now = () => realNow() - 2_000;
+try { r = await call("undo_progress", { undo: code }); } finally { Date.now = realNow; }
+check("U21 a server clock a little behind the session's time still undoes (never 'too old')", r.undone === true && (await get(19)).chapter === 1, JSON.stringify(r));
 
 // ------------------------------------------------------------------ D756: corrections (SET)
 await put("item", item({ id: 20, title: "Correct me", chapter: 10, rating: 2 }));
@@ -235,7 +278,7 @@ check("S1 a correction over a +1 elsewhere: the correction wins, the other devic
 r = await call("update_item", { id: 20, changes: { chapter: 2 ** 31 } });
 check("S2 a number the phone can't hold is refused and nothing is written", /too big/.test(r.error ?? "") && (await get(20)).chapter === 40, JSON.stringify(r));
 r = await call("update_item", { id: 20, changes: { chapter: 41 }, operation_id: "set-1" });
-await other("item", 20, { chapter: 42 });
+await other("item", 20, { chapter: 42, lastActivityAt: Date.now() }); // a real +1 elsewhere (review F1: also its time)
 const r2 = await call("update_item", { id: 20, changes: { chapter: 41 }, operation_id: "set-1" });
 const r3 = await call("update_item", { id: 20, changes: { chapter: 43 }, operation_id: "set-1" });
 check("S3 the same operation_id twice applies once (a later +1 elsewhere stays); another request with it is refused", !r.error && r2.duplicate === true && (await get(20)).chapter === 42 && /different request/.test(r3.error ?? ""), JSON.stringify([r, r2, r3]));
@@ -258,9 +301,10 @@ r = await call("update_item", { id: 30, changes: { ownLength: null } });
 g = await get(30);
 check("L2 ownLength null clears it: back to the look-up", !r.error && r.ownLength === null && Object.keys(g.length).length === 4 && g.length.minutes === 500 && g.length.source === "igdb" && g.length.confidence === "MEDIUM" && g.length.at === 5, JSON.stringify(g.length));
 r = await call("update_item", { id: 30, changes: { ownLength: null } });
-check("L3 clearing when nothing of yours is left changes nothing", /already cleared/.test(r.error ?? "") && (await get(30)).length.source === "igdb", JSON.stringify(r));
-const badL = [await call("update_item", { id: 30, changes: { ownLength: 0 } }), await call("update_item", { id: 30, changes: { ownLength: 120001 } }), await call("update_item", { id: 30, changes: { ownLength: 1.5 } }), await call("update_item", { id: 30, changes: { length: { minutes: 9 } } })];
-check("L4 a length outside 1 minute to 2000 hours, or a raw length, is refused", badL.every((x) => !!x.error) && (await get(30)).length.source === "igdb", JSON.stringify(badL));
+check("L3 clearing when nothing of yours is left changes nothing", /no own length to clear/.test(r.error ?? "") && (await get(30)).length.source === "igdb", JSON.stringify(r));
+const badL = [await call("update_item", { id: 30, changes: { ownLength: 0 } }), await call("update_item", { id: 30, changes: { ownLength: 120001 } }), await call("update_item", { id: 30, changes: { ownLength: 1.5 } }), await call("update_item", { id: 30, changes: { length: { minutes: 9 } } }),
+  await call("update_item", { id: 30, changes: { ownLength: true } }), await call("update_item", { id: 30, changes: { ownLength: [5] } }), await call("update_item", { id: 30, changes: { ownLength: "1e3" } })];
+check("L4 a length outside 1 minute to 2000 hours, true, a list, other text, or a raw length, is refused", badL.every((x) => !!x.error) && (await get(30)).length.source === "igdb", JSON.stringify(badL));
 await put("item", { ...item({ id: 31, title: "Odd length", status: "UP_NEXT", queueOrder: 10 }), length: { minutes: "lots" } });
 r = await call("update_item", { id: 31, changes: { ownLength: 60 } });
 check("L5 a length the phone couldn't read is never edited here", /only be changed on your phone/.test(r.error ?? "") && (await get(31)).length.minutes === "lots", JSON.stringify(r));

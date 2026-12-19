@@ -284,13 +284,15 @@ export function undoOperation({ call, note, seen, opId, source = "web" }) {
  * An editor save with a correction or a length ([spec] from editSpec) for title [id], as one operation; [others] are the
  * titles it moves in the same request (the old current pick going back to Up next), each a merge on its confirmed copy.
  */
-export function editOperation({ call, id, spec, others = [], seen, opId, source = "web", clock = Date.now }) {
+// P7-05e review (F1): [intent] = the request as it was ASKED (the Claude connector passes its own), so a retry is known by
+// what was asked, never by values read from the title meanwhile; the web keeps editIntent (default).
+export function editOperation({ call, id, spec, others = [], seen, opId, source = "web", clock = Date.now, intent = null }) {
   const key = String(id);
   // Review A M1: each moved title's merge base is taken ONCE, with the change itself: a retry after a conflict then
   // still sends only what this save changed (status, queue place), never older values over a newer change elsewhere.
   const bases = new Map(others.map((x) => [String(x.id), seen.get(`item:${x.id}`)?.data ?? null]));
   return runOperation({
-    call, opId, intent: editIntent(id, spec), current: seen.get(`item:${key}`),
+    call, opId, intent: intent ?? editIntent(id, spec), current: seen.get(`item:${key}`),
     plan: (cur) => {
       const p = planEditOp(cur, { ...spec, now: clock() });
       return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, ...others.map((x) => mergeWrite("item", bases.get(String(x.id)), x))] };
