@@ -57,7 +57,8 @@ class HeroIdRefsTest {
         var st = MediaCards.install(hero(), 960, list(), t0)!!
         st = MediaCards.round(st, listOf(manga(960, 30)), t0 + min, "d", calm = false)
         val revoked = st.cards.media.ents.mapValues { (_, e) -> e.copy(revoked = true) }
-        val gone = st.copy(claimed = st.claimed.filterNot { MediaCards.isAnyRef(it) }.toSet(),
+        // Isolated: no claim, no ledger or vault line, no list, baseline or step names 960; only the revoked records do.
+        val gone = st.copy(claimed = st.claimed.filterNot { MediaCards.isAnyRef(it) }.toSet(), ledger = RewardLedger(), vault = RewardVault(),
             cards = st.cards.copy(media = st.cards.media.copy(sets = emptyMap(), base = emptyMap(), reached = emptyMap(), ents = revoked)))
         assertEquals("only revoked records left", 960L, HeroIdRefs.floors(gone).first)
     }
@@ -78,6 +79,14 @@ class HeroIdRefsTest {
             "unlock:crise:912" to (912L to 0L),
             "chest:55" to (0L to 55L),
             Expeditions.id(56) to (0L to 56L),
+            "sent:evolve:914:2" to (914L to 0L),
+            "evolve:915:1" to (915L to 0L),
+            "finish:58" to (0L to 58L), // a story memory's ref names the finishing log
+            "undo:chest:57:1" to (0L to 57L),
+            "vault:kills:kill:913" to (913L to 0L),
+            "vault:" + MediaCards.earnId(917, 2) to (917L to 0L),
+            "twice:drop:916:1" to (916L to 0L),
+            "unclaimed:chest:59" to (0L to 59L),
             "sent:samescene:1" to (0L to 0L),
             "kill:${Ids.PHONE_END}" to (0L to 0L), // web band: never a phone floor
             "12:30" to (0L to 0L),
@@ -92,6 +101,27 @@ class HeroIdRefsTest {
             surpriseDays = mapOf("2026-12-18" to SurpriseDay(seen = listOf(80L), count = 1, items = mapOf(81L to 972L), replays = mapOf(82L to 83L))),
         )
         assertEquals(972L to 83L, HeroIdRefs.floors(RpgState(stable = stable)))
+    }
+
+    /** Review finding: most days give no surprise (count 0, which the walk's JSON leaves out); their sessions still count. */
+    @Test fun aQuietSurpriseDay_stillCounts() {
+        val stable = StableRewards(surpriseDays = mapOf("2026-12-18" to SurpriseDay(seen = listOf(90L), items = mapOf(91L to 975L), times = mapOf(92L to t0))))
+        assertEquals(975L to 92L, HeroIdRefs.floors(RpgState(stable = stable)))
+    }
+
+    /** Review finding: card milestone baselines (`<title>`, `<title>:r<run>`, `s:<title>`) and replay keys of title maps. */
+    @Test fun milestoneBaselinesAndReplayKeys_nameTitles() {
+        val ms = RpgState(cards = CardBook(msBase = mapOf("976:r2" to 5, "s:978" to 10)))
+        assertEquals("s:978 is a seasonal title, not a session", 978L to 0L, HeroIdRefs.floors(ms))
+        assertEquals(979L to 0L, HeroIdRefs.floors(RpgState(cards = CardBook(msBase = mapOf("979" to 40)))))
+        val replay = RpgState(stable = StableRewards(tiers = mapOf("980:r3" to 2)))
+        assertEquals(980L, HeroIdRefs.floors(replay).first)
+    }
+
+    /** Review finding: a first win's or combo's paying log is kept on the gift as `log`. */
+    @Test fun aSurpriseGiftsLog_isASession() {
+        val st = RpgState(recentSurprises = mapOf("first:2026-12-18" to SurpriseGift(at = t0, log = 93L)))
+        assertEquals(0L to 93L, HeroIdRefs.floors(st))
     }
 
     @Test fun nothingNamed_isZero_andClaimedKindsStillCount() {

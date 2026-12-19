@@ -73,7 +73,7 @@ echo "P6-12 info: SPEED cold start TotalTime ms:$cold; +1 saved ms:$plus; reward
 # Phase 6 audit F02: a deleted title's media records (list, cards, entitlements) never pass to a new title after a
 # restore on a fresh phone (no number floors, no title counter).
 r=$(hook --es test_p6f02 run); echo "$r" | grep -E "^F02_"
-p612 "F02: the deleted title had a list and earned cards" "$(val "$r" F02_EARNED)/$(val "$r" F02_FLOORS_CLEARED)" "true/true"
+p612 "F02: the deleted title had a list and earned cards, which the old claim rule misses" "$(val "$r" F02_EARNED)/$(val "$r" F02_OLD_RULE_MISSES)/$(val "$r" F02_FLOORS_CLEARED)" "true/true/true"
 p612 "F02: fresh restore raises the title floor past the deleted title" "$(val "$r" F02_RESTORE)/$(val "$r" F02_FLOOR_SET)" "Restored/true"
 p612 "F02: a new title gets a new number and inherits nothing; original save back" "$(val "$r" F02_NEW_ABOVE)/$(val "$r" F02_NO_INHERIT)/$(val "$r" F02_BACK)" "true/true/Restored"
 # Leave the emulator as later sections expect it.

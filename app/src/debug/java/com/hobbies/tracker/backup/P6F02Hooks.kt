@@ -14,7 +14,7 @@ import com.hobbies.tracker.rpgStore
  * card list and earns cards, then is deleted (its media records stay in the hero). A backup of that save is restored on a
  * phone without number floors (like a fresh install, offline), then a NEW title is added: it must get a number above the
  * deleted one and inherit no list, card or entitlement. The original save is restored at the end (floors stay raised).
- *   test_p6f02 run  ->  F02_EARNED, F02_FLOORS_CLEARED, F02_RESTORE, F02_FLOOR_SET, F02_NEW_ABOVE, F02_NO_INHERIT, F02_BACK
+ *   test_p6f02 run  ->  F02_OLD_RULE_MISSES, F02_EARNED, F02_FLOORS_CLEARED, F02_RESTORE, F02_FLOOR_SET, F02_NEW_ABOVE, F02_NO_INHERIT, F02_BACK
  */
 object P6F02Hooks {
     private fun dbOf(app: Context): com.hobbies.tracker.data.AppDatabase =
@@ -41,6 +41,10 @@ object P6F02Hooks {
         repo.save(repo.get(x)!!.copy(totalChapters = 100, chapter = 30, status = Status.ACTIVE, startedAt = now, lastActivityAt = now))
         store.updateForTest { st -> MediaCards.install(st, x, list(), now) ?: st }
         store.process()
+        // The audit's case: the title kept media records but no claim the old rule reads (a drop or kill claim would already
+        // have lifted the floor before F02). Its other claims are taken off, so the check fails without the fix.
+        store.updateForTest { st -> st.copy(claimed = st.claimed.filterNot { com.hobbies.tracker.data.Ids.claimedFloors(setOf(it)).first >= x }.toSet()) }
+        line("F02_OLD_RULE_MISSES", com.hobbies.tracker.data.Ids.claimedFloors(store.state.value.claimed).first < x)
         val earned = store.state.value.cards.media.ents.values.count { it.item == x || it.ev == x }
         line("F02_EARNED", store.state.value.cards.media.sets.containsKey(x) && earned > 0)
         repo.delete(x)

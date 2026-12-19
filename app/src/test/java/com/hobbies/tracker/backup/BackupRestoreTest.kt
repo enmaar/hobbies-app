@@ -632,6 +632,10 @@ class BackupRestoreTest {
             val r = engine(s).restore(data)
             assertTrue(r.toString(), r is RestoreResult.Restored)
             assertEquals(listOf(com.hobbies.tracker.rpg.HeroIdRefs.floors(s.hero)), s.floorCalls)
+            // Never below what the rule before F02 raised (claimed kill/drop/boss/enc and session ids).
+            val old = com.hobbies.tracker.data.Ids.claimedFloors(s.hero.claimed)
+            assertTrue("${s.floorCalls} vs $old", s.floorCalls.single().first >= old.first && s.floorCalls.single().second >= old.second)
+            assertTrue("the restored hero names title 1 (boss:1)", s.floorCalls.single().first >= 1)
             val j = s.journalAtFloors
             assertTrue("the restore journal is still open (not committed) when the floors are raised", j != null && !j.contains("\"committed\":true"))
         }

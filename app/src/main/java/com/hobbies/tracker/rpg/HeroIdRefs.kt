@@ -17,8 +17,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * reads every reference the hero and the story keep, claimed or not, revoked or not:
  * - every string anywhere in the hero and story (claimed ids, ledger refs and links, vault ids, entitlement ids, media
  *   drop ids, dry draws, story arcs/entitlements/unlocks), parsed by the id grammar ([refOf]);
- * - title-number fields (`item`, `itemId`, `ev`) and title-keyed maps ([ITEM_MAPS]);
- * - surprise days (`seen`, and the log-keyed `items`, `replays`, `rolls`, `times`, `moms`).
+ * - title-number fields (`item`, `itemId`, `ev`), session-number fields (`log`) and title-keyed maps ([ITEM_MAPS], keys
+ *   `<title>`, `<title>:r<run>`, `<title>:s<ord>`; card milestone baselines also `s:<title>`);
+ * - surprise days, found by their place under `surpriseDays` (never by their fields, which a quiet day leaves out):
+ *   `seen`, and the log-keyed `items`, `replays`, `rolls`, `times`, `moms`.
  * Reading more than needed only raises a floor (never lowers one): over-reading is safe, missing a reference is not.
  */
 object HeroIdRefs {
@@ -30,20 +32,29 @@ object HeroIdRefs {
      * Hero maps keyed by a title number: media cards (frozen lists, judged baselines, reached steps) and the stable rewards
      * per title (XP, boss tiers, boss runs, title runs, fights, companions). Keys that are not a number are skipped.
      */
-    private val ITEM_MAPS = setOf("sets", "base", "reached", "xp", "tiers", "bosses", "runs", "encounters", "companions")
+    private val ITEM_MAPS = setOf("sets", "base", "reached", "xp", "tiers", "bosses", "runs", "encounters", "companions", "msBase")
+    /** Session-number fields (a first win's or combo's paying log, [SurpriseGift.log]). */
+    private val LOG_FIELDS = setOf("log")
     /** Surprise-day maps keyed by a session number (`replays` also holds session numbers as values). */
     private val LOG_MAPS = setOf("rolls", "times", "moms", "replays")
 
-    private val ITEM_KINDS = setOf("kill", "drop", "boss", "enc", "stage", "cmp", "cfm", "cml")
-    private val LOG_KINDS = setOf("s", "chest", "crit", "lucky", "exp")
-    /** Story trigger kinds whose first part is a title number (`StoryRules` triggers). */
-    private val STORY_ITEM_KINDS = setOf("finish", "enc", "cfell", "crise")
+    private val ITEM_KINDS = setOf("kill", "drop", "boss", "enc", "stage", "cmp", "cfm", "cml", "evolve")
+    /** `finish:<log>` is a story memory's ref (`Memories.events`); story triggers spell a finished title `sent:finish:<title>`. */
+    private val LOG_KINDS = setOf("s", "chest", "crit", "lucky", "exp", "finish")
+    /** Story trigger kinds whose first part is a title number (`StoryRules` triggers, companion evolutions). */
+    private val STORY_ITEM_KINDS = setOf("finish", "enc", "cfell", "crise", "evolve")
+    /**
+     * Wrappers around another id: Ledger corrections (`undo:<ref>:<n>`), vault entries (`vault:<reward id>`, also
+     * `vault:kills:<kill id>`), ledger issues (`twice:`/`unclaimed:<ref>`) and drop sizes (`size:<drop id>`). Every
+     * remainder after them is read again, so the wrapped id still counts once its original record is folded away.
+     */
+    private val WRAPPERS = setOf("undo", "vault", "twice", "unclaimed", "size")
 
     /** (items, logs): the highest phone-band numbers [st] and [story] refer to, 0 when none. */
     fun floors(st: RpgState, story: StoryState = StoryState()): Pair<Long, Long> {
         val acc = Acc()
-        walk(json.encodeToJsonElement(RpgState.serializer(), st), null, acc)
-        walk(json.encodeToJsonElement(StoryState.serializer(), story), null, acc)
+        walk(json.encodeToJsonElement(RpgState.serializer(), st), null, null, acc)
+        walk(json.encodeToJsonElement(StoryState.serializer(), story), null, null, acc)
         return acc.items to acc.logs
     }
 
@@ -56,23 +67,29 @@ object HeroIdRefs {
 
     private fun num(e: JsonElement?): Long? = (e as? JsonPrimitive)?.takeIf { !it.isString }?.content?.let { Ids.number(it) }
 
-    private fun walk(e: JsonElement, key: String?, acc: Acc) {
+    /** The leading title number of a title-keyed map key (`950`, `950:r2`, `950:s3`; `s:950` in [CardBook.msBase]). */
+    private fun keyItem(k: String): Long? = Ids.number(if (k.startsWith("s:")) k.substring(2) else k.substringBefore(':'))
+
+    /** [key] is the name [e] sits under; [parent] the name its container sits under (a surprise day sits under `surpriseDays`). */
+    private fun walk(e: JsonElement, key: String?, parent: String?, acc: Acc) {
         when (e) {
             is JsonObject -> {
-                val surpriseDay = e["seen"] is JsonArray && "count" in e
+                val surpriseDay = parent == "surpriseDays"
                 for ((k, v) in e) {
-                    refOf(k, acc)
+                    // msBase keys are read through [keyItem] below: its `s:<title>` names a title, not a session.
+                    if (key != "msBase") refOf(k, acc)
                     when {
                         k in ITEM_FIELDS -> acc.item(num(v))
-                        k in ITEM_MAPS && v is JsonObject -> v.keys.forEach { acc.item(Ids.number(it)) }
+                        k in LOG_FIELDS -> acc.log(num(v))
+                        k in ITEM_MAPS && v is JsonObject -> v.keys.forEach { acc.item(keyItem(it)) }
                         surpriseDay && k == "seen" && v is JsonArray -> v.forEach { acc.log(num(it)) }
                         surpriseDay && k == "items" && v is JsonObject -> v.forEach { (log, item) -> acc.log(Ids.number(log)); acc.item(num(item)) }
                         surpriseDay && k in LOG_MAPS && v is JsonObject -> v.forEach { (log, x) -> acc.log(Ids.number(log)); if (k == "replays") acc.log(num(x)) }
                     }
-                    walk(v, k, acc)
+                    walk(v, k, key, acc)
                 }
             }
-            is JsonArray -> e.forEach { walk(it, key, acc) }
+            is JsonArray -> e.forEach { walk(it, key, parent, acc) }
             is JsonPrimitive -> if (e.isString) refOf(e.content, acc)
         }
     }
@@ -81,6 +98,10 @@ object HeroIdRefs {
     private fun refOf(s: String, acc: Acc) {
         if (':' !in s || s.length > 200) return
         val p = s.split(':')
+        if (p[0] in WRAPPERS) {
+            for (i in 1 until p.size) refOf(p.subList(i, p.size).joinToString(":"), acc)
+            return
+        }
         when {
             p[0] in ITEM_KINDS -> acc.item(Ids.number(p.getOrNull(1)))
             p[0] in LOG_KINDS -> acc.log(Ids.number(p.getOrNull(1)))
