@@ -14,19 +14,44 @@ hook --es test_ui set: > /dev/null
 # runner's memory while the section runs, and print their tails if the device goes away.
 adb logcat -c 2>/dev/null; adb logcat -v time > smoke/p608p-logcat.txt 2>&1 &
 p608p_lc=$!
-( while sleep 3; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used=" $3 "M avail=" $7 "M"}') $(ps -C qemu-system-x86_64-headless,qemu-system-x86_64 -o rss= 2>/dev/null | awk '{s+=$1} END {print "qemu_rss=" int(s/1024) "M"}')"; done ) > smoke/p608p-host.txt 2>&1 &
+( while sleep 3; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used=" $3 "M avail=" $7 "M"}') load=$(cut -d' ' -f1 /proc/loadavg) $(ps -C qemu-system-x86_64-headless,qemu-system-x86_64 -o rss= 2>/dev/null | awk '{s+=$1} END {print "qemu_rss=" int(s/1024) "M"}')"; done ) > smoke/p608p-host.txt 2>&1 &
 p608p_host=$!
+# Diagnostics (Phase 7 full run, shard 7 lost the device on the phone's own history): the app's CPU, threads and drawn
+# frames every 5 s, so a runaway redraw or a busy loop shows up in the log if the device goes away.
+( while sleep 5; do echo "== $(date +%T) $(timeout 8 adb shell "top -b -n 1 -m 6 2>/dev/null | tail -n 7" | tr -d '\r' | tr '\n' '|') frames=$(timeout 8 adb shell dumpsys gfxinfo "$PKG" 2>/dev/null | tr -d '\r' | awk -F': ' '/Total frames rendered/{print $2}')"; done ) > smoke/p608p-app.txt 2>&1 &
+p608p_app=$!
+# If the device goes away, say why (phone log, runner memory) and skip the rest of the section.
+p608p_alive=1
+p608p_lost() {
+  echo "P6-08p FAILED: the emulator went away ($1)"; p608p_fail=$((p608p_fail + 1)); p608p_alive=0
+  echo "P6-08p: crash, kill and memory lines in the phone log:"
+  grep -E "FATAL|AndroidRuntime|Process: com.hobbies|lowmemorykiller|lmkd|Fatal signal|DEBUG   :|OutOfMemory|ANR in|hobbies.tracker.test.*(died|Killing)|EGL_emulation.*hobbies|gralloc|GLConsumer" smoke/p608p-logcat.txt | grep -v "D/BtGatt" | tail -n 60
+  echo "P6-08p: last phone log lines:"; tail -n 30 smoke/p608p-logcat.txt
+  echo "P6-08p: runner memory and load (every 3 s):"; grep -v "qemu_rss=0M" smoke/p608p-host.txt | tail -n 25
+  echo "P6-08p: app CPU and frames (every 5 s, last samples):"; tail -n 40 smoke/p608p-app.txt
+  echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault|trap" | tail -n 20
+}
+# p608p_ok <where>: false (and the diagnostics printed once) when the device is gone.
+p608p_ok() {
+  [ "$p608p_alive" = 1 ] || return 1
+  if timeout 15 adb get-state > /dev/null 2>&1; then return 0; fi
+  p608p_lost "$1"; return 1
+}
 r=$(hook --es test_p608p get)
 p608p "the Hobbies Test may show the proof" "$(val "$r" ALLOWED)" "true"
 # Read-only: the hero file is the same before and after browsing the phone's own history in every tab.
 h0=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d '\r' | cut -d' ' -f1)
 hook --es test_p608p set:demo=0,still=1,tab=TROPHIES > /dev/null
 museum_route 5
-for tb in JOURNAL HALLS COLLECTIONS TROPHIES; do hook --es test_p608p set:tab=$tb > /dev/null; sleep 2; done
+p608p_ok "opening the museum on the phone's own history"
+for tb in JOURNAL HALLS COLLECTIONS TROPHIES; do p608p_ok "own history, before tab $tb" || break; hook --es test_p608p set:tab=$tb > /dev/null; sleep 2; done
+if p608p_ok "own history, after the tabs"; then
 r=$(hook --es test_p608p get)
 p608p "the proof opened on the phone's own history" "$(val "$r" SHOWN):$(val "$r" DEMO_SHOWN)" "true:false"
 h1=$(adb shell "run-as $PKG sha256sum files/rpg_state.json 2>/dev/null" | tr -d '\r' | cut -d' ' -f1)
 p608p "browsing changed nothing in the hero file" "$([ -n "$h0" ] && [ "$h0" = "$h1" ] && echo same || echo "'$h0' -> '$h1'")" "same"
+fi
+if p608p_ok "before the demo"; then
 # Part 1, still: the demo history (in memory only) with the hall held still: counts and a screenshot of every tab.
 hook --es test_p608p set:demo=1,rows=400,tab=TROPHIES,filter=all,still=1 > /dev/null
 sleep 3; echo "P6-08p: app memory after the demo switch: $(adb shell dumpsys meminfo "$PKG" | grep -E 'TOTAL PSS|Native Heap  |Java Heap|Graphics' | tr -s ' ' | tr -d '\r' | tr '\n' '|')"
@@ -40,16 +65,7 @@ p608p "unknown times are shown as not recorded" "$([ "$(val "$b" NOT_RECORDED)" 
 p608p "real and RPG rows both exist" "$([ "$(val "$b" REAL)" -gt 0 ] && [ "$(val "$b" RPG)" -gt 0 ] && echo yes || echo "$(val "$b" REAL)/$(val "$b" RPG)")" "yes"
 p608p "at least one monument stands (a complete card set)" "$([ "$(val "$b" MONUMENTS)" -ge 1 ] && echo yes || echo "$(val "$b" MONUMENTS)")" "yes"
 adb exec-out screencap -p > smoke/p608p-hall.png; show_png p608p-hall
-# If the device goes away, say why (phone log, runner memory) and skip the rest of the section.
-p608p_alive=1
-p608p_lost() {
-  echo "P6-08p FAILED: the emulator went away ($1)"; p608p_fail=$((p608p_fail + 1)); p608p_alive=0
-  echo "P6-08p: crash, kill and memory lines in the phone log:"
-  grep -E "FATAL|AndroidRuntime|Process: com.hobbies|lowmemorykiller|lmkd|Fatal signal|DEBUG   :|OutOfMemory|ANR in|hobbies.tracker.test.*(died|Killing)|EGL_emulation.*hobbies|gralloc|GLConsumer" smoke/p608p-logcat.txt | grep -v "D/BtGatt" | tail -n 60
-  echo "P6-08p: last phone log lines:"; tail -n 30 smoke/p608p-logcat.txt
-  echo "P6-08p: runner memory (every 3 s):"; grep -v "qemu_rss=0M" smoke/p608p-host.txt | tail -n 25
-  echo "P6-08p: kernel messages:"; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|out of memory|qemu|segfault|trap" | tail -n 20
-}
+fi
 # The list is moved with a hook that jumps to a row (one frame each), not a finger fling.
 if [ "$p608p_alive" = 1 ]; then
 hook --es test_p608p set:scroll=3 > /dev/null; sleep 4
@@ -98,7 +114,7 @@ r=$(hook --es test_plus_one 1)
 p608p "core: +1 after the museum" "$(val "$r" PLUS)" "ok"
 check p608p
 fi
-kill "$p608p_lc" "$p608p_host" 2>/dev/null
+kill "$p608p_lc" "$p608p_host" "$p608p_app" 2>/dev/null
 echo "P6-08p device checks failed: $p608p_fail"
 crashes=$((crashes + p608p_fail))
 
