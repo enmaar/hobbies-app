@@ -21,14 +21,21 @@ import kotlinx.coroutines.launch
 class ListenSyncService : NotificationListenerService() {
     private var msm: MediaSessionManager? = null
     private val watched = HashMap<MediaController, MediaController.Callback>()
-    private var playingSince = 0L
+    private val clock = ListenClock()
     private var lastMeta: MediaMetadata? = null
     private var lastPosition = 0L
+    /**
+     * ChatGPT closeout F02 (P7-09h): which connection the callbacks belong to; 0 while disconnected. An attach still on
+     * its way when the listener disconnects (or reconnects) finds another number and registers nothing.
+     */
+    @Volatile private var connection = 0
+    private var nextConnection = 0
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> attach(list ?: emptyList()) }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connection = ++nextConnection
         // P7-09 BAT-12: with Listen sync switched off, Hobbies asks Android to stop sending it anything (no binding, no
         // media-session callbacks). Switching it back on asks for the binding again ([rebindIfOn], from the app).
         applicationContext.appScope.launch {
@@ -48,9 +55,15 @@ class ListenSyncService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        connection = 0
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
-        watched.forEach { (c, cb) -> runCatching { c.unregisterCallback(cb) } }
-        watched.clear()
+        // ChatGPT closeout F02: on the main thread, where attach registers its callbacks, so none is added after this.
+        android.os.Handler(mainLooper).post {
+            watched.forEach { (c, cb) -> runCatching { c.unregisterCallback(cb) } }
+            watched.clear()
+            // Playback timing and what was playing start fresh at the next connect (no listening time across an unbind).
+            clock.reset(); lastMeta = null; lastPosition = 0L
+        }
         super.onListenerDisconnected()
         // P7-09h review A2/B L2: unbound while Listen sync is (now) on, e.g. switched on just as it unbound: bind again.
         val c = applicationContext
@@ -58,11 +71,14 @@ class ListenSyncService : NotificationListenerService() {
     }
 
     private fun attach(list: List<MediaController>) {
+        val conn = connection
+        if (conn == 0) return
         applicationContext.appScope.launch {
             val s = repo.prefs.get()
             if (!s.listenSync) return@launch
             val listen = list.filter { it.packageName == s.listenPackage }
             android.os.Handler(mainLooper).post {
+                if (connection != conn) return@post // ChatGPT closeout F02: disconnected (or reconnected) meanwhile
                 watched.keys.filter { it !in listen }.forEach { c -> runCatching { c.unregisterCallback(watched.remove(c)!!) } }
                 listen.filter { it !in watched }.forEach { c ->
                     val cb = object : MediaController.Callback() {
@@ -82,13 +98,17 @@ class ListenSyncService : NotificationListenerService() {
         c.metadata?.let { lastMeta = it }
         state?.position?.takeIf { it > 0 }?.let { lastPosition = it }
         val playing = state?.state == PlaybackState.STATE_PLAYING
-        if (playing && playingSince == 0L) playingSince = System.currentTimeMillis()
-        if (!playing && playingSince > 0L) {
-            val minutes = ((System.currentTimeMillis() - playingSince) / 60_000L).toInt()
-            playingSince = 0L
+        if (playing) clock.play(System.currentTimeMillis())
+        else {
+            val minutes = clock.stop(System.currentTimeMillis()) ?: return
             val meta = lastMeta ?: return
             val pos = lastPosition
-            applicationContext.appScope.launch { record(applicationContext, meta, pos, minutes) }
+            val conn = connection
+            // ChatGPT closeout F02: disconnected, or Listen sync switched off meanwhile (before Android 13 the listener
+            // stays bound until its next connect): nothing is recorded.
+            applicationContext.appScope.launch {
+                if (listenRecords(conn, connection, runCatching { repo.prefs.get().listenSync }.getOrDefault(false))) record(applicationContext, meta, pos, minutes)
+            }
         }
     }
 
@@ -140,3 +160,23 @@ class ListenSyncService : NotificationListenerService() {
         }
     }
 }
+
+/** ChatGPT closeout F02 (P7-09h, pure, unit tested): listening time from play to pause; [reset] forgets a running stretch. */
+internal class ListenClock {
+    private var since = 0L
+    fun play(now: Long) { if (since == 0L) since = now }
+    /** Paused or stopped: the whole minutes listened, or null when nothing was running. */
+    fun stop(now: Long): Int? {
+        if (since == 0L) return null
+        val m = ((now - since) / 60_000L).toInt().coerceAtLeast(0)
+        since = 0L
+        return m
+    }
+    fun reset() { since = 0L }
+}
+
+/**
+ * ChatGPT closeout F02: a stretch of listening is recorded only while the connection it was heard on ([heard]) is still
+ * the current one ([now], 0 = disconnected) and Listen sync is on ([on], read just before).
+ */
+internal fun listenRecords(heard: Int, now: Int, on: Boolean) = heard != 0 && heard == now && on

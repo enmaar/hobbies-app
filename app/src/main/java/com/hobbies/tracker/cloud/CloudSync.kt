@@ -399,8 +399,8 @@ class CloudSync(
         private var ref = 0
         private var sentToken = ""
         private var wanted = false
-        /** P7-09 BAT-8: failed connections in a row (reset by a successful join or [disconnect]). */
-        @Volatile private var attempts = 0
+        /** P7-09 BAT-8, ChatGPT closeout F03/F04: failed tries, membership and the catch-up sync ([LiveBackoff]). */
+        private val backoff = LiveBackoff()
         /** One waiting retry at a time (a connect while one waits doesn't start a second loop). */
         private val retryWaiting = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -408,7 +408,7 @@ class CloudSync(
         private fun retryLater() {
             if (!wanted || !retryWaiting.compareAndSet(false, true)) return
             scope.launch {
-                try { delay(liveRetryMs(attempts++)) } finally { retryWaiting.set(false) }
+                try { delay(backoff.failed()) } finally { retryWaiting.set(false) }
                 if (wanted) connect()
             }
         }
@@ -432,26 +432,35 @@ class CloudSync(
 
         fun disconnect() {
             wanted = false
-            attempts = 0
+            backoff.reset()
             beat?.cancel(); beat = null
             synchronized(this) { socket?.close(1000, null); socket = null }
             _state.value = _state.value.copy(live = false)
         }
 
-        private fun send(ws: WebSocket, topic: String, event: String, payload: JsonObject) {
+        /** Sends one message; returns its ref (the join's reply carries it). */
+        private fun send(ws: WebSocket, topic: String, event: String, payload: JsonObject): String {
             ref++
             ws.send(buildJsonObject {
                 put("topic", topic); put("event", event); put("payload", payload)
                 put("ref", ref.toString()); put("join_ref", "1")
             }.toString())
+            return ref.toString()
         }
 
         private inner class Listener(private val token: String, private val userId: String) : WebSocketListener() {
             private val topic = "realtime:hobbies-$userId"
+            /** ChatGPT closeout F03/F04: the ref of this socket's join; only its reply counts as joined or refused. */
+            @Volatile private var joinRef = ""
+
+            /** True while [webSocket] is the live one (a stale socket's callbacks change nothing). */
+            private fun current(webSocket: WebSocket) = synchronized(this@Live) { socket === webSocket }
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (!current(webSocket)) return
                 sentToken = token
-                send(webSocket, topic, "phx_join", buildJsonObject {
+                backoff.opened()
+                joinRef = send(webSocket, topic, "phx_join", buildJsonObject {
                     putJsonObject("config") {
                         putJsonObject("broadcast") { put("self", false) }
                         putJsonObject("presence") { put("key", "") }
@@ -468,9 +477,9 @@ class CloudSync(
                 beat = scope.launch {
                     while (true) {
                         delay(25_000)
-                        // P7-09 BAT-8 (review B M1): the backoff starts over only once the channel has stayed up for a
-                        // heartbeat, so a channel that joins and then fails again keeps backing off.
-                        attempts = 0
+                        // P7-09 BAT-8 (ChatGPT closeout F04): the backoff starts over only after 25 s of confirmed channel
+                        // membership, so a channel that joins and then fails again keeps backing off.
+                        backoff.beat(System.currentTimeMillis())
                         send(webSocket, "phoenix", "heartbeat", JsonObject(emptyMap()))
                         // Keep the live channel's sign-in fresh.
                         val fresh = runCatching { auth.token() }.getOrNull()
@@ -483,15 +492,19 @@ class CloudSync(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!current(webSocket)) return // ChatGPT closeout F04: stale socket
                 val o = runCatching { Http.json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+                val ours = o["topic"]?.jsonPrimitive?.contentOrNull == topic
                 when (o["event"]?.jsonPrimitive?.contentOrNull) {
                     "phx_reply" -> {
                         val ok = o["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull == "ok"
-                        if (ok && o["topic"]?.jsonPrimitive?.contentOrNull == topic) {
-                            _state.value = _state.value.copy(live = true)
-                            // P7-09 BAT-8: back after a dropped connection: one sync catches up what was missed meanwhile
-                            // (before, every failed reconnect forced a sync, which also cancelled the sync backoff).
-                            if (attempts > 0) requestSync(0)
+                        if (ours && o["ref"]?.jsonPrimitive?.contentOrNull == joinRef) {
+                            if (ok) {
+                                _state.value = _state.value.copy(live = true)
+                                // P7-09 BAT-8: back after a dropped connection: exactly one sync catches up what was missed
+                                // meanwhile (before, every failed reconnect forced a sync, which also cancelled its backoff).
+                                if (backoff.joined(System.currentTimeMillis())) requestSync(0)
+                            } else fail(webSocket) // ChatGPT closeout F03: a refused join is retried, never left half-open
                         }
                     }
                     "postgres_changes" -> {
@@ -499,12 +512,19 @@ class CloudSync(
                         val by = rec?.get("updated_by")?.jsonPrimitive?.contentOrNull
                         if (by != device) requestSync(300)
                     }
-                    "phx_error", "system" -> {
+                    // ChatGPT closeout F03: the channel closed or failed (a phx_error carries no status).
+                    "phx_error", "phx_close" -> if (ours) fail(webSocket)
+                    "system" -> {
                         val status = o["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull
-                        // Review B M1: the failed channel's socket is closed too (its close then finds nothing to do).
-                        if (status == "error") { retry(webSocket); runCatching { webSocket.close(1000, null) } }
+                        if (status == "error") fail(webSocket)
                     }
                 }
+            }
+
+            /** The channel failed while the socket is still open: the guarded retry, then the socket is closed (its close finds nothing to do). */
+            private fun fail(webSocket: WebSocket) {
+                retry(webSocket)
+                runCatching { webSocket.close(1000, null) }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = retry(webSocket)
@@ -520,6 +540,29 @@ class CloudSync(
             }
         }
     }
+}
+
+/**
+ * P7-09 BAT-8, ChatGPT closeout F03/F04 (pure, unit tested): the live channel's tries. [failed] gives the wait before the
+ * next try (5 s doubling, at most 5 minutes); [joined] is true exactly once per socket that joins after a failure (one
+ * catch-up sync); the tries start over only after 25 s of confirmed membership ([beat]) or a [reset].
+ */
+internal class LiveBackoff {
+    var attempts = 0
+        private set
+    private var joinedAt: Long? = null
+
+    @Synchronized fun opened() { joinedAt = null }
+    @Synchronized fun joined(now: Long): Boolean {
+        if (joinedAt != null) return false
+        joinedAt = now
+        return attempts > 0
+    }
+    @Synchronized fun beat(now: Long) { joinedAt?.let { if (now - it >= MEMBER_MS) attempts = 0 } }
+    @Synchronized fun failed(): Long { joinedAt = null; return liveRetryMs(attempts++) }
+    @Synchronized fun reset() { attempts = 0; joinedAt = null }
+
+    companion object { const val MEMBER_MS = 25_000L }
 }
 
 /** P7-09 BAT-8: wait before live reconnect try number [attempt] (0-based): 5 s doubling, at most 5 minutes. */
