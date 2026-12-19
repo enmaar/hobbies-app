@@ -45,7 +45,8 @@ internal class StoryInputs private constructor(
             val zone = ZoneId.systemDefault()
             val streak = SceneEvents.StreakDays(snap.activeDays, snap.pauseDays, snap.savedDays, snap.freeze,
                 snap.gameDayOf(now), firstLog, dayStart = { d -> d.atTime(4, 0).atZone(zone).toInstant().toEpochMilli() })
-            return StoryInputs(hero, snap.items, SceneEvents.of(hero, streak), now)
+            // P7-08 (D720): dormant imported history moves no story frontier and plans no title.
+            return StoryInputs(hero, com.hobbies.tracker.importx.Imports.awake(snap.items, snap.logs), SceneEvents.of(hero, streak), now)
         }
     }
 }

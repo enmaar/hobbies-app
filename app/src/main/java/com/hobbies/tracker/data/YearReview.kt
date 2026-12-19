@@ -173,7 +173,7 @@ object YearReview {
         fun add(id: Long, i: Item?, t: Long, moment: Moment, replay: Boolean, rating: Int?) {
             val day = dayOf(t)
             if (day.year != year) return
-            val imported = !replay && i != null && t <= i.addedAt
+            val imported = !replay && i != null && (t <= i.addedAt || com.hobbies.tracker.importx.Imports.importedFinish(i))
             out += Finish(id, i?.title ?: "Deleted title", i?.moment ?: moment, t, day, replay, imported, rating ?: i?.rating, i?.favorite == true)
         }
         // 1. Titles with completion records (also deleted titles: their records are kept, D69).
@@ -182,7 +182,7 @@ object YearReview {
                 val i = byId[id]
                 val day = dayOf(r.finishedAt)
                 if (day.year == year) out += Finish(id, i?.title ?: r.title, i?.moment ?: r.moment, r.finishedAt, day, replay = r.run > 1,
-                    imported = r.run <= 1 && i != null && r.finishedAt <= i.addedAt, rating = r.rating ?: i?.rating, favourite = i?.favorite == true)
+                    imported = r.run <= 1 && i != null && (r.finishedAt <= i.addedAt || com.hobbies.tracker.importx.Imports.importedFinish(i)), rating = r.rating ?: i?.rating, favourite = i?.favorite == true)
             }
         }
         // 2. Titles without records: FINISH logs, plus a finish recorded only on the title.

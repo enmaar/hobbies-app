@@ -349,8 +349,10 @@ object Backups {
     private fun pruneLocal(c: Context, keep: File) {
         // The safety copy that unfinished restore notes point to is never removed.
         val guarded = engine(c).protectedCopy()
+        // ChatGPT re-check C02: nor the one an unfinished cloud recovery keeps (until it is adopted).
+        val recovering = com.hobbies.tracker.cloud.SyncEngine.recoveringIn(File(c.filesDir, "cloud_sync_state.json"))
         com.hobbies.tracker.system.Backup.pruneOld(dir(c).listFiles()?.toList().orEmpty())
-            .filter { it != keep && it.name != guarded }.forEach { it.delete() }
+            .filter { it != keep && it.name != guarded && it.name != recovering }.forEach { it.delete() }
     }
 
     /** Saves to a file the user just picked (Save a copy…). It is read back and checked. */

@@ -354,9 +354,23 @@ Lines added 2026-12-17 (D621, P7-11 refresh after the Phase 5 sign-off); same ru
 - [ ] **P7-04a**: hero sync contract, format gate, WIRE 2: a phone never replaces, claims or uploads over a newer cloud hero format; `hero_view` has no reader until G09 (reports/P7-04a.md).
 - [ ] **P7-05 Waves A + B**: web and Claude connector parity on the candidate server (reports/P7-05a1/a2/a3/c, P7-05a3_F06, P7-05b).
 - [ ] **P7-07**: widget looks per widget, hero scene widget; real launcher checks (reports/P7-07.md; DEFERRED "P7-07").
-- [ ] **P7-08p**: import preview and export files stay Hobbies Test only until the P7-08 save-chain build (reports/P7-08p.md).
+- [x] **P7-08p**: import preview and export files stay Hobbies Test only until the P7-08 save-chain build (reports/P7-08p.md). Done by P7-08 (page in both apps).
+- [ ] **P7-08**: owner phone check of a real own Goodreads/MyAnimeList import on Hobbies Test (hero unchanged, Undo works); Ultimate Bug Check upgrade from the real save verifies the Room 7→8 pre-migration copy (reports/P7-08.md).
 - [ ] **P7-09a–d**: battery, privacy (no screenshots of private Habits screens, no keys in sync/crash texts), a11y and speed fixes (reports/P7-09a.md … P7-09d.md).
 - [ ] **Bug Check dry run** (D380–D382): the fixes from #132/#133 hold on the candidate (reports/BUGCHECK_dryrun_2026-12-16.md).
+Lines added 2026-12-18 (D751, P7-11 prep refresh); same rule: each report's steps are binding.
+- [ ] **D580** start-up crash class: `RitualEngine`, `Discover` and `ReaderMarks` start without a crash after an update and a cold start (reports/D580_startup_crash_class.md); this ticks the P5-15 line's "once fixed" part.
+- [ ] **P6-08+09 save part** (format 29): collection rewards and marks pay once per set; opt-out keeps history; restore exact (reports/P6-09.md).
+- [ ] **Media cards A, B, C1, C2, C3a, C3b-1** (formats 30–31): stay switched off in the real app (`MediaCards.APPROVED = false`, paid lists closed) unless the owner's D653/D654 cards switched them on; older backups restore without media cards (fix #251) (reports/MEDIA_CARDS_*.md).
+- [ ] **P6-05 / P6-06+07 / world switch-on prep**: village, regions and sanctuary stay Hobbies Test only until the owner's G06/G22 approval switches `WorldLive.live` on; they read the save and pay nothing (reports/P6-05.md, P6-06-07.md, P6-06-07_switch-on-prep.md).
+- [ ] **P6-11b** (format 32, HERO_FORMAT 5): ascension marks are opt-in, change no level/XP/gold/gear/card, Undo within 10 minutes (reports/P6-11b_report.md).
+- [ ] **P6-01b + pilot + D704**: the paid story writer stays off in the real app; the story route is approved for the lab pilot only; story prompt length tightened before any switch-on (reports/P6-01b.md, P6-01b_pilot_ready.md, P6-01b_pilot_results.md).
+- [ ] **P6-02a reader prototype**: same-scene reader stays Hobbies Test only (reports/P6-02a_reader.md).
+- [ ] **P6-12a / P6-12b**: living scenes and year lanterns slow down with Android battery saver; Continue bar in the village views (reports/P6-12a.md, P6-12b.md).
+- [ ] **P7-04b drafts / P7-04c**: hero guards and wire 2 deployed only in the P7-13 order (L2, L4b) after the staging checks; the phone half's bound claim and refusals on the candidate (reports/P7-04b_server_drafts.md, P7-04c.md).
+- [ ] **P7-05d**: web achievements and Hall of fame match the phone; Claude `what_now` and `get_stats` answer after the connector deploy (reports/P7-05d_report.md).
+- [ ] **P7-09e / P7-09f**: a11y and speed items; web sign-in link only when this browser asked; no CSP errors on the live web; notifications and the tile follow the phone's lock-screen setting (D717); a real "One moment" widget set-up opens (reports/P7-09e.md, P7-09f.md).
+- [ ] Backup formats now run to **33** (P7-08): each restores exactly on the candidate; the previous app refuses it.
 
 ## P4-16 owner check deferred to release (owner 2026-12-13 23:14 UTC)
 - At the gym, on the release-candidate test build: Settings › Habits › Fitness › Save this spot (I'm at the gym now); Automatic check on, location "Allow all the time"; train 30+ minutes without opening the app; the Gym card shows "Visit counted automatically" and the Hero XP bar rose by the visit XP (gold and gear unchanged). Remind the owner at release.

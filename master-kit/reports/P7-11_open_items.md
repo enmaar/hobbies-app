@@ -5,7 +5,120 @@ Not the P7-11 audit and not the Ultimate Bug Check: both stay **NOT AUTHORIZED**
 P7-12 and P7-13 need the owner's own words, D289). Changes no code, closes no gate, approves nothing.
 Companion files: [`P7-11_traceability.md`](P7-11_traceability.md) (generated matrix),
 [`P7-12_bugcheck_script_draft.md`](P7-12_bugcheck_script_draft.md) (draft run script).
-First snapshot: `integration` at `7a2b7ce` (2026-12-15). **Refreshed 2026-12-17 at `211faeff` (D620, §0).**
+First snapshot: `integration` at `7a2b7ce` (2026-12-15). Refreshed 2026-12-17 at `211faeff` (D620, §0).
+**Refreshed again 2026-12-18 at `7d16ef61` (D750–D754, §00): read §00 first; §0–§7 below are the 2026-12-17 state, kept for history, with the
+changed release blockers in §3 marked.**
+
+## 00. Refresh 2026-12-18 (D750–D754; paper only, after P7-08, P7-09f and P7-05d merged)
+Re-run on `integration` at `7d16ef61` (PR #254). Open PRs then: #251 (full-run fix: older test files carry no media cards,
+auto-merge) and #253 (P7-04c hero sync phone half, waits the owner's ChatGPT review). Same rules as before: closes no gate,
+authorizes neither P7-11, P7-12 nor P7-13, changes no code. Security details stay in the owner's private project files.
+
+### 00.1 What landed since 2026-12-17 (merged PRs #209–#254)
+- **Phase 6:** P6-08+09 save part (format 29, #210), P6-05 living world (#149) and P6-06+07 regions + sanctuary (#229),
+  world switch-on prep (#231), P6-11b ascension marks (format 32, HERO_FORMAT 5, #232), P6-01b paid story writer built
+  switched off (#238, closeouts #241/#242) + pilot-ready (#247) + D704 sizing (#249, pilot about €0.04 of €2), P6-02a
+  same-scene reader prototype (#240, Hobbies Test only), P6-12a (#239) and P6-12b part 1 (seven shards, #245, #250).
+  Media cards A/B/C1/C2/C3a/C3b-1 (formats 30–31, switched off: #209, #223, #225, #227, #228, #234).
+- **Phase 7:** P7-04b server drafts + ChatGPT closeout (#220, #222; `deploy-later/`, nothing deployed), **P7-08 history
+  import as dormant history (Room v8, backup format 33, #246)**, P7-09e a11y/speed (#217), **P7-09f security pass (#243)**,
+  P7-05d web achievements + Hall of fame (#252) and Claude `what_now`/`get_stats` (#254, connector not deployed).
+- **Release-relevant fixes:** D580 start-up crash class (#215, §3 item 7 done), P5 audit leftovers (#216), P5-PICb2 paid
+  text wire switched off (#226).
+- **Phase 6 is not signed off yet:** the full seven-shard run on 2026-12-18 found that Hobbies Test drafted mock media-card
+  lists for ordinary titles (+1 paid media cards, older-backup restore refused). Fix in #251; then one full re-run, the
+  ChatGPT Phase 6 audit and the owner's G06/G18 sign-off (thread "Build the Phase 6 final polish batch").
+
+### 00.2 Traceability (generated, static; `P7-11_traceability.md`)
+| Register | BUILT | PARTLY BUILT | IN PROGRESS | NOT BUILT |
+|---|---|---|---|---|
+| 73 original requirements | 34 (was 24) | 38 (was 46) | 1 (was 3) | 0 |
+| 75 binding acceptance cases | 58 (was 45) | 12 (was 19) | 5 (was 9) | 0 (was 2) |
+
+The 1 IN PROGRESS requirement is A41 (final experience → P7-11 … P7-13). The 5 IN PROGRESS cases: B27-T05 and B45-T02
+(P7-06 web fantasy parity, plan only), B49-T01/T02 (P7-12) and B49-T03 (P7-11). **27** integrated cases are still cited by
+no build report (labelling gap, §6 item 4; P7-11 maps each to its tests). Integration rows: I01, I08 and I13 can run their
+fixtures; I02, I03, I06, I10, I11 have a ready producer; I04, I05, I07, I09, I12 still wait on 07b, 08b, 05b and the
+P6-01b/P6-05 switch-ons. DEFERRED triage (`triage.py`, same rough buckets as §5): **683** open entries (was 566): A release
+check 29, B physical 13, C P7-09/10 hardening 66, D staging/web/sync 39, E named later build 89, F later 70, G other 377.
+
+### 00.3 Gates — what changed since 2026-12-17 (the §2 table otherwise still holds)
+| Gate | New since 2026-12-17 | Still needed |
+|---|---|---|
+| G04 | P7-04b server drafts closed out (#220/#222); P7-04c phone half built (PR #253) | owner ChatGPT on #253; deploy in the D85 order; C10 matrix on staging |
+| G05 | P6-09 (#210) and P6-11b (#232) per-source tests | final economy check (P7-11) |
+| G06 | P6-05/06/07 views + P6-12a (Hobbies Test) | owner visual approvals; Phase 6 sign-off; P7-10 |
+| G07 | P5-PICb2 text wire off (#226); P6-01b off + pilot (D699/D704); media-card list lab test (D680, €3 envelope) | each switch-on card; lab `reconcile_total`; story prompt length before switch-on; P4-13a F04 lock before any remote picture download; after go-live the EUR 10–20 cap |
+| G08 | P7-08 import/export built (#246) | real Drive folder on a phone; real own import on Hobbies Test |
+| G09 | P7-09f lock-screen privacy (D717 owner pick); D607 = A (web and Claude, no story) | owner close after P7-06 C1 + P7-04c; key recovery on the candidate |
+| G10 | P6-01b branch + paid-writer tests (#238, #247) | switch-on card; gate close |
+| G11 | P6-11b ascension marks (#232) | P5-05b evolution proof; owner close |
+| G14 | P6-02a same-scene prototype (#240, Hobbies Test) | owner visual approval; story switch-on |
+| G17 | P6-07 sanctuary view (#229, Hobbies Test) | P5-08b art; owner close |
+| G18 | P6-12a/12b part 1; seven shards (D714) | #251 + full re-run; ChatGPT Phase 6 audit; owner sign-off; Phase 7 checks |
+| G19 | P6-09 collections (#210); media cards A–C3b-1 (off) | gate proof + owner close; media-card switch-on (D653/D654 cards) |
+| G20 | P7-08 strict import with refuse-whole tests (#246) | owner close |
+| G22 | P6-05/06/07 product builds + switch-on prep (#149, #229, #231) | owner G06/G22 approval before `WorldLive.live` |
+| G24 | P7-08 built | owner phone step with the real Mihon app |
+| G25 | P7-04b drafts; P7-05d (#252, #254) | hosted staging D280 (**parked**: waits for the owner's free Supabase slot); P7-06 C1–C4; P7-12 rehearsal |
+| G26 | P7-09e (#217), P7-09f (#243) | P7-09 proper (measured before/after, TalkBack walkthrough, D287 thresholds card); P7-10; P7-11 |
+| G27 | this refresh, P7-13 refresh (D753), Phase 7 audit pack draft (D752) | P7-11 audit; P7-12 rehearsal; P7-13 per-step owner approval |
+
+### 00.4 Release blockers (§3) — status 2026-12-18
+| # | Blocker | Status |
+|---|---|---|
+| 1 | B04b real-save hero read-back | **OPEN** (rehearsal tooling #175 ready; real-save run = owner stop S1) |
+| 2 | D71 one-time reinstall | OPEN (rehearsal in P7-12 §4.7, then the owner's separate OK) |
+| 3 | B04b closeout staging checklist | OPEN; hosted staging D280 **parked** (owner's free Supabase slot); the throwaway local DB covers drafts only |
+| 4 | D85 deploy order | OPEN; order now: B04b migration → P4-06 ids wire → P7-04b hero guards → connector + website (P7-05 waves, 05d) → phone → wire 2 → strict step (§00.6) |
+| 5 | S-1 sign-in link | fixed (#111); real-app check owed (RELEASE_GATE "D340") |
+| 6 | Ultimate Bug Check | OPEN (P7-12, never sampled) |
+| 7 | Start-up crash class | **DONE** (D580, #215); keep the P5-15 RELEASE_GATE start-up line |
+| 8 | P7-04b server drafts before deploy | drafted + closed out (#220/#222); phone half P7-04c (#253) waits ChatGPT; still undeployed |
+| 9 | Database tests in P7-12 step 1 | OPEN; the list grew: `p704b-db`, the P7-04c sync DB tests, `p705b-db`, `connector-db`, `sync-db` and the rest of `supabase/tests/*-db*` |
+| 10 | *new* Phase 6 full-run regression (Hobbies Test media lists) | fix PR #251 open; full re-run owed before the Phase 6 sign-off |
+| 11 | *new* Web before it goes live: vendor the pinned Supabase library into `web/` + narrow `connect-src` (D716 follow-up, owner-merged); connector hardening items in the owner's private notes (owner deploy) | OPEN (DEFERRED "P7-09f") |
+| 12 | *new* Money stays off at launch unless the owner switches it on, each with its own card: picture buying (D528), paid text (D667), story writer (prompt length first), media-card lists (D653/D654); **P4-13a F04 lock before any remote picture download** | OPEN by design (D493) |
+
+### 00.5 New owner-phone / physical checks (add to §4)
+| # | Check | Source | When |
+|---|---|---|---|
+| 15 | A real own Goodreads or MyAnimeList import on Hobbies Test: titles come in dormant, hero unchanged, Undo works | RELEASE_GATE "P7-08" | next phone session / P7-12 |
+| 16 | Lock screen: notifications and the Quick Settings tile show no title while locked ("Follow phone setting", D717) | reports/P7-09f.md | P7-12 |
+| 17 | Living scenes slow down with Android battery saver on (P6-12a) | reports/P6-12a.md | P7-12 |
+| 18 | Village, regions, sanctuary and the same-scene reader: look and calm (taste, G06/G22/G14) | reports/P6-05.md, P6-06-07.md, P6-02a_reader.md | Phase 6 sign-off session |
+| 19 | Web after the P7-13 deploy: sign in, +1, open a cover with the browser console open (no policy errors) | DEFERRED "P7-09f" F5 | P7-13 L3 check |
+| 20 | A real "One moment" widget's set-up screen still opens (P7-09f D718) | DEFERRED "P7-09f" A F3 | P7-12 |
+
+### 00.6 What is left before the release (D754)
+**Phase 6 close (blocks P7-11):** #251 merge → one full seven-shard run → ChatGPT Phase 6 audit (owner) → owner sign-off.
+**Phase 7 builds still open:**
+1. **P7-04c** hero sync phone half (#253): owner ChatGPT review → fix round if needed → auto-merge.
+2. **P7-06** web hero and collections C1–C4 (authorized in order, D607 = A); C1 is sync-adjacent (own ChatGPT review);
+   C5 story not built; C6 pictures needs its own card. Also left from P7-05: connector Undo/SET/own length, web log minutes (T25).
+3. **P7-04b staging** (staging project + staging app variant, C10 matrix): **parked** on D280.
+4. **P7-09 proper:** measured before/after, TalkBack walkthrough, D287 thresholds card; RISKY leftovers PRIV-9 (car
+   Bluetooth) and box tombstones; D716 web vendoring (owner-merged).
+5. **P7-10** integrated polish (look choices; the owner's wished-for "fewer buttons" clean-up fits after it).
+6. **P7-11** audit (start from this file and the Phase 7 audit pack, D752) → **P7-12** Ultimate Bug Check → **P7-13** release.
+Phase 5/6 parts that stay off or Hobbies Test-only at launch unless the owner decides otherwise (P7-11 lists each
+disposition): P5-05b, P5-07b, P5-08b paid art; P5-PICb1/b2; P6-01b story writer; P6-02a paid manga; P6-04 talk +
+memories (G21); P6-05/06/07 world (G22); P6-08 museum switch; P6-11a ranks; media cards (D634).
+
+**Owner-only steps (nobody else can do them):**
+| # | Step | When |
+|---|---|---|
+| O1 | ChatGPT reviews: P7-04c pack (`p7-04c/` in the project files), Phase 6 audit, Phase 7 audit (D752), P7-12 review | as each is ready |
+| O2 | Merges that stay the owner's: `supabase/`, `.github/`, `finance/`, signing, release, merge-rule changes (e.g. the D716 vendoring follow-up) | per PR |
+| O3 | Live Supabase (rule 8): each migration, the hero guards, wire 2, the strict step; deploy `hobbies-mcp` + `hobbies-pair`; `pictures-gateway` only if AI goes on; Auth redirect URLs | P7-13 L2/L3/L6 |
+| O4 | Secrets: rotate the connector secret after moving it to the header (PRIV-8); any new function secret (never in the repo) | before or at P7-13 L3 |
+| O5 | Staging D280: free a Supabase slot (the other project) or choose the local-database route for the B04b read-back | when the slot is free |
+| O6 | Real-save access: the B04b read-back and the D71 rehearsal on an isolated copy (S1) | P7-12 |
+| O7 | Phone sessions: §4 rows 1–14, §00.5 rows 15–20, the gym visit, the C09 background window (S2), the final phone test (S5) | P7-12 |
+| O8 | Gate and taste approvals: G06/G22 world, G14 story, G21 memories, G18 phase sign-offs, every gate close | phase ends, P7-11 |
+| O9 | Money cards: AI at launch (D493), each switch-on, the EUR 10–20 monthly cap, the provider hard limit, lab `reconcile_total` | P7-13 or later |
+| O10 | Release: "merge" `integration` → `main` (rule 1), the separate D71 OK, the launch window, the web publish | P7-13 |
+| O11 | Signing: nothing new to do (the D71 key stays; CI checks the pinned certificate); never a new key | — |
 
 ## 0. Refresh 2026-12-17 (D620–D622, after the Phase 5 sign-off D439)
 Re-run on `integration` at `211faeff` (PR #212). Open PRs then: #149 (P6-05 living world), #209 (media cards B), #210
@@ -86,7 +199,7 @@ Every gate except G01 is still **OPEN** (`v1.1/GATES.md`). "Stages done" = owner
 5. **P7-09 S-1** (high, sign-in link): details kept out of this public repo (owner's private project file); fix before release,
    sync change → ChatGPT review.
 6. **Ultimate Bug Check itself** (RELEASE_GATE steps 1–7), never sampled.
-7. *new* **Start-up crash class** (DEFERRED "P5-15", marked MUST before release): `RitualEngine` and `Discover` keep
+7. *new* ~~**Start-up crash class**~~ **DONE 2026-12-17 (D580, #215).** (DEFERRED "P5-15", marked MUST before release): `RitualEngine` and `Discover` keep
    Compose state in a lazy `object` first touched off the main thread, the same shape as the QuietHours crash fixed in D438.
    Move to StateFlow + add a check (startable item 1, D580–D584).
 8. *new* **P7-04b server drafts before any deploy**: the server delete path skips the rpg writer check, and the writer
@@ -167,6 +280,11 @@ Status 2026-12-17 of the 2026-12-15 list, plus new gaps.
 - The Bug Check draft gives P7-12 its step order, evidence template and owner stops; add §3 items 7–9 and §4 rows 10–14.
 
 ## Plain summary
+**2026-12-18 update (§00):** almost everything is built now (34 of 73 wishes fully, 38 partly, none untouched). What is
+left: closing Phase 6, the hero-sync phone half, the web hero pages, the last hardening and polish, then the final audit,
+the big bug check and the release. The biggest blocker is still the hero read-back on a copy of your real save; the test
+server for it waits for a free Supabase slot. The paid AI parts stay off at launch unless you switch them on.
+
 Refreshed 2026-12-17 after Phase 5 was signed off. Phases 4 and 5 are done, and a good part of Phases 6 and 7 is already in
 the app (some of it still switched off or only in Hobbies Test). Of the 73 original wishes, 24 are fully built, 46 partly,
 3 in progress and none untouched. Every safety gate except the first is still open, as expected. The biggest release

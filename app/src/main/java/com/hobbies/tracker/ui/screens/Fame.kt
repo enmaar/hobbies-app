@@ -77,13 +77,23 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
+/**
+ * The Hall of fame's titles: finished, of one moment (all when [filter] is null), newest finish first. P7-05d (D730): the
+ * web shows the same list (web/fame.js `hallOfFame`, shared cases test-fixtures/p7-05d/web-cases-4.json).
+ */
+fun hallOfFame(all: List<Item>, filter: Moment?): List<Item> =
+    all.filter { it.status == Status.FINISHED && (filter == null || it.moment == filter) }.sortedByDescending { it.finishedAt ?: 0L }
+
+/** The Hall of fame's average stars, or null when no finished title is rated. */
+fun hallOfFameAverage(done: List<Item>): Double? = done.mapNotNull { it.rating }.takeIf { it.isNotEmpty() }?.average()
+
 /** Every finished title as a shelf of covers, with your stars. */
 @Composable
 fun HallOfFameScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
     val ctx = LocalContext.current
     val all by ctx.repo.allItems.collectAsState(initial = emptyList())
     var filter by remember { mutableStateOf<Moment?>(null) }
-    val done = all.filter { it.status == Status.FINISHED && (filter == null || it.moment == filter) }.sortedByDescending { it.finishedAt ?: 0L }
+    val done = hallOfFame(all, filter)
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(104.dp),
@@ -98,7 +108,7 @@ fun HallOfFameScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
                         Text("🏆 Hall of fame", style = MaterialTheme.typography.headlineMedium, color = C.Text)
                     }
-                    Text("${done.size} finished" + (done.mapNotNull { it.rating }.takeIf { it.isNotEmpty() }?.let { " · average ${"%.1f".format(it.average())}★" } ?: ""), color = C.Muted, modifier = Modifier.padding(start = 12.dp))
+                    Text("${done.size} finished" + (hallOfFameAverage(done)?.let { " · average ${"%.1f".format(it)}★" } ?: ""), color = C.Muted, modifier = Modifier.padding(start = 12.dp))
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("All") })

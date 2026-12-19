@@ -198,9 +198,18 @@ import java.security.MessageDigest
  *   claim, gold or number). A format-31 app would drop them when it rewrites the hero, so a held rank would vanish; the
  *   version goes up and those apps refuse the file. v1–v31 files restore exactly with no marks (ranks stay reached and
  *   can be taken again); an `ascend` key in a file older than 32 is refused, and damaged marks refuse the file.
+ * - v33 (P7-08 history import, D351, D720–D724; save chain after P6-11b): the same layout; a title may carry `importId`
+ *   (`imp_<32 hex>`, the history import it came from) and `importBase` (what it was like at that import, see
+ *   [com.hobbies.tracker.importx.Imports.Base]); both are left out while null, so every other title is written exactly as
+ *   before. A format-32 app would drop them when it rewrites a title, so imported history would start paying as if it
+ *   had been done in Hobbies; the version goes up and those apps refuse the file. v1–v32 files restore exactly (no
+ *   imports); an import key in a file older than 33 is refused, and a damaged marker (one part only, a wrong id or base)
+ *   refuses the file.
  */
 object BackupFormat {
-    const val CURRENT = 32
+    const val CURRENT = 33
+    /** P7-08: the first format whose titles may carry an import marker. */
+    const val IMPORTS_SINCE = 33
 
     /** C2: whether any saved media card names a format-31 key (`why`, `src`, `role`, `scene`), whatever its value. */
     internal fun backKeys(rpg: kotlinx.serialization.json.JsonElement?): Boolean {
@@ -604,6 +613,11 @@ object BackupCheck {
         if (data.logs.any { it.id <= 0 }) return Inspection.Problem("This backup has history entries without a valid number.")
         if (data.logs.map { it.id }.toSet().size != data.logs.size) return Inspection.Problem("This backup has the same history entry twice.")
         settingsProblem(data)?.let { return Inspection.Problem(it) }
+        // P7-08 (D720): import markers only in a format-33 (or newer) file, and only whole and valid ones.
+        if (data.items.any { com.hobbies.tracker.importx.Imports.isImported(it) } && data.version < BackupFormat.IMPORTS_SINCE)
+            return Inspection.Problem("The titles in this backup are damaged: import marks in a format ${data.version} file.")
+        if (data.items.any { !com.hobbies.tracker.importx.Imports.markerOk(it) })
+            return Inspection.Problem("The titles in this backup are damaged: a broken import mark.")
         val ids = data.items.map { it.id }.toSet()
         val orphans = data.logs.count { it.itemId !in ids }
         if (orphans > 0) warnings += "$orphans history entr${if (orphans == 1) "y belongs" else "ies belong"} to titles that are no longer in the backup. They are kept as they are."

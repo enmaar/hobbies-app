@@ -423,11 +423,14 @@ class P708ImportTest {
         assertEquals(ImportSource.GOODREADS, ImportFiles.detect("Book Id".toByteArray()))
     }
 
-    @Test fun theProofPageIsHobbiesTestOnly() {
+    @Test fun theHistoryPageIsInBothApps_andTheOldProofRouteIsGone() { // P7-08: the Hobbies Test proof page became the real page
         val r = com.hobbies.tracker.ui.screens.SettingsRoutes
-        assertEquals("importproof", r.pageKey("importproof", isTest = true, workshopOn = false))
-        assertNull(r.pageKey("importproof", isTest = false, workshopOn = false))
-        assertFalse(r.allowedRoute("settings/importproof", isTest = false, workshopOn = true))
+        for (test in listOf(true, false)) {
+            assertEquals("history", r.pageKey("history", isTest = test, workshopOn = false))
+            assertTrue(r.allowedRoute("settings/history", isTest = test, workshopOn = false))
+            assertNull(r.pageKey("importproof", isTest = test, workshopOn = false))
+            assertFalse(r.allowedRoute("settings/importproof", isTest = test, workshopOn = true))
+        }
     }
 
     // ---------------------------------------------------------------- fix round (reviews A/B)
@@ -494,10 +497,10 @@ class P708ImportTest {
 
     @Test fun privateLooksAreNeverPacked() {
         val pub = "a".repeat(64); val priv = "b".repeat(64)
-        assertTrue(com.hobbies.tracker.ui.screens.ImportProof.packable("lab.boss.1", "c".repeat(64), emptySet()))
-        assertTrue(com.hobbies.tracker.ui.screens.ImportProof.packable("evo.h1.v1.t0123456789abcdef", pub, setOf(pub)))
-        assertFalse(com.hobbies.tracker.ui.screens.ImportProof.packable("evo.h1.v1.tfedcba9876543210", priv, setOf(pub)))
-        assertFalse(com.hobbies.tracker.ui.screens.ImportProof.packable("evo.h1.v1.t0123456789abcdef", pub, emptySet())) // no hero: no look
+        assertTrue(com.hobbies.tracker.ui.screens.HistoryImport.packable("lab.boss.1", "c".repeat(64), emptySet()))
+        assertTrue(com.hobbies.tracker.ui.screens.HistoryImport.packable("evo.h1.v1.t0123456789abcdef", pub, setOf(pub)))
+        assertFalse(com.hobbies.tracker.ui.screens.HistoryImport.packable("evo.h1.v1.tfedcba9876543210", priv, setOf(pub)))
+        assertFalse(com.hobbies.tracker.ui.screens.HistoryImport.packable("evo.h1.v1.t0123456789abcdef", pub, emptySet())) // no hero: no look
     }
 
     @Test fun liveSteamListGetsTheSameChecks() {

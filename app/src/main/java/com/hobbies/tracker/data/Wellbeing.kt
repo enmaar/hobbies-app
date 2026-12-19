@@ -65,7 +65,8 @@ object Wellbeing {
      * never changed or deleted; it counts once its time has come.
      */
     fun notFuture(logs: List<LogEntry>, now: Long): List<LogEntry> = logs.filter { it.at <= now }
-    fun finishedBy(i: Item, now: Long): Boolean = i.finishedAt != null && i.finishedAt <= now
+    /** P7-08 (D720): an imported finish is history from before Hobbies, never a finish of the week or period. */
+    fun finishedBy(i: Item, now: Long): Boolean = i.finishedAt != null && i.finishedAt <= now && !com.hobbies.tracker.importx.Imports.importedFinish(i)
 
     fun summary(p: Period, items: List<Item>, allLogs: List<LogEntry>, today: LocalDate, zone: ZoneId, now: Long = System.currentTimeMillis()): Summary {
         val logs = notFuture(allLogs, now)

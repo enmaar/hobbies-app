@@ -32,8 +32,12 @@ object TestDb {
         return d
     }
 
-    /** Creates a new database with the Supabase stand-ins and every migration; returns its JDBC URL. */
-    fun create(name: String): String {
+    /**
+     * Creates a new database with the Supabase stand-ins and every migration; returns its JDBC URL. [deployLater]: file
+     * names in `supabase/deploy-later/` applied after the migrations (P7-04c: the undeployed P7-04b server drafts, to test
+     * the phone against the server as it will be after the P7-13 deploy).
+     */
+    fun create(name: String, deployLater: List<String> = emptyList()): String {
         val admin = DriverManager.getConnection(url!!)
         admin.createStatement().use { it.execute("drop database if exists $name"); it.execute("create database $name") }
         admin.close()
@@ -44,6 +48,7 @@ object TestDb {
             File(r, "supabase/migrations").listFiles()!!.filter { it.name.endsWith(".sql") }.sortedBy { it.name }.forEach { f ->
                 c.createStatement().use { it.execute(f.readText()) }
             }
+            deployLater.forEach { n -> c.createStatement().use { it.execute(File(r, "supabase/deploy-later/$n").readText()) } }
         }
         return dbUrl
     }
@@ -124,13 +129,22 @@ class DbRemote(private val dbUrl: String, val user: String, private val role: St
     override suspend fun write(writes: JsonArray, atomic: Boolean, opId: String?, opHash: String?, epoch: String?, device: String, heroGen: Int?): JsonObject =
         rpc("hobbies_write", "p_writes => ?::jsonb, p_atomic => ?, p_op_id => ?, p_op_hash => ?, p_epoch => ?, p_device => ?, p_source => ?, p_hero_gen => ?::integer",
             writes.toString(), atomic, opId, opHash, epoch, device, sourceOf(device), heroGen)
-    override suspend fun claimHero(device: String, expectedGen: Int): JsonObject = rpc("hobbies_claim_hero", "p_device => ?, p_expected_gen => ?", device, expectedGen)
+    override suspend fun claimHero(device: String, expectedGen: Int, bound: HeroClaim?): JsonObject =
+        if (bound == null) rpc("hobbies_claim_hero", "p_device => ?, p_expected_gen => ?", device, expectedGen)
+        // P7-04c: like PostgREST, a server without the bound claim (P7-04b drafts not applied) answers "no such function".
+        else try {
+            rpc("hobbies_claim_hero", "p_device => ?, p_expected_gen => ?, p_hero_rev => ?::bigint, p_epoch => ?, p_hero_format => ?::integer",
+                device, expectedGen, bound.heroRev, bound.epoch, bound.heroFormat)
+        } catch (e: ServerError) { if (e.message.orEmpty().contains("does not exist")) throw MissingFunction(e.message!!) else throw e }
     override suspend fun stage(restoreId: String, rows: JsonArray): JsonObject = rpc("hobbies_restore_stage", "p_restore_id => ?, p_rows => ?::jsonb", restoreId, rows.toString())
     override suspend fun commit(restoreId: String, expectedRev: Long, expectedCount: Int, newEpoch: String, device: String): JsonObject =
         rpc("hobbies_restore_commit", "p_restore_id => ?, p_expected_rev => ?, p_expected_count => ?, p_new_epoch => ?, p_device => ?", restoreId, expectedRev, expectedCount, newEpoch, device)
 
     /** Web and Claude rows are marked as theirs (like the real clients); phones as "phone". */
     private fun sourceOf(device: String) = when { device.startsWith("web") -> "web"; device.startsWith("claude") -> "claude"; else -> "phone" }
+
+    /** P7-04c: the P7-04b reader function (only on a database with the drafts applied). */
+    fun heroRead(): JsonObject = rpc("hobbies_hero_read", "")
 
     /** Direct reads for checks (as the user, through row level security). */
     fun live(kind: String): List<RemoteRow> = rowsAs(false, "kind = ? and not deleted order by id", kind)

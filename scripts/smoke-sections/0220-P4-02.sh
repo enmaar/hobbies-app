@@ -3,15 +3,15 @@
 if smoke_want "P4-02"; then
 step "P4-02 direct legacy migration and harness summary"
 # P4-02 (AM-06 check 1, AM-07): a SYNTHETIC Room v2 database (the production schema 1.0.77, built from the exported
-# app/schemas/.../2.json) is opened by Room with the app's real migrations 2->3->...->7 in a separate file; every row and
-# column is compared, the new columns are empty, every log keeps its title id, Room's own v7 schema check passes, a
+# app/schemas/.../2.json) is opened by Room with the app's real migrations 2->3->...->8 in a separate file; every row and
+# column is compared, the new columns are empty, every log keeps its title id, Room's own v8 schema check passes, a
 # second open changes nothing, and the app's own save is untouched.
 p402_fail=0
 push_file test-fixtures/p4-02/room-v2-legacy.json room-v2-legacy.json
 r=$(hook --es test_legacy_room room-v2-legacy.json); echo "$r"
 p402 "Room v2 database built from the exported production schema" "$(val "$r" LEGACY_V2_BUILT)" "true"
-p402 "Room migrated it directly to version 7" "$(val "$r" LEGACY_VERSION)" "7"
-p402 "Room's own v7 schema check passed" "$(val "$r" LEGACY_SCHEMA_VALID)" "true"
+p402 "Room migrated it directly to version 8" "$(val "$r" LEGACY_VERSION)" "8"
+p402 "Room's own v8 schema check passed" "$(val "$r" LEGACY_SCHEMA_VALID)" "true"
 p402 "every title and log, every column, exactly (new columns empty)" "$(val "$r" LEGACY_ROWS_EXACT)" "true"
 p402 "rows compared (12 titles + 40 logs)" "$(val "$r" LEGACY_ROWS_CHECKED)" "52"
 p402 "every log keeps its title id (also the orphan log)" "$(val "$r" LEGACY_LINKS_KEPT)" "true"
@@ -45,7 +45,7 @@ else
 fi
 r=$(hook --es test_plus_one 1)
 p402 "core: +1 after the legacy check" "$(val "$r" PLUS)" "ok"
-echo "P4-02 SUMMARY: exact restore checks $p402_exact, source==backup checks $p402_source, legacy Room v2->v7 $( [ "$(val "$r" PLUS)" = ok ] && echo run), failed $p402_fail"
+echo "P4-02 SUMMARY: exact restore checks $p402_exact, source==backup checks $p402_source, legacy Room v2->v8 $( [ "$(val "$r" PLUS)" = ok ] && echo run), failed $p402_fail"
 echo "P4-02 device checks failed: $p402_fail"
 crashes=$((crashes + p402_fail))
 

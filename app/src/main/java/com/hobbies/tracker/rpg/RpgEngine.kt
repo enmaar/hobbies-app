@@ -215,7 +215,7 @@ object Rpg {
     fun effectiveTier(i: Item, frozen: Int?): Int {
         val now = tier(i)
         if (frozen == null) return now
-        return min(now, max(frozen, tierOfHours(legacyMinutes(i, 0.0) / 60)))
+        return min(now, max(frozen, tierOfHours(doneMinutes(i) / 60))) // P7-08: the progress itself (legacyMinutes leaves an import out)
     }
 
     private fun maxHpOf(total: Double) = (total * 10).roundToInt().coerceAtLeast(100)
@@ -327,9 +327,19 @@ object Rpg {
         return BossRun(r.maxHp, pt.kind, pt.den, pt.p, anchored = true, p0 = pt.p, d0 = before, rest = rest)
     }
 
-    /** Minutes of progress already in an item that no log covers (from before the app, or from the seed lists). */
-    internal fun legacyMinutes(i: Item, logged: Double): Double {
-        val done = when (i.type) {
+    /**
+     * Minutes of progress already in an item that no log covers (from before the app, or from the seed lists).
+     * P7-08 (D351/D720): an imported title's imported part never counts ([Imports.importedMinutes]); with [imported] false
+     * (a replay run's own progress, which starts again from 0) it does not apply.
+     */
+    internal fun legacyMinutes(i: Item, logged: Double, imported: Boolean = true): Double {
+        val skip = if (imported) com.hobbies.tracker.importx.Imports.importedMinutes(i) else 0.0
+        return max(0.0, doneMinutes(i) - skip - logged)
+    }
+
+    /** P7-08: the minutes of progress in an item (its own fields, no logs). */
+    internal fun doneMinutes(i: Item): Double {
+        return when (i.type) {
             MediaType.AUDIOBOOK, MediaType.MANGA -> i.chapter * minutesPerUnit(i)
             MediaType.GAME -> i.hoursPlayed * 60
             MediaType.EBOOK -> i.percent / 100.0 * totalMinutes(i)
@@ -338,7 +348,6 @@ object Rpg {
                 (earlier + i.episode) * minutesPerUnit(i)
             }
         }
-        return max(0.0, done - logged)
     }
 
     // ------------------------------------------------------------------ quests
@@ -427,7 +436,9 @@ object Rpg {
      * stable inputs are brought up to date ([Stable]); the result is in [Hero.state] and the same on every call, and
      * [RpgStore.process] saves it. Nothing here writes anything.
      */
-    fun hero(snap0: Snapshot, st0: RpgState, unlocked: Set<String>, freezeOn: Boolean, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Hero {
+    fun hero(snapIn: Snapshot, st0: RpgState, unlocked: Set<String>, freezeOn: Boolean, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Hero {
+        // P7-08 (D351/D720): dormant imported titles take no part in the hero (bosses, XP, stats, runs, encounters, ...).
+        val snap0 = com.hobbies.tracker.importx.Imports.rewardView(snapIn)
         // B03b: migrated (once), Frost Ward, the one day rule; then every day below comes from the hero's own clock.
         val st1 = Stable.upToDate(st0, snap0, freezeOn, now, zone)
         val clock = Stable.clockOf(st1, zone)

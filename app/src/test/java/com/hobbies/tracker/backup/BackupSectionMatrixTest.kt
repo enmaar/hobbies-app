@@ -89,6 +89,7 @@ class BackupSectionMatrixTest {
         Row(30, "media cards (cards.media)", true, "no media block; lists come again from part C") { !it.cards.media.empty },
         Row(31, "media card backs (cards.media cards why/src/role/scene)", true, "cards without backs") { h -> h.cards.media.sets.values.any { s -> s.cards.any { com.hobbies.tracker.rpg.MediaCards.hasBack(it) } } },
         Row(32, "ascension marks (stable.ascend)", true, "no marks; the ranks stay reached and can be taken again") { com.hobbies.tracker.rpg.Ascension.present(it.stable) },
+        Row(33, "title import marks (items importId/importBase)", true, "no imported titles"),
     )
 
     /** What each format brought (the matrix's index; a new format needs its line here and, if it adds a section, a [rows] row). */
@@ -110,6 +111,7 @@ class BackupSectionMatrixTest {
         30 to "media cards",
         31 to "media card backs",
         32 to "ascension marks",
+        33 to "title import marks (P7-08)",
     )
 
     private fun heroRows() = rows.filter { it.present != null }
@@ -256,6 +258,12 @@ class BackupSectionMatrixTest {
                         val stable = rpg.getValue("stable").jsonObject
                         BackupFormat.seal(f.copy(rpg = JsonObject(rpg + ("stable" to JsonObject(stable + ("ascend" to kotlinx.serialization.json.JsonArray(emptyList()))))), checksum = null))
                     }
+                    33 -> fileOf(v, hero(v)).let { f ->
+                        // A title carrying a whole, valid import mark (only format 33+ code writes one).
+                        val b = com.hobbies.tracker.importx.Imports.Base(t0, com.hobbies.tracker.importx.ImportSource.MAL, "1", ch = 5, fp = "0123456789abcdef")
+                        val marked = f.items.mapIndexed { n, it -> if (n == 0) it.copy(importId = "imp_" + "%032x".format(9), importBase = com.hobbies.tracker.importx.Imports.encode(b)) else it }
+                        BackupFormat.seal(f.copy(items = marked, checksum = null))
+                    }
                     else -> error("no plant for row ${r.since}")
                 }
                 assertTrue("precondition: format $v without it is fine", inspect(fileOf(v, hero(v))) is Inspection.Ok)
@@ -264,7 +272,7 @@ class BackupSectionMatrixTest {
                 // Refused for that section, not for something else (review: assert the reason).
                 // Row 31 in a format-30 file is refused by its own rule; older files already by row 30's (they hold a media block).
                 val why = if (r.since == 31 && v == 30) "media card backs" else
-                    mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup", 32 to "The ascension ranks in this backup").getValue(r.since)
+                    mapOf(24 to "The cards in this backup", 25 to "look key", 26 to "The card packs in this backup", 29 to "The collections in this backup", 30 to "The cards in this backup", 31 to "The cards in this backup", 32 to "The ascension ranks in this backup", 33 to "import marks").getValue(r.since)
                 assertTrue("format $v, '${r.name}': ${(i as Inspection.Problem).reason}", i.reason.contains(why))
             }
         }

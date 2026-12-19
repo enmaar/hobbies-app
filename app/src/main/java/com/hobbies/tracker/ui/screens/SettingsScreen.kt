@@ -152,8 +152,8 @@ enum class SettingsPage(val key: String, val title: String, val icon: ImageVecto
     SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
     /** P6-02b: the story readers (shown in About once the story is on). */
     STORY("story", "Story", Icons.Outlined.AutoAwesome, Color(0xFFFFE2A8)),
-    /** P7-08p (D485): history import preview and the portable/asset export files (Hobbies Test only). */
-    IMPORT_PROOF("importproof", "History import (proof)", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B));
+    /** P7-08 (D350–D355, D720–D724): history import from other services (with Undo) and the portable/asset export files. */
+    HISTORY("history", "Import & export history", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B));
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */
@@ -236,6 +236,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
                 // P4-13b (D160): only where the generation queue exists (Hobbies Test today).
                 (SettingsPage.WORKSHOP to "Personal pictures for what you earned").takeIf { com.hobbies.tracker.generation.Generation.enabled },
                 SettingsPage.CARD_PACKS to "Your own card sets from a pack file",
+                SettingsPage.HISTORY to "Goodreads, MyAnimeList, Steam; your history as a file",
                 SettingsPage.BACKUP to if (s.lastBackupAt > 0) "Last checked copy " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.lastBackupAt)) else "Backups, history and restore",
                 SettingsPage.ABOUT to if (BuildConfig.IS_TEST) "Version, crash reports, design system" else "Version, updates and crash reports",
             ),
@@ -394,7 +395,6 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                             NavRow(SettingsPage.REGIONS.icon, SettingsPage.REGIONS.tint, "Regions proof", "P6-06 world map, locked places, walking, NPC cards (Hobbies Test only)") { onOpen(SettingsPage.REGIONS) }
                             NavRow(SettingsPage.PAID_PREVIEW.icon, SettingsPage.PAID_PREVIEW.tint, "Paid pictures preview", "Bosses, companions and wardrobe from a checked pack (Hobbies Test only)") { onOpen(SettingsPage.PAID_PREVIEW) }
                             NavRow(SettingsPage.SANCTUARY.icon, SettingsPage.SANCTUARY.tint, "Sanctuary test", "P6-07p sanctuary, memorial and expedition grounds (Hobbies Test only)") { onOpen(SettingsPage.SANCTUARY) }
-                            NavRow(SettingsPage.IMPORT_PROOF.icon, SettingsPage.IMPORT_PROOF.tint, "History import (proof)", "P7-08 preview an import, export your history and pictures (Hobbies Test only)") { onOpen(SettingsPage.IMPORT_PROOF) }
                         }
                     }
                 }
@@ -413,7 +413,7 @@ fun SettingsPageScreen(page: SettingsPage, state: AppState, onBack: () -> Unit, 
                 SettingsPage.REGIONS -> if (BuildConfig.IS_TEST) regionsProofItems() else Unit  // P6-06 proof: never drawn in the real app
                 SettingsPage.PAID_PREVIEW -> if (BuildConfig.IS_TEST) paidPreviewItems() else Unit  // D375 preview: never drawn in the real app
                 SettingsPage.SANCTUARY -> if (BuildConfig.IS_TEST) sanctuaryProofItems() else Unit  // P6-07p: never drawn in the real app
-                SettingsPage.IMPORT_PROOF -> if (BuildConfig.IS_TEST) importProofItems() else Unit  // P7-08p: never drawn in the real app
+                SettingsPage.HISTORY -> historyImportItems()  // P7-08: Settings › Data › Import & export history
                 SettingsPage.HABITS -> habitSettingsItems(onHabits)  // P4-15: the real app's private box card lives here
                 SettingsPage.CARD_PACKS -> cardPackItems()  // P5-14b
                 SettingsPage.RITUALS -> ritualsItems()  // P7-02: Settings › Notifications › Rituals

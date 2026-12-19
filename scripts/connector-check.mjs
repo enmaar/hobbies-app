@@ -45,7 +45,9 @@ globalThis.fetch = async (url, init = {}) => {
   }
   const kind = /kind=eq\.(\w+)/.exec(u)?.[1]; const id = /&id=eq\.([^&]+)/.exec(u)?.[1];
   let list = rows[kind] ?? []; if (id) list = list.filter((r) => r.id === id);
-  return ok(structuredClone(list));
+  // P7-05d review (C1): like PostgREST, at most 1000 rows per answer; limit/offset page through them.
+  const lim = Math.min(1000, +(/[?&]limit=(\d+)/.exec(u)?.[1] ?? 1000)), off = +(/[?&]offset=(\d+)/.exec(u)?.[1] ?? 0);
+  return ok(structuredClone(list.slice(off, off + lim)));
 };
 await import("../supabase/functions/hobbies-mcp/index.ts");
 let n = 0;
@@ -96,6 +98,39 @@ check("+1 on a title without id: replace with its change number", [w2[0].id, w2[
 check("set-aside title not found", await call("get_item", { id: 6 }), "No item with id 6. Use list_items to find the right id.");
 check("sessions with a text itemId (the stored one and the +1's new one)", (await call("get_item", { id: 3 })).recentSessions.length, 2);
 check("the stored row without id: the tag edit and the +1 are both kept", [rows.item.find((r) => r.id === "3").data.tags, rows.item.find((r) => r.id === "3").data.chapter], ["funny,cozy", 4]);
+// P7-05d (D731): What now, stats, achievements and Hall of fame, read only (the rules are the web's, checked above).
+{
+  const n0 = writes.length;
+  const fav = rows.item.find((r) => r.id === "4");
+  fav.data.status = "ACTIVE";
+  const wn = await call("what_now", { mood: "cozy" });
+  check("what now: the current pick with its reasons", [wn.smart, wn.picks.map((p) => [p.id, p.moment]), Array.isArray(wn.picks[0]?.reasons)], [true, [[4, "QUICK"]], true]);
+  check("what now: a mood that isn't one is refused", typeof (await call("what_now", { mood: "grumpy" })), "string");
+  rows.prefs[0].data.smartWhatNow = false;
+  check("what now: simple pick when smart What now is off", (await call("what_now", {})).picks.map((p) => p.id), [4]);
+  delete rows.prefs[0].data.smartWhatNow;
+  fav.data.status = "UP_NEXT";
+  check("what now: nothing current", (await call("what_now", {})).picks, []);
+  fav.data.status = "FINISHED"; fav.data.finishedAt = 1765000000000; fav.data.rating = 4;
+  rows.status = [{ id: "phone", data: { timeZone: "Not/AZone", streak: { best: 8 }, scrollCatcher: { choseHobby: 1 }, achievements: ["✨ First step"] }, rev: 1, updated_at: "x" }];
+  const st = await call("get_stats", { period: "all" });
+  check("stats: only the allowed keys", Object.keys(st).sort(), ["achievements", "activeDays", "daysSoFar", "finished", "from", "hallOfFame", "highlights", "hobbyTime", "minutesPerMoment", "mostTime", "note", "period", "to", "topTitles"].sort());
+  check("stats: hall of fame", [st.hallOfFame.line, st.hallOfFame.titles.map((t) => [t.id, t.rating])], ["1 finished · average 4.0★", [[4, 4]]]);
+  const a = Object.fromEntries(st.achievements.list.map((x) => [x.title, x]));
+  check("stats: achievements (phone streak, unlocked on the phone, counted on the phone)", [st.achievements.of, a["🔥 On fire"].unlocked, a["☄️ Unstoppable"].progressPercent, a["✨ First step"].unlocked, a["🏁 The end"].unlocked],
+    [22, true, 26, true, true]);
+  check("stats: a bad period is refused", typeof (await call("get_stats", { period: "DAY" })), "string");
+  check("stats: hall of fame of another moment", (await call("get_stats", { moment: "CAR" })).hallOfFame.line, "0 finished");
+  // Review C1: a history of more than 1000 sessions is read whole (pages of 1000).
+  const keep = rows.log; rows.log = [...keep, ...Array.from({ length: 2345 }, (_, n) => row(90000 + n, { id: 90000 + n, itemId: 4, moment: "QUICK", type: "MANGA", at: 1765000000000 - n * 60000, minutes: 1, units: 1, kind: "PLUS" }))];
+  const big = await call("get_stats", { period: "ALL" });
+  check("stats: 2,345 extra sessions all counted", [big.hobbyTime.total, big.achievements.list.find((x) => x.title === "🥊 Never give up").unlocked], [2345 + 6 + 6, true]);
+  rows.log = keep;
+  rows.status = []; const st2 = await call("get_stats", {});
+  check("stats: no phone report = streak counted on the phone", st2.achievements.list.find((x) => x.title === "🔥 Warming up").countedOnPhone, true);
+  fav.data.status = "UP_NEXT"; delete fav.data.finishedAt; delete fav.data.rating;
+  check("what now and stats write nothing", writes.length, n0);
+}
 globalThis.fetch = realFetch;
-console.log(fail === 0 ? `PASS: ${ran} connector checks (tags, filters, Shorts setting, titles without id)` : `${fail} CONNECTOR FAILURES of ${ran}`);
+console.log(fail === 0 ? `PASS: ${ran} connector checks (tags, filters, Shorts setting, titles without id, What now, stats)` : `${fail} CONNECTOR FAILURES of ${ran}`);
 if (fail) process.exitCode = 1;
