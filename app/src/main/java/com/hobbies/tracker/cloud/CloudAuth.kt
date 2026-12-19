@@ -44,6 +44,9 @@ data class CloudSession(
 
 class CloudError(message: String) : Exception(message)
 
+/** A token refresh answered [code]: true only when the session is really gone (4xx except 408 timeout and 429 rate limit). */
+internal fun refreshGone(code: Int) = code in 400..499 && code != 408 && code != 429
+
 // Kept apart from the settings and left out of backups (see res/xml/backup_rules.xml).
 private val Context.cloudStore by preferencesDataStore("cloud")
 
@@ -184,6 +187,8 @@ class CloudAuth(private val context: Context) {
     suspend fun signOut() = context.cloudStore.edit { it.clear() }
 
     /** A valid access token, refreshed when it is about to run out. Null when signed out. */
+    // P7-09 part 2 (DEFERRED L643): only an answer that says the session is gone signs out; a timeout (408) or "too many
+    // requests" (429) is "can't reach right now", so the next sync simply tries again.
     suspend fun token(): String? = refreshLock.withLock {
         val s = get()
         if (!s.signedIn) return null
@@ -192,7 +197,7 @@ class CloudAuth(private val context: Context) {
         val r = io { Http.postJson("${base()}/auth/v1/token?grant_type=refresh_token", body, headers()) }
         when {
             r.code in 200..299 -> { saveSession(Http.json.parseToJsonElement(r.body).jsonObject); get().access }
-            r.code in 400..499 -> { signOut(); throw CloudError("You were signed out of your online profile. Sign in again in Settings.") }
+            refreshGone(r.code) -> { signOut(); throw CloudError("You were signed out of your online profile. Sign in again in Settings.") }
             else -> throw CloudError("The online profile can't be reached right now")
         }
     }

@@ -23,6 +23,75 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** A row of the online profile. */
+/**
+ * P7-09 part 2 (DEFERRED P7-04c-1): the per-row answers of a write, read as strictly as pulled rows. Every row must carry
+ * its kind, id and status as text. A row that exists online (its `data` is an object, or the write applied it) must also
+ * carry a whole-number change number (0 or more) and its deleted flag; a row that doesn't exist online answers neither
+ * (null), and then reads as change number 0, not deleted. Anything else refuses the whole answer ([ServerError]): the
+ * phone records nothing of it (the server may already have applied the write), and the change stays in the outbox, whose
+ * operation id (a `duplicate` answer, then a fresh read) or base change number (a conflict, then a fresh read) makes the
+ * next try safe. Chunks of the same push that were recorded before stay recorded; the next pull settles the rest.
+ */
+internal fun writeResults(res: JsonObject): List<RemoteRow> {
+    val bad = badAnswer()
+    // ChatGPT closeout F01: a successful answer (applied, partial) always carries its rows; others may have none.
+    val settles = (res["status"] as? JsonPrimitive)?.contentOrNull in SETTLING
+    val list = res["results"] ?: (res["result"] as? JsonObject)?.get("results") ?: if (settles) throw bad else return emptyList()
+    if (list is JsonNull) { if (settles) throw bad else return emptyList() }
+    val arr = list as? JsonArray ?: throw bad
+    return arr.map { e ->
+        val o = e as? JsonObject ?: throw bad
+        fun text(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw bad
+        val kind = text("kind"); val id = text("id"); val status = text("status")
+        val data = o["data"] ?: JsonNull
+        val revEl = o["rev"]; val delEl = o["deleted"]
+        val exists = data is JsonObject || status == "applied" || status == "demoted" || (revEl != null && revEl !is JsonNull)
+        val rev: Long; val deleted: Boolean
+        if (exists) {
+            rev = (revEl as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 } ?: throw bad
+            deleted = (delEl as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: throw bad
+        } else {
+            if (data !is JsonNull || (delEl != null && delEl !is JsonNull)) throw bad
+            rev = 0; deleted = false
+        }
+        RemoteRow(kind, id, data, deleted, rev, status)
+    }
+}
+
+private fun badAnswer() = ServerError("The online profile sent a write answer that can't be read.")
+
+/** Write answers whose rows are settled (recorded) on this phone. */
+private val SETTLING = setOf("applied", "partial")
+
+/** Row answers a non-atomic ("partial") call may give a write it was sent. */
+private val ROW_ANSWERS = setOf("applied", "not_applied", "invalid", "conflict", "aside", "deleted", "not_writer")
+
+/**
+ * ChatGPT closeout F01 (P7-09h): before anything of a successful answer ([status] applied or partial) is recorded or an
+ * outbox entry acknowledged, its rows must answer exactly the [writes] that were sent: one row per write, with the same
+ * kind and id; under "applied" each one applied, with usable data (an object, or deleted for a delete); under "partial"
+ * each one a known row answer. The only rows allowed beyond those are titles the server moved back to Up next
+ * ("demoted", readable). Anything else refuses the whole answer ([ServerError]) before any local change, so the change
+ * stays in the outbox and is sent again safely. Other answers (duplicate, conflict, epoch …) settle nothing and are not
+ * checked here.
+ */
+internal fun checkWriteAnswer(writes: List<JsonObject>, status: String?, rows: List<RemoteRow>) {
+    if (status !in SETTLING) return
+    fun s(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val sent = writes.associateBy { "${s(it, "kind")}:${s(it, "id")}" }
+    val (extra, answers) = rows.partition { it.updatedBy == "demoted" }
+    if (extra.any { it.kind != "item" || it.deleted || it.data !is JsonObject }) throw badAnswer()
+    if (answers.size != sent.size || answers.map { it.key }.toSet() != sent.keys) throw badAnswer()
+    for (r in answers) {
+        if (status == "applied" && r.updatedBy != "applied") throw badAnswer()
+        if (r.updatedBy !in ROW_ANSWERS) throw badAnswer()
+        if (r.updatedBy == "applied") {
+            val delete = s(sent.getValue(r.key), "mode") == "delete"
+            if (if (delete) !r.deleted else (r.deleted || r.data !is JsonObject)) throw badAnswer()
+        }
+    }
+}
+
 data class RemoteRow(val kind: String, val id: String, val data: JsonElement, val deleted: Boolean, val rev: Long, val updatedBy: String?) {
     val key get() = "$kind:$id"
 }
@@ -697,6 +766,8 @@ class SyncEngine(
                                 p.deleteLogId?.let { add(buildJsonObject { put("kind", "log"); put("id", it.toString()); put("mode", "delete") }) }
                             }
                             val res = remote.write(writes, true, e.opId, e.hash, state.epoch, device)
+                            // ChatGPT closeout F01: an answer that doesn't answer every write is refused before anything is recorded.
+                            if (str(res, "status") in SETTLING) checkWriteAnswer(writes.map { it.jsonObject }, str(res, "status"), results(res))
                             when (str(res, "status")) {
                                 "applied" -> {
                                     val rows = results(res)
@@ -859,12 +930,7 @@ class SyncEngine(
     /** Fields the online row has but this write doesn't (e.g. added by a newer web version) are kept. */
     private fun withExtraOf(data: JsonObject, online: JsonObject): JsonObject = JsonObject(online + data)
 
-    private fun results(res: JsonObject): List<RemoteRow> =
-        (res["results"] as? JsonArray ?: (res["result"] as? JsonObject)?.get("results") as? JsonArray ?: JsonArray(emptyList())).mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            RemoteRow(str(o, "kind") ?: return@mapNotNull null, str(o, "id") ?: return@mapNotNull null, o["data"] ?: JsonNull,
-                o["deleted"]?.jsonPrimitive?.booleanOrNull ?: false, lng(o, "rev") ?: 0, str(o, "status"))
-        }
+    private fun results(res: JsonObject): List<RemoteRow> = writeResults(res)
 
     // ------------------------------------------------------------------ outgoing edits
 
@@ -1045,6 +1111,7 @@ class SyncEngine(
             when (str(res, "status")) {
                 "applied", "partial" -> {
                     val rows = results(res)
+                    checkWriteAnswer(chunk, str(res, "status"), rows) // ChatGPT closeout F01
                     settle(rows)
                     val sent = chunk.associateBy { keyOf(it) }
                     val refused = state.refused.toMutableMap()
@@ -1129,6 +1196,7 @@ class SyncEngine(
         if (writes.isEmpty()) return
         val res = remote.write(JsonArray(writes), true, null, null, state.epoch, device, heroGen = state.heroGen)
         val rows = results(res)
+        checkWriteAnswer(writes, str(res, "status"), rows) // ChatGPT closeout F01
         when (str(res, "status")) {
             "applied" -> {
                 var revs = state.revs; var hashes = state.hashes
