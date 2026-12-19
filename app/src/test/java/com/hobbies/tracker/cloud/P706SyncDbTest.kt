@@ -79,6 +79,8 @@ class P706SyncDbTest {
         private var ids = 0
         /** Rewards still to pay (the dry run found something): no today row. */
         var unpaid = false
+        /** The phone's time zone (hours east of UTC): the game day follows it, the change key names it. */
+        var zoneHours = 0
         fun make() = SyncEngine(remote, local, store, device, { now }, { "$device-${++ids}-${UUID.randomUUID()}" }, page = 3)
         suspend fun sync(): Outcome = engine.sync(user)
         fun restart() { local.restart(); engine = make() }
@@ -89,7 +91,7 @@ class P706SyncDbTest {
             // A today content that depends on the sessions, titles and day, like the real one (HeroToday.content).
             local.today = { t ->
                 if (unpaid) null else {
-                    val d = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
+                    val d = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneOffset.ofHours(zoneHours)).toLocalDate().toString()
                     val minutes = local.store.logs.values.sumOf { it.minutes }
                     buildJsonObject {
                         put("day", d)
@@ -321,6 +323,36 @@ class P706SyncDbTest {
         assertNotNull(what, r)
         assertTrue(what, phoneFresh(a) !is HeroToday.Shown.No)
         assertTrue(what, r!!.heroRev?.let { it == a.row("hero")!!.rev } ?: (t.rev > a.row("hero")!!.rev))
+    }
+
+    @Test fun ac1_aZoneChange_atMostOneWrite_oneWhenTheContentChanged() = runBlocking {
+        val a = seeded(guarded)
+        a.sync()
+        var n = a.remote.writes.size
+        // 08:00 UTC -> 10:00 at +2: the same day, nothing shown changes: no write.
+        a.zoneHours = 2; a.local.todayExtra = "zone+2"
+        a.sync(); a.sync()
+        assertEquals(n, a.remote.writes.size)
+        // -> 07:00 the day before at -13 (well, 19:00): another game day: exactly one write.
+        a.zoneHours = -13; a.local.todayExtra = "zone-13"
+        a.sync(); a.sync()
+        assertEquals(listOf(listOf(HeroToday.ID)), a.rpgWrites(n))
+        assertTrue(todayFresh(a))
+    }
+
+    @Test fun ac2_aConflictOnTheTodayRow_isRetriedWithTheOnlineRev_andConverges() = runBlocking {
+        val a = seeded(guarded)
+        // Another write moved the online today row on (a lost answer of an earlier write looks the same).
+        DbRemote.su(a.url, "update public.records set data = data where user_id = '${a.user}'::uuid and kind = 'rpg' and id = 'hero_today'")
+        val n = a.remote.writes.size
+        a.local.store.logs[9] = log(9, 1, 33)
+        assertEquals(Outcome.Done, a.sync())
+        assertTrue(a.rpgWrites(n).all { it == listOf(HeroToday.ID) })
+        assertTrue(todayFresh(a))
+        assertEquals(33 + 6, HeroToday.read(a.row(HeroToday.ID)!!.data)!!.sections.getValue(HeroToday.NUMBERS)["xp"]!!.jsonPrimitive.content.toInt())
+        val m = a.remote.writes.size
+        a.sync()
+        assertEquals(m, a.remote.writes.size)
     }
 
     @Test fun r5_todaysServer_takesTheRowAsAPlainRpgRow() = runBlocking {

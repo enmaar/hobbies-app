@@ -34,4 +34,14 @@ class P706GuardTest {
         // identity is shown only as the three summary words (WORDS), never as its own object.
         assertEquals(HeroViewSections.WORDS, all.getValue("identity").section)
     }
+
+    @Test fun r3_noAppCodeReadsADisplayRowBack() {
+        // R3/R7: the display rows are written only; no app code reads them into the hero, the ledger or a screen (the
+        // readers are for tests, the debug hook and the web/Claude ports).
+        val root = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.isDirectory }
+        val readers = Regex("""HeroView\.(read|shown)\b|HeroToday\.(read|shown)\b|"hero_today"|"hero_view"""")
+        val own = setOf("HeroView.kt", "HeroToday.kt")
+        val found = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name !in own && readers.containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), found)
+    }
 }

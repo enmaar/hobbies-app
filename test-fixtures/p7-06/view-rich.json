@@ -1,0 +1,715 @@
+{
+    "heroRow": {
+        "heroClass": "MONK",
+        "name": "Invented Hero",
+        "startedAt": 1796039800000,
+        "seed": 9007199254740993,
+        "gold": 420,
+        "goldEarned": 0,
+        "shards": 0,
+        "home": 0,
+        "freezesBought": 0,
+        "packsOpened": 0,
+        "perks": {
+            "IRON": 2,
+            "FROST": 1
+        },
+        "stickers": {
+            "st_a": 2,
+            "st_b": 1,
+            "st_c": 0
+        },
+        "claimed": [
+            "kill:1",
+            "goal:secretclaim"
+        ],
+        "title": null,
+        "lastLevel": 0,
+        "pending": [],
+        "log": [
+            "Event line 0 · +0 gold · Mönk 🐉",
+            "Event line 1 · +1 gold · Mönk 🐉",
+            "Event line 2 · +2 gold · Mönk 🐉",
+            "Event line 3 · +3 gold · Mönk 🐉",
+            "Event line 4 · +4 gold · Mönk 🐉",
+            "Event line 5 · +5 gold · Mönk 🐉",
+            "Event line 6 · +6 gold · Mönk 🐉",
+            "Event line 7 · +7 gold · Mönk 🐉",
+            "Event line 8 · +8 gold · Mönk 🐉",
+            "Event line 9 · +9 gold · Mönk 🐉",
+            "Event line 10 · +10 gold · Mönk 🐉",
+            "Event line 11 · +11 gold · Mönk 🐉",
+            "Event line 12 · +12 gold · Mönk 🐉",
+            "Event line 13 · +13 gold · Mönk 🐉",
+            "Event line 14 · +14 gold · Mönk 🐉",
+            "Event line 15 · +15 gold · Mönk 🐉",
+            "Event line 16 · +16 gold · Mönk 🐉",
+            "Event line 17 · +17 gold · Mönk 🐉",
+            "Event line 18 · +18 gold · Mönk 🐉",
+            "Event line 19 · +19 gold · Mönk 🐉",
+            "Event line 20 · +20 gold · Mönk 🐉",
+            "Event line 21 · +21 gold · Mönk 🐉",
+            "Event line 22 · +22 gold · Mönk 🐉",
+            "Event line 23 · +23 gold · Mönk 🐉",
+            "Event line 24 · +24 gold · Mönk 🐉",
+            "Event line 25 · +25 gold · Mönk 🐉",
+            "Event line 26 · +26 gold · Mönk 🐉",
+            "Event line 27 · +27 gold · Mönk 🐉",
+            "Event line 28 · +28 gold · Mönk 🐉",
+            "Event line 29 · +29 gold · Mönk 🐉",
+            "Event line 30 · +30 gold · Mönk 🐉",
+            "Event line 31 · +31 gold · Mönk 🐉",
+            "Event line 32 · +32 gold · Mönk 🐉",
+            "Event line 33 · +33 gold · Mönk 🐉",
+            "Event line 34 · +34 gold · Mönk 🐉",
+            "Event line 35 · +35 gold · Mönk 🐉",
+            "Event line 36 · +36 gold · Mönk 🐉",
+            "Event line 37 · +37 gold · Mönk 🐉",
+            "Event line 38 · +38 gold · Mönk 🐉",
+            "Event line 39 · +39 gold · Mönk 🐉",
+            "Event line 40 · +40 gold · Mönk 🐉",
+            "Event line 41 · +41 gold · Mönk 🐉",
+            "Event line 42 · +42 gold · Mönk 🐉",
+            "Event line 43 · +43 gold · Mönk 🐉",
+            "Event line 44 · +44 gold · Mönk 🐉",
+            "Event line 45 · +45 gold · Mönk 🐉",
+            "Event line 46 · +46 gold · Mönk 🐉",
+            "Event line 47 · +47 gold · Mönk 🐉",
+            "Event line 48 · +48 gold · Mönk 🐉",
+            "Event line 49 · +49 gold · Mönk 🐉",
+            "Event line 50 · +50 gold · Mönk 🐉",
+            "Event line 51 · +51 gold · Mönk 🐉",
+            "Event line 52 · +52 gold · Mönk 🐉",
+            "Event line 53 · +53 gold · Mönk 🐉",
+            "Event line 54 · +54 gold · Mönk 🐉",
+            "Event line 55 · +55 gold · Mönk 🐉",
+            "Event line 56 · +56 gold · Mönk 🐉",
+            "Event line 57 · +57 gold · Mönk 🐉",
+            "Event line 58 · +58 gold · Mönk 🐉",
+            "Event line 59 · +59 gold · Mönk 🐉"
+        ],
+        "surprisesFrom": 0,
+        "recentSurprises": {},
+        "stash": [],
+        "stable": {
+            "version": 0,
+            "from": 0,
+            "fromDay": "",
+            "peakLevel": 0,
+            "xpAdjust": 0.0,
+            "xp": {},
+            "tokens": [
+                {
+                    "id": "tok1",
+                    "at": 1796039999999
+                },
+                {
+                    "id": "tok2",
+                    "at": 1796040000000
+                }
+            ],
+            "frostGranted": 0,
+            "quests": {},
+            "golden": {},
+            "tiers": {},
+            "surpriseFloor": 0,
+            "surpriseDays": {},
+            "sinceChest": 0,
+            "pityOwed": 0,
+            "migration": null,
+            "dayRule": 0,
+            "dayRuleAt": 0,
+            "zones": [
+                {
+                    "from": 0,
+                    "zone": "Europe/Brussels"
+                }
+            ],
+            "bosses": {},
+            "runs": {
+                "2": {
+                    "run": 1,
+                    "runStart": 0,
+                    "frozenMin": 0.0,
+                    "startHours": 0.0,
+                    "syncGate": null,
+                    "replayOps": [],
+                    "pending": null,
+                    "records": [
+                        {
+                            "id": "run:2:1",
+                            "itemId": 2,
+                            "run": 1,
+                            "title": "Invented Title",
+                            "type": "MANGA",
+                            "moment": "QUICK",
+                            "startedAt": 1796039910000,
+                            "finishedAt": 1796039995000,
+                            "progress": "Chapter 120",
+                            "minutes": 600,
+                            "rating": 4,
+                            "note": "my private note",
+                            "quote": "a private quote",
+                            "rewards": [],
+                            "withdrawn": false,
+                            "final": false,
+                            "recordedAt": 0,
+                            "migrated": false
+                        }
+                    ],
+                    "goal": 0.0,
+                    "goalUnit": "",
+                    "best": 0.0
+                }
+            },
+            "runsFrom": 0,
+            "assign": {
+                "2026-12-17": {
+                    "rule": 1,
+                    "slots": [
+                        {
+                            "key": "manga",
+                            "tier": "adventure",
+                            "target": 2.0,
+                            "moment": "QUICK"
+                        }
+                    ]
+                },
+                "2026-12-18": {
+                    "rule": 1,
+                    "slots": [
+                        {
+                            "key": "listen",
+                            "tier": "adventure",
+                            "target": 30.0,
+                            "moment": "CAR"
+                        },
+                        {
+                            "key": "manga",
+                            "tier": "adventure",
+                            "target": 3.0,
+                            "moment": "QUICK",
+                            "state": "replaced",
+                            "swap": true
+                        }
+                    ]
+                },
+                "2026-12-19": {
+                    "rule": 1,
+                    "slots": [
+                        {
+                            "key": "manga",
+                            "tier": "adventure",
+                            "target": 1.0,
+                            "moment": "QUICK",
+                            "since": 123
+                        }
+                    ]
+                }
+            },
+            "raids": {
+                "2026-12-07": {
+                    "rule": 1,
+                    "minutes": 360,
+                    "moments": 3
+                },
+                "2026-12-14": {
+                    "rule": 1,
+                    "minutes": 300,
+                    "moments": 2
+                }
+            },
+            "questsFrom": "2026-11-01",
+            "raidsFrom": "2026-11-02",
+            "goals": [
+                {
+                    "id": "goal_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "kind": "custom",
+                    "name": "Custom goal words 7f3a",
+                    "amount": 1.0,
+                    "created": 1796039999997,
+                    "version": 1,
+                    "vfrom": 0,
+                    "state": "active"
+                },
+                {
+                    "id": "goal_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "kind": "finish",
+                    "name": "never sent for a finish goal",
+                    "item": 2,
+                    "amount": 1.0,
+                    "due": "2026-12-31",
+                    "created": 1796039999998,
+                    "version": 1,
+                    "vfrom": 0,
+                    "state": "active"
+                },
+                {
+                    "id": "goal_cccccccccccccccccccccccccccccccc",
+                    "kind": "time",
+                    "moment": "QUICK",
+                    "amount": 120.0,
+                    "period": "week",
+                    "created": 1796039999999,
+                    "version": 1,
+                    "vfrom": 0,
+                    "state": "active"
+                },
+                {
+                    "id": "goal_dddddddddddddddddddddddddddddddd",
+                    "kind": "time",
+                    "moment": "CAR",
+                    "amount": 60.0,
+                    "created": 1796040000000,
+                    "version": 1,
+                    "vfrom": 0,
+                    "state": "skipped"
+                }
+            ],
+            "encounters": {
+                "1": [
+                    {
+                        "id": "enc:1:1:1",
+                        "item": 1,
+                        "run": 1,
+                        "ord": 1,
+                        "scope": "WHOLE",
+                        "from": 0.0,
+                        "to": null,
+                        "state": "ACTIVE",
+                        "wonAt": 0,
+                        "cause": "",
+                        "family": "",
+                        "tier": 0,
+                        "moment": "",
+                        "stagePct": 0,
+                        "seasons": 0,
+                        "boss": {
+                            "name": "Unseen Wyrm",
+                            "kind": "",
+                            "lore": "",
+                            "source": "ORIGINAL",
+                            "spoilerSafe": true
+                        },
+                        "rule": 1,
+                        "at": 0
+                    }
+                ],
+                "2": [
+                    {
+                        "id": "enc:2:1:1",
+                        "item": 2,
+                        "run": 1,
+                        "ord": 1,
+                        "scope": "WHOLE",
+                        "from": 0.0,
+                        "to": null,
+                        "state": "WON",
+                        "wonAt": 1796039995000,
+                        "cause": "FINISH",
+                        "family": "MANGA:3",
+                        "tier": 3,
+                        "moment": "",
+                        "stagePct": 0,
+                        "seasons": 0,
+                        "boss": {
+                            "name": "Moss Golem",
+                            "kind": "",
+                            "lore": "",
+                            "source": "ORIGINAL",
+                            "spoilerSafe": true
+                        },
+                        "rule": 1,
+                        "at": 0
+                    }
+                ],
+                "3": [
+                    {
+                        "id": "enc:3:1:1",
+                        "item": 3,
+                        "run": 1,
+                        "ord": 1,
+                        "scope": "WHOLE",
+                        "from": 0.0,
+                        "to": null,
+                        "state": "WON",
+                        "wonAt": 1796039991000,
+                        "cause": "CATCH_UP",
+                        "family": "SERIES:2",
+                        "tier": 2,
+                        "moment": "",
+                        "stagePct": 0,
+                        "seasons": 0,
+                        "boss": {
+                            "name": "Spoiler Lich",
+                            "kind": "",
+                            "lore": "",
+                            "source": "ORIGINAL",
+                            "spoilerSafe": false
+                        },
+                        "rule": 1,
+                        "at": 0
+                    }
+                ]
+            },
+            "encountersFrom": 1796039900000,
+            "companions": {
+                "2": {
+                    "id": "cmp:2",
+                    "item": 2,
+                    "born": 1796039920000,
+                    "plan": "QUAD",
+                    "seed": 7340000000123,
+                    "name": "Fïnn",
+                    "type": "MANGA",
+                    "idv": 1,
+                    "form": 2,
+                    "forms": 4,
+                    "evos": [],
+                    "life": [
+                        {
+                            "id": "cml:2:1",
+                            "kind": "fell",
+                            "at": 1796039993000
+                        },
+                        {
+                            "id": "cml:2:2",
+                            "kind": "revived",
+                            "at": 1796039994000
+                        }
+                    ]
+                }
+            },
+            "companionsFrom": 1796039900000,
+            "collectionsFrom": 1796039900000,
+            "colDone": [
+                {
+                    "slug": "invented-set",
+                    "at": 1796039998000,
+                    "paid": true
+                }
+            ]
+        },
+        "cards": {
+            "version": 0,
+            "from": 0,
+            "seq": 0,
+            "lcp": 0,
+            "fav": [
+                "st_b",
+                "st_zzz"
+            ]
+        },
+        "heroFormat": 5,
+        "summary": {
+            "class": "Monk",
+            "level": 12,
+            "xp": 4518,
+            "gold": 420,
+            "stickersOwned": 2,
+            "stickersTotal": 30,
+            "heroDescription": "A calm wanderer",
+            "heroPersonality": "Patient",
+            "heroRelationship": "Old friend"
+        }
+    },
+    "heroGen": 3,
+    "epoch": "golden-epoch",
+    "heroRev": 41,
+    "view": {
+        "v": 2,
+        "heroGen": 3,
+        "epoch": "golden-epoch",
+        "heroRev": 41,
+        "heroFormat": 5,
+        "heroClass": "MONK",
+        "name": "Invented Hero",
+        "summary": {
+            "class": "Monk",
+            "level": 12,
+            "xp": 4518,
+            "gold": 420,
+            "stickersOwned": 2,
+            "stickersTotal": 30
+        },
+        "look": null,
+        "bosses": 0,
+        "zones": [
+            {
+                "from": 0,
+                "zone": "Europe/Brussels"
+            }
+        ],
+        "story": [],
+        "assets": [],
+        "sec": {
+            "words": {
+                "v": 1,
+                "description": "A calm wanderer",
+                "personality": "Patient",
+                "relationship": "Old friend"
+            },
+            "perks": {
+                "v": 1,
+                "perks": {
+                    "FROST": 1,
+                    "IRON": 2
+                },
+                "tokens": 2
+            },
+            "quests": {
+                "v": 1,
+                "days": [
+                    {
+                        "day": "2026-12-19",
+                        "closed": false,
+                        "slots": [
+                            {
+                                "key": "manga",
+                                "tier": "adventure",
+                                "target": 1.0,
+                                "moment": "QUICK",
+                                "state": "open",
+                                "swap": false
+                            }
+                        ]
+                    },
+                    {
+                        "day": "2026-12-18",
+                        "closed": false,
+                        "slots": [
+                            {
+                                "key": "listen",
+                                "tier": "adventure",
+                                "target": 30.0,
+                                "moment": "CAR",
+                                "state": "open",
+                                "swap": false
+                            },
+                            {
+                                "key": "manga",
+                                "tier": "adventure",
+                                "target": 3.0,
+                                "moment": "QUICK",
+                                "state": "replaced",
+                                "swap": true
+                            }
+                        ]
+                    }
+                ],
+                "weeks": [
+                    {
+                        "week": "2026-12-14",
+                        "minutes": 300,
+                        "moments": 2,
+                        "closed": false
+                    },
+                    {
+                        "week": "2026-12-07",
+                        "minutes": 360,
+                        "moments": 3,
+                        "closed": false
+                    }
+                ]
+            },
+            "goals": {
+                "v": 1,
+                "list": [
+                    {
+                        "id": "goal_cccccccccccccccccccccccccccccccc",
+                        "kind": "time",
+                        "name": null,
+                        "item": null,
+                        "moment": "QUICK",
+                        "amount": 120.0,
+                        "period": "week",
+                        "due": null,
+                        "state": "active",
+                        "pinned": false
+                    },
+                    {
+                        "id": "goal_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                        "kind": "finish",
+                        "name": null,
+                        "item": 2,
+                        "moment": null,
+                        "amount": 1.0,
+                        "period": "once",
+                        "due": "2026-12-31",
+                        "state": "active",
+                        "pinned": false
+                    },
+                    {
+                        "id": "goal_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "kind": "custom",
+                        "name": "Custom goal words 7f3a",
+                        "item": null,
+                        "moment": null,
+                        "amount": 1.0,
+                        "period": "once",
+                        "due": null,
+                        "state": "active",
+                        "pinned": false
+                    }
+                ],
+                "more": 0
+            },
+            "fights": {
+                "v": 1,
+                "open": [
+                    {
+                        "item": 1,
+                        "run": 1,
+                        "ord": 1,
+                        "scope": "WHOLE",
+                        "stagePct": 0
+                    }
+                ],
+                "won": [
+                    {
+                        "item": 2,
+                        "run": 1,
+                        "ord": 1,
+                        "wonAt": 1796039995000,
+                        "cause": "FINISH",
+                        "family": "MANGA:3",
+                        "tier": 3,
+                        "boss": "Moss Golem",
+                        "legacy": false
+                    },
+                    {
+                        "item": 3,
+                        "run": 1,
+                        "ord": 1,
+                        "wonAt": 1796039991000,
+                        "cause": "CATCH_UP",
+                        "family": "SERIES:2",
+                        "tier": 2,
+                        "boss": "",
+                        "legacy": false
+                    }
+                ],
+                "more": 0
+            },
+            "runs": {
+                "v": 1,
+                "list": [
+                    {
+                        "item": 2,
+                        "run": 1,
+                        "startedAt": 1796039910000,
+                        "finishedAt": 1796039995000,
+                        "progress": "Chapter 120",
+                        "minutes": 600,
+                        "rating": 4,
+                        "withdrawn": false
+                    }
+                ],
+                "more": 0
+            },
+            "companions": {
+                "v": 1,
+                "list": [
+                    {
+                        "item": 2,
+                        "name": "Fïnn",
+                        "plan": "QUAD",
+                        "form": 2,
+                        "forms": 4,
+                        "born": 1796039920000,
+                        "legacy": false,
+                        "life": [
+                            {
+                                "kind": "fell",
+                                "at": 1796039993000,
+                                "undone": false
+                            },
+                            {
+                                "kind": "revived",
+                                "at": 1796039994000,
+                                "undone": false
+                            }
+                        ]
+                    }
+                ],
+                "more": 0
+            },
+            "cards": {
+                "v": 1,
+                "owned": {
+                    "st_a": 2,
+                    "st_b": 1
+                },
+                "fav": [
+                    "st_b"
+                ],
+                "locked": 28
+            },
+            "events": {
+                "v": 1,
+                "lines": [
+                    "Event line 0 · +0 gold · Mönk 🐉",
+                    "Event line 1 · +1 gold · Mönk 🐉",
+                    "Event line 2 · +2 gold · Mönk 🐉",
+                    "Event line 3 · +3 gold · Mönk 🐉",
+                    "Event line 4 · +4 gold · Mönk 🐉",
+                    "Event line 5 · +5 gold · Mönk 🐉",
+                    "Event line 6 · +6 gold · Mönk 🐉",
+                    "Event line 7 · +7 gold · Mönk 🐉",
+                    "Event line 8 · +8 gold · Mönk 🐉",
+                    "Event line 9 · +9 gold · Mönk 🐉",
+                    "Event line 10 · +10 gold · Mönk 🐉",
+                    "Event line 11 · +11 gold · Mönk 🐉",
+                    "Event line 12 · +12 gold · Mönk 🐉",
+                    "Event line 13 · +13 gold · Mönk 🐉",
+                    "Event line 14 · +14 gold · Mönk 🐉",
+                    "Event line 15 · +15 gold · Mönk 🐉",
+                    "Event line 16 · +16 gold · Mönk 🐉",
+                    "Event line 17 · +17 gold · Mönk 🐉",
+                    "Event line 18 · +18 gold · Mönk 🐉",
+                    "Event line 19 · +19 gold · Mönk 🐉",
+                    "Event line 20 · +20 gold · Mönk 🐉",
+                    "Event line 21 · +21 gold · Mönk 🐉",
+                    "Event line 22 · +22 gold · Mönk 🐉",
+                    "Event line 23 · +23 gold · Mönk 🐉",
+                    "Event line 24 · +24 gold · Mönk 🐉",
+                    "Event line 25 · +25 gold · Mönk 🐉",
+                    "Event line 26 · +26 gold · Mönk 🐉",
+                    "Event line 27 · +27 gold · Mönk 🐉",
+                    "Event line 28 · +28 gold · Mönk 🐉",
+                    "Event line 29 · +29 gold · Mönk 🐉",
+                    "Event line 30 · +30 gold · Mönk 🐉",
+                    "Event line 31 · +31 gold · Mönk 🐉",
+                    "Event line 32 · +32 gold · Mönk 🐉",
+                    "Event line 33 · +33 gold · Mönk 🐉",
+                    "Event line 34 · +34 gold · Mönk 🐉",
+                    "Event line 35 · +35 gold · Mönk 🐉",
+                    "Event line 36 · +36 gold · Mönk 🐉",
+                    "Event line 37 · +37 gold · Mönk 🐉",
+                    "Event line 38 · +38 gold · Mönk 🐉",
+                    "Event line 39 · +39 gold · Mönk 🐉",
+                    "Event line 40 · +40 gold · Mönk 🐉",
+                    "Event line 41 · +41 gold · Mönk 🐉",
+                    "Event line 42 · +42 gold · Mönk 🐉",
+                    "Event line 43 · +43 gold · Mönk 🐉",
+                    "Event line 44 · +44 gold · Mönk 🐉",
+                    "Event line 45 · +45 gold · Mönk 🐉",
+                    "Event line 46 · +46 gold · Mönk 🐉",
+                    "Event line 47 · +47 gold · Mönk 🐉",
+                    "Event line 48 · +48 gold · Mönk 🐉",
+                    "Event line 49 · +49 gold · Mönk 🐉"
+                ],
+                "more": 10
+            },
+            "sets": {
+                "v": 1,
+                "done": [
+                    {
+                        "slug": "invented-set",
+                        "at": 1796039998000
+                    }
+                ]
+            }
+        }
+    }
+}
