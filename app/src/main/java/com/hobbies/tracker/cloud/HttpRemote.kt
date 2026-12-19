@@ -44,7 +44,7 @@ internal class HttpRemote(
         return when {
             r.code in 200..299 -> r.body
             r.code == 401 || r.code == 403 -> throw AuthError("Your sign-in was refused (${r.code}). Sign in again.")
-            r.code == 404 && url.contains("/rpc/") -> throw ServerError("The online profile needs its B04b update first. Everything stays saved on this phone.")
+            r.code == 404 && url.contains("/rpc/") -> throw MissingFunction("The online profile needs its B04b update first. Everything stays saved on this phone.")
             r.code >= 500 || r.code == 0 -> throw OfflineError("The online profile can't be reached right now (${r.code}).")
             else -> throw ServerError("The online profile refused the request (${r.code}).")
         }
@@ -55,15 +55,25 @@ internal class HttpRemote(
         return runCatching { Http.json.parseToJsonElement(text).jsonObject }.getOrElse { throw ServerError("The online profile sent an answer that can't be read.") }
     }
 
-    private fun rows(text: String): List<RemoteRow> =
-        runCatching { Http.json.parseToJsonElement(text).jsonArray }.getOrElse { throw ServerError("The online profile sent rows that can't be read.") }.map { e ->
-            val o = e.jsonObject
+    /**
+     * P7-04c (D747, DEFERRED P4-06 review "rows are read loosely"): every row must carry its kind and id as text, a
+     * whole-number change number and its deleted flag. A row without them can't be trusted, so the whole answer is
+     * refused (nothing of it applied, the pull cursor stays where it was), never read with made-up defaults.
+     */
+    private fun rows(text: String): List<RemoteRow> {
+        val bad = ServerError("The online profile sent rows that can't be read.")
+        val arr = runCatching { Http.json.parseToJsonElement(text).jsonArray }.getOrElse { throw bad }
+        return arr.map { e ->
+            val o = e as? JsonObject ?: throw bad
+            fun text(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw bad
+            val rev = (o["rev"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it >= 0 } ?: throw bad
+            val deleted = (o["deleted"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: throw bad
             RemoteRow(
-                o["kind"]!!.jsonPrimitive.content, o["id"]!!.jsonPrimitive.content, o["data"] ?: JsonNull,
-                o["deleted"]?.jsonPrimitive?.booleanOrNull ?: false, o["rev"]?.jsonPrimitive?.longOrNull ?: 0,
-                o["updated_by"]?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull },
+                text("kind"), text("id"), o["data"] ?: JsonNull, deleted, rev,
+                o["updated_by"]?.let { if (it is JsonNull) null else (it as? JsonPrimitive)?.contentOrNull },
             )
         }
+    }
 
     private val select = "select=kind,id,data,deleted,rev,updated_by"
 
@@ -87,8 +97,12 @@ internal class HttpRemote(
             heroGen?.let { put("p_hero_gen", it) }
         })
 
-    override suspend fun claimHero(device: String, expectedGen: Int): JsonObject =
-        rpc("hobbies_claim_hero", buildJsonObject { put("p_device", device); put("p_expected_gen", expectedGen) })
+    override suspend fun claimHero(device: String, expectedGen: Int, bound: HeroClaim?): JsonObject =
+        rpc("hobbies_claim_hero", buildJsonObject {
+            put("p_device", device); put("p_expected_gen", expectedGen)
+            // P7-04c (D745): the bound claim (P7-04b D603). An older server has no such arguments: 404 = MissingFunction.
+            bound?.let { put("p_hero_rev", it.heroRev); put("p_epoch", it.epoch?.let { e -> JsonPrimitive(e) } ?: JsonNull); put("p_hero_format", it.heroFormat) }
+        })
 
     override suspend fun stage(restoreId: String, rows: JsonArray): JsonObject =
         rpc("hobbies_restore_stage", buildJsonObject { put("p_restore_id", restoreId); put("p_rows", rows) })

@@ -46,7 +46,9 @@ for (const f of readdirSync(join(root, "migrations")).filter((f) => f.endsWith("
 await su("insert into auth.users(id, email) values ($1, 'emulator@test.invalid')", [U]);
 writeFileSync(tokenFile, TOKEN);
 
-const TYPES = { p_writes: "jsonb", p_rows: "jsonb", p_atomic: "boolean", p_expected_rev: "bigint", p_expected_gen: "integer", p_hero_gen: "integer", p_expected_count: "integer", p_user: "uuid" };
+const TYPES = { p_writes: "jsonb", p_rows: "jsonb", p_atomic: "boolean", p_expected_rev: "bigint", p_expected_gen: "integer", p_hero_gen: "integer", p_expected_count: "integer", p_user: "uuid",
+  // P7-04c: the bound writer claim's arguments (P7-04b D603).
+  p_hero_rev: "bigint", p_hero_format: "integer" };
 async function as(role, claims, fn) {
   const c = await pool.connect();
   try {
@@ -165,7 +167,11 @@ const server = http.createServer(async (req, res) => {
     if (offline) return send(res, 503, { message: "test: offline" });
     const path = u.pathname.replace(/^\/rest\/v1\//, "");
     if (path.startsWith("rpc/") && req.method === "POST") {
-      try { return sendRaw(res, 200, await rpc(asUser, path.slice(4), await body(req))); } catch (e) { return send(res, e.code === 404 ? 404 : 400, { message: e.message }); }
+      try { return sendRaw(res, 200, await rpc(asUser, path.slice(4), await body(req))); } catch (e) {
+        // P7-04c: like PostgREST (PGRST202), a function that doesn't exist with these argument names answers 404
+        // (PostgreSQL undefined_function 42883); the phone then falls back to the B04b claim.
+        return send(res, e.code === 404 || e.code === "42883" ? 404 : 400, { message: e.message });
+      }
     }
     if (path === "records" && req.method === "GET") {
       const where = []; const vals = []; let order = "rev"; let limit = 1000;
