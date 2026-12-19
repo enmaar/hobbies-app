@@ -155,7 +155,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     LaunchedEffect(calmNow) { // review C2: once per screen visit (an install must not chain the next ask)
         if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && !heroReadOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try { com.hobbies.tracker.generation.MediaListJobs.pass(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "media lists", e) }
+                try { if (!com.hobbies.tracker.generation.MediaListJobs.autoOff(ctx)) com.hobbies.tracker.generation.MediaListJobs.pass(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "media lists", e) }
             }
     }
     // Private level cards: each level the combined bar reaches beyond the hero's own is recorded once (never a notification).

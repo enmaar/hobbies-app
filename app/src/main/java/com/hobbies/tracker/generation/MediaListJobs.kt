@@ -1,6 +1,7 @@
 package com.hobbies.tracker.generation
 
 import android.content.Context
+import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpg.RpgStore.IdentityResult
@@ -162,6 +163,16 @@ object MediaListJobs {
 
     /** A plan refusal that will come again for the same request (its grammar or recipe), so the title is marked; others wait. */
     private fun lasting(r: TextRequest) = TextQueue.problem(r) != null
+
+    /** The flag file (in noBackupFilesDir) the emulator run writes, see [autoOff]. */
+    const val AUTO_OFF = "media-lists-auto-off"
+
+    /**
+     * Phase 6 end full run (2026-12-18): Hobbies Test only, the emulator run switches off the Hero screen's automatic pass
+     * with a flag file, so the ordinary titles of other sections get no mock lists and pay no media cards (their checks are
+     * exact); MEDIA-C runs its passes through its hook. Hobbies Test on a phone (no file) and the real app are unchanged.
+     */
+    fun autoOff(c: Context): Boolean = BuildConfig.IS_TEST && File(c.applicationContext.noBackupFilesDir, AUTO_OFF).exists()
 
     /**
      * One pass: clean up, carry every title already under way, start at most one new list, run the queue, then freeze every

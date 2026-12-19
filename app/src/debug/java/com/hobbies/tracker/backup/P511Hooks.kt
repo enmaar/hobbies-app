@@ -81,7 +81,9 @@ object P511Hooks {
                 if (data == null || hero == null) line("OLD_RESTORE", "no-file") else {
                     // D437: a real format-23 file (no card book, no look key, no packs), whatever earlier sections left.
                     val old = OldFileFixture.asFormat(data, 23)
-                    val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok
+                    val checked = BackupCheck.inspect(BackupFormat.encode(old), true)
+                    if (checked is Inspection.Problem) line("OLD_RESTORE_WHY", checked.reason)   // full-run fix: say why
+                    val ok = checked as? Inspection.Ok
                     line("OLD_RESTORE", if (ok != null) P402Hooks.restoreExact(app, ok.data, StringBuilder()).javaClass.simpleName else "refused")
                 }
             }
