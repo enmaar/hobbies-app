@@ -1,14 +1,14 @@
-package com.hobbies.tracker.backup
+package com.hobbies.tracker.rpg
 
+import com.hobbies.tracker.backup.BackupCheck
+import com.hobbies.tracker.backup.BackupFormat
+import com.hobbies.tracker.backup.Inspection
+import com.hobbies.tracker.backup.OldFileFixture
+import com.hobbies.tracker.backup.PortableSettings
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Status
-import com.hobbies.tracker.rpg.Cards
-import com.hobbies.tracker.rpg.Ledger
-import com.hobbies.tracker.rpg.MediaCard
-import com.hobbies.tracker.rpg.MediaCards
-import com.hobbies.tracker.rpg.RpgState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
