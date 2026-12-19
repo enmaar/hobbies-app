@@ -66,7 +66,7 @@ lab report; no new spend in Phase 7 batches.
 ## 6. Evidence
 - Unit tests on the last build head `fe36fc7c` (PR #269, same code as `0707fc08`): **3,033 run, 0 failed** (CI Build APK
   50499250635); hero read-back rehearsal green on the same head (50499250600).
-- Full seven-shard emulator run on the Phase 7 head: **FULL_RUN_LINE**
+- Full seven-shard emulator run on the Phase 7 head: run 50502307408 on `75589a0e` (this docs commit = integration `0707fc08`): **shards 1–6 green; shard 7 failed twice at the same step** (first try and one re-run): the emulator itself shuts down a few seconds after the P6-08p museum proof starts switching tabs on the phone's own history, so every later check in that shard gets no answer. The same section passed in the Phase 6 full run (`fb14b26b`). Not yet explained: **open finding for this audit** (the Phase 7 UI changes since then are in Fx.kt, Hero.kt, Home.kt, Components.kt; none touches the museum directly). It needs its own small fix batch before the Phase 7 sign-off.
 - Database suites: run per batch on a disposable Postgres (see each report); hosted staging rehearsal 20/20 (D780).
 - ChatGPT reviews per sync/IDs/save batch: P7-04c, P7-05e, P7-06 C1/C4, P7-08, P7-09h (scores in §1).
 - Owner phone session for Phase 7: after this audit (short test, D165), with the sign-off.
