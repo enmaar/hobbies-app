@@ -5,6 +5,11 @@
 F01 and F02 fixed with executed evidence, F03–F05 and R8 recorded as documents only. Authorizes no deployment, switch-on,
 spending, Phase 8 work or Bug Check, and is **not** the Phase 7 sign-off (that is the owner's).
 
+**ChatGPT closeout verification (owner, 2026-12-19 19:22 UTC): 9.5/10, CLOSED WITH NOTES.** F01 and F02 verified closed;
+all seven shards confirmed green; F02 reproduced (7 failures before, 0 after); connector copies verified; R1–R8 clear
+within scope. Note: the emulator GPU limit is strongly supported, its exact cause not conclusively proven. No further
+work on this closeout. Deferred items and gates unchanged. Phase 7 sign-off: owner's, pending.
+
 ## F01 (HIGH): emulator shard 7 dies in the P6-08p museum proof
 Diagnosed and fixed in its own thread (coordinator split; root cause, fix and targeted run in that thread's report).
 **Root cause: emulator limit, not an app regression.** The same app code passed shard 7's exact section order
