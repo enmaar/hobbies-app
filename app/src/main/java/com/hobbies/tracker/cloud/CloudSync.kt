@@ -396,7 +396,7 @@ class CloudSync(
         private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
         private var socket: WebSocket? = null
         private var beat: Job? = null
-        private var ref = 0
+        private val ref = java.util.concurrent.atomic.AtomicInteger(0)
         private var sentToken = ""
         private var wanted = false
         /** P7-09 BAT-8, ChatGPT closeout F03/F04: failed tries, membership and the catch-up sync ([LiveBackoff]). */
@@ -440,12 +440,12 @@ class CloudSync(
 
         /** Sends one message; returns its ref (the join's reply carries it). */
         private fun send(ws: WebSocket, topic: String, event: String, payload: JsonObject): String {
-            ref++
+            val r = ref.incrementAndGet().toString() // closeout verification: one ref per message, also across threads
             ws.send(buildJsonObject {
                 put("topic", topic); put("event", event); put("payload", payload)
-                put("ref", ref.toString()); put("join_ref", "1")
+                put("ref", r); put("join_ref", "1")
             }.toString())
-            return ref.toString()
+            return r
         }
 
         private inner class Listener(private val token: String, private val userId: String) : WebSocketListener() {

@@ -1285,6 +1285,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | review A2 (BAT-12) | Below Android 13 a listener switched off while bound stays bound (inert) until its next connect (BAT-12 itself moved to P7-09 part 2: `sync/` needs ChatGPT) | Known limit | Open (info) |
 | review A3 (BAT-3) | A stay longer than ~90 min with patchy accuracy gets readings every 30 min (fewer chances to confirm) | Known limit (D771) | Open (info) |
 | P7-09M | +1 on a 20,000-log library waits ~0.5 s for its reward round (PERF-2) | P7-11 | Known limit (D773): hooks and emulator sections read rewards right after a +1; normal library +1 = 183 ms |
+| P7-09h closeout verify | A live join that never gets any reply has no timeout (connected socket, `live=false`); the Phoenix server always replies | P7-11 | Open (low) |
+| P7-09h closeout verify | Before Android 13, Listen switched off and on again within one playing stretch records that whole stretch, including the off time | P7-11 | Open (low) |
 | P7-09h review B L3 | A token refresh answered 408/429 shows "can't be reached" and writes a sign-in CrashLog note instead of the offline text (no sign-out; backs off 30 s … 30 min) | P7-11 | Open (low) |
 | P7-09M | Two Library and two Hero clickable nodes are small or unlabelled in the dump; name them (print bounds) and fix | P7-09 part 2 | Open |
 | D771 | Sync items BAT-7, BAT-8, PERF-4a, PERF-8a, token refresh 408/429 sign-out (DEFERRED L643), loose write answers (P7-04c-1) | P7-09 part 2 (ChatGPT) | Done in part 2 (D773) except PERF-8a: known limit, P7-11 |
