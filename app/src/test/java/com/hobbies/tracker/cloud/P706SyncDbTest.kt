@@ -430,6 +430,78 @@ class P706SyncDbTest {
         assertEquals("cheap again: nothing built", builds, a.local.todayBuilds)
     }
 
+    /**
+     * ChatGPT closeout F02-R: today's row through the real build ([com.hobbies.tracker.rpg.RpgStore.todayBuild], the real
+     * snapshot maker [com.hobbies.tracker.data.Repository.snapshotOf], the real content and key text). Only the database
+     * read is stood in for, by [snapshotNow] with the same `settings ?: read again` line as `Repository.snapshotNow`.
+     */
+    inner class RealToday(val a: Dev) {
+        val utc: java.time.ZoneId = java.time.ZoneOffset.UTC
+        val prefsA = com.hobbies.tracker.data.Settings()
+        /** B: two break days (yesterday and the day before). */
+        val prefsB = com.hobbies.tracker.data.Settings(pauseDays = "2027-01-14,2027-01-13")
+        var cur = prefsA
+        /** Once: the settings move to B while the snapshot is read, and back to A right after. */
+        var flipDuringSnapshot = false
+        var hero = com.hobbies.tracker.rpg.RpgState(heroClass = "MONK", name = "Test", startedAt = t0 - 3 * day, seed = 4242L, gold = 0)
+        fun snapshotNow(settings: com.hobbies.tracker.data.Settings?): com.hobbies.tracker.data.Snapshot {
+            if (flipDuringSnapshot) cur = prefsB
+            val s = com.hobbies.tracker.data.Repository.snapshotOf(settings ?: cur, a.local.store.items.values.toList(), a.local.store.logs.values.toList(), emptySet(), now, hero)
+            if (flipDuringSnapshot) { cur = prefsA; flipDuringSnapshot = false }
+            return s
+        }
+        /** As RpgStore.cloudToday: the settings read once are given to the snapshot. */
+        suspend fun build(t: Long) = com.hobbies.tracker.rpg.RpgStore.todayBuild(t, utc, { cur }, { p -> emptySet<Moment>() to snapshotNow(p) }, { hero }, { a.local.heroCloudExact()!! })
+        /** As AndroidLocalSave.heroTodayKey. */
+        fun key(t: Long) = HeroToday.keyText(cur.streakFreeze, com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(cur)), cur.dayRuleAt,
+            cur.ui.offMoments, cur.reward.pinned, cur.unlocked, emptyList(), utc, com.hobbies.tracker.rpg.Stable.clockOf(hero, utc).gameDay(t).toString())
+        /** The reward round (as the phone runs it before a sync). */
+        fun pay() {
+            val raw = com.hobbies.tracker.data.Repository.snapshotOf(cur, a.local.store.items.values.toList(), a.local.store.logs.values.toList(), emptySet(), now, null)
+            val view = com.hobbies.tracker.rpg.Rpg.streakView(raw, hero, cur.streakFreeze, now, utc)
+            val (h, ev) = com.hobbies.tracker.rpg.RewardRound.prepare(hero, view, emptySet(), cur.streakFreeze, now, utc)
+            var st = h.state
+            if (ev.isNotEmpty() || h.level != st.lastLevel) st = com.hobbies.tracker.rpg.RewardRound.pay(st, ev, now, false) { _, _ -> null }.state.copy(lastLevel = h.level)
+            hero = st
+        }
+        init { a.local.realKey = { t -> key(t) }; a.local.realBuild = { t -> build(t) } }
+    }
+
+    @Test fun closeoutF02R_breakDays_AtoBduringTheSnapshotToA_theOnlineRowIsA_thenQuiet_thenBandBackToA() = runBlocking {
+        val a = Dev(guarded, newUser(guarded), "phoneA")
+        (1L..3).forEach { a.local.store.items[it] = item(it, if (it == 1L) Status.ACTIVE else Status.UP_NEXT) }
+        a.local.store.logs[1] = log(1, 1)
+        a.local.makeHero()
+        val r = RealToday(a)
+        r.pay()
+        assertEquals(Outcome.Done, a.sync()); a.sync()
+        val contentA = r.build(now).content!!
+        r.cur = r.prefsB; val contentB = r.build(now).content!!; r.cur = r.prefsA
+        assertTrue("break days change the content", contentA != contentB)
+        assertEquals(contentA["sec"], a.row(HeroToday.ID)!!.data.jsonObject["sec"])
+        // A new session (the key changes), then a sync during which the break days are B only while the snapshot is read.
+        a.local.store.logs[2] = log(2, 1, 40); r.pay()
+        val contentA2 = r.build(now).content!!
+        r.flipDuringSnapshot = true
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals("the online row is A's content, never B's under A's key", contentA2["sec"], a.row(HeroToday.ID)!!.data.jsonObject["sec"])
+        assertTrue(todayFresh(a))
+        var n = a.remote.writes.size
+        a.sync(); a.sync()
+        assertEquals("quiet", n, a.remote.writes.size)
+        // B for real, then back to A: each converges once, then quiet.
+        r.cur = r.prefsB
+        a.sync(); a.sync()
+        assertEquals(r.build(now).content!!["sec"], a.row(HeroToday.ID)!!.data.jsonObject["sec"])
+        r.cur = r.prefsA
+        a.sync()
+        assertEquals(contentA2["sec"], a.row(HeroToday.ID)!!.data.jsonObject["sec"])
+        n = a.remote.writes.size
+        a.sync(); a.sync()
+        assertEquals("quiet again", n, a.remote.writes.size)
+        assertTrue(todayFresh(a))
+    }
+
     @Test fun closeoutF04_anInvalidTodayRow_isNeverSent_theHeroStillUploads() = runBlocking {
         val user = newUser(guarded)
         val a = Dev(guarded, user, "phoneA")

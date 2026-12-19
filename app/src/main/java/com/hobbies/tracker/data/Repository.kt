@@ -104,15 +104,16 @@ class Repository(
      * serialised transactions holding the database's write lock (BEGIN IMMEDIATE in WAL mode, BEGIN EXCLUSIVE otherwise; the
      * few raw writes need the same connection), so no write lands between the tick and the read.
      */
-    suspend fun snapshotNow(inTransaction: () -> Unit = {}): Snapshot {
-        val p = prefs.get()
+    suspend fun snapshotNow(inTransaction: () -> Unit = {}, settings: Settings? = null): Snapshot {
+        // P7-06 C1 ChatGPT closeout F02-R: a caller that already read the settings (today's row, whose change key names
+        // them) passes them, so the snapshot uses exactly those, never a second read that may differ.
+        val p = settings ?: prefs.get()
         val hero = runCatching { (context.applicationContext as com.hobbies.tracker.HobbiesApp).rpg.state.value }.getOrNull()
         // Final closeout C01: titles, logs and the replay operation records are read in ONE database transaction, so the
         // reward round never sees a replay's operation record without its title reset (or the other way round).
         val readAt = System.currentTimeMillis()
         val (all, history, replays) = db.withTransaction { inTransaction(); Triple(items.allOnce(), logs.allOnce(), opDao.replayOps().toSet()) }
-        val s = Snapshot(all, history, p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = replays, readAt = readAt)
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { withSavedDays(s, hero, p.dayRuleAt) }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { snapshotOf(p, all, history, replays, readAt, hero) }
     }
 
     /**
@@ -122,10 +123,17 @@ class Repository(
      * Without a hero: game days in the phone's current zone, no saved days, and the same switch-over rule as a hero
      * (from [Settings.dayRuleAt]), so the update never shrinks a streak there either.
      */
-    private fun withSavedDays(s: Snapshot, hero: com.hobbies.tracker.rpg.RpgState?, dayRuleAt: Long): Snapshot {
-        if (hero?.cls == null) return s.copy(dayClock = Snapshot.herolessClock(dayRuleAt))
-        // P4-14b: also the hero's Cozy days, counted like break days (D157).
-        return runCatching { com.hobbies.tracker.rpg.Rpg.streakView(s, hero, s.freeze) }.getOrNull() ?: s
+    companion object {
+        /** The snapshot of these rows under exactly these settings [p] (shared by [snapshotNow] and its tests). */
+        fun snapshotOf(p: Settings, all: List<Item>, history: List<LogEntry>, replays: Set<String>, readAt: Long,
+                       hero: com.hobbies.tracker.rpg.RpgState?): Snapshot =
+            withSavedDays(Snapshot(all, history, p.streakFreeze, p.choseHobby, PauseDays.of(p), replays = replays, readAt = readAt), hero, p.dayRuleAt)
+
+        private fun withSavedDays(s: Snapshot, hero: com.hobbies.tracker.rpg.RpgState?, dayRuleAt: Long): Snapshot {
+            if (hero?.cls == null) return s.copy(dayClock = Snapshot.herolessClock(dayRuleAt))
+            // P4-14b: also the hero's Cozy days, counted like break days (D157).
+            return runCatching { com.hobbies.tracker.rpg.Rpg.streakView(s, hero, s.freeze) }.getOrNull() ?: s
+        }
     }
 
     private val undoJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }

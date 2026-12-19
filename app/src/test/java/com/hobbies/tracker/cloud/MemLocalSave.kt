@@ -109,10 +109,15 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     var today: ((Long) -> JsonObject?)? = null
     var todayExtra = "settings-1"
     var todayBuilds = 0
-    override suspend fun heroTodayKey(now: Long): String? = if (today == null) null else "$todayExtra|${java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate()}"
+    /** ChatGPT closeout F02-R: the real wiring instead (key text + RpgStore.todayBuild), as AndroidLocalSave does it. */
+    var realKey: (suspend (Long) -> String?)? = null
+    var realBuild: (suspend (Long) -> TodayBuild?)? = null
+    override suspend fun heroTodayKey(now: Long): String? = realKey?.invoke(now)
+        ?: if (today == null) null else "$todayExtra|${java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate()}"
     /** ChatGPT closeout F02: runs at the start of each content build (after the change key was read), to change inputs. */
     var onTodayBuild: (() -> Unit)? = null
     override suspend fun heroCloudToday(now: Long): TodayBuild? {
+        realBuild?.let { todayBuilds++; return it(now) }
         val f = today ?: return null
         onTodayBuild?.invoke()
         val (h, fp) = heroCloudExact() ?: return null
