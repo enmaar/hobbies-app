@@ -27,11 +27,15 @@ b15_seen=0
 for t in "Overview" "Bosses" "Quests" "Sticker book" "Skills" "Shop"; do
   cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -q "content-desc=\"$t, " && b15_seen=$((b15_seen + 1))
 done
-b15_inside=$(tiles_inside b15-hero); [ "$(tiles_inside b15-hero-more)" = no ] && b15_inside=no
+# Phase 6 full runs: with the Phase 6 lines above the tiles, the first swipe can show no tile at all (then only the
+# second dump has them): "inside" is judged on every dump that shows tiles, and any tile outside the width fails.
+b15_inside=$(tiles_inside b15-hero); b15_more=$(tiles_inside b15-hero-more)
+[ "$b15_inside" = none ] && b15_inside=$b15_more
+[ "$b15_more" = no ] && b15_inside=no
 b15 "B15: all six Hero parts are tiles on screen" "$b15_seen" "6"
 b15 "B15: the tiles stay inside the screen" "$b15_inside" "yes"
 b15 "B15: the sticker book tile shows its count" "$(cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -o 'content-desc="Sticker book, [0-9]* of [0-9]*' | sort -u | grep -c .)" "1"
-b15 "B15: the overview is open first" "$(grep -c 'content-desc="Overview, Stats &amp; titles, showing"' smoke/b15-hero-ui.xml)" "1"
+b15 "B15: the overview is open first" "$(cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -o 'content-desc="Overview, Stats &amp; titles, showing"' | sort -u | grep -c .)" "1"
 adb exec-out screencap -p > smoke/b15-hero.png
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
 dump_ui b15-stickers > /dev/null
