@@ -24,6 +24,9 @@ import * as WN from "./whatnow.ts";
 import * as Stats from "./stats.ts";
 import * as Fame from "./fame.ts";
 import { uiFromPrefs, outMoments } from "./look.ts";
+// P7-05e (D755-D757): the web's Undo, correction (SET) and own-length rules (an exact copy of web/opsb.js, whose rules run
+// the phone's shared cases in CI: test-fixtures/p7-05b, P705bFixtureTest).
+import { undoOperation, editOperation, editSpec, needsOp, progressOk, progressOf, undoOpen, canon, PROGRESS, NOT_STORABLE, CLEARED_ELSEWHERE, MAX_LENGTH_MINUTES } from "./opsb.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -289,17 +292,80 @@ class Store {
         opId, intent, current: cur ? { data: cur.data, rev: cur.rev, deleted: false } : null, plan: makePlan(), source: SOURCE,
       });
     });
-    if (res.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
-    if (res.status === "deleted") throw new UserError("That title was deleted.");
-    // B04b closeout: this operation_id was applied before the online profile was replaced, and its effect isn't part of
-    // the profile now. Nothing was written; say so instead of reporting it as done.
-    if (res.status === "stale") throw new UserError(res.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
-    if (res.status === "failed" || res.status === "invalid" || res.status === "conflict" || res.status === "clash") throw new Error(res.why ?? res.message ?? `Not saved (${res.status}). Try again.`);
-    return res;
+    return settled(res);
   }
 }
 
+/** The end of one operation: a refusal the user should hear about becomes a UserError; applied, duplicate and refused stay. */
+function settled(res: any): any {
+  if (res.status === "mismatch") throw new UserError("This operation_id was already used for a different request. Use a new one.");
+  if (res.status === "deleted") throw new UserError("That title was deleted.");
+  // B04b closeout: this operation_id was applied before the online profile was replaced, and its effect isn't part of
+  // the profile now. Nothing was written; say so instead of reporting it as done.
+  if (res.status === "stale") throw new UserError(res.message ?? "This change was made before the online profile was replaced and isn't part of it now. Nothing was changed.");
+  if (res.status === "failed" || res.status === "invalid" || res.status === "conflict" || res.status === "clash") throw new Error(res.why ?? res.message ?? `Not saved (${res.status}). Try again.`);
+  return res;
+}
+
 class UserError extends Error {}
+
+// ---------------------------------------------------------------- P7-05e (D755): Undo of Claude's own +1
+
+/**
+ * The fields an Undo may put back: the +1's progress fields and the start time a first +1 sets, plus the title's id,
+ * status and moment (planUndo compares those; they never change in an Undo).
+ */
+const UNDO_KEYS = new Set([...PROGRESS, "startedAt", "id", "status", "moment"]);
+const b64u = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (t: string) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+let undoKey: Promise<CryptoKey> | null = null;
+/** The signing key of Undo codes: derived from the server's own key (never sent anywhere), so only this connector makes them. */
+function undoSigner(): Promise<CryptoKey> {
+  if (!SERVICE_KEY) throw new Error("The connector has no server key.");
+  undoKey ??= crypto.subtle.importKey("raw", new TextEncoder().encode(`hobbies-undo-v1:${SERVICE_KEY}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  return undoKey;
+}
+
+/**
+ * An Undo code for a +1 this connector just applied: which session, when, and the fields that +1 changed (before and after,
+ * as the database stored them). Signed, so a changed or made-up code is refused; it names the user it was made for.
+ */
+async function undoCode(user: string, log: { id: string; at: number; minutes: number; units: number; opId: string }, before: any, after: any): Promise<string | null> {
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => UNDO_KEYS.has(k) && canon(before[k]) !== canon(after[k]));
+  if (!keys.length) return null;
+  const pick = (o: any) => Object.fromEntries([...keys, "id", "status", "moment"].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  // Review F3: the user is bound through the signature only (never readable in the code); review A3: the session's minutes
+  // and units too, so a session changed elsewhere after Claude logged it is not removed by this code.
+  // ChatGPT closeout F03: the session's exact operation id is bound too, as its SHA-256 (the caller's text never shows).
+  const body = { v: 1, item: String(after.id), log: log.id, at: log.at, minutes: log.minutes, units: log.units, op: await sha256(log.opId), before: pick(before), after: pick(after) };
+  const text = new TextEncoder().encode(JSON.stringify(body));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await undoSigner(), signed(user, text)));
+  return `${b64u(text)}.${b64u(sig)}`;
+}
+
+/** What is signed: the user's id, then the code's text (so a code made for one user is refused for every other). */
+function signed(user: string, text: Uint8Array): Uint8Array {
+  const u = new TextEncoder().encode(`${user}\n`);
+  const out = new Uint8Array(u.length + text.length); out.set(u); out.set(text, u.length);
+  return out;
+}
+
+/** The checked content of an Undo code, or null when it isn't one this connector made for [user] (fail closed). */
+async function readUndoCode(user: string, code: unknown): Promise<any | null> {
+  if (typeof code !== "string" || code.length > 4000) return null;
+  const parts = code.split(".");
+  if (parts.length !== 2) return null;
+  try {
+    const text = unb64u(parts[0]), sig = unb64u(parts[1]);
+    if (!(await crypto.subtle.verify("HMAC", await undoSigner(), sig, signed(user, text)))) return null;
+    const t = JSON.parse(new TextDecoder().decode(text));
+    if (t?.v !== 1 || typeof t.op !== "string" || typeof t.minutes !== "number" || typeof t.units !== "number" || typeof t.item !== "string" || typeof t.log !== "string" || typeof t.at !== "number") return null;
+    if (!t.before || !t.after || typeof t.before !== "object" || typeof t.after !== "object") return null;
+    if ([...Object.keys(t.before), ...Object.keys(t.after)].some((k) => !UNDO_KEYS.has(k))) return null;
+    if (String(t.before.id) !== t.item || String(t.after.id) !== t.item) return null;
+    return t;
+  } catch { return null; }
+}
 
 // ---------------------------------------------------------------- helpers
 
@@ -613,14 +679,32 @@ const tools: Record<string, Tool> = {
 
   update_item: {
     description:
-      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4} (season 1-1000), {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"] or one comma text; [] clears them; at most 8 tags of 24 letters, lowercase). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that.",
+      "Changes any fields of a title, e.g. progress ({\"chapter\": 720}, {\"season\": 2, \"episode\": 4} (season 1-1000), {\"hoursPlayed\": 12.5}, {\"percent\": 40}), title, moment, status, rating (1-5), note, favourite quote, cover, favorite (true/false), tags (a list of words such as [\"cozy\", \"short\"] or one comma text; [] clears them; at most 8 tags of 24 letters, lowercase). A Someday title (wishlist, not in Up next) is status ON_HOLD with shelf SOMEDAY; abandoned = ON_HOLD with shelf ABANDONED; caught up with a title still running (waiting for more) = ON_HOLD with shelf CAUGHT_UP; paused = ON_HOLD with shelf \"\". Giving only a shelf (SOMEDAY, ABANDONED or CAUGHT_UP) moves the title there; status ON_HOLD without a shelf always means paused (also for a Someday or abandoned title); changes that don't name the status keep the shelf; any other status clears the shelf by itself. A title that joins UP_NEXT goes to the end of that queue. Setting status ACTIVE moves the old pick of that moment to Up next. To mark a title finished use finish_item (status FINISHED is refused here). This does not count as a session for the streak; use log_progress for that. A progress change is a correction, as on the phone: all progress numbers of the title are set to what you give (with the others as they are), also over a +1 made elsewhere meanwhile. The user's own length (how long the whole title takes): ownLength in minutes (1 to 120000); ownLength null clears it and goes back to the looked-up length. Pass an operation_id so a retried correction is applied once.",
     inputSchema: {
       type: "object",
-      properties: { id: idSchema, changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}.` } },
+      properties: {
+        id: idSchema,
+        changes: { type: "object", description: `Fields to change. Allowed: ${Object.keys(ITEM_FIELDS).join(", ")}, ownLength.` },
+        operation_id: { type: "string", description: "Optional unique id for a correction or length change; the same id twice applies once." },
+      },
       required: ["id", "changes"],
     },
     run: async (s, a) => {
       const before = await s.item(a.id);
+      // P7-05e (D757): your own length (LengthEstimate.manual / clearManual, web/opsb.js), never a raw `length` write.
+      const asked = { ...(a.changes ?? {}) };
+      let lengthAsk: { minutes?: number; clear?: boolean } | null = null;
+      if (Object.prototype.hasOwnProperty.call(asked, "ownLength")) {
+        const v = asked.ownLength; delete asked.ownLength;
+        if (v === null) lengthAsk = { clear: true }; // ChatGPT closeout F05: only null clears
+        else {
+          // Review F5: a number (or whole-number text) only; never true, a list or other text read as a number.
+          const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,6}$/.test(v.trim()) ? Number(v) : NaN;
+          if (!Number.isInteger(n) || n < 1 || n > MAX_LENGTH_MINUTES) throw new UserError(`"ownLength" must be whole minutes from 1 to ${MAX_LENGTH_MINUTES}, or null to clear it.`);
+          lengthAsk = { minutes: n };
+        }
+      }
+      a = { ...a, changes: asked };
       // B17: one completion path: finishing goes through finish_item (FINISH log, next pick, finished once).
       if (a.changes?.status === "FINISHED" && before.status !== "FINISHED") throw new UserError(`Use finish_item to mark ${before.title} finished.`);
       let item: Item = { ...before };
@@ -647,8 +731,47 @@ const tools: Record<string, Tool> = {
         item.queueOrder = Math.max(0, ...all.filter((x) => x.moment === item.moment && x.status === "UP_NEXT" && String(x.id) !== String(item.id)).map((x) => x.queueOrder)) + 1;
       }
       const changes = item.status === "ACTIVE" ? demoteOthers(all, item) : [];
-      await s.putItems([item, ...changes]);
-      return { updated: brief(item), movedToUpNext: changes.map((c) => c.title) };
+      // P7-05e (D756): a progress change is a correction (the phone's OpReplay SET, web/opsb.js editOperation) and an own
+      // length is worked out on the title as it is online; both go as ONE operation with an id, planned again on a newer
+      // title (the latest correction wins; other fields changed elsewhere stay). A plain edit stays a merge (unchanged).
+      const spec = editSpec(before, item, lengthAsk);
+      // ChatGPT closeout F01: with an explicit operation_id the whole request is ONE operation (known by the request as
+      // asked), also when the progress asked already equals the title's: a retry is then a duplicate, never a merge that
+      // puts older values back over a newer edit. Progress named in such a request is a correction (SET) as asked.
+      const explicit = a.operation_id != null;
+      if (explicit && !spec.set && Object.keys(asked).some((k) => PROGRESS.includes(k))) spec.set = progressOf(item);
+      if (!needsOp(spec) && !explicit) {
+        await s.putItems([item, ...changes]);
+        return { updated: brief(item), movedToUpNext: changes.map((c) => c.title) };
+      }
+      if (spec.set && !progressOk(spec.set)) throw new UserError(NOT_STORABLE);
+      const opId = a.operation_id != null ? `claude:${String(a.operation_id).slice(0, 100)}` : newOpId("claude:set");
+      // Review F1: the operation is known by the request as asked (the changes and the length ask), so a retry after a +1
+      // elsewhere is still "the same request" (duplicate), never a different one.
+      const intent = { kind: "EDIT", itemId: String(item.id), changes: canon(asked), length: lengthAsk ? canon(lengthAsk) : null };
+      const res = settled(await editOperation({
+        call: (args: any) => s.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
+        id: item.id, spec, others: changes, seen: s.seen, opId, source: SOURCE, intent,
+      }));
+      if (res.status === "refused" && explicit) {
+        // ChatGPT closeout F04: a request refused on the title as it is now (e.g. a clear whose own length is already
+        // gone) may be the retry of one that was applied: the database's own operation check decides, with a write that
+        // can only conflict (an unknown operation writes and records nothing; same probe as log_progress).
+        const probe = await s.write([{ kind: "item", id: String(item.id), mode: "replace", base_rev: -1, data: before }], { atomic: true, opId, opHash: opHash(intent) });
+        if (probe?.status === "duplicate") {
+          const old = (probe.result?.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(item.id))?.data;
+          return { duplicate: true, ...(old ? { updated: brief(old) } : {}) };
+        }
+        if (probe?.status === "mismatch" || probe?.status === "stale") settled(probe); // explains and stops
+      }
+      if (res.status === "refused") {
+        // Review nit (L3): "already cleared elsewhere" only when there was an own length to clear.
+        if (res.reason === CLEARED_ELSEWHERE && before.length?.source !== "manual") throw new UserError(`${before.title} has no own length to clear, so nothing changed.`);
+        throw new UserError(String(res.reason));
+      }
+      // A repeated call (same operation_id) answers with what the first call wrote.
+      const wrote = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(item.id))?.data ?? item;
+      return { ...(res.status === "duplicate" ? { duplicate: true } : {}), updated: brief(wrote), movedToUpNext: changes.map((c) => c.title), ...(lengthAsk ? { ownLength: wrote.length?.source === "manual" ? wrote.length.minutes : null } : {}) };
     },
   },
 
@@ -738,7 +861,7 @@ const tools: Record<string, Tool> = {
 
   log_progress: {
     description:
-      "Logs a session like the +1 button on the phone: moves progress forward and counts for today's goal and the streak. amount is in the title's own unit (chapters, episodes, hours, or percent for e-books); default is the usual step (+1, or +5% for e-books). E-books stop at 100%. Pass a fresh operation_id (any unique text) so a retried call is not counted twice. Someday, abandoned and caught-up titles (status ON_HOLD with shelf SOMEDAY, ABANDONED or CAUGHT_UP) take no sessions: move them back first. Paused titles do.",
+      "Logs a session like the +1 button on the phone: moves progress forward and counts for today's goal and the streak. amount is in the title's own unit (chapters, episodes, hours, or percent for e-books); default is the usual step (+1, or +5% for e-books). E-books stop at 100%. Pass a fresh operation_id (any unique text) so a retried call is not counted twice. Someday, abandoned and caught-up titles (status ON_HOLD with shelf SOMEDAY, ABANDONED or CAUGHT_UP) take no sessions: move them back first. Paused titles do. The answer has an undo code: undo_progress takes that session back within 5 minutes (as the phone's Undo).",
     inputSchema: {
       type: "object",
       properties: {
@@ -758,7 +881,7 @@ const tools: Record<string, Tool> = {
       // B04b: an operation with an id: a retried call with the same operation_id is applied once (checked by the
       // database), the same id with a different request is refused, and a +1 made on the phone meanwhile still counts.
       const opId = op ? `claude:${op}` : newOpId("claude:log");
-      let after: any = null; let logged: any = null;
+      let after: any = null; let logged: any = null; let planned: any = null; let usedLog = "";
       const intent = { kind: "PLUS", itemId: i.id, amount: a.amount ?? null, minutes: a.minutes ?? null };
       const res = await s.operation(opId, intent, i.id, () => { const logId = newId(); return (cur: any) => {
         // Final closeout C02: checked on the title as the server has it, so also on every conflict retry (the title may
@@ -766,7 +889,7 @@ const tools: Record<string, Tool> = {
         if (setAside(cur)) return { refused: "SET_ASIDE" };
         const p = planPlus(cur, a.amount ?? null, now, a.minutes ?? null);
         if (p.refused) return { refused: p.refused };
-        after = p.after; logged = p.log;
+        after = p.after; logged = p.log; planned = cur; usedLog = String(logId);
         return { writes: [{ kind: "item", id: String(i.id), data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }] };
       }; });
       if (res.status === "duplicate") return { duplicate: true, item: brief(await s.item(a.id)) };
@@ -789,7 +912,55 @@ const tools: Record<string, Tool> = {
         if (res.reason === "AT_END") throw new UserError(`${i.title} is already at 100%. Use finish_item if it is done.`);
         throw new UserError("amount must be a positive number (at most 10000) and minutes between 1 and 1440.");
       }
-      return { item: brief(after), logged: { minutes: logged.minutes, units: logged.units } };
+      // P7-05e (D755): an Undo code for this +1 (5 minutes, Claude's own +1 only), made from the title as the database
+      // stored it. A repeated call (duplicate) gets none: its +1 was made by the first call.
+      const wrote = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === String(i.id) && r.status === "applied");
+      const undo = wrote?.data && planned ? await undoCode(s.user, { id: usedLog, at: logged.at, minutes: logged.minutes, units: logged.units, opId }, planned, wrote.data) : null;
+      return { item: brief(after), logged: { minutes: logged.minutes, units: logged.units }, ...(undo ? { undo, undoNote: "To take this session back within 5 minutes, call undo_progress with this undo code." } : {}) };
+    },
+  },
+
+  undo_progress: {
+    description:
+      "Takes back a session Claude logged with log_progress, like the phone's Undo: within 5 minutes, with the undo code that log_progress answered. The progress goes back and the session is removed, in one step. If the title changed since (another +1 on the phone or the web, finished, moved), nothing is undone and it stays as it is. Only Claude's own sessions can be undone here; to fix a number, use update_item (a correction). Calling it twice undoes once.",
+    inputSchema: { type: "object", properties: { undo: { type: "string", description: "The undo code from log_progress." } }, required: ["undo"] },
+    run: async (s, a) => {
+      // P7-05e (D755): the phone's and the web's Undo rule (ProgressRules.undo, web/opsb.js planUndo + undoOperation): the
+      // +1's fields go back only if nothing changed them since, and the session is checked (compare-and-set) and deleted
+      // in the SAME atomic request, with a fixed operation id per session (a retried Undo counts once).
+      const t = await readUndoCode(s.user, a.undo);
+      if (!t) throw new UserError("That undo code isn't valid. Use the code log_progress gave for the session.");
+      const log = await s.one("log", t.log);
+      if (!log || log.data?.kind !== "PLUS" || String(log.data.itemId) !== t.item || log.data.at !== t.at || log.data.minutes !== t.minutes || log.data.units !== t.units || !String(log.data.opId ?? "").startsWith("claude:") || (await sha256(String(log.data.opId))) !== t.op) {
+        // Already undone here (same operation id: the database answers "duplicate") or removed elsewhere: say which.
+        if (!log) {
+          const again = await s.write([{ kind: "log", id: t.log, mode: "replace", base_rev: -1, data: {} }], { atomic: true, opId: `claude-undo:${t.log}`, opHash: opHash({ kind: "UNDO", itemId: t.item, logId: t.log }) });
+          if (again?.status === "duplicate") return { undone: true, duplicate: true };
+          throw new UserError("That session was already undone or removed, so nothing changed.");
+        }
+        throw new UserError("That session isn't the one this code was made for (it was changed on another device), so it stays.");
+      }
+      // Review nit: a server clock up to a minute behind the session's own time counts as "just now", never as "too old".
+      const now = Date.now();
+      if (!undoOpen(log.data.at, now < log.data.at && log.data.at - now <= 60_000 ? log.data.at : now)) throw new UserError("That session is more than 5 minutes old, so it stays. To fix the progress, use update_item.");
+      const cur = await s.item(t.item);
+      const seen = { get: (k: string) => { const v = s.seen.get(k); return v ? { ...v, deleted: false, exact: true } : undefined; } };
+      const res = await undoOperation({
+        call: (args: any) => s.write(args.p_writes, { atomic: true, opId: args.p_op_id, opHash: args.p_op_hash }),
+        note: { key: t.item, id: t.item, logId: t.log, before: t.before, after: t.after }, seen, opId: `claude-undo:${t.log}`, source: SOURCE,
+      });
+      if (res.status === "applied" || res.status === "duplicate") {
+        const back = (res.results ?? []).find((r: any) => r.kind === "item" && String(r.id) === t.item)?.data;
+        return { undone: true, ...(res.status === "duplicate" ? { duplicate: true } : {}), ...(back ? { item: brief(back) } : {}) };
+      }
+      if (res.status === "refused") {
+        if (res.reason === "STALE") throw new UserError(`${cur.title} changed since that session (a newer +1, a correction, finished or moved), so it stays.`);
+        if (res.reason === "UNSURE") throw new UserError("That session couldn't be checked safely, so nothing was undone. Use update_item to correct the progress.");
+        throw new UserError("That session was already undone or removed, so nothing changed.");
+      }
+      if (res.status === "logchanged") throw new UserError("That session was undone or changed on another device meanwhile, so nothing changed.");
+      settled(res);
+      throw new Error(`Not undone (${res.status}). Try again.`);
     },
   },
 

@@ -170,8 +170,8 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
 }
 
 // P7-05d (D731): the Claude connector's What now, stats, achievements and Hall of fame are exact copies of the web's
-// modules (first line = its header; local imports end in .ts instead of .js).
-for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame"]) {
+// modules (first line = its header; local imports end in .ts instead of .js). P7-05e (D756): opsb (Undo, correction, own length) too.
+for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame", "opsb"]) {
   const ts = readFileSync(new URL(`../supabase/functions/hobbies-mcp/${m}.ts`, import.meta.url), "utf8");
   const js = readFileSync(new URL(`../web/${m}.js`, import.meta.url), "utf8");
   check(`connector ${m}.ts is web/${m}.js`, ts.slice(ts.indexOf("\n") + 1), js.replace(/(from "\.\/[a-z]+)\.js"/g, '$1.ts"'));
