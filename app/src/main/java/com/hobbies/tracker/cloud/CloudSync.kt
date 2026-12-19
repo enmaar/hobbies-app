@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -348,7 +349,9 @@ class CloudSync(
         // a burst of changes has settled (1 s), not on every single change; [requestSync] waits longer than that anyway.
         scope.launch {
             @OptIn(kotlinx.coroutines.FlowPreview::class)
-            rpg.state.debounce(1_000).map { rpg.fingerprintSource(it) }.distinctUntilChanged().drop(1).collect { requestSync() }
+            // Review A1/B L1: the starting fingerprint is taken at once, so a change within the first second still counts.
+            val first = rpg.fingerprintSource()
+            rpg.state.debounce(1_000).map { rpg.fingerprintSource(it) }.onStart { emit(first) }.distinctUntilChanged().drop(1).collect { requestSync() }
         }
         // Signing in or out.
         scope.launch {
@@ -398,6 +401,17 @@ class CloudSync(
         private var wanted = false
         /** P7-09 BAT-8: failed connections in a row (reset by a successful join or [disconnect]). */
         @Volatile private var attempts = 0
+        /** One waiting retry at a time (a connect while one waits doesn't start a second loop). */
+        private val retryWaiting = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** P7-09 BAT-8: 5 s, 10 s, 20 s … up to 5 minutes between tries (offline with the app open no longer connects and syncs every 5 s). */
+        private fun retryLater() {
+            if (!wanted || !retryWaiting.compareAndSet(false, true)) return
+            scope.launch {
+                try { delay(liveRetryMs(attempts++)) } finally { retryWaiting.set(false) }
+                if (wanted) connect()
+            }
+        }
 
         fun connect() {
             wanted = true
@@ -405,7 +419,8 @@ class CloudSync(
             scope.launch {
                 val session = auth.get()
                 if (!session.signedIn || !CloudConfig.isSetUp) return@launch
-                val token = runCatching { auth.token() }.getOrNull() ?: return@launch
+                // Review A3: no token right now (offline, a 408/429 refresh): try again later, with the same backoff.
+                val token = runCatching { auth.token() }.getOrNull() ?: run { retryLater(); return@launch }
                 val wsUrl = CloudConfig.url.replaceFirst("https://", "wss://") +
                     "/realtime/v1/websocket?apikey=" + URLEncoder.encode(CloudConfig.key, "UTF-8") + "&vsn=1.0.0"
                 synchronized(this@Live) {
@@ -453,6 +468,9 @@ class CloudSync(
                 beat = scope.launch {
                     while (true) {
                         delay(25_000)
+                        // P7-09 BAT-8 (review B M1): the backoff starts over only once the channel has stayed up for a
+                        // heartbeat, so a channel that joins and then fails again keeps backing off.
+                        attempts = 0
                         send(webSocket, "phoenix", "heartbeat", JsonObject(emptyMap()))
                         // Keep the live channel's sign-in fresh.
                         val fresh = runCatching { auth.token() }.getOrNull()
@@ -473,7 +491,7 @@ class CloudSync(
                             _state.value = _state.value.copy(live = true)
                             // P7-09 BAT-8: back after a dropped connection: one sync catches up what was missed meanwhile
                             // (before, every failed reconnect forced a sync, which also cancelled the sync backoff).
-                            if (attempts > 0) { attempts = 0; requestSync(0) }
+                            if (attempts > 0) requestSync(0)
                         }
                     }
                     "postgres_changes" -> {
@@ -483,7 +501,8 @@ class CloudSync(
                     }
                     "phx_error", "system" -> {
                         val status = o["payload"]?.jsonObject?.get("status")?.jsonPrimitive?.contentOrNull
-                        if (status == "error") retry(webSocket)
+                        // Review B M1: the failed channel's socket is closed too (its close then finds nothing to do).
+                        if (status == "error") { retry(webSocket); runCatching { webSocket.close(1000, null) } }
                     }
                 }
             }
@@ -492,15 +511,12 @@ class CloudSync(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = retry(webSocket)
 
             private fun retry(webSocket: WebSocket) {
-                synchronized(this@Live) { if (socket === webSocket) socket = null }
+                // Review B M1: only for the current socket. A stale one (closed after an error, or after a newer socket
+                // started) never cancels the new heartbeat or counts a second try.
+                synchronized(this@Live) { if (socket !== webSocket) return; socket = null }
                 beat?.cancel()
                 _state.value = _state.value.copy(live = false)
-                // P7-09 BAT-8: 5 s, 10 s, 20 s … up to 5 minutes between tries (offline with the app open no longer
-                // connects and syncs every 5 s).
-                if (wanted) scope.launch {
-                    delay(liveRetryMs(attempts++))
-                    if (wanted) connect()
-                }
+                retryLater()
             }
         }
     }

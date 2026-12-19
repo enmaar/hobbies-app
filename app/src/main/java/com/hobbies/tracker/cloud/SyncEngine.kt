@@ -27,8 +27,10 @@ import kotlinx.serialization.json.put
  * P7-09 part 2 (DEFERRED P7-04c-1): the per-row answers of a write, read as strictly as pulled rows. Every row must carry
  * its kind, id and status as text. A row that exists online (its `data` is an object, or the write applied it) must also
  * carry a whole-number change number (0 or more) and its deleted flag; a row that doesn't exist online answers neither
- * (null), and then reads as change number 0, not deleted. Anything else refuses the whole answer ([ServerError]): nothing
- * of it is applied and the change stays in the outbox, whose operation id makes the next try safe.
+ * (null), and then reads as change number 0, not deleted. Anything else refuses the whole answer ([ServerError]): the
+ * phone records nothing of it (the server may already have applied the write), and the change stays in the outbox, whose
+ * operation id (a `duplicate` answer, then a fresh read) or base change number (a conflict, then a fresh read) makes the
+ * next try safe. Chunks of the same push that were recorded before stay recorded; the next pull settles the rest.
  */
 internal fun writeResults(res: JsonObject): List<RemoteRow> {
     val bad = ServerError("The online profile sent a write answer that can't be read.")

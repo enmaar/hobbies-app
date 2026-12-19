@@ -33,8 +33,8 @@ class ListenSyncService : NotificationListenerService() {
         // media-session callbacks). Switching it back on asks for the binding again ([rebindIfOn], from the app).
         applicationContext.appScope.launch {
             if (runCatching { !repo.prefs.get().listenSync }.getOrDefault(false)) {
-                // Review A2/B2: read again just before, so a switch back on meanwhile (whose rebind did nothing while
-                // still bound) never leaves the listener unbound.
+                // Review A2/B2: read again just before, to narrow the window; a switch back on that still lands in it is
+                // caught by [onListenerDisconnected] (review P7-09h A2/B L2).
                 if (runCatching { !repo.prefs.get().listenSync }.getOrDefault(false)) runCatching { requestUnbind() }
             }
         }
@@ -52,6 +52,9 @@ class ListenSyncService : NotificationListenerService() {
         watched.forEach { (c, cb) -> runCatching { c.unregisterCallback(cb) } }
         watched.clear()
         super.onListenerDisconnected()
+        // P7-09h review A2/B L2: unbound while Listen sync is (now) on, e.g. switched on just as it unbound: bind again.
+        val c = applicationContext
+        c.appScope.launch { if (runCatching { c.repo.prefs.get().listenSync }.getOrDefault(false)) rebindIfOn(c, true) }
     }
 
     private fun attach(list: List<MediaController>) {

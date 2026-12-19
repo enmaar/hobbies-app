@@ -37,6 +37,13 @@ class P709SyncProperTest {
         // A row that doesn't exist online (not applied, refused): no number, no flag, no data.
         val gone = writeResults(obj("""{"status":"conflict","results":[{"kind":"log","id":"4","status":"conflict","rev":null,"deleted":null,"data":null}]}"""))
         assertEquals(0L, gone.single().rev); assertFalse(gone.single().deleted); assertEquals(JsonNull, gone.single().data)
+        // Review B L4: a refused row that exists online (with its tombstone), and a deleted row whose data is null.
+        val existing = writeResults(obj("""{"status":"conflict","results":[
+            {"kind":"item","id":"5","status":"not_applied","rev":20,"deleted":false,"data":{"t":1}},
+            {"kind":"log","id":"6","status":"conflict","rev":21,"deleted":true,"data":{"n":2}},
+            {"kind":"log","id":"7","status":"aside","rev":22,"deleted":true,"data":null}]}"""))
+        assertEquals(listOf(20L, 21L, 22L), existing.map { it.rev }); assertEquals(listOf(false, true, true), existing.map { it.deleted })
+        assertTrue(writeResults(obj("""{"status":"duplicate","result":null}""")).isEmpty())
         // The answer of a repeated operation, and answers without rows.
         assertEquals(1, writeResults(obj("""{"status":"duplicate","result":{"results":[{"kind":"item","id":"1","status":"applied","rev":3,"deleted":false,"data":{}}]}}""")).size)
         assertTrue(writeResults(obj("""{"status":"epoch","head":4}""")).isEmpty())
