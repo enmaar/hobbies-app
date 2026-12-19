@@ -6,32 +6,35 @@ step "B15-B16 Hero navigation and motion"
 #     to the overview first, the break is one tap away, and at the largest text every tile stays inside the screen.
 #     B16: screens change with Motion Full (animations switched on for this part), Motion Off and Remove animations
 #     without a crash, and the core +1 still works. (Sound, buzz, weapon flight and house crossfade: owner phone test.)
+# A targeted run of this section alone needs a hero first: start it with its setup sections B03a,B03b (like B04b),
+# otherwise the Hero screen shows the hero creator and no tile is ever found.
 b15_fail=0
 W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
 [ -z "$W" ] && { W=320; H=640; }
 hook --es test_ui set: > /dev/null
 r=$(hook --es test_ui get); PAUSED_BEFORE=$(val "$r" PAUSED); echo "B15 info: break state before: $PAUSED_BEFORE"
 timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6
-# The painted hero card fills a small emulator screen: one slow swipe brings the tiles into view.
-adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 30 / 100)) 1200; sleep 2
-dump_ui b15-hero > /dev/null
-# P5-15: since P5-05a/P5-08a there are eight tiles (four rows of two on the emulator) and more lines above them
-# (companions, talk), so the last rows can sit below the fold after one swipe. A second slow swipe dumps the rest;
-# the tiles of both dumps count (each tile found, never guessed), and both must stay inside the screen width.
-cp smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml
-if [ "$(tiles_found b15-hero)" -lt 6 ]; then
+# The painted hero card fills a small emulator screen and more lines sit above the tiles since P5-05a/P5-08a and
+# Phase 6 (companions, talk, continue lines), so where the tiles land after a swipe varies. Slow swipes, one dump
+# each, until all six tiles were seen (at most four): the tiles of every dump count (each found, never guessed), and
+# every dump that shows tiles must keep them inside the screen width.
+: > smoke/b15-hero-all.xml; b15_inside=none
+for attempt in 1 2 3 4; do
   adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 40 / 100)) 1500; sleep 2
-  dump_ui b15-hero-more > /dev/null
-fi
-b15_seen=0
-for t in "Overview" "Bosses" "Quests" "Sticker book" "Skills" "Shop"; do
-  cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -q "content-desc=\"$t, " && b15_seen=$((b15_seen + 1))
+  dump_ui b15-hero > /dev/null
+  cat smoke/b15-hero-ui.xml >> smoke/b15-hero-all.xml
+  b15_in=$(tiles_inside b15-hero); [ "$b15_in" = no ] && b15_inside=no; [ "$b15_in" = yes ] && [ "$b15_inside" = none ] && b15_inside=yes
+  b15_seen=0
+  for t in "Overview" "Bosses" "Quests" "Sticker book" "Skills" "Shop"; do
+    grep -q "content-desc=\"$t, " smoke/b15-hero-all.xml && b15_seen=$((b15_seen + 1))
+  done
+  echo "B15 info: swipe $attempt: $(tiles_found b15-hero) tiles in view, $b15_seen of 6 seen"
+  [ "$b15_seen" -ge 6 ] && break
 done
-b15_inside=$(tiles_inside b15-hero); [ "$(tiles_inside b15-hero-more)" = no ] && b15_inside=no
 b15 "B15: all six Hero parts are tiles on screen" "$b15_seen" "6"
 b15 "B15: the tiles stay inside the screen" "$b15_inside" "yes"
-b15 "B15: the sticker book tile shows its count" "$(cat smoke/b15-hero-ui.xml smoke/b15-hero-more-ui.xml | grep -o 'content-desc="Sticker book, [0-9]* of [0-9]*' | sort -u | grep -c .)" "1"
-b15 "B15: the overview is open first" "$(grep -c 'content-desc="Overview, Stats &amp; titles, showing"' smoke/b15-hero-ui.xml)" "1"
+b15 "B15: the sticker book tile shows its count" "$(grep -o 'content-desc="Sticker book, [0-9]* of [0-9]*' smoke/b15-hero-all.xml | sort -u | grep -c .)" "1"
+b15 "B15: the overview is open first" "$(grep -o 'content-desc="Overview, Stats &amp; titles, showing"' smoke/b15-hero-all.xml | sort -u | grep -c .)" "1"
 adb exec-out screencap -p > smoke/b15-hero.png
 timeout 60 adb shell am start -W -n $ACT --es open_route hero/stickers > /dev/null; sleep 6
 dump_ui b15-stickers > /dev/null

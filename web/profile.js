@@ -203,15 +203,13 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
     if (map) { if (r.deleted) map.delete(r.id); else map.set(r.id, withRowId(r.kind, r.id, r.data, r.deleted, textsOf(r))); }
     else if (r.kind === "prefs" && r.id === "main") state.prefs = r.deleted ? null : r.data;
     else if (r.kind === "status" && r.id === "phone") state.status = r.deleted ? null : { ...r.data, reportedAt: r.updated_at };
-    else if (r.kind === "rpg" && r.id === "hero") {
-      state.zones = r.deleted ? null : (r.data?.stable?.zones ?? null); // read only
-      // P5-04a (D194): the hero's own words, read only (plain strings from the phone's summary; never written back).
-      const s = r.deleted ? null : r.data?.summary;
-      state.heroText = s && typeof s.heroDescription === "string" && s.heroDescription
-        ? { name: typeof r.data?.name === "string" ? r.data.name : "", description: s.heroDescription,
-            personality: typeof s.heroPersonality === "string" ? s.heroPersonality : "",
-            relationship: typeof s.heroRelationship === "string" ? s.heroRelationship : "" }
-        : null;
+    else if (r.kind === "rpg" && (r.id === "hero" || r.id === "hero_view" || r.id === "hero_today")) {
+      if (r.id === "hero") state.zones = r.deleted ? null : (r.data?.stable?.zones ?? null); // read only (the day rules)
+      // P7-06 C2 (D605): the hero and its two display rows as last read, with their change numbers, for the strict
+      // readers (web/heroview.js readHero). Read only: never written back. The hero's words now come from the view
+      // (P5-04a's read of the hero row's summary is replaced; plan §3.4).
+      if (!state.heroRows) state.heroRows = {};
+      state.heroRows[r.id] = r.deleted || r.data == null ? null : { data: r.data, rev: typeof r.rev === "number" ? r.rev : Number(r.rev ?? NaN), deleted: false };
     }
   }
 
@@ -222,9 +220,11 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
   }
   async function readAll() {
     state.items.clear(); state.logs.clear(); seen.clear(); p.complete = false;
+    state.heroRows = {}; // P7-06 C2: read again with everything else
     const head = await rpc("hobbies_head", {}).catch((e) => ({ error: e }));
     // Closeout (correction 5): no answer = no writes (until a later head answers); the rows are still read.
     if (!head.error && head.data) { p.epoch = head.data.epoch ?? null; p.wireBlock = wireRefusal(head.data); } else p.wireBlock = NOT_CHECKED;
+    heroHead(head);
     let since = 0;
     while (true) {
       const { data, error } = await page(since);
@@ -257,7 +257,17 @@ export function makeProfile({ rpc, page, one, state, toast = () => {}, render = 
       return;
     }
     const prev = seen.get(`${row.kind}:${row.id}`);
-    if (!prev || row.rev == null || row.rev > prev.rev) { seen.set(`${row.kind}:${row.id}`, seenOf(row)); applyRow(row); render(); }
+    if (!prev || row.rev == null || row.rev > prev.rev) {
+      // P7-06 C2: a hero row may come with a new hero generation or save history; the display rows' freshness needs the
+      // head's, so it is asked again first (display only: p.epoch, the write base, is left to the full reads).
+      if (row.kind === "rpg") heroHead(await rpc("hobbies_head", {}).catch((e) => ({ error: e })));
+      seen.set(`${row.kind}:${row.id}`, seenOf(row)); applyRow(row); render();
+    }
+  }
+
+  /** P7-06 C2: the head's hero generation and save history, for the display rows' freshness only (unknown = null). */
+  function heroHead(head) {
+    state.heroHead = !head?.error && head?.data ? { heroGen: head.data.heroGen ?? 0, epoch: head.data.epoch ?? null } : null;
   }
 
   return Object.assign(p, { write, remember, save, saveItems, createTitle, applyRow, loadAll, live, wireOk, reread });

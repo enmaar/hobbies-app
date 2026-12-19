@@ -1246,9 +1246,21 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-06C1-4 | Review B-F3: the hero row's summary (and the view's core numbers) is worked out from its own history read (`cloudJson` -> `hero(st)`), not the snapshot the today row uses; display only, same as `cloudExact` before. | L | next sync batch |
 | P7-06C1-5 | **CLOSED 2026-12-19 (ChatGPT closeout F04, D764):** display rows the strict reader would refuse (incl. non-finite numbers) are not sent; the hero is. Review B-F5: a non-finite number (NaN/Infinity) in a display row would make the whole atomic write invalid JSON and hold the hero back (the same risk already exists for the hero row's own doubles); drop such a display row before sending. | L | P7-09 |
 | P7-06C1-6 | Review A-F10: when today's content can't be built (an error, or unpaid events the real round never pays) the snapshot and hero are worked out again every sync (key not recorded); add backoff or a one-time note. | L | next sync batch |
-| P7-06C1-7 | Review B-F1: the real `AndroidLocalSave.heroTodayKey` wiring is not run on a device (its pure part `HeroToday.keyText` is tested input by input); add KEY_SAME / KEY_PAUSE lines to the P7-06 hook. | L | C2 |
+| P7-06C1-7 | Review B-F1: the real `AndroidLocalSave.heroTodayKey` wiring is not run on a device (its pure part `HeroToday.keyText` is tested input by input); add KEY_SAME / KEY_PAUSE lines to the P7-06 hook. | L | next sync batch (phone hook work; was C2, moved by D767 note in reports/P7-06_C2.md) |
 
-## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)
+## P7-06 C2 (web Hero tab, 2026-12-19)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| P7-06C2-1 | JavaScript reads `2.0` as `2`, so a whole-number field written as `2.0` passes the web reader but not the phone's; the phone never writes one (kotlinx writes whole numbers without a fraction). | L | C4 (same port) |
+| P7-06C2-2 | The head is asked again for every live `rpg` row while the page is open (one small extra read per hero sync); the one-read server function (P7-04b) removes it. | L | P7-13 |
+| P7-06C2-3 | T24 id kinds (`hid`, `cmp`, `cml`, `exp`, …) moved to C4 (D767). | L | C4 |
+| P7-06C2-4 | The today row holds total XP and what is left to the next level, not the within-level pair the phone's bar uses; the web says "N XP to Level L+1" without a bar (review M2). A `numbers` v2 with `xpThisLevel`/`xpForNext` lets the web draw the phone's bar. | L | next sync batch |
+| P7-06C2-5 | The page doesn't redraw by itself at 04:00 (game-day change): an open page keeps showing yesterday's row as today's until any re-render or reload (review L5). | L | P7-13 |
+| P7-06C2-6 | A failed head re-read on a live `rpg` row sets the head to unknown, so the page shows "updating" until the next successful read (fails safe; review L6). | L | P7-13 |
+| P7-06C2-7 | `day()` accepts years below 100 the way the phone's `LocalDate.parse` does not need to (4-digit years only are written); review L7. | L | C4 (same port) |
+| P7-06C2-8 | Offline: no "offline" label on the Hero tab, the last read stays (review F6); the "older app" wording also shows for a view v3 (newer phone) where "update this page" fits better (F6); the state line is `role=status` and is re-announced on every re-render (F7). | L | P7-13 |
+
+## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 CLOSED: seven-shard full run 50470263752 on fb14b26b all green, 2,908 checks, P6-12b §5.1)
 | Source | Item | Target | Status |
 |---|---|---|---|
 | Phase 6 audit F03 (MEDIUM) | A custom bedtime before 21:00 is not respected the same way across character talk, the world and the reveal (check each against the user's own bedtime start, not a fixed hour) | P7-10 polish (before release) | Open |
