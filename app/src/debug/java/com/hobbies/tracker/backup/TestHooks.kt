@@ -480,6 +480,8 @@ object TestHooks {
         "test_cardart" to { app, arg, out -> CardArtHooks.step(app, arg, out) },
         // P5-PICb2 (D660-D668): the paid text wire against the free mock, made-up titles (see PicB2Hooks).
         "test_picb2" to { app, arg, out -> PicB2Hooks.step(app, arg, out) },
+        // P7-09 proper (D767): speed measurements on a large made-up library (see P709mHooks).
+        "test_p709m" to { app, arg, out -> P709mHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {
