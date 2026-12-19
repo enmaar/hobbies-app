@@ -94,21 +94,30 @@ object HeroIdRefs {
         }
     }
 
-    /** Reads the title or session number an id spells (`kill:7`, `ent:card:media:7:2`, `sent:finish:7:1`, `arc:t7`, `s:12` …). */
+    /**
+     * Reads the title or session number an id spells (`kill:7`, `ent:card:media:7:2`, `sent:finish:7:1`, `arc:t7`, `s:12` …).
+     * A wrapped id (`undo:chest:55:1`, `vault:kills:kill:7`) is read by trying the plain grammar once on every remainder
+     * after the wrapper: linear in the parts, never recursive (any text, even a title of nested wrappers, stays cheap).
+     */
     private fun refOf(s: String, acc: Acc) {
         if (':' !in s || s.length > 200) return
         val p = s.split(':')
-        if (p[0] in WRAPPERS) {
-            for (i in 1 until p.size) refOf(p.subList(i, p.size).joinToString(":"), acc)
-            return
-        }
+        if (p[0] in WRAPPERS) { for (i in 1 until p.size) plain(p.subList(i, p.size), acc) } else plain(p, acc)
+    }
+
+    /** A number part, without a card copy suffix (`kill:7#2`). */
+    private fun part(p: List<String>, i: Int): Long? = Ids.number(p.getOrNull(i)?.substringBefore('#'))
+
+    private fun plain(p: List<String>, acc: Acc) {
         when {
-            p[0] in ITEM_KINDS -> acc.item(Ids.number(p.getOrNull(1)))
-            p[0] in LOG_KINDS -> acc.log(Ids.number(p.getOrNull(1)))
+            // A story memory of a won fight: boss:<encounter id> = boss:enc:<title>:…
+            p[0] == "boss" && p.getOrNull(1) == "enc" -> acc.item(part(p, 2))
+            p[0] in ITEM_KINDS -> acc.item(part(p, 1))
+            p[0] in LOG_KINDS -> acc.log(part(p, 1))
             // Cards.entId / MediaCards earn, buy and drop ids: ent:card:<kind>:<title or step title>:…
-            p[0] == "ent" && p.getOrNull(1) == "card" -> acc.item(Ids.number(p.getOrNull(3)))
+            p[0] == "ent" && p.getOrNull(1) == "card" -> acc.item(part(p, 3))
             p[0] == "arc" -> acc.item(p.getOrNull(1)?.takeIf { it.startsWith("t") }?.let { Ids.number(it.substring(1)) })
-            (p[0] == "sent" || p[0] == "unlock") && p.getOrNull(1) in STORY_ITEM_KINDS -> acc.item(Ids.number(p.getOrNull(2)))
+            (p[0] == "sent" || p[0] == "unlock") && p.getOrNull(1) in STORY_ITEM_KINDS -> acc.item(part(p, 2))
         }
     }
 

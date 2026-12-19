@@ -87,6 +87,9 @@ class HeroIdRefsTest {
             "vault:" + MediaCards.earnId(917, 2) to (917L to 0L),
             "twice:drop:916:1" to (916L to 0L),
             "unclaimed:chest:59" to (0L to 59L),
+            "undo:undo:chest:60:1:2" to (0L to 60L),
+            "boss:" + Encounters.id(918, 1, 1) to (918L to 0L),
+            "kill:919#2" to (919L to 0L),
             "sent:samescene:1" to (0L to 0L),
             "kill:${Ids.PHONE_END}" to (0L to 0L), // web band: never a phone floor
             "12:30" to (0L to 0L),
@@ -101,6 +104,15 @@ class HeroIdRefsTest {
             surpriseDays = mapOf("2026-12-18" to SurpriseDay(seen = listOf(80L), count = 1, items = mapOf(81L to 972L), replays = mapOf(82L to 83L))),
         )
         assertEquals(972L to 83L, HeroIdRefs.floors(RpgState(stable = stable)))
+    }
+
+    /** Fix-check finding: a title made of nested wrappers (any text is walked) must stay cheap, never hang a restore. */
+    @Test(timeout = 5_000) fun nestedWrapperText_isLinear() {
+        val title = "size:".repeat(38) + "kill:56789"
+        assertEquals(200, title.length)
+        assertEquals(56_789L to 0L, HeroIdRefs.refFloors(title))
+        val st = RpgState(claimed = (1..2_000).map { "undo:".repeat(30) + "chest:$it" }.toSet())
+        assertEquals(0L to 2_000L, HeroIdRefs.floors(st))
     }
 
     /** Review finding: most days give no surprise (count 0, which the walk's JSON leaves out); their sessions still count. */
