@@ -362,6 +362,8 @@ class P708SaveTest {
             // hero views: Rpg.hero applies the reward view itself
             "ui/screens/BossUi.kt", "ui/screens/Hero.kt", "ui/screens/HeroCompute.kt", "ui/screens/GoalsUi.kt", "widget/HeroSceneWidget.kt",
             "widget/WidgetData.kt", "ui/screens/Home.kt", "ui/AppState.kt", "rpg/SanctuaryFromSave.kt", "rpg/SanctuaryLayout.kt",
+            // P7-06 C1: today's display row, through RewardRound.prepare / Rpg.streakView / Rpg.hero like the Hero screen
+            "cloud/HeroToday.kt",
             "rpg/SanctuaryScene.kt", "ui/screens/SanctuaryProof.kt", "story/Story.kt", "story/SceneEvents.kt", "ui/screens/StoryReader.kt",
             // finishes: Wellbeing.finishedBy / YearReview / Completions leave imported finishes out
             "data/Weekly.kt", "ui/screens/Fame.kt", "ui/screens/Stats.kt", "ui/screens/YearReviewScreen.kt",

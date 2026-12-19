@@ -80,6 +80,8 @@ async function phone(u, device, writes, atomic = true) {
   return call(u, "hobbies_write", { p_writes: writes, p_atomic: atomic, p_epoch: h.epoch, p_device: device, p_source: "phone", p_hero_gen: null });
 }
 const heroW = (data, baseRev) => ({ kind: "rpg", id: "hero", mode: "replace", base_rev: baseRev ?? null, data });
+// P7-06 C1: the view is version 2 (hobbies_hero_read counts only v2 as fresh); today's row is version 1.
+const VIEW_V = 2;
 const viewW = (data, baseRev) => ({ kind: "rpg", id: "hero_view", mode: "replace", base_rev: baseRev ?? null, data });
 async function heroRev(u) { const r = await row(u, "rpg", "hero"); return r ? Number(r.rev) : null; }
 /** A user whose online hero (format [f], or no heroFormat key when f is undefined) was written by phoneA. */
@@ -105,7 +107,7 @@ async function rawHero(u, data, device = "phoneA") {
 // ================================================================== D600: the hero is never deleted online
 await check("D600 hobbies_write: deleting the hero or its display row is 'invalid' (writer included), nothing changes", async () => {
   const u = await withHero(1);
-  eq((await phone(u, "phoneA", [viewW({ v: 1, heroRev: await heroRev(u) })])).status, "applied");
+  eq((await phone(u, "phoneA", [viewW({ v: VIEW_V, heroRev: await heroRev(u) })])).status, "applied");
   const before = [await row(u, "rpg", "hero"), await row(u, "rpg", "hero_view")];
   for (const id of ["hero", "hero_view", "other"]) {
     const r = await phone(u, "phoneA", [{ kind: "rpg", id, mode: "delete" }]);
@@ -227,7 +229,7 @@ await check("D602 write: an unreadable hero online is never overwritten by a wri
   const u = await withHero(1);
   await rawHero(u, hero(1, { heroFormat: "2.0" }));
   eq((await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 9 }), await heroRev(u))])).status, "invalid");
-  eq((await phone(u, "phoneA", [viewW({ v: 1, heroFormat: "anything", heroRev: await heroRev(u) })])).status, "applied");
+  eq((await phone(u, "phoneA", [viewW({ v: VIEW_V, heroFormat: "anything", heroRev: await heroRev(u) })])).status, "applied");
 });
 
 async function replaceProfile(u, rows, device = "phoneA") {
@@ -345,11 +347,11 @@ await check("D604 read: hero + fresh view from one call; fresh only while rev, g
   let h = await head(u);
   // The phone's first write claims the writer (generation +1); the view describes that generation, in the same call.
   const gen = h.heroGen + 1;
-  let r = await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: gen, epoch: h.epoch, summary: { level: 4 } })]);
+  let r = await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, summary: { level: 4 } })]);
   eq(r.status, "applied", JSON.stringify(r));
   let read = await call(u, "hobbies_hero_read");
   eq(read.fresh, true, JSON.stringify(read));
-  eq(Object.keys(read).sort(), ["fresh", "head", "hero", "view"]);
+  eq(Object.keys(read).sort(), ["fresh", "head", "hero", "today", "todayFresh", "view"]);
   eq(Object.keys(read.hero).sort(), ["deleted", "gold", "heroClass", "heroFormat", "name", "rev", "summary", "zones"]);
   eq(read.hero.zones, [{ from: 0, zone: "UTC" }]);
   eq(Object.keys(read.hero.summary).sort(), PUBLIC_SUMMARY);
@@ -360,10 +362,10 @@ await check("D604 read: hero + fresh view from one call; fresh only while rev, g
   read = await call(u, "hobbies_hero_read");
   eq([read.fresh, "data" in read.view, read.hero.name], [false, false, "Synthetic 2"]);
   // A view-only write (naming the current hero rev) brings it back.
-  eq((await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
+  eq((await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
   eq((await call(u, "hobbies_hero_read")).fresh, true);
   // Another generation, another view version or another save history: not fresh.
-  for (const bad of [{ v: 1, heroGen: gen + 1, epoch: h.epoch }, { v: 2, heroGen: gen, epoch: h.epoch }, { v: 1, heroGen: gen, epoch: "other" }]) {
+  for (const bad of [{ v: VIEW_V, heroGen: gen + 1, epoch: h.epoch }, { v: 1, heroGen: gen, epoch: h.epoch }, { v: 3, heroGen: gen, epoch: h.epoch }, { v: VIEW_V, heroGen: gen, epoch: "other" }]) {
     eq((await phone(u, "phoneA", [viewW({ ...bad, heroRev: await heroRev(u) }, (await row(u, "rpg", "hero_view")).rev)])).status, "applied");
     eq((await call(u, "hobbies_hero_read")).fresh, false, JSON.stringify(bad));
   }
@@ -372,7 +374,7 @@ await check("D604 read: hero + fresh view from one call; fresh only while rev, g
 await check("D604 read: a view left over from before a profile replacement is not fresh (P7-04a-2); no view or no hero = not fresh", async () => {
   const u = await newUser();
   const h = await head(u);
-  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: h.heroGen + 1, epoch: h.epoch })]);
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: VIEW_V, heroGen: h.heroGen + 1, epoch: h.epoch })]);
   eq((await call(u, "hobbies_hero_read")).fresh, true);
   eq((await replaceProfile(u, [{ kind: "rpg", id: "hero", data: hero(2, { heroFormat: 1 }) }])).status, "replaced");
   const read = await call(u, "hobbies_hero_read");
@@ -398,23 +400,59 @@ await check("D604 read (review F1): a view sent alone counts only for the hero r
   const u = await newUser();
   const h = await head(u);
   const gen = h.heroGen + 1;
-  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: gen, epoch: h.epoch })]);
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch })]);
   const r1 = await heroRev(u);
   await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), r1)]);
   const r2 = await heroRev(u);
   const vrev = async () => Number((await row(u, "rpg", "hero_view")).rev);
   // A view built from the OLDER hero row, sent alone after the newer hero: not fresh although view.rev > hero.rev.
-  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: r1 }, await vrev())]);
+  await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, heroRev: r1 }, await vrev())]);
   eq((await call(u, "hobbies_hero_read")).fresh, false, "names an older hero rev");
-  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: String(r2) }, await vrev())]);
+  await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, heroRev: String(r2) }, await vrev())]);
   eq((await call(u, "hobbies_hero_read")).fresh, false, "heroRev as text is not read as a number");
-  await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: r2 }, await vrev())]);
+  await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, heroRev: r2 }, await vrev())]);
   eq((await call(u, "hobbies_hero_read")).fresh, true, "names this hero rev");
   // Non-atomic call: the hero is refused (unreadable format), the view in the same call is not applied.
   const before = await vrev();
-  const r = await phone(u, "phoneA", [heroW(hero(3, { heroFormat: null }), r2), viewW({ v: 1, heroGen: gen, epoch: h.epoch }, before)], false);
+  const r = await phone(u, "phoneA", [heroW(hero(3, { heroFormat: null }), r2), viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch }, before)], false);
   eq(r.results.map((x) => x.status), ["invalid", "not_applied"], JSON.stringify(r));
   eq([await vrev(), (await call(u, "hobbies_hero_read")).fresh], [before, true], "view unchanged, still the fresh view of hero rev r2");
+});
+
+await check("P7-06 C1 (D606) today row: bound to its hero like the view; hobbies_hero_read gives it only when fresh", async () => {
+  const u = await newUser();
+  const h = await head(u);
+  const gen = h.heroGen + 1;
+  const todayW = (data, baseRev) => ({ kind: "rpg", id: "hero_today", mode: "replace", base_rev: baseRev ?? null, data });
+  const t = (extra = {}) => ({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: null, day: "2026-12-19", sec: {}, ...extra });
+  // Without its hero in the same call (and no heroRev): refused, like the view.
+  eq((await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 }))])).status, "applied");
+  eq((await phone(u, "phoneA", [todayW(t())])).status, "invalid", "today without its hero and without heroRev");
+  // Hero, view and today in one call, today last: fresh.
+  let r = await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), await heroRev(u)), viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch }), todayW(t())]);
+  eq(r.status, "applied", JSON.stringify(r));
+  let read = await call(u, "hobbies_hero_read");
+  eq([read.fresh, read.todayFresh, read.today.data.day], [true, true, "2026-12-19"]);
+  const trev = async () => Number((await row(u, "rpg", "hero_today")).rev);
+  // A newer hero: the old today row is not fresh and its data is not given.
+  await phone(u, "phoneA", [heroW(hero(3, { heroFormat: 1 }), await heroRev(u))]);
+  read = await call(u, "hobbies_hero_read");
+  eq([read.todayFresh, "data" in read.today], [false, false]);
+  // Sent alone it must name the live hero rev: an older one is refused, the current one counts.
+  eq((await phone(u, "phoneA", [todayW(t({ heroRev: 1 }), await trev())])).status, "invalid", "older heroRev");
+  eq((await phone(u, "phoneA", [todayW(t({ heroRev: await heroRev(u) }), await trev())])).status, "applied");
+  eq((await call(u, "hobbies_hero_read")).todayFresh, true);
+  // Another version, generation or save history: not fresh. Never deleted online (D600).
+  for (const bad of [{ v: 2 }, { heroGen: gen + 1 }, { epoch: "other" }]) {
+    eq((await phone(u, "phoneA", [todayW(t({ heroRev: await heroRev(u), ...bad }), await trev())])).status, "applied");
+    eq((await call(u, "hobbies_hero_read")).todayFresh, false, JSON.stringify(bad));
+  }
+  eq((await phone(u, "phoneA", [{ kind: "rpg", id: "hero_today", mode: "delete" }])).status, "invalid");
+  // Non-atomic call whose hero is refused: today in the same call is not applied (D604).
+  const before = await trev();
+  const nr = await phone(u, "phoneA", [heroW(hero(4, { heroFormat: null }), await heroRev(u)), todayW(t(), before)], false);
+  eq(nr.results.map((x) => x.status), ["invalid", "not_applied"], JSON.stringify(nr));
+  eq(await trev(), before);
 });
 
 await check("D604 public part: text-only name and class, numbers beyond 2^53 as digits, zones only {from, zone}", async () => {
@@ -464,7 +502,7 @@ await check("D603 race: two bound claims at once: exactly one 'claimed', the oth
 await check("D603 race: the old writer's hero write in flight, then a bound claim: the claim waits and gets 'changed'; reads see one snapshot", async () => {
   const u = await newUser();
   const h0 = await head(u);
-  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: h0.heroGen + 1, epoch: h0.epoch })]);
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: VIEW_V, heroGen: h0.heroGen + 1, epoch: h0.epoch })]);
   const h = await head(u); const rev = await heroRev(u);
   const a = await txn(u); const b = await txn(u);
   try {
@@ -515,24 +553,24 @@ await check("CF01 one call can't target the same row twice (hero format 3 then 1
 await check("CF02 a display row without heroRev is only taken in the same call, right after its hero; a delayed or misordered one never reads fresh", async () => {
   const u = await newUser();
   const h = await head(u); const gen = h.heroGen + 1;
-  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: 1, heroGen: gen, epoch: h.epoch })]);
+  await phone(u, "phoneA", [heroW(hero(1, { heroFormat: 1 })), viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch })]);
   eq((await call(u, "hobbies_hero_read")).fresh, true, "same call, hero first");
   const r1 = await heroRev(u);
   await phone(u, "phoneA", [heroW(hero(2, { heroFormat: 1 }), r1)]);
   const vrev = async () => Number((await row(u, "rpg", "hero_view")).rev);
   for (const extra of [{}, { heroRev: null }]) {
     // A delayed view built from the OLD hero, sent alone after the newer hero, without (or with null) heroRev.
-    const r = await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, ...extra }, await vrev())]);
+    const r = await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, ...extra }, await vrev())]);
     eq(r.status, "invalid", `standalone view ${JSON.stringify(extra)}: ${r.status}`);
     eq((await call(u, "hobbies_hero_read")).fresh, false);
   }
   // A view sent alone must name the CURRENT hero rev.
-  eq((await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch, heroRev: r1 }, await vrev())])).status, "invalid", "older heroRev");
+  eq((await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch, heroRev: r1 }, await vrev())])).status, "invalid", "older heroRev");
   // Both input orders in one call: view before hero is refused; hero before view is taken and fresh.
   const r2 = await heroRev(u);
-  eq((await phone(u, "phoneA", [viewW({ v: 1, heroGen: gen, epoch: h.epoch }, await vrev()), heroW(hero(3, { heroFormat: 1 }), r2)])).status, "invalid", "view first");
+  eq((await phone(u, "phoneA", [viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch }, await vrev()), heroW(hero(3, { heroFormat: 1 }), r2)])).status, "invalid", "view first");
   eq((await row(u, "rpg", "hero")).data.name, "Synthetic 2");
-  eq((await phone(u, "phoneA", [heroW(hero(3, { heroFormat: 1 }), r2), viewW({ v: 1, heroGen: gen, epoch: h.epoch }, await vrev())])).status, "applied", "hero first");
+  eq((await phone(u, "phoneA", [heroW(hero(3, { heroFormat: 1 }), r2), viewW({ v: VIEW_V, heroGen: gen, epoch: h.epoch }, await vrev())])).status, "applied", "hero first");
   eq((await call(u, "hobbies_hero_read")).fresh, true);
 });
 

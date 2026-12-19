@@ -16,16 +16,21 @@ import kotlinx.serialization.json.put
  * P7-04a (design §4.3, D278, D279 = A, D533): the hero's display row `rpg/hero_view`.
  *
  * The phone builds it from an ALLOW-LIST, from the very hero row it sends ([build] takes that row, so view and hero come
- * from one snapshot). Web and Claude will read only this row (no reader ships in P7-04a; G09 re-approval first). Nothing
- * reads rewards, claims or money from it (R3): display only, on every client.
+ * from one snapshot). Web and Claude read only this row (and `rpg/hero_today`, [HeroToday]); nothing reads rewards,
+ * claims or money from it (R3): display only, on every client.
  *
  * Never in it: `seed`, `claimed`, the ledger, the vault, private XP, prayer or gym fields, private cosmetics, a fitness
  * stage, gear-look job ids, or a look id (any worn look is shown as [OWN_LOOK]). Every whole number is checked against
  * 2^53: a larger one is written as text.
+ *
+ * P7-06 C1 (plan §3.2, D606): version 2 adds `sec`, named sections with their own versions ([HeroViewSections]), still a
+ * pure function of the hero row. Readers: the top level is strict (refused whole, as v1); inside `sec` an unknown section
+ * is not shown, and a known one with another version or failing its own check is hidden ("newer on your phone") while the
+ * others show. A v1 view reads as "from an older app" (fallback only).
  */
 object HeroView {
-    /** The view's own version. Readers refuse any other. */
-    const val V = 1
+    /** The view's own version. Readers refuse any other (P7-06 C1: 2, with `sec`). */
+    const val V = 2
     const val ID = "hero_view"
     const val OWN_LOOK = "own look"
     /** 2^53: the largest whole number JavaScript holds exactly. */
@@ -41,8 +46,8 @@ object HeroView {
     /** Summary keys every hero with a class has (ChatGPT closeout F04); a hero without a class has an empty summary. */
     val SUMMARY_REQUIRED = setOf("class", "level", "xp", "gold")
 
-    /** The keys a v1 view has (exactly; anything else is refused by [read]). */
-    val KEYS = setOf("v", "heroGen", "epoch", "heroRev", "heroFormat", "heroClass", "name", "summary", "look", "bosses", "zones", "story", "assets")
+    /** The keys a view has (exactly; anything else is refused by [read]). P7-06 C1: v1's keys plus `sec`. */
+    val KEYS = setOf("v", "heroGen", "epoch", "heroRev", "heroFormat", "heroClass", "name", "summary", "look", "bosses", "zones", "story", "assets", "sec")
 
     /**
      * The view of [hero] (the hero row exactly as it is sent: the cloud JSON with its summary) for ownership generation
@@ -53,7 +58,7 @@ object HeroView {
      */
     fun build(hero: JsonObject, heroGen: Int, epoch: String?, heroRev: Long? = null): JsonObject {
         val summary = hero["summary"] as? JsonObject
-        return buildJsonObject {
+        val core = buildJsonObject {
             put("v", V)
             put("heroGen", num(heroGen.toLong()))
             put("epoch", epoch?.let { JsonPrimitive(it) } ?: JsonNull)
@@ -66,11 +71,14 @@ object HeroView {
             val stable = hero["stable"] as? JsonObject
             put("bosses", num(((stable?.get("bosses") as? JsonObject)?.size ?: 0).toLong()))
             put("zones", zonesOf(stable))
-            // Story and canon ids and the picture list (asset id + checksum, I11) live outside the hero row; P7-06 (their
-            // first reader) fills them. Empty here, never left out, so readers see the same shape.
+            // Story and canon ids and the picture list (asset id + checksum, I11) live outside the hero row; P7-06 C5/C6
+            // (their first reader) fill them. Empty here, never left out, so readers see the same shape.
             put("story", JsonArray(emptyList()))
             put("assets", JsonArray(emptyList()))
         }
+        // P7-06 C1: the sections, the whole view kept under HeroViewSections.MAX_BYTES (oldest list entries dropped first).
+        val sec = HeroViewSections.fit(HeroViewSections.build(hero)) { s -> JsonObject(core + ("sec" to s)).toString().toByteArray(Charsets.UTF_8).size }
+        return JsonObject(core + ("sec" to sec))
     }
 
     /** The time-zone history as `{from, zone}` entries only (the day rules need it). */
@@ -102,8 +110,12 @@ object HeroView {
 
     // ------------------------------------------------------------------ readers (design §4.3, AC4, AC7)
 
-    /** A readable v1 view: [heroGen] and [epoch] for the freshness rule. */
-    class Read(val heroGen: Long, val epoch: String?, val heroRev: Long?, val data: JsonObject)
+    /**
+     * A readable view: [heroGen] and [epoch] for the freshness rule; [sections] the known sections that passed their own
+     * check; [hidden] the known ones of another version or failing it ("newer on your phone, update this page").
+     */
+    class Read(val heroGen: Long, val epoch: String?, val heroRev: Long?, val data: JsonObject,
+        val sections: Map<String, JsonObject> = emptyMap(), val hidden: Set<String> = emptySet())
 
     /**
      * Strict reader: null (refused) for another version, a missing or extra key, a wrong type, or any whole number beyond
@@ -129,9 +141,11 @@ object HeroView {
         val zones = o["zones"] as? JsonArray ?: return null
         if (!zones.all { z -> z is JsonObject && z.keys == setOf("from", "zone") && (z["from"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { it >= 0 } == true &&
                 (z["zone"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.isNotEmpty() == true }) return null
-        // No story or picture schema in v1 (P7-06 brings them with a new view version): both must be empty.
+        // No story or picture schema yet (P7-06 C5/C6 bring them with a new view version): both must be empty.
         if (o["story"] != JsonArray(emptyList()) || o["assets"] != JsonArray(emptyList())) return null
-        return Read(gen, epoch, heroRev, o)
+        // P7-06 C1: sections, each on its own (an unknown one is not shown; a known one that fails is hidden).
+        val sec = RowSpec.sections(o["sec"], HeroViewSections.SPECS) ?: return null
+        return Read(gen, epoch, heroRev, o, sec.shown, sec.hidden)
     }
 
     /** Only allow-listed keys; whole numbers where numbers belong, text elsewhere; the required ones when there is a class. */
@@ -146,6 +160,9 @@ object HeroView {
         }
     }
 
+    /** P7-06 C1: the same 2^53 check for the today row. */
+    internal fun numbersSafeFor(e: JsonElement): Boolean = numbersSafe(e)
+
     private fun numbersSafe(e: JsonElement): Boolean = when (e) {
         is JsonObject -> e.values.all { numbersSafe(it) }
         is JsonArray -> e.all { numbersSafe(it) }
@@ -159,8 +176,8 @@ object HeroView {
 
     /** What a reader shows for the hero. */
     sealed interface Shown {
-        /** The view is fresh: its numbers may be shown. */
-        data class Fresh(val view: JsonObject) : Shown
+        /** The view is fresh: its numbers may be shown; [sections] / [hidden] as [Read] (P7-06 C1). */
+        data class Fresh(val view: JsonObject, val sections: Map<String, JsonObject> = emptyMap(), val hidden: Set<String> = emptySet()) : Shown
         /** The view is older than the hero (or of another generation or history): the hero summary, "updating from your phone". */
         data class Updating(val summary: JsonObject) : Shown
         /** No (readable) view: the hero summary, "from an older app". */
@@ -186,7 +203,7 @@ object HeroView {
         val r = read(view)
         return when {
             r == null || viewRev == null -> Shown.OlderApp(fallback(hero))
-            r.heroGen == headGen && r.epoch == headEpoch && (if (r.heroRev != null) r.heroRev == heroRev else viewRev > heroRev) -> Shown.Fresh(r.data)
+            r.heroGen == headGen && r.epoch == headEpoch && (if (r.heroRev != null) r.heroRev == heroRev else viewRev > heroRev) -> Shown.Fresh(r.data, r.sections, r.hidden)
             else -> Shown.Updating(fallback(hero))
         }
     }

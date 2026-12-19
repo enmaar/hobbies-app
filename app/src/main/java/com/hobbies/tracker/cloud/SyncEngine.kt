@@ -88,6 +88,19 @@ interface LocalSave {
      * The default takes the fingerprint first, so a change between the two reads is sent again later, never lost.
      */
     suspend fun heroCloudExact(): Pair<JsonElement, Int>? { val fp = heroFingerprint(); return heroCloud()?.let { it to fp } }
+    /**
+     * P7-06 C1 (plan §3.3, D606): what today's row depends on besides the titles and sessions the sync loads: every setting
+     * the snapshot reads (streak freeze, break days, day-rule stamp, switched-off moments, replay records, the pinned
+     * pick, unlocked perks), the zone, the game day of [now] and the hero's fingerprint, as one text. Null: this phone
+     * writes no today row (the default).
+     */
+    suspend fun heroTodayKey(now: Long): String? = null
+    /**
+     * P7-06 C1: the hero row, its fingerprint and today's content ([HeroToday.content]) from ONE hero state and ONE history
+     * snapshot read together (no reward round between them). A null content = not now (rewards still to pay). Null = no
+     * today support (the sync then uses [heroCloudExact]).
+     */
+    suspend fun heroCloudToday(now: Long): Triple<JsonElement, Int, JsonObject?>? = null
     /** Whether an online hero can be read by this app version. */
     fun heroReadable(e: JsonElement): Boolean
     /** Replaces the hero exactly with an online one (never merged). */
@@ -181,6 +194,16 @@ data class SyncState(
     val recovering: String? = null,
     /** P7-04c ChatGPT closeout F03: taking the readable-again online hero failed and was said once (until a take works). */
     val heroTakeFailed: Boolean = false,
+    /**
+     * P7-06 C1 (plan §3.3): today's row as last confirmed online: [todayFp] = fingerprint of exactly what was sent (content
+     * with the hero fingerprint, generation and save history, never a rev), [todayKey] = the change key it was built for
+     * (equal key = nothing is computed). [todayRefused]: `<fingerprint>|<hero rev it named, or "hero">` of a today row the
+     * server refused; that exact write is not sent again (it would be refused again), but the same content naming another
+     * online hero rev is (a refusal of a race between reading the rev and writing). All three are cleared when this phone takes over a whole profile ([adopt]).
+     */
+    val todayFp: String? = null,
+    val todayKey: String? = null,
+    val todayRefused: String? = null,
 ) {
     /** [rows]: the save as it was uploaded (JSON list), [outboxSeq]: operations up to here are part of it. */
     /** [heroFp] (P4-14b re-review F03-R): the fingerprint of exactly the staged hero; null (older pending state) = not known. */
@@ -865,7 +888,7 @@ class SyncEngine(
         // P4-14b closeout F03 (+ re-review F03-R): the hero is read once with its own fingerprint, and only that fingerprint
         // is recorded when the server confirms: a change made after the read (a mark during the upload) still differs, stays
         // waiting and is sent by the next sync. P7-04a (D533): the display row is built from that same read.
-        val heroPush = heroPushNow()
+        val heroPush = heroPushNow(items)
         if (sendStatus) local.status()?.let { writes += write("status", "phone", "put", it as? JsonObject ?: JsonObject(emptyMap()), null) }
 
         send(writes, setOf("item", "prefs", "status"))?.let { return it }
@@ -905,30 +928,82 @@ class SyncEngine(
      * generation after the first write or "Replace my online profile", a new save history, a new view version), the view
      * alone is sent, but only while the online hero is exactly this phone's current one (its last acknowledged
      * fingerprint). Nothing while another device writes the hero or the online hero is from a newer app (D531).
+     *
+     * P7-06 C1 (plan §3.3, D606): today's row `rpg/hero_today` goes in the same call, after the view: always with a hero
+     * write (an older today row would describe an older hero), and alone (naming the hero row's rev, like a view alone)
+     * when its content changed while the online hero is this phone's confirmed one. Its change key ([todayKey]) is checked
+     * first: equal key = nothing is read or computed. No content (the reward round still has something to pay) = no
+     * today row this sync, and the key is not recorded, so the next sync looks again. A refused today row never holds the
+     * hero or the view back and is not resent until its content or the hero changes.
      */
-    private suspend fun heroPushNow(): HeroPush? {
+    private suspend fun heroPushNow(items: List<com.hobbies.tracker.data.Item>? = null): HeroPush? {
         if (state.heroElsewhere || state.heroNewer || "rpg:hero" in state.unreadable || !local.heroHasClass()) return null
         val gen = state.heroGen ?: headGen
         val cur = local.heroFingerprint()
-        if (state.hashes["rpg:hero"] == cur && state.hashes[VIEW_KEY] == viewFp(cur, gen, state.epoch)) return null
-        val (h, fp) = local.heroCloudExact() ?: return null
+        val now = clock()
+        val key = todayKey(cur, gen, now, items)
+        val heroOk = state.hashes["rpg:hero"] == cur
+        val viewOk = state.hashes[VIEW_KEY] == viewFp(cur, gen, state.epoch)
+        if (heroOk && viewOk && (key == null || key == state.todayKey)) return null
+        val exact = if (key != null) local.heroCloudToday(now) else null
+        val (h, fp) = exact?.let { it.first to it.second } ?: local.heroCloudExact() ?: return null
         val hero = h as? JsonObject ?: return null
+        val content = exact?.third
+        val tFp = content?.let { todayFp(it, fp, gen, state.epoch) }
         val acked = state.hashes["rpg:hero"] == fp
-        if (!acked) return HeroPush(hero, HeroView.build(hero, gen, state.epoch), fp, viewFp(fp, gen, state.epoch), gen)
+        if (!acked) return HeroPush(hero, HeroView.build(hero, gen, state.epoch), fp, viewFp(fp, gen, state.epoch), gen,
+            today = content?.let { HeroToday.wrap(it, gen, state.epoch, null) }, todayFp = tFp, todayKey = key)
+        val viewNeeded = state.hashes[VIEW_KEY] != viewFp(fp, gen, state.epoch)
+        // Nothing to send: the content online is this one; the key is remembered so the next sync with nothing changed
+        // computes nothing. No content = rewards still to pay: looked at again next time.
+        fun quiet(): HeroPush? { if (key != null && tFp != null && key != state.todayKey) save(state.copy(todayKey = key)); return null }
+        if (!viewNeeded && (tFp == null || tFp == state.todayFp)) return quiet()
+        // A today row refused in this exact form (this content naming the hero rev this phone knows): not sent again.
+        if (!viewNeeded && state.todayRefused == "$tFp|${state.revs["rpg:hero"]}") return quiet()
         // ChatGPT closeout F03: a view alone is built from the hero row exactly as it is online (read now, never from data
         // recomputed here) and names that row's rev; if the online hero is not the one this phone last confirmed, no view.
+        // P7-06 C1: the same check for a today row sent alone (it names that rev too).
         val online = remote.get("rpg", "hero") ?: return null
         if (online.deleted || online.rev != state.revs["rpg:hero"]) return null
         val data = online.data as? JsonObject ?: return null
         if (HeroSections.newerThanMe(data)) { markHeroNewer(); return null }
-        return HeroPush(null, HeroView.build(data, gen, state.epoch, heroRev = online.rev), fp, viewFp(fp, gen, state.epoch), gen)
+        val todayNeeded = tFp != null && tFp != state.todayFp && "$tFp|${online.rev}" != state.todayRefused
+        if (!viewNeeded && !todayNeeded) return quiet()
+        return HeroPush(null, if (viewNeeded) HeroView.build(data, gen, state.epoch, heroRev = online.rev) else null, fp, viewFp(fp, gen, state.epoch), gen,
+            today = if (todayNeeded) HeroToday.wrap(content!!, gen, state.epoch, online.rev) else null, todayFp = tFp, todayKey = key)
     }
 
-    /** The hero row (null: only the view is sent), the view, and the fingerprints recorded once the server confirms. */
-    private class HeroPush(val hero: JsonObject?, val view: JsonObject?, val heroFp: Int, val viewFp: Int, val gen: Int)
+    /**
+     * The hero row (null: only display rows are sent), the view (null: not sent), today's row (null: not sent), and the
+     * fingerprints recorded once the server confirms.
+     */
+    private class HeroPush(val hero: JsonObject?, val view: JsonObject?, val heroFp: Int, val viewFp: Int, val gen: Int,
+        val today: JsonObject? = null, val todayFp: String? = null, val todayKey: String? = null) {
+        fun without(viewToo: Boolean, todayToo: Boolean) = HeroPush(hero, if (viewToo) null else view, heroFp, viewFp, gen,
+            if (todayToo) null else today, todayFp, todayKey)
+    }
 
     /** P7-04a: the view's own fingerprint includes the hero it shows, the ownership generation and the save history. */
     private fun viewFp(heroFp: Int, gen: Int, epoch: String?) = "$heroFp|$gen|${epoch.orEmpty()}|${HeroView.V}".hashCode()
+
+    /** P7-06 C1: today's row fingerprint: its content, the hero it goes with, the generation and the save history. */
+    private fun todayFp(content: JsonObject, heroFp: Int, gen: Int, epoch: String?) =
+        HeroToday.sha256("${HeroToday.fingerprint(content)}|$heroFp|$gen|${epoch.orEmpty()}|${HeroToday.V}")
+
+    /**
+     * P7-06 C1 (plan §3.3 "Cheap when nothing changed"): today's change key: a content hash of the title and session rows
+     * this sync already loads (an edit, a delete or a pulled row changes it; a plain count would not), the local inputs
+     * ([LocalSave.heroTodayKey]), the hero's fingerprint, the generation and the save history. Null: no today row here.
+     */
+    private suspend fun todayKey(heroFp: Int, gen: Int, now: Long, items: List<com.hobbies.tracker.data.Item>?): String? {
+        val extra = local.heroTodayKey(now) ?: return null
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        fun add(t: String) { md.update(t.toByteArray(Charsets.UTF_8)); md.update(0) }
+        (items ?: local.items()).sortedBy { it.id }.forEach { add(it.toString()) }
+        local.logs().sortedBy { it.id }.forEach { add(it.toString()) }
+        add(extra); add("$heroFp|$gen|${state.epoch.orEmpty()}|${HeroToday.V}|${HeroView.V}")
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
 
     private suspend fun send(all: List<JsonObject>, kinds: Set<String>): Outcome? {
         // ChatGPT closeout F04: a refusal of a row of these kinds with nothing to send now (it is back to the online version)
@@ -1011,14 +1086,18 @@ class SyncEngine(
     private fun baseOf(key: String): JsonElement = state.revs[key]?.let { JsonPrimitive(it) } ?: JsonNull
 
     /**
-     * Sends [p] (P7-04a, D533). [bases]: `base_rev` per row key after a conflict (both rows read again and patched); a
+     * Sends [p] (P7-04a, D533). [bases]: `base_rev` per row key after a conflict (every row read again and patched); a
      * lost answer after an applied write therefore converges on the next try. A refused view never holds the hero back:
-     * the hero is sent again alone (the hero is what counts) and a note is kept.
+     * the hero is sent again alone (the hero is what counts) and a note is kept. P7-06 C1: the same for today's row (no
+     * note: it only hides today's numbers on the web until the next write); a refused today row is remembered by its
+     * fingerprint and the hero rev it named ([SyncState.todayRefused]) and not sent again in that exact form.
      */
     private suspend fun pushHero(p: HeroPush, attempt: Int = 0, bases: Map<String, JsonElement> = emptyMap(), viewRefused: Boolean = false) {
         val heroBase = bases["rpg:hero"] ?: baseOf("rpg:hero")
         val viewBase = bases[VIEW_KEY] ?: baseOf(VIEW_KEY)
-        val writes = listOfNotNull(p.hero?.let { rpgWrite("hero", it, heroBase) }, p.view?.let { rpgWrite(HeroView.ID, it, viewBase) })
+        val todayBase = bases[TODAY_KEY] ?: baseOf(TODAY_KEY)
+        val writes = listOfNotNull(p.hero?.let { rpgWrite("hero", it, heroBase) }, p.view?.let { rpgWrite(HeroView.ID, it, viewBase) },
+            p.today?.let { rpgWrite(HeroToday.ID, it, todayBase) })
         if (writes.isEmpty()) return
         val res = remote.write(JsonArray(writes), true, null, null, state.epoch, device, heroGen = state.heroGen)
         val rows = results(res)
@@ -1027,21 +1106,26 @@ class SyncEngine(
                 var revs = state.revs; var hashes = state.hashes
                 rows.firstOrNull { it.id == "hero" }?.let { revs = revs + ("rpg:hero" to it.rev); hashes = hashes + ("rpg:hero" to p.heroFp) }
                 rows.firstOrNull { it.id == HeroView.ID }?.let { revs = revs + (VIEW_KEY to it.rev); hashes = hashes + (VIEW_KEY to p.viewFp) }
+                val todayRow = rows.firstOrNull { it.id == HeroToday.ID }
+                todayRow?.let { revs = revs + (TODAY_KEY to it.rev) }
                 // The first hero write claims the writer role and raises the generation in the same call: this phone now
                 // holds it, and the view (made with the old number) is refreshed once right away (else on the next sync).
                 val gen = lng(res, "heroGen")?.toInt()
                 val mine = if (gen != null && (state.heroGen == null || state.heroGen != gen)) gen else state.heroGen
-                save(state.copy(revs = revs, hashes = hashes, heroGen = mine))
+                save(state.copy(revs = revs, hashes = hashes, heroGen = mine,
+                    todayFp = if (todayRow != null) p.todayFp else state.todayFp,
+                    todayKey = if (todayRow != null) p.todayKey else state.todayKey,
+                    todayRefused = if (todayRow != null) null else state.todayRefused))
                 // F07: the note that the view was refused (and the hero sent) only once the server confirmed the hero.
                 if (viewRefused) note(VIEW_REFUSED)
                 if (gen != null) headGen = gen
-                if (attempt < 2 && p.view != null && gen != null && gen != p.gen) heroPushNow()?.let { if (it.hero == null) pushHero(it, attempt + 1) }
+                if (attempt < 2 && (p.view != null || p.today != null) && gen != null && gen != p.gen) heroPushNow()?.let { if (it.hero == null) pushHero(it, attempt + 1) }
             }
             "not_writer" -> heroLost()
             "conflict" -> {
                 // Only this phone may write the hero (the server checks), so a newer row is its own earlier write whose
-                // answer got lost, or one from before there was a writer: both rows are read again (the answer carries
-                // their current rev) and both bases patched before the retry.
+                // answer got lost, or one from before there was a writer: every row is read again (the answer carries
+                // its current rev) and every base patched before the retry.
                 // ChatGPT closeout F02: a hero row from a newer app in the answer is never written over (no retry).
                 val onlineHero = rows.firstOrNull { it.id == "hero" }
                 if (onlineHero != null && onlineHero.data !is JsonNull && HeroSections.newerThanMe(onlineHero.data)) { markHeroNewer(); return }
@@ -1050,20 +1134,28 @@ class SyncEngine(
                 pushHero(p, attempt + 1, rows.associate { r -> r.key to (if (r.data is JsonNull) JsonNull else JsonPrimitive(r.rev)) }, viewRefused)
             }
             "invalid", "deleted", "aside" -> {
-                // Review round 1 (A MAJOR-2 / B minor 4): a view row the server refuses in any way (invalid, or a deleted
-                // or set-aside row) never holds the hero back: the hero is sent alone, with a note.
+                // Review round 1 (A MAJOR-2 / B minor 4): a display row the server refuses in any way (invalid, or a
+                // deleted or set-aside row) never holds the hero back: the rest is sent without it (P7-06 C1: also today's).
                 val refused = setOf("invalid", "deleted", "aside")
                 val heroRow = rows.firstOrNull { it.id == "hero" }
                 val viewRow = rows.firstOrNull { it.id == HeroView.ID }
+                val todayRow = rows.firstOrNull { it.id == HeroToday.ID }
                 val status = str(res, "status")
                 // P7-04c (D746, DEFERRED "P7-04b review r1 (B)"): the server refuses a hero that is older than (or can't be
                 // compared with) the online one (P7-04b D602). The refused answer carries the online hero: when it is from
                 // a newer app (or malformed), this phone is blocked like on a pull (never resent every sync).
                 if (p.hero != null && heroRow?.updatedBy == "invalid" && heroRow.data !is JsonNull && !heroRow.deleted &&
                     HeroSections.newerThanMe(heroRow.data)) { markHeroNewer(); return }
-                if (p.hero != null && viewRow?.updatedBy in refused && heroRow?.updatedBy !in refused) {
-                    pushHero(HeroPush(p.hero, null, p.heroFp, p.viewFp, p.gen), attempt, bases, viewRefused = true)
-                } else if (status == "invalid") note(if (p.hero == null) VIEW_REFUSED else "The hero couldn't be sent (refused).")
+                val viewOut = p.view != null && viewRow?.updatedBy in refused
+                val todayOut = p.today != null && todayRow?.updatedBy in refused
+                if (todayOut) save(state.copy(todayRefused = "${p.todayFp}|${(p.today?.get("heroRev") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: "hero"}"))
+                val rest = p.without(viewToo = viewOut, todayToo = todayOut)
+                val heroOut = p.hero != null && heroRow?.updatedBy in refused
+                if ((viewOut || todayOut) && !heroOut && (rest.hero != null || rest.view != null || rest.today != null)) {
+                    pushHero(rest, attempt, bases, viewRefused = viewRefused || viewOut)
+                } else if (viewOut && p.hero == null) note(VIEW_REFUSED)
+                else if (todayOut && p.hero == null && !viewOut) Unit
+                else if (status == "invalid") note(if (p.hero == null) VIEW_REFUSED else "The hero couldn't be sent (refused).")
                 else if (p.hero == null) note(VIEW_REFUSED)
                 else throw ServerError(str(res, "message") ?: "The hero couldn't be sent.")
             }
@@ -1573,7 +1665,7 @@ class SyncEngine(
         save(state.copy(version = 2, rev = rev, revs = revs, bases = bases, hashes = hashes,
             epoch = epoch, needs = null, pendingReplace = null, unreadable = (aside + if (newerHero) setOf("rpg:hero") else emptySet()).sorted(),
             heroElsewhere = heroElsewhere, heroNewer = newerHero, heroChecked = true, lastGood = clock(), refused = emptyMap(),
-            recovering = null, heroTakeFailed = false))
+            recovering = null, heroTakeFailed = false, todayFp = null, todayKey = null, todayRefused = null))
         return aside.size
     }
 
@@ -1666,6 +1758,8 @@ class SyncEngine(
         const val ASIDE_CLASH = "This phone's save has the number of an online title or session that can't be read as itself (left untouched online). Nothing was replaced; your save and the online profile are as they were. Please tell the developer (P4-06 set aside)."
         /** P7-04a: the display row's key in [SyncState] (revs and hashes are kept per row, never one value for every `rpg` key). */
         const val VIEW_KEY = "rpg:hero_view"
+        /** P7-06 C1: today's display row. */
+        const val TODAY_KEY = "rpg:hero_today"
         /** P7-04c review fix (A2). */
         const val HELD_BACK_COPY = "Hero changes made on this phone while it waited for an update were kept in a recovery copy (Backup history)."
         /** P7-04c (D748, P7-04a-8). */
