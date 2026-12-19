@@ -1236,7 +1236,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-04c-4 | ChatGPT closeout check N3: a refusal is also forgotten when its row is skipped for another reason this round (set aside, deleted online, session of a set-aside title); when the row comes back it is sent once more and the "refused" note may show again. Noise only. | L | next sync batch |
 | P7-04c-5 | ChatGPT closeout check N4 (older): while a half-finished recovery waits (needs "recovery" + barrier), the card still says "this phone is empty"; the action (Use my online profile) is right, the wording isn't. | L | visual/UX cleanup pass |
 
-## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F01/F02 closed in P6-12b, D713)
+## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)
 | Source | Item | Target | Status |
 |---|---|---|---|
 | Phase 6 audit F03 (MEDIUM) | A custom bedtime before 21:00 is not respected the same way across character talk, the world and the reveal (check each against the user's own bedtime start, not a fixed hour) | P7-10 polish (before release) | Open |
