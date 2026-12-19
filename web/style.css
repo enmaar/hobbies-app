@@ -164,7 +164,11 @@ body[data-motion="OFF"] .live.on::before { text-shadow: none; }
 .hv-stats b { display: block; color: var(--text); font-size: 16px; }
 .hv-ev { font-size: 14px; padding: 6px 0; border-bottom: 1px dashed var(--line); color: var(--muted); overflow-wrap: anywhere; }
 .hv-ev:first-child { color: var(--text); }
-.hv-old { opacity: .55; }
+/* Another game day: muted colours (not fading, so small text keeps its contrast) and a dashed edge. */
+.hv-old, .hv-old .muted, .hv-old .faint, .hv-old .hv-done { color: var(--muted); }
+.card.hv-old { border-style: dashed; }
+.hv-old .bar > i { filter: saturate(.35); }
+span.hv-old { color: var(--muted); }
 .hv-newer { margin: 4px 0; }
 .hv-foot { text-align: center; margin-top: 18px; }
 .hv-empty { max-width: 520px; margin: 8vh auto; text-align: center; }

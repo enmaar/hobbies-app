@@ -358,7 +358,7 @@ function applyLook() {
   document.body.dataset.density = ui.density;
   document.body.dataset.covers = ui.covers ? "on" : "off";
   document.body.dataset.motion = ui.motion;
-  // The phone's start tab, until a tab is picked here (Hero and Stats have no web tab yet: Now).
+  // The phone's start tab, until a tab is picked here (Stats has no web tab yet: Now).
   if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : ui.startTab === "STATS" ? "stats" : ui.startTab === "HERO" ? "hero" : "now";
   return ui;
 }
@@ -828,7 +828,7 @@ function editDialog(id) {
     <div class="row chips" style="margin-top:4px">${TAG_STARTERS.map((t) => `<button type="button" class="chip" data-tagstart="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
     ${lengthBlock(i)}
     ${historyBlock(i)}
-    ${runsBlock(heroNow(), i.id)}
+    ${runsBlock(heroNow(), i.id, i.type)}
     <div class="dialog-actions">
       <button class="btn danger" id="e-del">Delete</button><span class="grow"></span>
       <button class="btn" id="e-cancel">Cancel</button><button class="btn primary" id="e-save">Save</button>

@@ -264,6 +264,7 @@ export function questsOfDay(viewSections, todayRow) {
   const prog = todayRow?.sections?.progress?.quests ?? [];
   return {
     closed: d.closed,
-    list: d.slots.filter((s) => s.state === "open").map((s) => ({ slot: s, progress: prog.find((p) => p.id === `quest:${d.day}:${s.key}` && p.key === s.key) ?? null })),
+    // As the phone lists them (QuestBook.quests): every slot but a replaced one; a skipped one says so.
+    list: d.slots.filter((s) => s.state !== "replaced").map((s) => ({ slot: s, progress: prog.find((p) => p.id === `quest:${d.day}:${s.key}` && p.key === s.key) ?? null })),
   };
 }

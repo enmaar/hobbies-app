@@ -4,6 +4,7 @@
 // (C6 brings pictures; until then a drawn placeholder). Pure: returns HTML text from the reader's result.
 import { questsOfDay } from "./heroview.js";
 
+const own = (o, k) => (typeof k === "string" && Object.hasOwn(o, k) ? o[k] : undefined);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // The phone's names for its fixed values (rpg/RpgModel.kt HeroClass and Perk, DayWins.Tier).
@@ -34,14 +35,16 @@ export function questText(slot) {
     case "DECK": return `Play ${time(n)} on the Steam Deck`;
     case "BIG_SCREEN": return `Play ${time(n)} on the big screen`;
     case "KOBO": return `Read ${fmt(n)}% of your Kobo book`;
-    default: return POOL[slot.key]?.[1] ?? "A quest";
+    default: return own(POOL, slot.key)?.[1] ?? "A quest";
   }
 }
-const questEmoji = (slot) => MOMENT_EMOJI[slot.moment] ?? POOL[slot.key]?.[0] ?? "🎯";
+const questEmoji = (slot) => own(MOMENT_EMOJI, slot.moment) ?? own(POOL, slot.key)?.[0] ?? "🎯";
 const pct = (p, t) => (t > 0 ? Math.round(Math.max(0, Math.min(1, p / t)) * 100) : 0);
 const bar = (p, t, color, label) => `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct(p, t)}" aria-label="${esc(label)}"><i style="width:${pct(p, t)}%;background:${color}"></i></div>`;
 const dayText = (d) => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
 const shortDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+// The phone's replay word by type (ui/AppState.kt replayWord), capitalised.
+const REPLAY_WORD = (type) => (type === "GAME" ? "Replay" : type === "ANIME" || type === "SERIES" ? "Rewatch" : type === "AUDIOBOOK" ? "Relisten" : "Reread");
 const newer = `<p class="faint small hv-newer">Newer on your phone. Reload this page to see it.</p>`;
 
 /** The title a section names by id, from the title rows this page holds; "a title" when unknown or deleted (R5). */
@@ -50,11 +53,11 @@ const titleOf = (items, id) => { const i = id == null ? null : items.get(String(
 /** A personal goal's wording (ui/screens/GoalsUi.kt label/status), with the today row's progress when it has one. */
 function goalLine(g, prog, items, moments) {
   const item = g.item == null ? null : items.get(String(g.item));
-  const what = item?.title ?? (g.moment ? moments[g.moment]?.label : null) ?? "a title";
-  const unit = { MANGA: "chapters", AUDIOBOOK: "chapters", ANIME: "episodes", SERIES: "episodes", EBOOK: "%" }[item?.type] ?? "units";
+  const what = item?.title ?? (g.moment ? own(moments, g.moment)?.label : null) ?? "a title";
+  const unit = own({ MANGA: "chapters", AUDIOBOOK: "chapters", ANIME: "episodes", SERIES: "episodes", EBOOK: "%" }, item?.type) ?? "units";
   const weekly = g.period === "week";
   const hours = (m) => fmt(m / 60);
-  const label = g.kind === "finish" ? `Finish “${what}”` : g.kind === "amount" ? `Log ${fmt(g.amount)} ${unit} of ${what}`
+  const label = g.kind === "finish" ? `Finish ${what}` : g.kind === "amount" ? `Log ${fmt(g.amount)} ${unit} of ${what}`
     : g.kind === "time" ? `${hours(g.amount)} h on ${what}${weekly ? " every week" : ""}` : (g.name ?? "Your own goal");
   const due = g.due ? ` · by ${shortDay(g.due)}` : "";
   let status, show = null;
@@ -81,10 +84,11 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
   const hidden = new Set(fresh ? v.hidden : []);
   const core = fresh ? v.view : v.fallback;
   const sum = core.summary ?? {};
-  const tRow = t.kind === "fresh" || t.kind === "otherDay" ? t.row : null;
+  // Today's numbers only beside a fresh view (plan §3.3/§3.4: while the view isn't fresh, the summary alone).
+  const tRow = fresh && (t.kind === "fresh" || t.kind === "otherDay") ? t.row : null;
   const ts = tRow?.sections ?? {};
   const tHidden = new Set(tRow?.hidden ?? []);
-  const old = t.kind === "otherDay";
+  const old = tRow != null && t.kind === "otherDay";
   const dim = old ? " hv-old" : "";
 
   // What the page is showing, said plainly (plan §3.4 states).
@@ -99,7 +103,9 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
   // ---------------------------------------------------------------- left: the hero card
   const n = ts.numbers;
   const level = n?.level ?? sum.level;
-  const xp = n ? `${n.xp} XP, ${n.xpToNextLevel} to Level ${n.level + 1}` : sum.xp != null ? `${sum.xp} XP` : "";
+  // The today row holds total XP and what is left to the next level; the phone's within-level bar needs values the row
+  // doesn't carry (DEFERRED P7-06C2-4), so the web says only what is left.
+  const xp = n ? `${n.xpToNextLevel} XP to Level ${n.level + 1}` : "";
   // The class: the view names it; the fallback summary only by its label (the same table as the phone).
   const cls = fresh ? v.view.heroClass : Object.keys(CLASS_LABEL).find((k) => CLASS_LABEL[k] === sum.class) ?? null;
   const words = sec.words;
@@ -111,13 +117,12 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
     st ? `<span class="${dim}"><b>🔥 ${st.days}</b>day streak</span>` : "",
     st ? `<span class="${dim}"><b>❄ ${st.freezesLeft}</b>freezes left</span>` : "",
   ].join("");
-  // Gear and home as the phone names them (summary texts; B27-T05): worn home first, else the house.
-  const gear = [sum.weapon, sum.armor, sum.wornHome ?? sum.home].filter((x) => typeof x === "string" && x).join(" · ");
+  // Gear and home as the phone's Hero screen names them (summary texts; B27-T05): what was earned, not what is worn.
+  const gear = [sum.weapon && `🗡️ ${sum.weapon}`, sum.armor && `🛡️ ${sum.armor}`, sum.home && `🏠 ${sum.home}`].filter((x) => typeof x === "string" && x).join("   ");
   const heroCard = `<section class="card hv-hero" aria-label="Your hero">
-    <div class="hv-portrait" aria-hidden="true">${CLASS_EMOJI[cls] ?? "🧭"}</div>
+    <div class="hv-portrait" aria-hidden="true">${own(CLASS_EMOJI, cls) ?? "🧭"}</div>
     <h2 class="hv-name">${esc(core.name || "Your hero")}</h2>
-    <p class="hv-sub">${esc([sum.class, level != null ? `Level ${level}` : "", xp].filter(Boolean).join(" · "))}</p>
-    ${n ? `<div class="${dim}">${bar(n.xp, n.xp + n.xpToNextLevel, "linear-gradient(90deg,var(--violet),var(--rose))", "XP to the next level")}</div>` : ""}
+    <p class="hv-sub">${esc([sum.class, level != null ? `Level ${level}` : ""].filter(Boolean).join(" · "))}${xp ? `<span class="${dim}"> · ${esc(xp)}</span>` : ""}</p>
     <div class="hv-nums">${nums}</div>
     ${words ? `<p class="hv-words">“${esc([words.description, words.personality, words.relationship].filter(Boolean).join(". "))}”</p>` : hidden.has("words") ? newer : ""}
     ${gear ? `<p class="small muted hv-gear">${esc(gear)}</p>` : ""}
@@ -127,10 +132,10 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
 
   // Streak, perks and the five stats.
   const perkChips = sec.perks ? Object.entries(sec.perks.perks).filter(([, lv]) => lv > 0).map(([k, lv]) => {
-    const [e, l] = PERKS[k] ?? ["✨", k];
+    const [e, l] = own(PERKS, k) ?? ["✨", k];
     return `<span class="hv-chip" title="${esc(l)} rank ${lv}">${e} ${esc(l)} ${"★".repeat(Math.min(lv, 5))}</span>`;
   }).join("") : "";
-  const streakBits = st ? [`${st.days} day${st.days === 1 ? "" : "s"}`, TIERS[st.tier] || "", st.firstWin === true ? "first win today ✓" : st.firstWin === false ? "first win still to come" : "",
+  const streakBits = st ? [`${st.days} day${st.days === 1 ? "" : "s"}`, own(TIERS, st.tier) || "", st.firstWin === true ? "first win today ✓" : st.firstWin === false ? "first win still to come" : "",
     st.combo ? `combo ×${st.combo}` : ""].filter(Boolean).join(" · ") : "";
   const stats = n ? Object.entries(n.stats).map(([k, x]) => `<span><b>${esc(x)}</b>${esc(k.charAt(0).toUpperCase() + k.slice(1))}</span>`).join("") : "";
   const streakCard = (st || sec.perks || n || tHidden.has("streak") || hidden.has("perks")) ? `<section class="card hv-sec">
@@ -160,9 +165,10 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
     else if (!q.list.length) questBody = `<p class="muted small">No quests for this day.</p>`;
     else questBody = q.list.map(({ slot, progress }) => {
       const txt = questText(slot);
-      const done = progress?.done === true;
+      const done = progress?.done === true && slot.state !== "skipped";
+      if (slot.state === "skipped") return `<div class="hv-row faint"><div class="hv-ic" aria-hidden="true">${questEmoji(slot)}</div><div class="hv-t"><div>${esc(txt)}</div><div class="small">Skipped · no penalty</div></div></div>`;
       return `<div class="hv-row"><div class="hv-ic" aria-hidden="true">${questEmoji(slot)}</div><div class="hv-t"><div>${esc(txt)}</div>
-        ${progress ? bar(progress.progress, progress.target, MOMENT_COLOR[slot.moment] ?? "var(--violet)", txt) : ""}</div>
+        ${progress ? bar(progress.progress, progress.target, own(MOMENT_COLOR, slot.moment) ?? "var(--violet)", txt) : ""}</div>
         <span class="small ${done ? "hv-done" : "muted"}">${done ? "✓ done" : progress ? `${fmt(Math.min(progress.progress, progress.target))}/${fmt(progress.target)}` : ""}</span></div>`;
     }).join("") + (q.closed ? `<p class="faint small">This day is closed.</p>` : "");
   }
@@ -177,7 +183,7 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
 
   const goals = sec.goals;
   const gprog = ts.progress?.goals ?? [];
-  const goalCard = goals || hidden.has("goals") ? `<section class="card hv-sec"><h2>🏁 Goals</h2>
+  const goalCard = goals || hidden.has("goals") ? `<section class="card hv-sec${dim}"><h2>🏁 Goals</h2>
     ${goals ? (goals.list.length ? goals.list.map((g) => goalLine(g, gprog.find((p) => p.id === g.id) ?? null, items, moments)).join("")
       + (goals.more ? `<p class="faint small">and ${goals.more} more on your phone</p>` : "") : `<p class="muted small">No goals yet. Add one in Hobbies on your phone.</p>`) : newer}
   </section>` : "";
@@ -203,18 +209,19 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
 export function heroWords(r) {
   if (r.view.kind !== "fresh") return null;
   const w = r.view.sections.words;
-  return w ? { name: r.view.view.name ?? "", description: w.description, personality: w.personality, relationship: w.relationship } : null;
+  return w && w.description ? { name: r.view.view.name ?? "", description: w.description, personality: w.personality, relationship: w.relationship } : null;
 }
 
 /** T5: the title sheet's finished runs (a fresh view's `runs` section), newest first; "" when there are none to show. */
-export function runsBlock(r, itemId) {
+export function runsBlock(r, itemId, type) {
   if (r.view.kind !== "fresh") return "";
   const runs = r.view.sections.runs;
   if (!runs) return r.view.hidden.includes("runs") ? `<label>Finished runs</label>${newer}` : "";
   const list = runs.list.filter((x) => String(x.item) === String(itemId)).sort((a, b) => b.finishedAt - a.finishedAt);
-  if (!list.length) return "";
+  const more = runs.more ? `<p class="faint small">Older runs of your titles are on your phone.</p>` : "";
+  if (!list.length) return runs.more ? `<label>Finished runs</label>${more}` : "";
   const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   return `<label>Finished runs · ${list.length}</label><div class="history"><table>${list.map((x) => `<tr>
-    <td class="small faint">${x.run > 1 ? `Replay ${x.run - 1}` : "First run"}</td>
-    <td class="small">${esc(when(x.finishedAt))}${x.progress ? ` · ${esc(x.progress)}` : ""}${x.minutes ? ` · ${esc(time(x.minutes))}` : ""}${x.rating ? ` · ${"★".repeat(Math.min(5, x.rating))}` : ""}${x.withdrawn ? " · taken back" : ""}</td></tr>`).join("")}</table></div>`;
+    <td class="small faint">${x.run > 1 ? `${REPLAY_WORD(type)} #${x.run}` : "First time"}</td>
+    <td class="small">${esc(when(x.finishedAt))}${x.progress ? ` · ${esc(x.progress)}` : ""}${x.minutes ? ` · ${esc(time(x.minutes))}` : ""}${x.rating ? ` · ${"★".repeat(Math.min(5, x.rating))}` : ""}${x.withdrawn ? " · taken back" : ""}</td></tr>`).join("")}</table>${more}</div>`;
 }

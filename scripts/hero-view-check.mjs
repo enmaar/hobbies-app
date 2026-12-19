@@ -66,11 +66,11 @@ ok("page fresh: raid", html.includes("Time together: 75 of 360 min"));
 ok("page fresh: next reward and game master line", html.includes(today.sec.next.line) && html.includes(today.sec.gm.line));
 ok("page fresh: perks named like the phone", html.includes("Iron Will") && html.includes("Frost Ward") && html.includes("2 freeze tokens"));
 ok("page fresh: custom goal name shown on the web (owner's own login)", html.includes("Custom goal words 7f3a"));
-ok("page fresh: goal of a title by its id", html.includes("Finish “Golden &lt;Game&gt;”"));
+ok("page fresh: goal of a title by its id", html.includes("Finish Golden &lt;Game&gt;"));
 {
   const g = H.readHero(rows(tDay, { ...vAlone, look: "own look", summary: { ...vAlone.summary, weapon: "Iron Knuckles", armor: "Leather Vest", home: "Tent", wornHome: "Cottage", title: "The Patient" } }), "2026-12-19");
   const p = page(g);
-  ok("page: gear, worn home, title and own look like the phone (B27-T05)", p.includes("Iron Knuckles · Leather Vest · Cottage") && p.includes("Title: The Patient") && p.includes("Wearing your own look"));
+  ok("page: gear and the earned home (as the phone's Hero screen), title and own look like the phone (B27-T05)", p.includes("🗡️ Iron Knuckles   🛡️ Leather Vest   🏠 Tent") && !p.includes("Cottage") && p.includes("Title: The Patient") && p.includes("Wearing your own look"));
 }
 ok("page fresh: only 5 event lines, then a button", (html.match(/class="hv-ev"/g) ?? []).length === 5 && html.includes("Show all 50"));
 check("page fresh: all event lines on request", (page(fresh, { allEvents: true }).match(/class="hv-ev"/g) ?? []).length, 50);
@@ -101,10 +101,54 @@ ok("page: loading", heroPage(fresh, { items, moments, loaded: false }).includes(
 
 check("heroWords fresh", heroWords(fresh), { name: "Invented Hero", description: "A calm wanderer", personality: "Patient", relationship: "Old friend" });
 check("heroWords updating", heroWords(updating), null);
-ok("runs on the title sheet", runsBlock(fresh, 2).includes("First run") && runsBlock(fresh, 2).includes("Chapter 120") && runsBlock(fresh, 2).includes("★★★★"));
+ok("runs on the title sheet", runsBlock(fresh, 2, "GAME").includes("First time") && runsBlock(fresh, 2).includes("Chapter 120") && runsBlock(fresh, 2).includes("★★★★"));
 check("no runs for another title", runsBlock(fresh, 1), "");
 check("no runs while updating", runsBlock(updating, 2), "");
-check("unknown title id = a title", page(H.readHero(rows(tDay, setPath(vAlone, ["sec", "goals", "list", 1, "item"], 777)), "2026-12-19")).includes("Finish “a title”"), true);
+check("unknown title id = a title", page(H.readHero(rows(tDay, setPath(vAlone, ["sec", "goals", "list", 1, "item"], 777)), "2026-12-19")).includes("Finish a title"), true);
+
+// Review round 1 fixes (M1, M2, F2, F4/L1, L3, L4, F5, F7).
+{
+  // M1: a fresh today row beside a view that isn't fresh shows none of today's values (summary only).
+  const m1 = { ...fresh, view: updating.view };
+  const p = page(m1);
+  ok("M1: today's numbers hidden while the view is updating", !p.includes("HP") && !p.includes("Next reward") && !p.includes("Time together") && !p.includes("day streak"));
+  const p2 = page({ ...fresh, view: older.view });
+  ok("M1: today's numbers hidden beside an older-app view", !p2.includes("HP") && !p2.includes("Next reward") && !p2.includes("Time together"));
+}
+{
+  // M2: only what is left to the next level, no bar drawn from total XP.
+  const t2 = setPath(setPath(setPath(tDay, ["sec", "numbers", "level"], 4), ["sec", "numbers", "xp"], 900), ["sec", "numbers", "xpToNextLevel"], 120);
+  const p = page(H.readHero(rows(t2), "2026-12-19"));
+  ok("M2: level 4 says 120 XP to Level 5, no XP bar", p.includes("120 XP to Level 5") && !/aria-label="[^"]*XP/.test(p) && !p.includes("900"));
+}
+ok("F2: another day greys the goals card and the level line", /hv-sec hv-old"><h2>🏁 Goals/.test(page(otherDay)) && /<span class=" hv-old"> · /.test(page(otherDay)));
+{
+  // F4/L1: a perk key named like an Object prototype key doesn't crash the page or pick up a prototype value.
+  const v = setPath(vAlone, ["sec", "perks", "perks"], { constructor: 1, IRON: 2 });
+  let p = ""; try { p = page(H.readHero(rows(tDay, v), "2026-12-19")); } catch (e) { p = "THREW " + e.message; }
+  ok("L1: perk key 'constructor' shown as text, no crash", p.includes("✨ constructor") && p.includes("Iron Will"));
+  const v2 = setPath(vAlone, ["sec", "quests", "days", 0, "slots", 0, "moment"], "toString");
+  let p2 = ""; try { p2 = page(H.readHero(rows(tDay, v2), "2026-12-19")); } catch (e) { p2 = "THREW " + e.message; }
+  ok("L1: moment 'toString' no crash", !p2.startsWith("THREW"));
+}
+{
+  // L3: a skipped quest is listed like the phone (not dropped); a replaced one is not.
+  const v = setPath(vAlone, ["sec", "quests", "days", 0, "slots", 0, "state"], "skipped");
+  const p = page(H.readHero(rows(tDay, v), "2026-12-19"));
+  ok("L3: skipped quest listed, no done mark", p.includes("Skipped · no penalty") && p.includes("Read 1 chapter of manga") && !p.includes("✓ done"));
+  const q = H.questsOfDay(fresh.view.sections, { day: "2026-12-18", sections: {} });
+  check("L3: replaced slot left out", q.list.map((x) => x.slot.key), ["listen"]);
+}
+{
+  // L4 + F5: runs worded like the phone; older runs said to be on the phone.
+  const v = setPath(setPath(vAlone, ["sec", "runs", "list", 0, "run"], 3), ["sec", "runs", "more"], 4);
+  const r = H.readHero(rows(tDay, v), "2026-12-19");
+  ok("F5: run 3 of a manga = Reread #3", runsBlock(r, 2, "MANGA").includes("Reread #3"));
+  ok("F5: run 3 of a game = Replay #3", runsBlock(r, 2, "GAME").includes("Replay #3"));
+  ok("L4: runs more = older runs on the phone", runsBlock(r, 2, "GAME").includes("Older runs of your titles are on your phone"));
+  ok("L4: runs more, none for this title still says so", runsBlock(r, 1, "MANGA").includes("Older runs"));
+}
+check("F7: empty hero words = no Now card words", heroWords(H.readHero(rows(tDay, setPath(vAlone, ["sec", "words", "description"], "")), "2026-12-19")), null);
 
 // The wording tables match the phone's source (rpg/RpgEngine.kt questPool, RpgModel.kt Perk / HeroClass).
 const kt = src("app/src/main/java/com/hobbies/tracker/rpg/RpgEngine.kt");

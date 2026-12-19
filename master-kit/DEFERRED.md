@@ -1254,6 +1254,11 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-06C2-1 | JavaScript reads `2.0` as `2`, so a whole-number field written as `2.0` passes the web reader but not the phone's; the phone never writes one (kotlinx writes whole numbers without a fraction). | L | C4 (same port) |
 | P7-06C2-2 | The head is asked again for every live `rpg` row while the page is open (one small extra read per hero sync); the one-read server function (P7-04b) removes it. | L | P7-13 |
 | P7-06C2-3 | T24 id kinds (`hid`, `cmp`, `cml`, `exp`, …) moved to C4 (D767). | L | C4 |
+| P7-06C2-4 | The today row holds total XP and what is left to the next level, not the within-level pair the phone's bar uses; the web says "N XP to Level L+1" without a bar (review M2). A `numbers` v2 with `xpThisLevel`/`xpForNext` lets the web draw the phone's bar. | L | next sync batch |
+| P7-06C2-5 | The page doesn't redraw by itself at 04:00 (game-day change): an open page keeps showing yesterday's row as today's until any re-render or reload (review L5). | L | P7-13 |
+| P7-06C2-6 | A failed head re-read on a live `rpg` row sets the head to unknown, so the page shows "updating" until the next successful read (fails safe; review L6). | L | P7-13 |
+| P7-06C2-7 | `day()` accepts years below 100 the way the phone's `LocalDate.parse` does not need to (4-digit years only are written); review L7. | L | C4 (same port) |
+| P7-06C2-8 | Offline: no "offline" label on the Hero tab, the last read stays (review F6); the "older app" wording also shows for a view v3 (newer phone) where "update this page" fits better (F6); the state line is `role=status` and is re-announced on every re-render (F7). | L | P7-13 |
 
 ## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)
 | Source | Item | Target | Status |

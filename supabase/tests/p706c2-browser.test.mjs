@@ -171,7 +171,7 @@ await check("C2 browser: fresh rows: the character sheet shows the hero, quests,
   await heroTab(page);
   const t = await text(page);
   for (const s of ["Today's numbers from your phone", "Invented Hero", "Monk", "Level 1", "100/100", "A calm wanderer", "Read 1 chapter of manga", "✓ done",
-    "Time together: 75 of 360 min", "19 XP to Level 2", "Iron Will", "Custom goal words 7f3a", "Finish “Golden <Game>”", "Event line 0"]) ok(t.includes(s), `shows ${s}`);
+    "Time together: 75 of 360 min", "19 XP to Level 2", "Iron Will", "Custom goal words 7f3a", "Finish Golden <Game>", "Event line 0"]) ok(t.includes(s), `shows ${s}`);
   ok(!/seed|claimed|wlk_|secretclaim/.test(await page.content()), "no hidden hero field on the page");
   eq(calls.filter((c) => !["hobbies_head", "records:select"].includes(c)), [], "only reads");
   eq([outside.filter((x) => !x.startsWith(`${origin}/no-network`)), errors], [[], []]);
@@ -257,7 +257,7 @@ await check("C2 browser: older app (view v1), no hero, a section of a newer vers
   const unknown = structuredClone(vd.data); unknown.sec.goals.list[1].item = 777;
   await writeAs(d, { p_writes: [{ kind: "rpg", id: "hero", mode: "replace", base_rev: +hh.rev, data: heroRow }, { kind: "rpg", id: "hero_view", mode: "replace", base_rev: +vd.rev, data: unknown }], p_hero_gen: hdd.hero_gen });
   ({ ctx, page, errors } = await openPage(d)); await heroTab(page);
-  ok((await text(page)).includes("Finish “a title”"), "unknown title id = a title"); eq(errors, []); await ctx.close();
+  ok((await text(page)).includes("Finish a title"), "unknown title id = a title"); eq(errors, []); await ctx.close();
 });
 
 await check("C2 browser: the title sheet lists the title's finished runs; the Now tab's hero words come from the view", async () => {
@@ -268,7 +268,7 @@ await check("C2 browser: the title sheet lists the title's finished runs; the No
   await page.evaluate(() => document.querySelector('[data-edit="2"]').click());
   await page.waitForSelector("dialog #e-save");
   const d = await page.$eval("dialog", (x) => x.innerText);
-  ok(d.includes("Finished runs · 1") && d.includes("First run") && d.includes("Chapter 120"), d.slice(-400));
+  ok(d.includes("Finished runs · 1") && d.includes("First time") && d.includes("Chapter 120"), d.slice(-400));
   await page.click("#e-cancel");
   eq(errors, []); await ctx.close();
 });
