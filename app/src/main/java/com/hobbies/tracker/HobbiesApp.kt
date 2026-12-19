@@ -130,12 +130,6 @@ class HobbiesApp : Application() {
                     if (!running && com.hobbies.tracker.story.StoryShadow.on) com.hobbies.tracker.story.StoryShadow.run(this@HobbiesApp)
                 }
         }
-        // P7-09 BAT-12: the Listen listener unbinds itself while Listen sync is off; switched on again (here, a restore or a
-        // sync of the settings), it is bound again.
-        scope.launch {
-            repo.prefs.flow.map { it.listenSync }.distinctUntilChanged()
-                .collect { on -> com.hobbies.tracker.sync.ListenSyncService.rebindIfOn(this@HobbiesApp, on) }
-        }
         // P4-03 (D101, "the switch wins"): whenever the library or the switch changes (here, a sync from the web or
         // Claude, a restore that just ended), a switched-off moment's pick and Up next are archived again and a switched-on
         // moment's archived titles come back. Idempotent: a settled save emits nothing to do.
