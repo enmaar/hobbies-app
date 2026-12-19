@@ -55,6 +55,12 @@ export function newWebId() {
 // P4-09b (D136, P4-09a design §3): apr / fint / fatt / frec are the financial journal's minted ids. They live only in
 // the separate journal database, never in sync rows; registered here so no other record ever reuses the names.
 export const KINDS = ["run", "enc", "rwd", "ent", "ast", "job", "imp", "apr", "fint", "fatt", "frec", "arc", "sent", "snd", "fact", "choice", "unlock", "goal"];
+// P7-06 C4 (T24, D768): the kinds only the phone makes (the rest of Kotlin's Ids.KINDS: the hero's identity, wardrobe
+// looks, boss stages, companions and their forms and life events, expeditions, cards, memories, collection and rank
+// ids). The web and Claude recognise their shape (isNewKindId) so a reader can check an id a display row names; they
+// never make one (derivedId and mintedId refuse them). scripts/ids-check.mjs checks both lists against Ids.kt.
+export const PHONE_KINDS = ["hid", "wlk", "stage", "cmp", "cfm", "cml", "exp", "crd", "mem", "col", "asc"];
+const KNOWN = [...KINDS, ...PHONE_KINDS];
 const PART = /^[a-z0-9-]{1,64}$/;
 const MINTED = /^([a-z]{2,4})_([0-9a-f]{32})$/;
 
@@ -81,9 +87,9 @@ export function mintedId(kind) {
 export function isNewKindId(id) {
   if (typeof id !== "string") return false;
   const m = MINTED.exec(id);
-  if (m) return KINDS.includes(m[1]);
+  if (m) return KNOWN.includes(m[1]);
   const parts = id.split(":");
-  if (parts.length < 2 || !KINDS.includes(parts[0])) return false;
+  if (parts.length < 2 || !KNOWN.includes(parts[0])) return false;
   return parts.slice(1).every((p) => PART.test(p) && canonicalPart(p));
 }
 

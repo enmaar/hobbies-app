@@ -171,7 +171,8 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
 
 // P7-05d (D731): the Claude connector's What now, stats, achievements and Hall of fame are exact copies of the web's
 // modules (first line = its header; local imports end in .ts instead of .js). P7-05e (D756): opsb (Undo, correction, own length) too.
-for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame", "opsb"]) {
+// P7-06 C4 (D768): the hero display rows' readers and wording (heroview, herotext).
+for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame", "opsb", "heroview", "herotext"]) {
   const ts = readFileSync(new URL(`../supabase/functions/hobbies-mcp/${m}.ts`, import.meta.url), "utf8");
   const js = readFileSync(new URL(`../web/${m}.js`, import.meta.url), "utf8");
   check(`connector ${m}.ts is web/${m}.js`, ts.slice(ts.indexOf("\n") + 1), js.replace(/(from "\.\/[a-z]+)\.js"/g, '$1.ts"'));
@@ -196,3 +197,5 @@ await import("./connector-check.mjs");
 await import("./web-signin-check.mjs");
 // P7-06 C2: the hero display rows' readers and the Hero tab (web/heroview.js, web/hero.js) against the phone's golden cases.
 await import("./hero-view-check.mjs");
+// P7-06 C4 (D768): Claude's hero tools on the same golden rows, with their output allow-lists in every state.
+await import("./hero-tools-check.mjs");

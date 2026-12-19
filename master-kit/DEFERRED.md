@@ -550,7 +550,7 @@ The v1.1 kit tracks the 44 open rows of this register as DEF-01 … DEF-44 with 
 - Closeout reviews (2026-12-15), deferred: **(a) DONE in P5-04b** (the online copy's higher rounds are reserved in the anchor ahead of the replace); (a, original) online replacement keeps the local copy but not the online copy's higher per-version rounds (only matters after a writer-phone handover; P5-04b, before paid rounds); (b) `continues` rejects a writer phone's draft whose words were edited before pictures (local kept; writer phone's anchor still holds it); (c) `replaceFromCloud` doesn't write the anchor ahead (next change or opening the hero card does; two phones only); (d) an unreadable anchor is set aside (kept on disk, never read back) and rebuilt from the save, without a message: log + offer it in P5-04b. **(d) DONE in P5-04b** (salvaged: readable heroes whole, others as reserved numbers; logged).
 - "Bring back your hero" offers only the last hero worked on; other heroes are kept in the anchor (closeout F03) but need a picker (P5-04b earlier-heroes UI).
 - Living scene moves the figure as one piece; limbs, weapon tiers and evolution art are P5-05.
-- Web (`web/ids.js`) and connector (`supabase/functions/hobbies-mcp/ids.ts`) id kinds don't list `hid` (never minted/checked there); add with the next owner-merged connector change.
+- **DONE 2026-12-19 (P7-06 C4, D768):** web (`web/ids.js`) and connector (`ids.ts`) recognise `hid` and the other phone-only kinds (`PHONE_KINDS`), never minting them.
 - TalkBack / large-text check of the creator on a real phone: P5-04b taste session.
 
 ## P5-04b (paid hero pictures), 2026-12-15
@@ -1251,14 +1251,21 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 ## P7-06 C2 (web Hero tab, 2026-12-19)
 | ID | Finding | Sev | Target |
 |---|---|---|---|
-| P7-06C2-1 | JavaScript reads `2.0` as `2`, so a whole-number field written as `2.0` passes the web reader but not the phone's; the phone never writes one (kotlinx writes whole numbers without a fraction). | L | C4 (same port) |
+| P7-06C2-1 | JavaScript reads `2.0` as `2`, so a whole-number field written as `2.0` passes the web reader but not the phone's; the phone never writes one (kotlinx writes whole numbers without a fraction). Same in the connector copy (C4); known limit. | L | P7-13 |
 | P7-06C2-2 | The head is asked again for every live `rpg` row while the page is open (one small extra read per hero sync); the one-read server function (P7-04b) removes it. | L | P7-13 |
-| P7-06C2-3 | T24 id kinds (`hid`, `cmp`, `cml`, `exp`, …) moved to C4 (D767). | L | C4 |
+| P7-06C2-3 | **CLOSED 2026-12-19 (C4, D768):** `PHONE_KINDS` recognised by `web/ids.js` / `ids.ts`, never made off the phone, checked against `Ids.kt`. | L | C4 |
 | P7-06C2-4 | The today row holds total XP and what is left to the next level, not the within-level pair the phone's bar uses; the web says "N XP to Level L+1" without a bar (review M2). A `numbers` v2 with `xpThisLevel`/`xpForNext` lets the web draw the phone's bar. | L | next sync batch |
 | P7-06C2-5 | The page doesn't redraw by itself at 04:00 (game-day change): an open page keeps showing yesterday's row as today's until any re-render or reload (review L5). | L | P7-13 |
 | P7-06C2-6 | A failed head re-read on a live `rpg` row sets the head to unknown, so the page shows "updating" until the next successful read (fails safe; review L6). | L | P7-13 |
-| P7-06C2-7 | `day()` accepts years below 100 the way the phone's `LocalDate.parse` does not need to (4-digit years only are written); review L7. | L | C4 (same port) |
+| P7-06C2-7 | **CLOSED 2026-12-19 (C4):** `day()` uses `setUTCFullYear`, so 4-digit years below 100 read like the phone. Was: `day()` accepts years below 100 the way the phone's `LocalDate.parse` does not need to (4-digit years only are written); review L7. | L | C4 (same port) |
 | P7-06C2-8 | Offline: no "offline" label on the Hero tab, the last read stays (review F6); the "older app" wording also shows for a view v3 (newer phone) where "update this page" fits better (F6); the state line is `role=status` and is re-announced on every re-render (F7). | L | P7-13 |
+
+## P7-06 C4 (Claude hero tools, 2026-12-19)
+| ID | Finding | Sev | Target |
+|---|---|---|---|
+| P7-06C4-1 | The connector reads head, view and today, then the hero row last (review B-F5: revisions only rise, so a display row is judged against a hero row at least as new; no mix of an older hero with newer rows); still separate reads, so a race can show "updating" once. `hobbies_hero_read` (P7-04b draft) removes it. | L | P7-13 |
+| P7-06C4-2 | `get_collection` and `get_title_history` show only the view's newest 50 wins/runs (`more` counts); older ones stay on the phone. | L | — |
+| P7-06C4-3 | ChatGPT closeout 9.2 ACCEPT residual (F02, LOW): `safeText` covers the free-text fields (words, summary text, next-reward line, game master line, boss name); `heroClass`, a companion's `plan`, a run's `progress` and a set's `slug` are passed as the readers give them, so a malformed row could carry private text there. Future connector hardening: check those against the phone's fixed values or pass them through `safeText`. | L | connector hardening (later) |
 
 ## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 CLOSED: seven-shard full run 50470263752 on fb14b26b all green, 2,908 checks, P6-12b §5.1)
 | Source | Item | Target | Status |
