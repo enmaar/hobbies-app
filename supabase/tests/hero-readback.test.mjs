@@ -37,10 +37,21 @@ function heroText(n) {
 
 // P7-04a (AC7, D533): the hero's display row `rpg/hero_view` (shape of cloud/HeroView.kt), with a whole number beyond
 // 2^53 written as text and multi-byte names; read back string-exact over the same 20 chunk patterns.
+// P7-06 C1 (D606): version 2 with its `sec` sections (multi-byte event lines and names), and today's row `rpg/hero_today`.
 function viewText(n) {
-  return `{"v":1,"heroGen":${n},"epoch":"p402-epoch-${n}","heroFormat":1,"heroClass":"MONK","name":"Mönk 🧘 \\"Zen\\" ${n}",` +
+  const lines = Array.from({ length: 50 }, (_, i) => JSON.stringify(`Defeated Synthetic Boss ${i} · +${230 + n} gold · Mönk 🐉 ü ${"·".repeat(i % 7)}`)).join(",");
+  return `{"v":2,"heroGen":${n},"epoch":"p402-epoch-${n}","heroRev":null,"heroFormat":1,"heroClass":"MONK","name":"Mönk 🧘 \\"Zen\\" ${n}",` +
     `"summary":{"class":"Monk","level":${12 + n},"gold":"9007199254740993","title":"Ü 🐉 ${"·".repeat(n % 7)}"},"look":"own look","bosses":${n},` +
-    `"zones":[{"from":0,"zone":"Europe/Brussels"}],"story":[],"assets":[]}`;
+    `"zones":[{"from":0,"zone":"Europe/Brussels"}],"story":[],"assets":[],` +
+    `"sec":{"events":{"v":1,"lines":[${lines}],"more":${n}},"companions":{"v":1,"list":[{"item":${n},"name":"Fïnn 🐾 ${n}","plan":"QUAD","form":2,"forms":4,"born":1796317609695,"legacy":false,"life":[]}],"more":0},` +
+    `"perks":{"v":1,"perks":{"IRON":${n % 4}},"tokens":${n % 3}}}}`;
+}
+function todayText(n) {
+  return `{"v":1,"heroGen":${n},"epoch":"p402-epoch-${n}","heroRev":null,"day":"2026-12-19",` +
+    `"sec":{"numbers":{"v":1,"level":${12 + n},"xp":${4518 + n},"xpToNextLevel":40,"hp":90,"maxHp":100,"missedDays":0,"stats":{"wis":${n}}},` +
+    `"gm":{"v":1,"line":"No rush today. Fïnn 🐉 ${"·".repeat(n % 7)} waits for you, if it fits."},` +
+    `"progress":{"v":1,"quests":[{"id":"quest:2026-12-19:manga","key":"manga","progress":0.30000000000000004,"target":2.0,"done":false}],` +
+    `"raid":{"id":"raid:2026-12-14","minutes":12,"targetMinutes":360,"moments":1,"targetMoments":3,"endsOn":"2026-12-20","closed":false,"done":false},"goals":[]}}}`;
 }
 
 // ---------------------------------------------------------------- sending a body in pieces that split characters
@@ -122,13 +133,14 @@ try {
     const hero = heroText(n);
     const rid = `p402-readback-${n}`;
     const view = viewText(n);
-    const rows = `[{"kind":"rpg","id":"hero","data":${hero}},{"kind":"rpg","id":"hero_view","data":${view}},{"kind":"item","id":"1","data":{"id":1,"title":"Synthetic · Title ${n} 🐉","moment":"QUICK","status":"ACTIVE"}}]`;
+    const today = todayText(n);
+    const rows = `[{"kind":"rpg","id":"hero","data":${hero}},{"kind":"rpg","id":"hero_view","data":${view}},{"kind":"rpg","id":"hero_today","data":${today}},{"kind":"item","id":"1","data":{"id":1,"title":"Synthetic · Title ${n} 🐉","moment":"QUICK","status":"ACTIVE"}}]`;
     const st = await post(port, "/rest/v1/rpc/hobbies_restore_stage", `{"p_restore_id":"${rid}","p_rows":${rows}}`, auth, p.splits, p.chunk);
     assert.equal(st.status, 200, `stage ${n}: ${st.text}`);
     totalSplits += st.made;
     const head = await state();
     const cm = await post(port, "/rest/v1/rpc/hobbies_restore_commit",
-      JSON.stringify({ p_restore_id: rid, p_expected_rev: head.rev, p_expected_count: 3, p_new_epoch: `p402-epoch-${n}`, p_device: "p402-phone" }), auth, 0, 1 << 20);
+      JSON.stringify({ p_restore_id: rid, p_expected_rev: head.rev, p_expected_count: 4, p_new_epoch: `p402-epoch-${n}`, p_device: "p402-phone" }), auth, 0, 1 << 20);
     assert.equal(cm.status, 200, `commit ${n}: ${cm.text}`);
     assert.match(cm.text, /"status"\s*:\s*"replaced"/, `commit ${n}: ${cm.text}`);
     // Read back the way the phone does (records by kind and id), as text.
@@ -147,9 +159,16 @@ try {
     assert.equal(vrow.length, 1, `pattern ${n}: one view row`);
     same(JSON.parse(view), vrow[0].data, `pattern ${n} view`);
     assert.equal(vrow[0].data.summary.gold, "9007199254740993", `pattern ${n}: a number beyond 2^53 stays text`);
+    // P7-06 C1: today's display row comes back string-exact too (the 0.30000000000000004 progress digit for digit).
+    const tback = await get(port, "/rest/v1/records?select=*&kind=eq.rpg&id=eq.hero_today", auth);
+    assert.ok(!tback.includes("\uFFFD"), `pattern ${n}: a replacement character came back in today's row`);
+    assert.ok(tback.includes("0.30000000000000004"), `pattern ${n}: today's progress digit for digit`);
+    const trow = JSON.parse(tback);
+    assert.equal(trow.length, 1, `pattern ${n}: one today row`);
+    same(JSON.parse(today), trow[0].data, `pattern ${n} today`);
   }
   assert.ok(totalSplits >= 200, `characters split across pieces: ${totalSplits}`);
-  console.log(`PASS: ${patterns.length} chunk patterns, ${totalSplits} characters split across pieces, a ~${Math.round(Buffer.byteLength(heroText(1)) / 1024)} KB hero read back identical every time (seed ${SEED} exact, no replacement characters), and the hero_view row string-exact`);
+  console.log(`PASS: ${patterns.length} chunk patterns, ${totalSplits} characters split across pieces, a ~${Math.round(Buffer.byteLength(heroText(1)) / 1024)} KB hero read back identical every time (seed ${SEED} exact, no replacement characters), and the hero_view and hero_today rows string-exact`);
 } finally {
   srv.kill();
   rmSync(dir, { recursive: true, force: true });

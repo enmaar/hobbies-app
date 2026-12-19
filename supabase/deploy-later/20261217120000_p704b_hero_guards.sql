@@ -207,7 +207,8 @@ begin
     -- P7-04b ChatGPT closeout F02: the display row is bound to the hero row it describes. Without `heroRev` (or null)
     -- it is taken only in the same call as its hero, AFTER it (so its rev is the higher one); with `heroRev` it is sent
     -- alone and must name the live hero row's current rev. So a delayed or misordered view never reads as fresh.
-    if v_kind = 'rpg' and v_id = 'hero_view' then
+    -- P7-06 C1 (D606): today's display row `hero_today` is bound the same way.
+    if v_kind = 'rpg' and v_id in ('hero_view', 'hero_today') then
       if jsonb_typeof(w -> 'data' -> 'heroRev') is null or jsonb_typeof(w -> 'data' -> 'heroRev') = 'null' then
         if not exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
                        where ord - 1 < i and e ->> 'kind' = 'rpg' and e ->> 'id' = 'hero') then
@@ -335,7 +336,7 @@ begin
   if exists (select 1 from jsonb_array_elements(p_writes) with ordinality x(e, ord)
              where e ->> 'kind' = 'rpg' and e ->> 'id' = 'hero' and verdict[ord] <> 'ok') then
     for i in 0 .. n - 1 loop
-      if p_writes -> i ->> 'kind' = 'rpg' and p_writes -> i ->> 'id' = 'hero_view' and verdict[i + 1] = 'ok' then
+      if p_writes -> i ->> 'kind' = 'rpg' and p_writes -> i ->> 'id' in ('hero_view', 'hero_today') and verdict[i + 1] = 'ok' then
         verdict[i + 1] := 'not_applied';
       end if;
     end loop;
@@ -690,13 +691,16 @@ end $$;
 
 -- ONE consistent read for web and Claude (P7-04a-7): the head, the hero's public part and the display row, from a
 -- single snapshot (one SQL statement), plus the freshness rule of HeroView.shown decided on the server:
---   fresh = the view and the hero are both live, view.v = 1, view.heroGen = head.heroGen, view.epoch = head.epoch, and
+--   fresh = the view and the hero are both live, view.v = 2 (P7-06 C1), view.heroGen = head.heroGen, view.epoch = head.epoch, and
 --           the view describes this hero: a view sent alone names it (view.heroRev = hero.rev); a view sent in one call
 --           with its hero (heroRev null or absent) has view.rev > hero.rev.
 -- The view's data is returned only when fresh: otherwise readers show the hero part labelled "updating from your
 -- phone" (or "from an older app" without a view), never stale view numbers. `fresh` is necessary, not sufficient:
 -- readers still read the view strictly (HeroView.read: exact keys, required fields, numbers beyond 2^53 as text).
 -- A view left over from before a profile replacement (P7-04a-2) has the old epoch: not fresh.
+-- P7-06 C1 (D606): today's row `hero_today` with the same rule (todayFresh; its data only when fresh); whether it is of
+-- today's game day is the reader's check (web day rules), never the server's.
+-- ChatGPT closeout F06 (P7-06 C1): `v` and `heroGen` must be JSON numbers in both checks ("2" as text is not fresh).
 -- Display only: nothing reads rewards, claims or money from it (R3).
 create or replace function public.hobbies_hero_read(p_user uuid default null) returns jsonb
 language sql stable security definer set search_path = '' as $$
@@ -704,8 +708,20 @@ language sql stable security definer set search_path = '' as $$
   h as (select s.* from public.sync_heads s, u where s.user_id = u.id),
   hero as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero'),
   v as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero_view'),
+  t as (select r.* from public.records r, u where r.user_id = u.id and r.kind = 'rpg' and r.id = 'hero_today'),
   w as (select * from public.hobbies_wire limit 1),
-  f as (select coalesce((select not hero.deleted and not v.deleted and jsonb_typeof(v.data) = 'object' and (v.data ->> 'v') = '1'
+  ft as (select coalesce((select not hero.deleted and not t.deleted and jsonb_typeof(t.data) = 'object'
+                                and jsonb_typeof(t.data -> 'v') = 'number' and jsonb_typeof(t.data -> 'heroGen') = 'number'
+                                and (t.data ->> 'v') = '1'
+                                and (t.data ->> 'heroGen') = coalesce((select hero_gen from h), 0)::text
+                                and (t.data ->> 'epoch') is not distinct from (select epoch from h)
+                                and case when jsonb_typeof(t.data -> 'heroRev') is null or jsonb_typeof(t.data -> 'heroRev') = 'null'
+                                         then t.rev > hero.rev
+                                         else jsonb_typeof(t.data -> 'heroRev') = 'number' and (t.data ->> 'heroRev') = hero.rev::text end
+                         from hero, t), false) as fresh),
+  f as (select coalesce((select not hero.deleted and not v.deleted and jsonb_typeof(v.data) = 'object'
+                                and jsonb_typeof(v.data -> 'v') = 'number' and jsonb_typeof(v.data -> 'heroGen') = 'number'
+                                and (v.data ->> 'v') = '2'
                                 and (v.data ->> 'heroGen') = coalesce((select hero_gen from h), 0)::text
                                 and (v.data ->> 'epoch') is not distinct from (select epoch from h)
                                 and case when jsonb_typeof(v.data -> 'heroRev') is null or jsonb_typeof(v.data -> 'heroRev') = 'null'
@@ -720,7 +736,10 @@ language sql stable security definer set search_path = '' as $$
                     || coalesce(public.hobbies_hero_public(data), '{}'::jsonb) from hero),
     'view', (select jsonb_build_object('rev', rev, 'deleted', deleted)
                     || case when (select fresh from f) then jsonb_build_object('data', data) else '{}'::jsonb end from v),
-    'fresh', (select fresh from f)
+    'fresh', (select fresh from f),
+    'today', (select jsonb_build_object('rev', rev, 'deleted', deleted)
+                    || case when (select fresh from ft) then jsonb_build_object('data', data) else '{}'::jsonb end from t),
+    'todayFresh', (select fresh from ft)
   )
 $$;
 

@@ -102,6 +102,30 @@ class MemLocalSave(val store: FakeProgressStore = FakeProgressStore(), var clock
     override suspend fun keepCopy(name: String, text: String): String { if (keepCopyFails) error("The recovery copy didn't pass its check"); copies[name] = text; return name }
     override suspend fun safetyBackup(label: String): String { safety += label; return "before-$label" }
 
+    /**
+     * P7-06 C1: today's row, off unless [today] is set. [today] gives the content `{day, sec}` for a `now` (null: rewards
+     * still to pay); [todayExtra] stands for the local settings in the change key. [todayBuilds] counts content builds.
+     */
+    var today: ((Long) -> JsonObject?)? = null
+    var todayExtra = "settings-1"
+    var todayBuilds = 0
+    /** ChatGPT closeout F02-R: the real wiring instead (key text + RpgStore.todayBuild), as AndroidLocalSave does it. */
+    var realKey: (suspend (Long) -> String?)? = null
+    var realBuild: (suspend (Long) -> TodayBuild?)? = null
+    override suspend fun heroTodayKey(now: Long): String? = realKey?.invoke(now)
+        ?: if (today == null) null else "$todayExtra|${java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneOffset.UTC).toLocalDate()}"
+    /** ChatGPT closeout F02: runs at the start of each content build (after the change key was read), to change inputs. */
+    var onTodayBuild: (() -> Unit)? = null
+    override suspend fun heroCloudToday(now: Long): TodayBuild? {
+        realBuild?.let { todayBuilds++; return it(now) }
+        val f = today ?: return null
+        onTodayBuild?.invoke()
+        val (h, fp) = heroCloudExact() ?: return null
+        todayBuilds++
+        // The inputs exactly as this build uses them (like RpgStore.cloudToday's own snapshot).
+        return TodayBuild(h, fp, f(now), items(), logs(), heroTodayKey(now))
+    }
+
     /** A gain/progress hero, its 64-bit seed above 2^53 (must come back digit for digit). */
     fun makeHero(gold: Int = 100) {
         hero = CloudRows.json.parseToJsonElement("""{"heroClass":"MONK","name":"Hero","seed":9007199254740993,"gold":$gold,"claimed":["kill:1","chest:7"],"stable":{"zones":[{"from":0,"zone":"Europe/Brussels"}]}}""") as JsonObject

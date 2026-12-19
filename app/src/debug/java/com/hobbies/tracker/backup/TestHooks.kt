@@ -118,6 +118,7 @@ import java.io.File
  *   P7-08p: test_p708 <steps> (history import preview + export files: reset, fixture:, big, cancel, export, assets, get; see P708pHooks)
  *   P7-08: test_p708s <steps> (confirmed import on the real save: import:, stale, wake, finplus, undo, pack, get; see P708Hooks)
  *   P7-04a: test_p704a <steps> (hero contract, format gate and display row on the real hero: view, newer, bad, same; see P704aHooks)
+ *   P7-06 C1: test_p706 rows (view v2 sections and today's row built from the real hero; see P706Hooks)
  *   P4-03: test_p403 run (Kobo on -> off -> on through the real repository and settings: archived, never a pick, Up next,
  *        Home card, widget row or suggestion; refusals; the switch wins; exact restore; no log, XP, gold or claim change,
  *        see [p403Step]) | state (switch, archived titles, after a backup round trip) | on | off (closeout F08)
@@ -473,6 +474,8 @@ object TestHooks {
         "test_p5paidi" to { app, arg, out -> P5PaidImportHooks.step(app, arg, out) },
         // P7-04a (D530-D533): the hero section contract, format gate and display row on the real hero (see P704aHooks).
         "test_p704a" to { app, arg, out -> P704aHooks.step(app, arg, out) },
+        // P7-06 C1 (D606): both display rows built from the real hero (see P706Hooks).
+        "test_p706" to { app, arg, out -> P706Hooks.step(app, arg, out) },
         // D565-D567: the sticker card pictures, a made-up pack through the real import (see CardArtHooks).
         "test_cardart" to { app, arg, out -> CardArtHooks.step(app, arg, out) },
         // P5-PICb2 (D660-D668): the paid text wire against the free mock, made-up titles (see PicB2Hooks).
