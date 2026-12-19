@@ -1,6 +1,6 @@
 # Hobbies — ChatGPT handover (source of truth for a new chat)
 
-**Read first (2026-12-16):** the current state is in sections 10 (Phase 4) and **11 (Phase 5)** at the end; the "Last updated" line below and sections 2 and 9 are Phase 3 history.
+**Read first (2026-12-16):** the current state is in sections 10 (Phase 4), 11 (Phase 5) and **11b (Phase 6)** at the end; the "Last updated" line below and sections 2 and 9 are Phase 3 history.
 
 **Last updated:** 2026-12-06 (**PHASE 3 COMPLETE**: B25 ACCEPTED 9.2/10 with fixes F01–F04 (LOW-RISK, owner phone test passed); final build 228 (`1a310c4`, branch `claude/project-thread-723rjv`) = accepted development baseline in the public repository `enmaar/hobbies-app`. B17–B25 all accepted. **Next: the owner's Phase 4–7 roadmap rethink** (see section 9 and `reports/PHASE3_CLOSEOUT.md`); B26 is not started. Unchanged: nothing merged or deployed; the B04b hero read-back blocker stays open until the owner's approval and the Ultimate Bug Check replay on the isolated real save; D71 (new public-repo key); D85 (connector + B04b server changes deploy with the first real release); review policy D73; deferred register `DEFERRED.md`; design decisions are approved before implementation.)
 **Your role in this chat:** independent reviewer and batch-prompt writer for the "Hobbies Ultimate Master Development Kit". Claude is the lead developer. The owner (Enmaar) decides and approves. When this file and an older chat disagree, this file wins. When this file and the repository docs disagree, the repository docs win (they are updated with each batch); please point out the difference.
@@ -250,6 +250,14 @@ Typical cycle: ChatGPT writes the batch prompt → owner gives it to Claude → 
 - **P5-PICb2 (2026-12-17, switched off, D660–D668):** money wire v2 (a job brief bound to the logical key, a text result), text recipes, paid text adapter with an owner-approved free-refusal list, phone text queue outside every backup; no save or journal-schema change; routes unapproved. Report [reports/P5-PICb2.md](reports/P5-PICb2.md).
 - Gates G05, G06, G07, G10, G11, G14–G20 stay OPEN. Release blockers in section 6 and RELEASE_GATE.md unchanged.
 
+
+## 11b. Phase 6 — story, world and museum (phase end 2026-12-19)
+- **Summary for the phase-end audit:** [reports/P6_audit_summary.md](reports/P6_audit_summary.md) (batch table, save formats 27 → 32, seams I03–I14, decisions, money, evidence); prompt: [reports/P6_audit_prompt.md](reports/P6_audit_prompt.md); final checks [reports/P6-12a.md](reports/P6-12a.md), [reports/P6-12b.md](reports/P6-12b.md).
+- **Save batches (each: 2 internal reviewers + ChatGPT + verified closeout):** P6-01a turn 2 #189 (format 27, story v2), P6-04a memories #198 (28, story v3), P6-08+09 #210 (29, collection rewards and marks), media cards A #223 (30) and C2 #227 (31), P6-11b #232 (32, opt-in ascension marks). Room stays at version 7 in Phase 6.
+- **Save-free builds:** story engine core #153, readers + celebration reveal #148, character talk #151, year in review #152, museum #155, living village #149, regions + sanctuary #229/#231, P6-01b paid story writer (switched off) #238…#249, manga reader prototype #240, polish #239/#245/#250. The world, regions, sanctuary and character talk stay Hobbies Test only until G06/G21/G22.
+- **Phase end full run (seven shards, D714):** first try found test-file and test-isolation problems from media cards C2 (fixes #250, #251; no product change); the re-run result goes in `P6-12b.md` §5.
+- **Money:** the app made no paid call in Phase 6 (all paid routes switched off; D248 story pilot waits for its envelope card, D699).
+- Gates G06, G10, G14, G18, G21, G22 stay OPEN until evidence + owner approval.
 
 ## 12. Phase 7 save-chain notes (for the Phase 7 reviewer chat)
 - **P7-08 (2026-12-18, RISKY, Room v8 + backup format 33, D720–D724):** history import writes imported titles as dormant history (marker `importId`/`importBase` on the title); no reward or count until a waking log, current pick or a finish made here; imported finishes never pay; Undo of untouched titles; asset pack add never replaces. Report `reports/P7-08.md`; deferred items in DEFERRED § P7-08.

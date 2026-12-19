@@ -1,10 +1,9 @@
-# ChatGPT Phase 6 end audit — prompt (DRAFT)
+# ChatGPT Phase 6 end audit — prompt
 
 **Use:** the owner pastes this as the first message of a **fresh** ChatGPT chat at the end of Phase 6 (owner rule: new chat
 + handover only at phase end), with `CHATGPT_HANDOVER.md`, `P6_audit_summary.md`, `DEFERRED.md` and the P6-12 report
 attached. Diff parts are sent afterwards, a few per message, only when ChatGPT asks for them or for the spot checks in
-step 2. Draft written 2026-12-16 (`reports/P6-12_prep.md`, D483); **[REFRESH]** the batch range and attachments when
-Phase 6 closes.
+step 2. Refreshed 2026-12-19 by P6-12b on `integration` `632cc27b`.
 
 ---
 
@@ -12,7 +11,7 @@ This is the end-of-phase audit for Phase 6 of my personal Android hobby app "Hob
 Phase 6 put a fantasy world on top of the reward layer of Phase 5: a story engine with readers and short cinematic
 scenes, characters who talk and remember, a celebration reveal for the reward vault, a living village and regions,
 a sanctuary and memorial for companions, a museum with a journal and permanent collections, a year in review, and
-cosmetic ranks. Each batch was already reviewed on its own (two internal reviewers, and one ChatGPT review plus a fix
+cosmetic ranks. Media-specific cards (save formats 30–31, switched off) were added alongside. Each batch was already reviewed on its own (two internal reviewers, and one ChatGPT review plus a fix
 round for every batch that changed the save file, IDs or sync). Please look at the phase **as a whole**: how the
 batches fit together and with Phase 5, not each batch again.
 
@@ -60,4 +59,44 @@ the Phase 4 sign-off, because many landed before the Phase 5 end), every other f
 A = shared contracts changed in Phase 6 (save, backup, ledger, reward round); B = story engine, readers, scenes, talk;
 C = world, village, regions, sanctuary; D = celebration, museum, collections, year review, ranks; E = other Phase 6 main
 code; F = web/server changes (Phase 7 parity work); G = anything else (early Phase 7, skim only).
-**[REFRESH]** paste the final INDEX table from the diff pack here.
+Head `632cc27b`. Early Phase 7 work on the same branch shows up in A (format 33 / Room v8 from P7-08), E, F and G: not
+Phase 6 scope.
+
+| File | Bytes | Contents (P4 = whole since the Phase 4 sign-off, P5 = Phase 6 changes only) |
+|---|---|---|
+| A-save-contract-part01.txt | 52,741 | app/schemas/com.hobbies.tracker.data.AppDatabase/8.json [P5]; backup/BackupFormat.kt [P5]; backup/Backups.kt [P5]; backup/RestoreEngine.kt [P5]; data/Ids.kt [P5]; rpg/Cards.kt [P5]; rpg/HeroBook.kt [P5]; rpg/Ledger.kt [P5]; rpg/RewardRound.kt [P5] |
+| A-save-contract-part02.txt | 29,951 | rpg/RpgEngine.kt [P5]; rpg/RpgStore.kt [P5]; rpg/StableRewards.kt [P5] |
+| A-save-contract-part03.txt | 45,458 | story/Story.kt [P5]; story/StoryBackup.kt [P5]; story/StoryDb.kt [P5] |
+| B-story-part01.txt | 49,108 | story/Cinematic.kt [P4]; story/DraftCheck.kt [P4]; story/Memories.kt [P4]; story/MemoriesProof.kt [P5]; story/MemoryTombstones.kt [P5] |
+| B-story-part02.txt | 47,133 | story/MockWriter.kt [P4]; story/PaidStoryWriter.kt [P5]; story/Reader.kt [P4]; story/ReaderList.kt [P4]; story/ReaderMarks.kt [P4] |
+| B-story-part03.txt | 55,007 | story/SameScene.kt [P5]; story/SceneEvents.kt [P4]; story/SceneTexts.kt [P4]; story/SceneTriggers.kt [P4]; story/StoryDesk.kt [P4]; story/StoryEngine.kt [P4] |
+| B-story-part04.txt | 47,656 | story/StoryInputs.kt [P5]; story/StoryModel.kt [P5]; story/StoryPlanner.kt [P4]; story/StoryRules.kt [P5]; story/StoryShadow.kt [P4]; story/StorySwitch.kt [P5]; story/StoryTries.kt [P5] |
+| B-story-part05.txt | 31,407 | story/Talk.kt [P4]; story/TalkBank.kt [P4]; story/TalkLive.kt [P4] |
+| C-world-part01.txt | 51,459 | app/src/main/assets/world/catalog.json [P4]; rpg/SanctuaryFromSave.kt [P4]; rpg/SanctuaryLayout.kt [P4]; rpg/SanctuaryScene.kt [P4] |
+| C-world-part02.txt | 52,152 | rpg/VillageMapScene.kt [P4]; rpg/VillageMotion.kt [P4] |
+| C-world-part03.txt | 48,818 | rpg/VillageScene.kt [P4]; world/Regions.kt [P4] |
+| C-world-part04.txt | 11,169 | world/World.kt [P4] |
+| D-museum-rewards-part01.txt | 50,484 | app/src/main/assets/collections/catalog.json [P4]; data/YearReview.kt [P4]; museum/Collections.kt [P4]; museum/CollectionsPreview.kt [P4] |
+| D-museum-rewards-part02.txt | 52,537 | museum/Galleries.kt [P4]; museum/HistoryIndex.kt [P4]; museum/JournalExport.kt [P4]; museum/Museum.kt [P4]; museum/MuseumDemo.kt [P4]; rpg/Ascension.kt [P4]; rpg/AscensionRanks.kt [P4]; rpg/CardPackStore.kt [P5] |
+| D-museum-rewards-part03.txt | 49,711 | rpg/Celebrate.kt [P4]; rpg/Celebration.kt [P4]; rpg/CollectionBook.kt [P5]; rpg/Companions.kt [P5]; rpg/Encounters.kt [P5]; rpg/HeroArtAssets.kt [P5]; rpg/HeroIdentity.kt [P5]; rpg/HeroSections.kt [P5] |
+| D-museum-rewards-part04.txt | 44,026 | rpg/MediaCards.kt [P5] |
+| D-museum-rewards-part05.txt | 25,515 | rpg/MediaLists.kt [P5]; rpg/MediaShelf.kt [P5]; rpg/RevealSteps.kt [P4]; rpg/SceneMotion.kt [P5]; rpg/Wardrobe.kt [P5] |
+| E-other-p6-part01.txt | 33,170 | HobbiesApp.kt [P5]; MainActivity.kt [P5]; cloud/CloudRows.kt [P5]; cloud/CloudSync.kt [P5]; cloud/HeroView.kt [P5]; cloud/HttpRemote.kt [P5] |
+| E-other-p6-part02.txt | 54,851 | cloud/SyncEngine.kt [P5] (piece 1/2) |
+| E-other-p6-part03.txt | 49,748 | cloud/SyncEngine.kt [P5] (piece 2/2); data/Completions.kt [P5]; data/Db.kt [P5]; data/DbMigrationCopy.kt [P5]; data/Model.kt [P5]; data/Repository.kt [P5]; data/Stats.kt [P5]; data/Wellbeing.kt [P5]; generation/CardArt.kt [P5] |
+| E-other-p6-part04.txt | 40,441 | generation/GenGateway.kt [P5]; generation/GenWire.kt [P5]; generation/Generation.kt [P5]; generation/HeroCreator.kt [P5]; generation/HttpGenGateway.kt [P5]; generation/MediaJobs.kt [P5] |
+| E-other-p6-part05.txt | 27,696 | generation/MediaListJobs.kt [P5] |
+| E-other-p6-part06.txt | 37,365 | generation/TextQueue.kt [P5] |
+| E-other-p6-part07.txt | 47,010 | generation/TextWire.kt [P5]; rituals/RitualEngine.kt [P4]; rituals/RitualSim.kt [P4]; rituals/RitualStore.kt [P4] |
+| E-other-p6-part08.txt | 48,154 | rituals/Rituals.kt [P4]; system/BlockerSwitch.kt [P5]; system/LockScreen.kt [P5]; system/Notifier.kt [P5]; system/QuickActions.kt [P5]; widget/HobbyWidget.kt [P5]; widget/MoreWidgets.kt [P5]; widget/WidgetData.kt [P5] |
+| F-web-server-part01.txt | 46,804 | finance/app-gateway.mjs [P5]; finance/gateway.mjs [P5]; finance/lab-p5-picb.mjs [P5]; finance/openai-text.mjs [P5]; finance/png.mjs [P5]; finance/product.mjs [P5] |
+| F-web-server-part02.txt | 41,866 | finance/recipes.mjs [P5]; finance/routes.json [P5]; finance/tests/p4-13.test.mjs [P5]; finance/tests/p5-picb.test.mjs [P5] |
+| F-web-server-part03.txt | 75,212 | finance/tests/p5-picb2.test.mjs [P5] |
+| F-web-server-part04.txt | 18,026 | finance/tests/p6-01b.test.mjs [P5] |
+| F-web-server-part05.txt | 51,686 | supabase/deploy-later/20261217120000_p704b_hero_guards.sql [P5] (piece 1/1) |
+| F-web-server-part06.txt | 1,351 | supabase/deploy-later/20261217120100_p704b_wire2.sql [P5] (piece 1/1) |
+| F-web-server-part07.txt | 54,520 | supabase/functions/hobbies-mcp/fame.ts [P5]; supabase/functions/hobbies-mcp/ids.ts [P5]; supabase/functions/hobbies-mcp/index.ts [P5]; supabase/functions/hobbies-mcp/lengths.ts [P5]; supabase/functions/hobbies-mcp/look.ts [P5]; supabase/functions/hobbies-mcp/places.ts [P5]; supabase/functions/hobbies-mcp/stats.ts [P5] |
+| F-web-server-part08.txt | 25,048 | supabase/functions/hobbies-mcp/whatnow.ts [P5]; supabase/functions/pictures-gateway/index.ts [P5]; supabase/tests/connector-db.test.mjs [P5]; supabase/tests/hero-readback.test.mjs [P5]; supabase/tests/p406-closeout-db.test.mjs [P5] |
+| F-web-server-part09.txt | 50,325 | supabase/tests/p704b-db.test.mjs [P5]; supabase/tests/test-server.mjs [P5] |
+| F-web-server-part10.txt | 27,657 | web/app.js [P5]; web/fame.js [P5]; web/ids.js [P5]; web/index.html [P5]; web/signin.js [P5]; web/style.css [P5] |
+| G-early-p7-part01.txt | 41,758 | discovery/Discover.kt [P5]; importx/ImportCommit.kt [P5]; importx/ImportPlan.kt [P5]; importx/Imports.kt [P5]; importx/Portable.kt [P5] |
