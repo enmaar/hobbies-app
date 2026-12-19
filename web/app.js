@@ -2,7 +2,7 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 import { gameDay, zoneAt, calendarDay } from "./dayrules.js";
 // B04a: the same progression rules as the phone and Claude (checked against shared cases in CI).
-import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap } from "./progress.js";
+import { plus as planPlus, finish as planFinish, nextAfterFinish, promotesOnFinish, momentsToday, isDoubleTap, defaultStep, MAX_STEP, MAX_REPORTED_MINUTES } from "./progress.js";
 import { runOperation, newOpId, mergeWrite, withFreshIds } from "./syncwrite.js";
 import { makeProfile, PAGE_SELECT } from "./profile.js";
 // P4-06 (D126, D127, D129): safe numbers, fresh numbers on a clash, and the wire version (checked in CI against shared cases).
@@ -147,16 +147,20 @@ function demoteOthers(keep) {
 // The log gets its id before it is sent, so a retried request writes the same row again instead of a new one.
 const plusBusy = new Set();
 const lastPlusAt = new Map();
-async function plusOne(id) {
+// P7-05e (T25, D758): [timed] = { amount, minutes, epoch } from "Log time": the same +1 operation with the time typed in
+// (the connector's log_progress amount + minutes, ProgressRules.plus with reportedMinutes; a PLUS session, never a
+// measured TIMER one). Without it this is the plain +1 (unchanged).
+async function plusOne(id, timed = null) {
   const key = String(id);
   const i = state.items.get(key); if (!i || setAside(i)) return; // B18 closeout F04: Someday/Abandoned are set aside
   const now = Date.now();
-  if (plusBusy.has(key) || isDoubleTap(lastPlusAt.get(key), now)) return;
-  const plan = planPlus(i, null, now);
+  if (plusBusy.has(key) || (!timed && isDoubleTap(lastPlusAt.get(key), now))) return;
+  const amount = timed?.amount ?? null, minutes = timed?.minutes ?? null;
+  const plan = planPlus(i, amount, now, minutes);
   if (plan.refused === "AT_END") { toast(`${MOMENTS[i.moment].emoji} ${i.title} is already at the end. Mark it finished?`); return; }
-  if (plan.refused) return;
+  if (plan.refused) { if (timed) toast("That isn't a session the app can log (1 to 1440 minutes), so nothing was saved."); return; }
   plusBusy.add(key); lastPlusAt.set(key, now);
-  const epoch = profile.epoch; // closeout F04: the +1 belongs to the profile it was tapped on
+  const epoch = timed?.epoch ?? profile.epoch; // closeout F04: the +1 belongs to the profile it was tapped on
   let res;
   try {
     state.items.set(key, plan.after); render();
@@ -167,8 +171,8 @@ async function plusOne(id) {
       const opId = newOpId("web:plus");
       return runOperation({
         call: (args) => opCall(args, epoch),
-        opId, intent: { kind: "PLUS", itemId: i.id, logId }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
-        plan: (cur) => { const p = planPlus(cur, null, now); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after, before: cur, logId }; },
+        opId, intent: { kind: "PLUS", itemId: i.id, logId, ...(timed ? { amount, minutes } : {}) }, current: seen.get(`item:${key}`) ?? { data: i, rev: null },
+        plan: (cur) => { const p = planPlus(cur, amount, now, minutes); return p.refused ? { refused: p.refused } : { writes: [{ kind: "item", id: key, data: p.after }, { kind: "log", id: String(logId), mode: "create", data: { id: logId, ...p.log, opId } }], after: p.after, before: cur, logId }; },
         source: SOURCE,
       });
     });
@@ -183,7 +187,7 @@ async function plusOne(id) {
   // (a repeated answer has no planned title to go back to) and only in the profile it was made in.
   const wrote = res.status === "applied" ? (res.results ?? []).find((r) => r.kind === "item" && String(r.id) === key && r.status === "applied") : null;
   lastPlus = wrote ? { key, id: i.id, title: i.title, logId: res.plan.logId, before: res.plan.before, after: wrote.data, at: now, epoch } : null;
-  toast(`${MOMENTS[i.moment].emoji} ${i.title}: ${progressText(state.items.get(key) ?? plan.after)}`, lastPlus ? { label: "Undo", run: () => undoPlus() } : null);
+  toast(`${MOMENTS[i.moment].emoji} ${i.title}: ${progressText(state.items.get(key) ?? plan.after)}${timed ? ` · ${Math.trunc(minutes)} min` : ""}`, lastPlus ? { label: "Undo", run: () => undoPlus() } : null);
 }
 
 // P7-05b (T10, D466): Undo of the last +1 made on this page, within 5 minutes (the phone's rule, ProgressRules.undo):
@@ -535,6 +539,7 @@ function momentCard(key, m) {
         <div class="small">${esc(progressText(active))}${leftLine(active)}</div>
         <div class="row" style="margin-top:10px">
           <button class="btn primary small" data-plus="${active.id}">${PLUS_LABEL[active.type]}</button>
+          <button class="btn small" data-time="${active.id}" title="Log a session with how long it took">⏱ Log time</button>
           <button class="btn small" data-edit="${active.id}">Edit</button>
           <button class="btn small" data-finish="${active.id}">Finished</button>
         </div></div></div>`
@@ -911,6 +916,33 @@ function finishDialog(id) {
   });
 }
 
+// P7-05e (T25, D758): "Log time": a session with how long it took (1 to 1440 minutes), like log_progress with minutes.
+// Games: the hours played go up by that time. Others: how far you got (default the usual step) plus the time.
+const TIME_UNIT = { AUDIOBOOK: "Chapters", MANGA: "Chapters", EBOOK: "Percent read", ANIME: "Episodes", SERIES: "Episodes" };
+function timeDialog(id) {
+  const i = state.items.get(String(id)); if (!i || setAside(i)) return;
+  const game = i.type === "GAME";
+  dialog(`<h2>⏱ Log time: ${esc(i.title)}</h2>
+    <label>How long? (minutes)</label><input type="number" id="t-min" min="1" max="${MAX_REPORTED_MINUTES}" step="1" inputmode="numeric">
+    ${game ? `<p class="small muted">The hours played go up by this time.</p>` : `<label>${TIME_UNIT[i.type]}</label><input type="number" id="t-amount" min="1" step="1" value="${defaultStep(i.type)}" inputmode="numeric">`}
+    <div class="dialog-actions"><button class="btn" id="t-cancel">Cancel</button><button class="btn primary" id="t-ok">Log</button></div>`,
+  (d) => {
+    // Like Finish (closeout F04): the session belongs to the profile this dialog was opened on.
+    const opened = { epoch: profile.epoch, user: state.session?.user?.id, key: String(id) };
+    d.querySelector("#t-cancel").onclick = () => d.close();
+    d.querySelector("#t-ok").onclick = async () => {
+      const minutes = Number(d.querySelector("#t-min").value);
+      const amount = game ? minutes / 60 : Number(d.querySelector("#t-amount").value);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_REPORTED_MINUTES) { toast(`Type whole minutes from 1 to ${MAX_REPORTED_MINUTES}.`); return; }
+      if (!game && !(Number.isInteger(amount) && amount >= 1 && amount <= MAX_STEP)) { toast(`Type a whole number from 1 to ${MAX_STEP}.`); return; }
+      const ok = editBase({ opened, epoch: profile.epoch, user: state.session?.user?.id, seen, loading: profile.loading || !state.loaded });
+      d.close();
+      if (ok.refused) { toast(ok.refused); return; }
+      await plusOne(id, { amount, minutes, epoch: opened.epoch });
+    };
+  });
+}
+
 // ------------------------------------------------------------------ Claude links
 
 async function loadKeys() {
@@ -1018,6 +1050,7 @@ document.addEventListener("click", async (e) => {
     else if (d.libfav) { state.lib.favoritesOnly = !state.lib.favoritesOnly; render(); }
     else if (d.back) await backToUpNext(d.back);
     else if (d.plus) await plusOne(d.plus);
+    else if (d.time) timeDialog(d.time);
     else if (d.edit) editDialog(d.edit);
     else if (d.finish) finishDialog(d.finish);
     else if (d.active) await makeActive(d.active);

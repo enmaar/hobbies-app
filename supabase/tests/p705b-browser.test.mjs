@@ -304,10 +304,52 @@ await check("browser F05: the witness arriving live before the new title: the ne
   eq(errors, []); await ctx.close();
 });
 
+// ------------------------------------------------------------------ P7-05e (T25, D758): "Log time"
+const sessionsOf = async (u, id) => (await su("select data from public.records where user_id = $1 and kind = 'log' and not deleted", [u])).rows.map((r) => r.data).filter((l) => String(l.itemId) === String(id));
+await check("browser P7-05e: Log time with 45 minutes and 2 chapters: one +1 session with that time, and its Undo takes it back", async () => {
+  const u = await newUser(); const X = newWebId();
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(X), mode: "create", data: title(X) }] });
+  const { ctx, page, errors } = await openPage(u);
+  await page.waitForSelector(`[data-time="${X}"]`);
+  await page.click(`[data-time="${X}"]`);
+  await page.fill("dialog #t-min", "45");
+  await page.fill("dialog #t-amount", "2");
+  await page.click("dialog #t-ok");
+  await waitToast(page, /Synthetic .*· 45 min/);
+  const logs = await sessionsOf(u, X);
+  eq([(await rowOf(u, "item", X)).data.chapter, logs.length, logs[0]?.minutes, logs[0]?.units, logs[0]?.kind], [12, 1, 45, 2, "PLUS"]);
+  ok(String(logs[0].opId).startsWith("web:plus:"), "web operation id");
+  await page.click("#toast button");
+  await waitToast(page, /Undone/);
+  eq([(await rowOf(u, "item", X)).data.chapter, (await sessionsOf(u, X)).length], [10, 0]);
+  eq(errors, []); await ctx.close();
+});
+await check("browser P7-05e: Log time on a game: 90 minutes = 1.5 hours played; a time outside 1-1440 minutes writes nothing", async () => {
+  const u = await newUser(); const X = newWebId();
+  await writeAs(u, { p_writes: [{ kind: "item", id: String(X), mode: "create", data: title(X, { type: "GAME", moment: "DECK", hoursPlayed: 4 }) }] });
+  const { ctx, page, errors } = await openPage(u);
+  await page.waitForSelector(`[data-time="${X}"]`);
+  await page.click(`[data-time="${X}"]`);
+  ok(!(await page.$("dialog #t-amount")), "a game asks only the time");
+  await page.fill("dialog #t-min", "0");
+  await page.click("dialog #t-ok");
+  await waitToast(page, /whole minutes from 1 to 1440/);
+  await page.fill("dialog #t-min", "1441");
+  await page.click("dialog #t-ok");
+  await waitToast(page, /whole minutes from 1 to 1440/);
+  eq([(await rowOf(u, "item", X)).data.hoursPlayed, (await sessionsOf(u, X)).length], [4, 0]);
+  await page.fill("dialog #t-min", "90");
+  await page.click("dialog #t-ok");
+  await waitToast(page, /· 90 min/);
+  const logs = await sessionsOf(u, X);
+  eq([(await rowOf(u, "item", X)).data.hoursPlayed, logs.length, logs[0]?.minutes, logs[0]?.units], [5.5, 1, 90, 1.5]);
+  eq(errors, []); await ctx.close();
+});
+
 await browser.close();
 server.close();
 await pool.end();
 await admin.query(`drop database if exists ${DB}`);
 await admin.end();
-console.log(failed === 0 ? `PASS: ${passed} Wave B browser checks (real page, isolated database)` : `${failed} FAILURES (${passed} passed)`);
+console.log(failed === 0 ? `PASS: ${passed} Wave B + P7-05e browser checks (real page, isolated database)` : `${failed} FAILURES (${passed} passed)`);
 process.exit(failed ? 1 : 0);
