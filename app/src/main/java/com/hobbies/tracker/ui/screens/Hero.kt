@@ -480,13 +480,21 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
     // P5-04a (D191–D195): the shown universal hero's scene figure, once its picture is READY on this phone (Hobbies Test
     // only, C06). Missing / not yet arrived: the class look stays, with a small note below; never an empty scene.
     val shownIdentity = com.hobbies.tracker.rpg.Identity.shown(h.state.identity)
+    // D318 (rule 30): a figure is drawn only as a cut-out. A picture without transparency (the free mock's solid test square
+    // in Hobbies Test) would show as a box in the scene, so the class look stays and a short note says why.
+    var boxOnly by remember(shownIdentity) { mutableStateOf(false) }
     val figure by produceState<android.graphics.Bitmap?>(null, shownIdentity, h.state.wardrobe.shown, h.state.wardrobe.looks, fitnessLooks) {
+        boxOnly = false
         if (shownIdentity == null || !com.hobbies.tracker.generation.HeroCreator.enabled) { value = null; return@produceState }
         // Review A-F5: pictures that become READY later (a download after a restore) replace the class look without a new
         // hero change: looked at again every 30 s while missing (a local file check only; nothing is fetched here).
         while (true) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state, fitnessLooks) }
+            // Review fix (A-F1/B-F1): opaque pictures are skipped inside the look chain, so an older cut-out still shows.
+            val b = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state, fitnessLooks) { it.hasAlpha() } }
+            value = b
             if (value != null) break
+            val any = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.generation.HeroCreator.figure(ctx, h.state, fitnessLooks) }
+            if (any != null) { boxOnly = true; break }
             kotlinx.coroutines.delay(30_000)
         }
     }
@@ -555,7 +563,9 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
             }
             HeroSceneTestPicker()
             if (living) CompanionProofPicker()
-            if (shownIdentity != null && figure == null && com.hobbies.tracker.generation.HeroCreator.enabled) {
+            if (shownIdentity != null && figure == null && boxOnly) {
+                Text("Your hero's picture isn't cut out yet, so your class look is shown.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            } else if (shownIdentity != null && figure == null && com.hobbies.tracker.generation.HeroCreator.enabled) {
                 Text("Your hero's pictures are on their way. Your class look is shown meanwhile.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             }
             Column(Modifier.padding(16.dp)) {

@@ -1280,3 +1280,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-09M | +1 on a 20,000-log library waits ~0.5 s for its reward round (PERF-2) | P7-09 part 2 | Open |
 | P7-09M | Two Library and two Hero clickable nodes are small or unlabelled in the dump; name them (print bounds) and fix | P7-09 part 2 | Open |
 | D771 | Sync items BAT-7, BAT-8, PERF-4a, PERF-8a, token refresh 408/429 sign-out (DEFERRED L643), loose write answers (P7-04c-1) | P7-09 part 2 (ChatGPT) | Open |
+
+### Hero scene blank square fix (owner screenshot 2026-12-19, D318 display guard; reviews 9.2 / 9.1)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| Review A-F2 / B-F6 (LOW) | The hero creator's preview scene and identity/wardrobe thumbnails (`HeroCreatorUi` `IdentityImage`, `HeroCreator.bitmap`) still show the mock's opaque square in Hobbies Test; apply the same cut-out rule there if rule 30 should cover thumbnails | P7-10 polish | Open |
+| Review B-F2 (LOW) | The scene check uses `Bitmap.hasAlpha()` (format can hold transparency); an RGBA picture with an opaque background would still pass. Imports already check the corners; a display-side corner check would match them | P7-10 polish | Open |
