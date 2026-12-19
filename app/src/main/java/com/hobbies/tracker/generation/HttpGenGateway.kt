@@ -39,7 +39,8 @@ class HttpGenGateway(
     /** The owner's current login token (online profile), or null when signed out (then nothing is asked). */
     private val token: suspend () -> String?,
     private val signer: RequestSigner,
-    /** The logical key a delivered picture belongs to (from the queue's own records): the gateway checks it. */
+    /** The logical key a delivered picture belongs to (from the queue's own records): the gateway checks it. Text queues
+     *  (C3b-5) pass a lookup that knows no picture: their texts come inline in the answer, never as a download. */
     private val keyOf: (String) -> String?,
     private val transport: Transport = HttpsTransport,
     private val now: () -> Long = System::currentTimeMillis,

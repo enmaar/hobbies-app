@@ -76,24 +76,33 @@ object Generation {
     @Volatile private var textQueue: TextQueue? = null
 
     /**
-     * P5-PICb2 (D665, D667): the queue for paid TEXT results (AI card lists). Hobbies Test only: it runs against the free
-     * in-app [MockGenGateway] (routes `mock-cardlist`, `mock-cardcheck`). The real app has none (null) until the paid
-     * text routes are approved and switched on with their own owner cards, so it never asks or pays for a text.
-     * Its file lives in `noBackupFilesDir`: in no backup and no save file.
+     * C3b-5: a text queue can exist: Hobbies Test (free mock) or the real app once its gateway address is set at go-live.
+     * Callers still need their own switch (media cards: `MediaCards.approved`, D634/D654).
+     */
+    val textOn: Boolean get() = enabled || REAL_GATEWAY_URL.isNotEmpty()
+
+    /**
+     * P5-PICb2 (D665, D667): the queue for paid TEXT results (AI card lists). Hobbies Test runs it against the free in-app
+     * [MockGenGateway] (routes `mock-cardlist`, `mock-cardcheck`). C3b-5 (D681): the real app runs it against its
+     * [HttpGenGateway] once [REAL_GATEWAY_URL] is set at go-live (empty today, so still null: it never asks or pays). A text
+     * arrives inside the gateway's answer and is never downloaded by id, so the gateway's picture lookup ([textKeyOf])
+     * knows no text. Its file lives in `noBackupFilesDir`: in no backup and no save file.
      */
     fun text(c: Context): TextQueue? {
-        if (!enabled) return null
+        if (!textOn) return null
         return textQueue ?: synchronized(this) {
             textQueue ?: run {
                 val app = c.applicationContext
-                get(app)
-                val gw = mockGateway ?: return null
+                val gw: GenGateway = if (enabled) { get(app); mockGateway ?: return null } else realGateway(app, ::textKeyOf) ?: return null
                 val lib = Libraries.get(app)
                 TextQueue(TextStore.FileBacked(File(app.noBackupFilesDir, "gen-text.json")), gw, app.packageName,
                     history = { history(app) }, generation = { lib.generationNow() }).also { textQueue = it }
             }
         }
     }
+
+    /** C3b-5: the text queue's gateway never opens a delivered object by its hash (texts come in the answer): no key. */
+    internal fun textKeyOf(@Suppress("UNUSED_PARAMETER") sha256: String): String? = null
 
     /** Hobbies Test hooks only: the queue object is dropped (as after a restart), with [file] its cache file too (a new phone). */
     internal fun forgetTextForTest(c: Context, file: Boolean) = synchronized(this) {

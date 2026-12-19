@@ -153,9 +153,10 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && com.hobbies.tracker.rpg.Wardrobe.active(st) && !heroReadOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx, com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)) }.onFailure { CrashLog.error(ctx, "wardrobe pump", it) } }
     }
-    // Media cards C2 (design §8.5): Hobbies Test only (free mock text routes; the real app has no text queue until switch-on).
+    // Media cards C2/C3b-5 (design §8.5, §9): Hobbies Test asks the free mock routes; the real app has a text queue only once
+    // its gateway exists (release) and asks nothing while media cards are switched off (D634/D654).
     LaunchedEffect(calmNow) { // review C2: once per screen visit (an install must not chain the next ask)
-        if (com.hobbies.tracker.generation.Generation.enabled && !calmNow && !heroReadOnly)
+        if (com.hobbies.tracker.generation.Generation.textOn && !calmNow && !heroReadOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try { if (!com.hobbies.tracker.generation.MediaListJobs.autoOff(ctx)) com.hobbies.tracker.generation.MediaListJobs.pass(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { CrashLog.error(ctx, "media lists", e) }
             }

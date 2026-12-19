@@ -18,23 +18,36 @@ import java.io.File
  * (`cardlist`) and its second check (`cardcheck`) through the P5-PICb2 text queue, keeps each answer in a private file
  * until both are there, then settles and freezes the list ([com.hobbies.tracker.rpg.RpgStore.installMediaList]).
  *
- * Hobbies Test only while media cards are switched off (D634): the real app has no text queue ([Generation.text] = null)
- * and the routes are the free mock ones. The money rules are the queue's and the journal's (one key per question, at most
+ * Hobbies Test asks the free mock routes. The real app (C3b-5) asks the owner-approved app routes (D681) through its
+ * gateway, which exists only from the release on ([Generation.textOn]); while media cards are switched off (D634, until
+ * D654) it asks nothing. The money rules are the queue's and the journal's (one key per question, at most
  * two tries, never re-sent); this pass adds: no new paid ask without an owner tap (D657), one NEW list per pass, a
  * delivered answer always ends (kept, or a refusal marker), and a lost list is redelivered (free), never bought again (M4).
  */
 object MediaListJobs {
     const val LIST = "cardlist"
     const val CHECK = "cardcheck"
-    const val LIST_ROUTE = "mock-cardlist"
-    const val CHECK_ROUTE = "mock-cardcheck"
+    const val MOCK_LIST_ROUTE = "mock-cardlist"
+    const val MOCK_CHECK_ROUTE = "mock-cardcheck"
+    /** C3b-5 (D681): the real app's paid routes (finance/routes.json, prices approved by the owner 2026-12-19). */
+    const val APP_LIST_ROUTE = "openai-app-text-cardlist"
+    const val APP_CHECK_ROUTE = "openai-app-text-cardcheck"
+    private val APP_ROUTES = setOf(APP_LIST_ROUTE, APP_CHECK_ROUTE)
+
+    /** Hobbies Test asks the free in-app mock; the real app asks the approved paid routes (pure: unit-tested both ways). */
+    fun listRoute(test: Boolean): String = if (test) MOCK_LIST_ROUTE else APP_LIST_ROUTE
+    fun checkRoute(test: Boolean): String = if (test) MOCK_CHECK_ROUTE else APP_CHECK_ROUTE
+    val LIST_ROUTE: String get() = listRoute(BuildConfig.IS_TEST)
+    val CHECK_ROUTE: String get() = checkRoute(BuildConfig.IS_TEST)
 
     /**
-     * Media cards C3a (D659): a paid (non-mock) text route may be asked only once the owner approved the money envelope
-     * (D653) and the switch-on (D654); until then only the free mock routes run. Raised in the C3b change with those cards.
+     * Media cards C3a (D659): a paid (non-mock) text route may be asked only when this is true. C3b-5 (D681, owner card
+     * 2026-12-19 11:20 UTC) raised it for the two approved app routes only, in code; it takes effect only with the switch-on
+     * (D654): until then `MediaCards.APPROVED` is false (D634), so the real app never runs a pass, and its gateway address
+     * (`Generation.REAL_GATEWAY_URL`) is empty, so it has no text queue either. Any other paid route still never asks.
      */
-    const val PAID_APPROVED = false
-    fun mayAsk(route: String) = route.startsWith("mock-") || PAID_APPROVED
+    const val PAID_APPROVED = true
+    fun mayAsk(route: String) = route.startsWith("mock-") || (PAID_APPROVED && route in APP_ROUTES)
 
     // ------------------------------------------------------------------ pure parts (unit-tested)
 
@@ -180,7 +193,7 @@ object MediaListJobs {
      * (the test hook: other started titles on the test phone are left alone).
      */
     suspend fun pass(c: Context, runs: Int = 3, only: Set<Long>? = null): Pass = lock.withLock {
-        if (!Generation.enabled || !MediaCards.approved) return Pass()
+        if (!Generation.textOn || !MediaCards.approved) return Pass()
         val app = c.applicationContext
         val q = Generation.text(app) ?: return Pass()
         val store = app.rpgStore
@@ -363,7 +376,7 @@ object MediaListJobs {
 
     /** The app's side of [retryable] (Hobbies Test while switched off): titles for the media shelf's "Try again". */
     suspend fun retryable(c: Context): List<Item> {
-        if (!Generation.enabled || !MediaCards.approved) return emptyList()
+        if (!Generation.textOn || !MediaCards.approved) return emptyList()
         val app = c.applicationContext
         val q = Generation.text(app) ?: return emptyList()
         val h = Generation.history(app) ?: return emptyList()
@@ -372,7 +385,7 @@ object MediaListJobs {
 
     /** The owner's "Try again" tap: asks every waiting title again, then runs one pass. */
     suspend fun tryAgain(c: Context): Int {
-        if (!Generation.enabled || !MediaCards.approved) return 0
+        if (!Generation.textOn || !MediaCards.approved) return 0
         val app = c.applicationContext
         val q = Generation.text(app) ?: return 0
         val h = Generation.history(app) ?: return 0

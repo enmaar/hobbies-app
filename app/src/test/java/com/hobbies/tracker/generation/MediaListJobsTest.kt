@@ -370,7 +370,9 @@ class MediaListJobsTest {
 
     @Test fun c3a_paidRoutesWaitForTheOwnersCards_andPlansAreBoundToTheExpectedHistory() = runBlocking {
         assertTrue(MediaListJobs.mayAsk(MediaListJobs.LIST_ROUTE)); assertFalse(MediaListJobs.mayAsk("openai-cardlist"))
-        assertFalse(MediaListJobs.PAID_APPROVED)
+        // C3b-5 (D681): only the two owner-approved app routes; any other paid route still never asks.
+        assertTrue(MediaListJobs.PAID_APPROVED)
+        assertFalse(MediaListJobs.mayAsk("openai-lab-text-cardlist")); assertFalse(MediaListJobs.mayAsk("openai-app-text-story"))
         val r = listReq(MediaListJobs.listEnt(4242L, 1L))
         assertTrue(q.plan(r, expectHistory = histB) is TextQueue.Planned.Refused)
         assertTrue(q.jobs().isEmpty())
@@ -457,5 +459,17 @@ class MediaListJobsTest {
         assertEquals(0, MediaListJobs.retry(q, files, a.st, a.items, histA))
         assertTrue(q.jobs().isEmpty())
         assertEquals(0, gw.state.sends)
+    }
+
+    @Test fun c3b5_hobbiesTestAsksTheMock_theRealAppTheApprovedRoutes_andStaysOffUntilTheSwitchOn() {
+        assertEquals("mock-cardlist", MediaListJobs.listRoute(test = true)); assertEquals("mock-cardcheck", MediaListJobs.checkRoute(test = true))
+        assertEquals("openai-app-text-cardlist", MediaListJobs.listRoute(test = false)); assertEquals("openai-app-text-cardcheck", MediaListJobs.checkRoute(test = false))
+        assertTrue(MediaListJobs.mayAsk(MediaListJobs.listRoute(false)) && MediaListJobs.mayAsk(MediaListJobs.checkRoute(false)))
+        // This unit-test build is Hobbies Test: the mock routes are used here.
+        assertEquals(MediaListJobs.MOCK_LIST_ROUTE, MediaListJobs.LIST_ROUTE); assertEquals(MediaListJobs.MOCK_CHECK_ROUTE, MediaListJobs.CHECK_ROUTE)
+        // The real app runs nothing until the D654 switch-on and has no gateway address (no text queue) until go-live.
+        assertFalse(com.hobbies.tracker.rpg.MediaCards.APPROVED)
+        assertEquals("", Generation.REAL_GATEWAY_URL)
+        assertNull(Generation.textKeyOf("0".repeat(64)))
     }
 }
