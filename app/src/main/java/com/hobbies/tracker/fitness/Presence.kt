@@ -74,7 +74,7 @@ object Presence {
         // Closeout F04: after the exit grace the stay can't be shown to be continuous: inside again = a NEW stay from now.
         if (old.pendingExit != null && now - old.pendingExit >= JITTER_MS)
             return if (r?.confirmsInside == true) Next.Wait(PresenceBody(old.spot, now, old.zone), now + STAY_MS) else Next.Close
-        if (r == null || (!r.confirmsInside && !r.confirmsOutside)) return Next.Wait(old, minOf(now + RETRY_MS, old.enteredAt + EXPIRY_MS))
+        if (r == null || (!r.confirmsInside && !r.confirmsOutside)) return Next.Wait(old, minOf(now + inconclusiveWait(old.enteredAt, now), old.enteredAt + EXPIRY_MS))
         if (r.confirmsOutside) return Next.Close
         // A confirmed reading inside: counts once the stay reached its time (measured to THIS reading, never to a callback).
         return if (now >= old.enteredAt + STAY_MS) Next.Count(dayOf(old)) else Next.Wait(old.copy(pendingExit = null), old.enteredAt + STAY_MS)
@@ -92,6 +92,21 @@ object Presence {
         val wait = if (age <= EXPIRY_MS) RETRY_MS else (age - EXPIRY_MS).coerceIn(RETRY_MS, RETRY_MAX_MS)
         return now + wait
     }
+
+    /**
+     * P7-09 BAT-3: the wait after a reading that couldn't decide (no fix, or not accurate enough: often indoors). Every
+     * 10 minutes during the first hour after the stay reached its time (the visit counts on the day it began anyway), then
+     * every 30 minutes until the stay expires: at most about 12 readings instead of 24 for one long inconclusive stay.
+     */
+    fun inconclusiveWait(enteredAt: Long, now: Long): Long =
+        if (now - enteredAt <= STAY_MS + 60 * 60_000L) RETRY_MS else 3 * RETRY_MS
+
+    /**
+     * P7-09 BAT-3: the providers tried, in order. In the background (automatic detection) the GPS is left out when the
+     * fused provider is there (fused uses the GPS itself when it needs to); without fused, everything as before.
+     */
+    fun providersFor(enabled: List<String>, background: Boolean): List<String> =
+        if (background && "fused" in enabled) enabled.filter { it != "gps" } else enabled
 
     /**
      * P7-09 BAT-1/BAT-2: does the decision for this event need a location reading at all? No for an exit or alarm without

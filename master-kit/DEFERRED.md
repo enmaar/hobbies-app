@@ -1278,6 +1278,16 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | F02 review (LOW) | Optional sanity cap: a crafted backup naming a number near `Ids.PHONE_END` could push the restored floor there and use up the phone band (refuse a floor far above the restored table) | Ultimate Bug Check | Open |
 
 
+## P7-09g (P7-09 proper part 1, 2026-12-19, D770-D772)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| review B (A11Y-8) | Whether TalkBack announces the banner's polite live region on its first appearance is unproven (Compose may not announce a node's first appearance); owner TalkBack phone step, else announce explicitly | P7-09 part 2 / owner phone | Open |
+| review A2 (BAT-12) | Below Android 13 a listener switched off while bound stays bound (inert) until its next connect (BAT-12 itself moved to P7-09 part 2: `sync/` needs ChatGPT) | Known limit | Open (info) |
+| review A3 (BAT-3) | A stay longer than ~90 min with patchy accuracy gets readings every 30 min (fewer chances to confirm) | Known limit (D771) | Open (info) |
+| P7-09M | +1 on a 20,000-log library waits ~0.5 s for its reward round (PERF-2) | P7-09 part 2 | Open |
+| P7-09M | Two Library and two Hero clickable nodes are small or unlabelled in the dump; name them (print bounds) and fix | P7-09 part 2 | Open |
+| D771 | Sync items BAT-7, BAT-8, PERF-4a, PERF-8a, token refresh 408/429 sign-out (DEFERRED L643), loose write answers (P7-04c-1) | P7-09 part 2 (ChatGPT) | Open |
+
 ### Hero scene blank square fix (owner screenshot 2026-12-19, D318 display guard; reviews 9.2 / 9.1)
 | Source | Item | Target | Status |
 |---|---|---|---|

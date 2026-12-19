@@ -51,6 +51,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -81,6 +84,9 @@ enum class MotionLevel { FULL, CALM, OFF }
 
 /** B12 closeout: see [Motion.celebration]. */
 enum class CelebrationStyle { WAIT, QUIET, FULL }
+
+/** P7-09 A11Y-8: see [Motion.banner]. */
+enum class BannerStyle { MOVING, STILL, DROP }
 
 object Motion {
     /** Android's "Remove animations" (or animator scale 0 in developer options). */
@@ -133,6 +139,25 @@ object Motion {
         else -> CelebrationStyle.FULL
     }
 
+    /**
+     * P7-09 A11Y-8 (D771): how a small banner is shown. FULL: the moving banner, as before. Night or driving: dropped, as
+     * before (calm car and bedtime). Otherwise (Motion Reduced or Off, or Android's "Remove animations"): loot and streak
+     * news as a still banner, read out by TalkBack; a surprise is still dropped there, so it keeps waiting in the reward
+     * vault exactly as before (its [FxEvent.Surprise.onShown] bookkeeping never changes here).
+     */
+    fun banner(level: MotionLevel, nightOrDriving: Boolean, e: FxEvent): BannerStyle = when {
+        level == MotionLevel.FULL -> BannerStyle.MOVING
+        nightOrDriving -> BannerStyle.DROP
+        e is FxEvent.Surprise -> BannerStyle.DROP
+        else -> BannerStyle.STILL
+    }
+
+    /** P7-09 A11Y-8: how long a banner stays: longer when the phone asks for it (TalkBack, "Time to take action"). */
+    fun bannerMs(recommended: Int?, still: Boolean): Long {
+        val base = if (still) 4_000 else 1_700
+        return maxOf(base, recommended ?: 0).toLong()
+    }
+
     fun withPref(situation: MotionLevel, pref: com.hobbies.tracker.data.MotionPref): MotionLevel = when (pref) {
         com.hobbies.tracker.data.MotionPref.FULL -> situation
         com.hobbies.tracker.data.MotionPref.REDUCED -> if (situation == MotionLevel.FULL) MotionLevel.CALM else situation
@@ -149,6 +174,14 @@ fun ProvideMotion(content: @Composable () -> Unit) {
     val settings by ctx.repo.prefs.flow.collectAsState(initial = Settings())
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(60_000); tick++ } }
+    // P7-09 A11Y-12: Android's "Remove animations" is read again as soon as the app comes back to the front (it is
+    // usually changed in the phone's settings), not only at the next minute.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
     val pref = settings.ui.motionPref
     // P6-03 review: the Hobbies Test clock (null in use) is a key too, so a test clock change is seen at once.
     val testClock by QuietHours.clockForTestFlow.collectAsState()
@@ -173,28 +206,45 @@ object FxBus {
     fun emit(e: FxEvent) { events.tryEmit(e) }
 }
 
-/** Shows [FxEvent]s one after another as a short banner. Skipped entirely in CALM and OFF. */
+/** Shows [FxEvent]s one after another as a short banner; how (moving, still or not at all) is [Motion.banner]. */
 @Composable
 fun BoxScope.FxHost() {
     val motion = LocalMotion.current
+    val ctx = LocalContext.current
     val queue = remember { mutableStateListOf<FxEvent>() }
     LaunchedEffect(Unit) { FxBus.events.collect { if (queue.size < 4) queue += it } }
     val current = queue.firstOrNull()
     var visible by remember { mutableStateOf(false) }
+    var still by remember { mutableStateOf(false) }
     LaunchedEffect(current, motion) {
         if (current == null) return@LaunchedEffect
-        if (motion != MotionLevel.FULL) { queue.clear(); return@LaunchedEffect }
+        // P7-09 A11Y-8: Reduced/Off motion now gets a still banner (loot, streak) instead of nothing; see Motion.banner.
+        val calm = runCatching { Motion.nightOrDriving(ctx.repo.prefs.get()) }.getOrDefault(true)
+        val style = Motion.banner(motion, calm, current)
+        if (style == BannerStyle.DROP) {
+            // Night or driving: everything waiting is dropped, as before. A surprise outside those: only it is dropped
+            // (it waits in the reward vault), the loot and streak news behind it still show.
+            if (calm) queue.clear() else queue.remove(current)
+            return@LaunchedEffect
+        }
+        still = style == BannerStyle.STILL
         visible = true
         (current as? FxEvent.Surprise)?.onShown?.invoke()
-        delay(1700)
+        val a11y = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        val rec = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 29 && a11y?.isEnabled == true)
+                a11y.getRecommendedTimeoutMillis(if (still) 4_000 else 1_700, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT or android.view.accessibility.AccessibilityManager.FLAG_CONTENT_ICONS)
+            else null
+        }.getOrNull()
+        delay(Motion.bannerMs(rec, still))
         visible = false
         delay(250)
         queue.remove(current)
     }
     AnimatedVisibility(
         visible = visible && current != null,
-        enter = slideInVertically { -it } + fadeIn(),
-        exit = slideOutVertically { -it } + fadeOut(),
+        enter = if (still) fadeIn(androidx.compose.animation.core.snap()) else slideInVertically { -it } + fadeIn(),
+        exit = if (still) fadeOut(androidx.compose.animation.core.snap()) else slideOutVertically { -it } + fadeOut(),
         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp),
     ) {
         val e = current ?: return@AnimatedVisibility
@@ -206,10 +256,12 @@ fun BoxScope.FxHost() {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface2)
                 .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                .clickable { visible = false }.padding(horizontal = 12.dp, vertical = 8.dp),
+                // P7-09 A11Y-8/A11Y-12: read out politely when it appears; the tap that closes it has a spoken name.
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .clickable(onClickLabel = "Close") { visible = false }.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FxLottie(asset, Modifier.size(52.dp))
+            if (still) FxStill(asset, Modifier.size(52.dp)) else FxLottie(asset, Modifier.size(52.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = accent, fontWeight = FontWeight.Black, fontSize = 16.sp)
@@ -229,6 +281,13 @@ fun FxLottie(name: String, modifier: Modifier = Modifier, loop: Boolean = false,
     val composition by rememberLottieComposition(LottieCompositionSpec.Asset("fx/$name.json"))
     val progress by animateLottieCompositionAsState(composition, iterations = if (loop) LottieConstants.IterateForever else 1, speed = speed)
     LottieAnimation(composition, { progress }, modifier)
+}
+
+/** P7-09 A11Y-8: the last frame of one of the app's Lottie files, not moving (still banners). */
+@Composable
+fun FxStill(name: String, modifier: Modifier = Modifier) {
+    val composition by rememberLottieComposition(LottieCompositionSpec.Asset("fx/$name.json"))
+    LottieAnimation(composition, { 1f }, modifier)
 }
 
 /** Shakes sideways for a moment each time [trigger] goes up. */
