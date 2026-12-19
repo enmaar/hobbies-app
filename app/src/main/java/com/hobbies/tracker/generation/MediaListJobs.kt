@@ -18,8 +18,9 @@ import java.io.File
  * (`cardlist`) and its second check (`cardcheck`) through the P5-PICb2 text queue, keeps each answer in a private file
  * until both are there, then settles and freezes the list ([com.hobbies.tracker.rpg.RpgStore.installMediaList]).
  *
- * Hobbies Test only while media cards are switched off (D634): the real app has no text queue ([Generation.text] = null)
- * and the routes are the free mock ones. The money rules are the queue's and the journal's (one key per question, at most
+ * Hobbies Test asks the free mock routes. The real app (C3b-5) asks the owner-approved app routes (D681) through its
+ * gateway, which exists only from the release on ([Generation.textOn]); while media cards are switched off (D634, until
+ * D654) it asks nothing. The money rules are the queue's and the journal's (one key per question, at most
  * two tries, never re-sent); this pass adds: no new paid ask without an owner tap (D657), one NEW list per pass, a
  * delivered answer always ends (kept, or a refusal marker), and a lost list is redelivered (free), never bought again (M4).
  */

@@ -301,7 +301,7 @@ test("free-refusal list: only exact status:code or status:* entries, only with a
     const x = ROUTES.routes.find((q) => q.id === id);
     // C3b-5 (D681, owner card 2026-12-19): approved with measured prices; only the measured-free 401 is a free refusal.
     eq(x.approved, true, id + " approved by the owner (D681)"); eq(x.paid, true, "paid"); eq(textRouteProblem(x), null, "well-formed");
-    eq(JSON.stringify(x.text.free_refusals), JSON.stringify(["401:*"]), "only 401 is free (429 and every 400 stay held)");
+    eq(JSON.stringify(x.text.free_refusals), JSON.stringify(["401:invalid_api_key"]), "only the measured 401 invalid_api_key is free (other 401s, 429 and every 400 stay held)");
   }
   eq(textRouteProblem({ ...ROUTES.routes.find((q) => q.id === "openai-app-text-cardlist"), text: { reasoning: "low", search_context: "low", free_refusals: ["4xx:*"] } }), "bad free refusal list", "a loose pattern is refused");
   eq(textRouteProblem({ ...ROUTES.routes.find((q) => q.id === "openai-app-text-cardlist"), category: "hero" }), "a recipe route's category is its recipe", "category = recipe");
@@ -490,7 +490,8 @@ test("switches: no paid switch, no envelope, an unapproved route, Hobbies Test o
     eq((await runBatch(realBatch([t.paid(listBrief())]), { ...t.ctx, paidApp: true, approvals: {} }))[0].answer, "DEFERRED", "no envelope: waits");
     // An unapproved route waits (D681 approved the shipped app routes, so the check uses an unapproved copy of one).
     const unapproved = { ...ROUTES, routes: ROUTES.routes.map((r) => r.id === "openai-app-text-cardlist" ? { ...r, approved: false } : r) };
-    eq((await runBatch(realBatch([job(listBrief(), { route: "openai-app-text-cardlist" })]), { ...t.ctx, paidApp: true, routes: unapproved }))[0].answer, "DEFERRED", "an unapproved route waits");
+    const waits = (await runBatch(realBatch([job(listBrief(), { route: "openai-app-text-cardlist" })]), { ...t.ctx, paidApp: true, routes: unapproved }))[0];
+    eq(waits.answer, "DEFERRED", "an unapproved route waits"); eq(waits.reason, "no approved route", "for the route, not for another switch");
     eq((await runBatch(batch([t.paid(listBrief())], TEST_APP), { ...t.ctx, paidApp: true }))[0].answer, "REFUSED", "Hobbies Test never charges");
     eq((await runBatch(realBatch([t.paid(listBrief())]), { ...t.ctx, paidApp: false, paidLab: true }))[0].answer, "DEFERRED", "a lab run never uses the app's account");
     eq(t.fake.calls.length, 0, "provider calls: 0"); eq(await rows0(), n0, "nothing reserved, no intent");

@@ -155,7 +155,7 @@ Steps, in order (each its own PR; nothing merges into `main`):
    step (owner).
    **Built 2026-12-19 (with step 3's route flip, D681; one owner-merged PR):** `MediaListJobs.listRoute/checkRoute` (mock in
    Hobbies Test, `openai-app-text-*` in the real app), `PAID_APPROVED = true` for those two routes only, `Generation.textOn`
-   / `text()` on the real gateway, `finance/routes.json` app text routes `approved: true` with `free_refusals: ["401:*"]`.
+   / `text()` on the real gateway, `finance/routes.json` app text routes `approved: true` with `free_refusals: ["401:invalid_api_key"]`.
 6. **D654 switch-on card (owner):** lifts D634 (`MediaCards.APPROVED = true`). Takes effect in the release build, together
    with the go-live secrets (OpenAI project key, `PICTURES_PAID=1`, the app envelope `APP_APPROVALS`); real lists then fall
    under the owner's monthly AI cap (EUR 10–20 after go-live, D306; asks only near the cap).
