@@ -70,6 +70,12 @@ done
 plus=""; round=""
 for i in 1 2 3; do r=$(hook --es test_p612 plus); plus="$plus $(val "$r" PLUS_MS)"; round="$round $(val "$r" ROUND_MS)"; p612 "speed: the timed +1 ($i) is saved" "$(val "$r" PLUS)" "ok"; done
 echo "P6-12 info: SPEED cold start TotalTime ms:$cold; +1 saved ms:$plus; reward round ms:$round"
+# Phase 6 audit F02: a deleted title's media records (list, cards, entitlements) never pass to a new title after a
+# restore on a fresh phone (no number floors, no title counter).
+r=$(hook --es test_p6f02 run); echo "$r" | grep -E "^F02_"
+p612 "F02: the deleted title had a list and earned cards" "$(val "$r" F02_EARNED)/$(val "$r" F02_FLOORS_CLEARED)" "true/true"
+p612 "F02: fresh restore raises the title floor past the deleted title" "$(val "$r" F02_RESTORE)/$(val "$r" F02_FLOOR_SET)" "Restored/true"
+p612 "F02: a new title gets a new number and inherits nothing; original save back" "$(val "$r" F02_NEW_ABOVE)/$(val "$r" F02_NO_INHERIT)/$(val "$r" F02_BACK)" "true/true/Restored"
 # Leave the emulator as later sections expect it.
 hook --es test_p605 set:motion=auto,sky=now > /dev/null
 timeout 60 adb shell am start -W -n $ACT --es open_route settings > /dev/null; sleep 3

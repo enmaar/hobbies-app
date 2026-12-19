@@ -1,0 +1,62 @@
+package com.hobbies.tracker.backup
+
+import android.content.Context
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpg.MediaCard
+import com.hobbies.tracker.rpg.MediaCards
+import com.hobbies.tracker.rpgStore
+
+/**
+ * Phase 6 audit F02 (Hobbies Test only): the audit's device case. The newest (highest-numbered) made-up title gets a media
+ * card list and earns cards, then is deleted (its media records stay in the hero). A backup of that save is restored on a
+ * phone without number floors (like a fresh install, offline), then a NEW title is added: it must get a number above the
+ * deleted one and inherit no list, card or entitlement. The original save is restored at the end (floors stay raised).
+ *   test_p6f02 run  ->  F02_EARNED, F02_FLOORS_CLEARED, F02_RESTORE, F02_FLOOR_SET, F02_NEW_ABOVE, F02_NO_INHERIT, F02_BACK
+ */
+object P6F02Hooks {
+    private fun dbOf(app: Context): com.hobbies.tracker.data.AppDatabase =
+        com.hobbies.tracker.data.Repository::class.java.getDeclaredField("db").apply { isAccessible = true }.get(app.repo) as com.hobbies.tracker.data.AppDatabase
+
+    private fun floor(app: Context, table: String): Long? = dbOf(app).openHelper.writableDatabase
+        .query("SELECT seq FROM sqlite_sequence WHERE name = ?", arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + table))
+        .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
+    private fun list(): List<MediaCard> = MediaCards.STEPS.flatMapIndexed { si, step ->
+        (0 until 5).map { k -> MediaCard(si * 5 + k + 1, "F02 card ${si * 5 + k + 1}", if (step == 100 && k == 4) "DEITY" else listOf("COMMON", "RARE", "VERY_RARE", "EPIC", "VERY_RARE")[k], step, MediaCards.EARNED) }
+    }
+
+    suspend fun step(c: Context, arg: String, out: StringBuilder) {
+        fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+        if (arg.trim() != "run") { line("P6F02", "unknown step"); return }
+        val app = c.applicationContext
+        val repo = app.repo
+        val store = app.rpgStore
+        val original = Backups.build(app)
+        // A deleted title that kept media records: list, earned cards (claimed), entitlements.
+        val x = repo.add("F02 deleted title", MediaType.MANGA, Moment.QUICK, someday = true)
+        val now = System.currentTimeMillis()
+        repo.save(repo.get(x)!!.copy(totalChapters = 100, chapter = 30, status = Status.ACTIVE, startedAt = now, lastActivityAt = now))
+        store.updateForTest { st -> MediaCards.install(st, x, list(), now) ?: st }
+        store.process()
+        val earned = store.state.value.cards.media.ents.values.count { it.item == x || it.ev == x }
+        line("F02_EARNED", store.state.value.cards.media.sets.containsKey(x) && earned > 0)
+        repo.delete(x)
+        val withRecords = Backups.build(app)
+        // Fresh phone: no number floors and no title-table counter (a fresh install has neither, so before F02 the next
+        // title took the deleted title's number: the highest one left in the restored table + 1).
+        dbOf(app).openHelper.writableDatabase.execSQL("DELETE FROM sqlite_sequence WHERE name IN (?, ?, ?)",
+            arrayOf<Any>(com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "items", com.hobbies.tracker.data.PHONE_FLOOR_PREFIX + "logs", "items"))
+        line("F02_FLOORS_CLEARED", floor(app, "items") == null)
+        line("F02_RESTORE", Backups.restore(app, withRecords).javaClass.simpleName)
+        line("F02_FLOOR_SET", (floor(app, "items") ?: -1L) >= x)
+        val y = repo.add("F02 new title", MediaType.MANGA, Moment.QUICK, someday = true)
+        line("F02_NEW_ABOVE", y > x)
+        val m = store.state.value.cards.media
+        line("F02_NO_INHERIT", y !in m.sets && m.ents.values.none { it.item == y || it.ev == y } && y !in m.base && y !in m.reached)
+        repo.delete(y)
+        line("F02_BACK", Backups.restore(app, original).javaClass.simpleName)
+    }
+}
