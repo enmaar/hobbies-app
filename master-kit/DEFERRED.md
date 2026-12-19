@@ -21,7 +21,7 @@ Columns: **Source** (batch / review that raised it) · **Item** · **Proposed ho
 | B17 | A brand-new title put at the top of Up next on the web in the same seconds isn't CAS-detected (result stays D60-consistent) | B45 | Partly done (P7-05b, D467): web against web is detected (witness on the front title). Open for the Claude connector (`position: "top"`) and the phone, which write no witness; an old front row without its own `id` is never a witness (no protection then) |
 | P7-05b reviews (2026-12-16) | ~~Web Undo: a session deleted elsewhere in the same instant still lets Undo apply~~ (done in the ChatGPT closeout, D469: the session is compare-and-set in the Undo request). Still open: Undo after a lost answer says "Couldn't undo" although it may have landed (same wording as the +1). The Undo button shows 8 s although Undo stays valid for 5 minutes (ChatGPT F06, non-blocking). | P7-05 connector wave / web polish | Partly done |
 | P7-05b closeout (2026-12-16, ChatGPT F05) | Queue serialization limits left: an add at the END of Up next has no witness (two at once can share a place; D60 order by `addedAt`, nothing lost); phone and connector top adds write no witness; an old front row the page can't write back unchanged is never a witness. Full fix: server-side queue serialization (the database picks the top place under its per-profile lock, same `min - 1` rule as its demotion step, D60 kept). Server change = owner approval (rule 8). Also: the +1's failure path still restores its own copy when the title is gone (`?? i`, screen only), and `save()`'s catch can replace `write()`'s clearer message (both pre-existing, kept unchanged by the "fix only F01-F05" closeout). Verification (B): plain number fields of the editor (totals, minutes per episode) are not range-checked for the phone's Int (pre-existing, `web/edit.js`); a stale "Clear mine" still removes a NEWER own length typed elsewhere (look-ups are kept); a live row whose read never answers holds later live rows until a reload; the stale-queue signal is missed when the witness row was also really edited first. | P7-05 connector wave / P7-13 | Open |
-| P7-05b (2026-12-16) | Undo, correction (SET) and own-length editing for the Claude connector (`supabase/functions/hobbies-mcp`, owner-merged) | P7-05 connector wave | Open |
+| P7-05b (2026-12-16) | ~~Undo, correction (SET) and own-length editing for the Claude connector (`supabase/functions/hobbies-mcp`, owner-merged)~~ | P7-05 connector wave | **Done (P7-05e, D755-D757)** |
 | B18 | Web Library view and full web parity | B45 | Open |
 | B19 | Web share target | B45 | Open |
 | B20 | Web and Claude show no lengths (field kept untouched) | B45 | Open |
@@ -772,6 +772,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 - M2 has no unit test (needs a Context); the fix is the standard NonCancellable finally.
 - Steam review numbers: on the CI emulator `appreviews?json=1` came back over the 1 MB cap ("answer too big", run 49678389492 NOTES), so every game shows "No rating on Steam" (honest) and games rank on taste only. The build should use the app's RAWG/IGDB key route (P4-04) or find why Steam answers so big (likely an HTML page).
 - Fix-round lows (9.3 / 9.2 re-check): TVmaze `country=US` leaves out global streaming channels (build: merge US + global); merged taste tags never drop an entry of an unlinked/relinked title; Steam games need a working `appdetails` (429 = shorter Games list); AniList "(0 ratings)" wording; Open Library sorted search can be slow (timeout = honest error).
+
+## P7-05e (Claude Undo/corrections/own length, web Log time; LOW + sync, D755-D759)
+- A retried `update_item` correction whose progress already equals the ask goes the plain-merge way (no operation id),
+  so a plain field asked with it (e.g. a note) can be put back over a newer edit made elsewhere (fix check, probe P1;
+  same before this batch). Fix: send every update_item with an `operation_id` as an operation.
+- No browser test for a profile replaced while the web "Log time" dialog is open (same `editBase` path as Finish).
+- Duplicate answers (`update_item`, `undo_progress` race) show the first call's title summary (marked `duplicate`).
+- Undo of a title corrected back to exactly the +1's values proceeds (value rule, same as the phone's `threeWay`).
+- Clock more than 60 s behind the session's time: the Undo fails closed with "more than 5 minutes old" wording.
 
 ## P7-05d (achievements, Hall of fame, Claude What now/stats; LOW, D730/D731)
 - The phone's Hall of fame writes the average with the phone's language ("4,0★" on a Dutch phone); the web and Claude
