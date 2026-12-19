@@ -115,6 +115,8 @@ jobs:
           node supabase/tests/sync-db.test.mjs
           # The Claude connector's real tools on the same isolated database (B04a finish/log_progress/retries + B04b safe writes).
           node supabase/tests/connector-db.test.mjs
+          # P7-05e (D755-D757): the connector's Undo of its own +1, corrections (SET) and own length on the same isolated database.
+          node supabase/tests/p705e-db.test.mjs
           # P4-06: safe title/session numbers, create clashes retried with fresh ids, wire version (D125-D130).
           node supabase/tests/p406-ids-db.test.mjs
           node supabase/tests/p406-closeout-db.test.mjs

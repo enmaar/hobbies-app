@@ -104,7 +104,9 @@ object P508aHooks {
                     // (P5-11 merged: a format-22 save has no card book either.)
                     // D437: a real format-22 file (also no look key, no packs), whatever earlier sections left.
                     val old = OldFileFixture.asFormat(data, 22) { it.copy(stable = it.stable.copy(companions = emptyMap(), companionsFrom = 0, giftsFrom = 0)) }
-                    val ok = BackupCheck.inspect(BackupFormat.encode(old), true) as? Inspection.Ok
+                    val checked = BackupCheck.inspect(BackupFormat.encode(old), true)
+                    if (checked is Inspection.Problem) line("OLD_RESTORE_WHY", checked.reason)   // full-run fix: say why
+                    val ok = checked as? Inspection.Ok
                     line("OLD_RESTORE", if (ok != null) P402Hooks.restoreExact(app, ok.data, StringBuilder()).javaClass.simpleName else "refused")
                 }
             }
