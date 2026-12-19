@@ -168,7 +168,7 @@ check("sized quest wording", [questText({ key: "listen", moment: "CAR", target: 
 // ------------------------------------------------------------------ static (AC 12)
 const webJs = readdirSync(new URL("../web/", import.meta.url)).filter((f) => f.endsWith(".js"));
 for (const f of webJs) ok(`${f} writes no rpg row`, !/kind\s*:\s*["']rpg["']/.test(src(`web/${f}`)));
-ok("hero.js / heroview.js never write", !/hobbies_write|\.insert\(|\.update\(|\.upsert\(/.test(src("web/hero.js") + src("web/heroview.js")));
+ok("hero.js / heroview.js never write", !/hobbies_write|\.insert\(|\.update\(|\.upsert\(/.test(src("web/hero.js") + src("web/heroview.js") + src("web/herotext.js")));
 ok("the hero row's summary words are not read any more (view words only)", !/heroDescription|heroPersonality|heroRelationship/.test(webJs.map((f) => src(`web/${f}`)).join("\n")));
 ok("no reward maths on the page: no xp/level formula", !/xpFor|levelFor|Math\.pow|\*\*\s*1\.5/.test(src("web/hero.js") + src("web/heroview.js") + src("web/herotext.js")));
 ok("no picture fetched by the Hero tab", !/<img|fetch\(|url\(/.test(src("web/hero.js")));
