@@ -4,7 +4,7 @@
 two internal reviewers + one ChatGPT review (rule 19) · **Owner-merged** (touches `supabase/` and `build.yml`).
 **Scope:** only the server drafts of P7-04b (design `reports/P7-04_design.md` §4.2, §4.3, §4.5; DEFERRED P7-04a-2..-4,
 -6, -7; P4-06 review round 1). The staging Supabase project and the staging app variant (D280, AC13-AC15) are **not**
-part of this and stay unauthorized; the hosted staging waits for the free Supabase slot.
+part of this; the hosted staging rehearsal ran later (2026-12-19, D780, 20/20): see `P7-04b_staging_rehearsal.md`.
 **Rule 8:** the live Supabase project was not touched. Everything ran on a throwaway local PostgreSQL 16 with made-up
 users (the `disposable-db.mjs` positive check: opt-in, local host, superuser, no Supabase schemas).
 
