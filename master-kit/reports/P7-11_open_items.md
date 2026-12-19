@@ -20,6 +20,22 @@ rehearsal 20/20 (D780, #270/#271; temporary project paused, the owner deletes it
 - **O5 done** (staging, D780). Still open from the staging run (DEFERRED "P7-04b hosted staging rehearsal"): mail, Realtime
   and the real web/connector deploy are checked live at P7-13 (L3).
 - Traceability regenerated on `0707fc08` (`P7-11_traceability.md`).
+- **Phase 7 audit (ChatGPT 8.5, accepted with conditions; closeout `P7_audit_closeout.md`, D782–D784):** F01 shard 7
+  emulator death in P6-08p (own fix thread) and F02 web/Claude import parity (fixed) close before the owner's sign-off.
+- **Reconciled statuses (audit F05):** P7-04, P7-05, P7-09 DONE; P7-06 PART (C1/C2/C4 built, **C3 web Collection tab not
+  built, C5 story not built (D607), C6 pictures needs a card**); P7-10 moved into Phase 8; P7-11 this audit; P7-12/P7-13 not
+  authorized. Traceability snapshot: requirements 50 built / 22 partly / 1 in progress; acceptance cases 63 / 9 / 3; the
+  partly-built and in-progress cases stay **outstanding** until P7-12 reads their evidence.
+- **Integration rows:** I08 consumers ready (P6-03); **I09 incomplete** (consumers P6-05/P6-06 Hobbies Test only, producer
+  P6-01 partly); **I10 and I11 parity incomplete** (P7-06 C3 not built; web/Claude parity now checked against phone outputs
+  for imports, R8, D782; the rest of I10/I11 at P7-12).
+- **P7-09h known limits:** live join without any reply has no timeout; pre-Android-13 Listen off/on in one stretch records
+  the stretch; a 408/429 token refresh shows "can't be reached" (DEFERRED "P7-09h").
+- **Feature switches at launch (unchanged, all OFF unless the owner decides):** paid art (P5-05b/07b/08b), in-app pictures and
+  text (P5-PICb1/b2), story writer (P6-01b), paid manga (P6-02a), character talk/memories (G21), living world (G22), museum
+  switch (P6-08), ranks (P6-11a), media-card lists (D634).
+- **Phase 8 guardrails (D784):** look only; Room v8, backup 33, hero format 5, IDs, WIRE 2, phone-only hero writer, sync/Undo
+  protections, dormant imports, accessibility, D770 targets, all paid switches OFF; effects never pay, start jobs or write.
 
 ## 00. Refresh 2026-12-18 (D750–D754; paper only, after P7-08, P7-09f and P7-05d merged)
 Re-run on `integration` at `7d16ef61` (PR #254). Open PRs then: #251 (full-run fix: older test files carry no media cards,

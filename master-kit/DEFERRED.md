@@ -1296,3 +1296,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 |---|---|---|---|
 | Review A-F2 / B-F6 (LOW) | The hero creator's preview scene and identity/wardrobe thumbnails (`HeroCreatorUi` `IdentityImage`, `HeroCreator.bitmap`) still show the mock's opaque square in Hobbies Test; apply the same cut-out rule there if rule 30 should cover thumbnails | P7-10 polish | Open |
 | Review B-F2 (LOW) | The scene check uses `Bitmap.hasAlpha()` (format can hold transparency); an RGBA picture with an opaque background would still pass. Imports already check the corners; a display-side corner check would match them | P7-10 polish | Open |
+
+### Phase 7 audit closeout (ChatGPT 8.5 accepted with conditions, 2026-12-19; D782–D784)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| Audit F03 (Phase 6 F03) | Custom bedtime window consistent everywhere it is read | Phase 8 | Open |
+| Audit F03 (Phase 6 F04) | Calm mode applies at once when driving, quiet hours or reduced motion change (no wait for the next minute tick) | Phase 8 | Open |
+| Audit F03 (P7-09M) | Four small or unlabelled nodes: Hero "+1" ~46 px, Hero "Lively" pill, Library "Paused" pill, unlabelled Library card-sized view | Phase 8 | Open |
+| Audit F03 (A11Y-8) | TalkBack reads the still loot/streak banner on its first appearance (owner phone step) | Phase 8 | Open |
+| Audit F03 (Phase 6 F06) | Hidden-scene rendering checks (scenes drawn while hidden) | Phase 8 | Open |
+| Audit F04 | Malformed `operations` / `privateBox` backup sections (`BackupFormat.kt:298–299, 402–403`) refused whole, save untouched | Ultimate Bug Check | Open (registered in RELEASE_GATE) |
+| Audit F04 | Extreme ID-floor values (near Long max, negative, mixed) through restore and sync | Ultimate Bug Check | Open (registered in RELEASE_GATE) |
+| Audit F02 note | `web/imports.js` reads the import time as a JS number: exact up to 2^53 ms (year 287,000); a marker beyond that is still valid but compared approximately | — | Known limit |

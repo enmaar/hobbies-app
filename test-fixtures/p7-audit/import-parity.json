@@ -1,0 +1,340 @@
+{
+ "about": "Phase 7 audit F02 (D782): imported history (P7-08, D720) counts the same on the phone, the web and Claude. Expected values are the phone's rules (P7AuditImportParityTest); scripts/web-parity-check.mjs runs the web and connector copies. Made-up titles only.",
+ "tz": "Europe/Brussels",
+ "now": 1796745600000,
+ "worlds": [
+  {
+   "name": "imports",
+   "items": [
+    {
+     "id": 1,
+     "title": "Imported manga, finished before",
+     "type": "MANGA",
+     "moment": "QUICK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000001,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "rating": 5,
+     "importId": "imp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=m1;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=1;fp=0123456789abcdef"
+    },
+    {
+     "id": 2,
+     "title": "Imported manga with a date",
+     "type": "MANGA",
+     "moment": "QUICK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000002,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1793530800000,
+     "rating": 4,
+     "importId": "imp_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=m2;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=1;fp=0123456789abcdef"
+    },
+    {
+     "id": 3,
+     "title": "Imported book, woken and finished here",
+     "type": "AUDIOBOOK",
+     "moment": "CAR",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000003,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796295600000,
+     "rating": 4,
+     "importId": "imp_cccccccccccccccccccccccccccccccc",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=b1;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=0;fp=0123456789abcdef"
+    },
+    {
+     "id": 4,
+     "title": "Imported show, watched again",
+     "type": "SERIES",
+     "moment": "BEDTIME",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000004,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796382000000,
+     "rating": 5,
+     "importId": "imp_dddddddddddddddddddddddddddddddd",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=s1;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=1;fp=0123456789abcdef"
+    },
+    {
+     "id": 5,
+     "title": "Damaged marker",
+     "type": "EBOOK",
+     "moment": "KOBO",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000005,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796468400000,
+     "rating": 5,
+     "importId": "imp_bad",
+     "importBase": "junk"
+    },
+    {
+     "id": 6,
+     "title": "Own game",
+     "type": "GAME",
+     "moment": "DECK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000006,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796554800000,
+     "rating": 3
+    },
+    {
+     "id": 7,
+     "title": "Imported manga, never touched",
+     "type": "MANGA",
+     "moment": "QUICK",
+     "status": "UP_NEXT",
+     "queueOrder": 0,
+     "addedAt": 1700000000007,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "importId": "imp_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=m3;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=0;fp=0123456789abcdef"
+    },
+    {
+     "id": 8,
+     "title": "Imported game, made the current pick",
+     "type": "GAME",
+     "moment": "BIG_SCREEN",
+     "status": "ACTIVE",
+     "queueOrder": 0,
+     "addedAt": 1700000000008,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "importId": "imp_ffffffffffffffffffffffffffffffff",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=g1;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=0;fp=0123456789abcdef"
+    },
+    {
+     "id": 9,
+     "title": "Imported show, finished again without a session",
+     "type": "ANIME",
+     "moment": "BEDTIME",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000009,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "finishedAt": 1796641200000,
+     "rating": 2,
+     "importId": "imp_00000000000000000000000000000000",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=s2;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=1;fp=0123456789abcdef"
+    }
+   ],
+   "logs": [
+    {
+     "id": 9001,
+     "itemId": 3,
+     "moment": "CAR",
+     "type": "AUDIOBOOK",
+     "at": 1796209200000,
+     "minutes": 30,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 9002,
+     "itemId": 3,
+     "moment": "CAR",
+     "type": "AUDIOBOOK",
+     "at": 1796295600000,
+     "minutes": 0,
+     "units": 0,
+     "kind": "FINISH"
+    },
+    {
+     "id": 9003,
+     "itemId": 4,
+     "moment": "BEDTIME",
+     "type": "SERIES",
+     "at": 1796378400000,
+     "minutes": 25,
+     "units": 1,
+     "kind": "PLUS"
+    },
+    {
+     "id": 9004,
+     "itemId": 6,
+     "moment": "DECK",
+     "type": "GAME",
+     "at": 1796547600000,
+     "minutes": 60,
+     "units": 1,
+     "kind": "PLUS"
+    }
+   ],
+   "values": {
+    "finished": 3,
+    "finishedAudiobook": 1,
+    "finishedEbook": 0,
+    "rated": 1
+   },
+   "unlocked": {
+    "finish1": true,
+    "critic5": false,
+    "book3": false,
+    "ebook3": false
+   },
+   "fame": {
+    "ids": [
+     9,
+     6,
+     5,
+     4,
+     3,
+     2,
+     1
+    ],
+    "line": "7 finished · average 4.0★"
+   },
+   "stats": [
+    {
+     "period": "WEEK",
+     "today": "2026-12-08",
+     "finished": 1,
+     "highlights": [
+      "🏁 Finished Imported show, finished again without a session"
+     ]
+    },
+    {
+     "period": "MONTH",
+     "today": "2026-12-08",
+     "finished": 4,
+     "highlights": [
+      "🏁 Finished Imported book, woken and finished here",
+      "🏁 Finished Imported show, watched again",
+      "🏁 Finished Own game"
+     ]
+    },
+    {
+     "period": "YEAR",
+     "today": "2026-12-08",
+     "finished": 4,
+     "highlights": [
+      "🏁 Finished Imported book, woken and finished here",
+      "🏁 Finished Imported show, watched again",
+      "🏁 Finished Own game"
+     ]
+    },
+    {
+     "period": "ALL",
+     "today": "2026-12-08",
+     "finished": 4,
+     "highlights": [
+      "🏁 Finished Imported book, woken and finished here",
+      "🏁 Finished Imported show, watched again",
+      "🏁 Finished Own game"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "only-imported-finish",
+   "items": [
+    {
+     "id": 1,
+     "title": "Imported manga, finished before",
+     "type": "MANGA",
+     "moment": "QUICK",
+     "status": "FINISHED",
+     "queueOrder": 0,
+     "addedAt": 1700000000001,
+     "chapter": 0,
+     "percent": 0,
+     "hoursPlayed": 0,
+     "season": 1,
+     "episode": 0,
+     "rating": 5,
+     "importId": "imp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "importBase": "v2;t=1796122800000;src=MAL;ext=m1;ch=10;pct=0;hm=0;s=1;ep=0;ml=;tm=;fin=1;fp=0123456789abcdef"
+    }
+   ],
+   "logs": [],
+   "values": {
+    "finished": 0,
+    "finishedAudiobook": 0,
+    "finishedEbook": 0,
+    "rated": 0
+   },
+   "unlocked": {
+    "finish1": false,
+    "critic5": false,
+    "book3": false,
+    "ebook3": false
+   },
+   "fame": {
+    "ids": [
+     1
+    ],
+    "line": "1 finished · average 5.0★"
+   },
+   "stats": [
+    {
+     "period": "WEEK",
+     "today": "2026-12-08",
+     "finished": 0,
+     "highlights": []
+    },
+    {
+     "period": "MONTH",
+     "today": "2026-12-08",
+     "finished": 0,
+     "highlights": []
+    },
+    {
+     "period": "YEAR",
+     "today": "2026-12-08",
+     "finished": 0,
+     "highlights": []
+    },
+    {
+     "period": "ALL",
+     "today": "2026-12-08",
+     "finished": 0,
+     "highlights": []
+    }
+   ]
+  }
+ ]
+}
