@@ -1,5 +1,6 @@
 package com.hobbies.tracker.cloud
 
+import com.hobbies.tracker.rpg.CardShelf
 import com.hobbies.tracker.rpg.GoalBook
 import com.hobbies.tracker.rpg.HeroSections
 import com.hobbies.tracker.rpg.QuestBook
@@ -81,7 +82,7 @@ object HeroViewSections {
             COMPANIONS to r.obj(v, "list" to r.arr(r.obj("item" to r.int(0), "name" to r.text, "plan" to r.text, "form" to r.int(0),
                 "forms" to r.int(1), "born" to r.int(0), "legacy" to r.bool,
                 "life" to r.arr(r.obj("kind" to r.text, "at" to r.int(0), "undone" to r.bool))), COMPANIONS_MAX), more),
-            CARDS to r.obj(v, "owned" to r.map(r.int(1)), "fav" to r.arr(r.text), "locked" to r.nullable(r.int(0))),
+            CARDS to r.obj(v, "owned" to r.map(r.int(1)), "fav" to r.arr(r.text), "hidden" to r.int(0), "locked" to r.nullable(r.int(0))),
             EVENTS to r.obj(v, "lines" to r.arr(r.text, EVENTS_MAX), more),
             SETS to r.obj(v, "done" to r.arr(r.obj("slug" to r.text, "at" to r.int(0)))),
         ).mapValues { (k, spec) -> VERSIONS.getValue(k) to spec }
@@ -119,7 +120,7 @@ object HeroViewSections {
     const val COMPANIONS_MAX = 50
     const val QUEST_DAYS = 2
     const val RAID_WEEKS = 2
-    /** The whole view stays below this (UTF-8 bytes); the server's own row limit is higher. */
+    /** Target size of the whole view (UTF-8 bytes): the long lists are trimmed to fit; short lists are not (DEFERRED P7-06C1-3). */
     const val MAX_BYTES = 256 * 1024
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -275,16 +276,21 @@ object HeroViewSections {
         }
     }
 
-    /** Owned cards with copies, the favourites cabinet and how many are still to find (a count, never their ids). */
+    /**
+     * Owned cards with copies, the favourites cabinet, how many owned cards are hidden spoilers (`hidden`, the phone's
+     * [CardShelf.locked]: never by id, so no reader can spoil) and how many are still to find (`locked`, a count).
+     */
     private fun cards(st: RpgState, summary: JsonObject?): JsonObject? {
-        val owned = st.stickers.filterValues { it > 0 }.toSortedMap()
-        if (owned.isEmpty() && st.cards.fav.isEmpty()) return null
+        val all = st.stickers.filterValues { it > 0 }.toSortedMap()
+        if (all.isEmpty() && st.cards.fav.isEmpty()) return null
+        val owned = all.filterKeys { !CardShelf.locked(st.cards, it) }
         val total = (summary?.get("stickersTotal") as? JsonPrimitive)?.content?.toIntOrNull()
         return buildJsonObject {
             put("v", head(CARDS))
             put("owned", buildJsonObject { owned.forEach { (k, n) -> put(k, n) } })
             put("fav", buildJsonArray { st.cards.fav.filter { it in owned }.forEach { add(JsonPrimitive(it)) } })
-            put("locked", total?.let { JsonPrimitive((it - owned.size).coerceAtLeast(0)) } ?: JsonNull)
+            put("hidden", all.size - owned.size)
+            put("locked", total?.let { JsonPrimitive((it - all.size).coerceAtLeast(0)) } ?: JsonNull)
         }
     }
 

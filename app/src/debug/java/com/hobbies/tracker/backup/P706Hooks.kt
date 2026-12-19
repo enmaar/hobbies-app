@@ -13,7 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * P7-06 C1 (D606), Hobbies Test only. KEY=value lines; never prints names, words or row JSON. Builds both display rows
  * from the real hero and history of this phone, in memory: nothing is sent (Hobbies Test has no online profile).
- *   rows  VIEW_V, VIEW_READ (strict reader: ok / refused), SEC_UNKNOWN (a section the reader doesn't know: none / name),
+ *   rows  ROUND (the reward round run first), VIEW_V, VIEW_READ (strict reader: ok / refused), SEC_UNKNOWN (a section the reader doesn't know: none / name),
  *         SEC_HIDDEN (sections the reader hides: count), TODAY (built / none = rewards still to pay or no class),
  *         TODAY_READ, TODAY_SECS (shown section count), TODAY_SAME (a second build at the same clock is identical),
  *         LEAK (a never-listed or private key anywhere in either row: none / the key), SIZE_OK (view under the cap)
@@ -26,6 +26,8 @@ object P706Hooks {
         val store = c.applicationContext.rpgStore
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "rows" -> {
+                // Review B-F4: earlier sections may leave a round to pay; run it first (as the app does before a sync).
+                line("ROUND", store.process())
                 val now = System.currentTimeMillis()
                 val zone = java.time.ZoneId.systemDefault()
                 val (hero, _, content) = store.cloudToday(now, zone)

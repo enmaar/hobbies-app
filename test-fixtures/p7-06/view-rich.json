@@ -17,7 +17,9 @@
         "stickers": {
             "st_a": 2,
             "st_b": 1,
-            "st_c": 0
+            "st_c": 0,
+            "crd_hidden01": 1,
+            "crd_shown01": 1
         },
         "claimed": [
             "kill:1",
@@ -397,8 +399,28 @@
             "lcp": 0,
             "fav": [
                 "st_b",
-                "st_zzz"
-            ]
+                "st_zzz",
+                "crd_hidden01"
+            ],
+            "seen": [
+                "crd_shown01"
+            ],
+            "cat": {
+                "crd_hidden01": {
+                    "kind": "MS",
+                    "rarity": "EPIC",
+                    "item": 2,
+                    "name": "Hidden Spoiler Card",
+                    "spoiler": true
+                },
+                "crd_shown01": {
+                    "kind": "MS",
+                    "rarity": "RARE",
+                    "item": 2,
+                    "name": "Revealed Card",
+                    "spoiler": true
+                }
+            }
         },
         "heroFormat": 5,
         "summary": {
@@ -637,13 +659,15 @@
             "cards": {
                 "v": 1,
                 "owned": {
+                    "crd_shown01": 1,
                     "st_a": 2,
                     "st_b": 1
                 },
                 "fav": [
                     "st_b"
                 ],
-                "locked": 28
+                "hidden": 1,
+                "locked": 26
             },
             "events": {
                 "v": 1,

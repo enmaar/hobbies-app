@@ -223,13 +223,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -538,13 +540,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -840,13 +844,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -1142,13 +1148,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -1445,13 +1453,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -1763,13 +1773,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -2075,13 +2087,15 @@
                     "cards": {
                         "v": 1,
                         "owned": {
+                            "crd_shown01": 1,
                             "st_a": 2,
                             "st_b": 1
                         },
                         "fav": [
                             "st_b"
                         ],
-                        "locked": 28
+                        "hidden": 1,
+                        "locked": 26
                     },
                     "events": {
                         "v": 1,
@@ -2197,6 +2211,617 @@
                 "story": [],
                 "assets": [],
                 "sec": []
+            },
+            "expect": {
+                "refused": true
+            }
+        },
+        {
+            "name": "unknown section without v",
+            "row": {
+                "v": 2,
+                "heroGen": 3,
+                "epoch": "golden-epoch",
+                "heroRev": 41,
+                "heroFormat": 5,
+                "heroClass": "MONK",
+                "name": "Invented Hero",
+                "summary": {
+                    "class": "Monk",
+                    "level": 12,
+                    "xp": 4518,
+                    "gold": 420,
+                    "stickersOwned": 2,
+                    "stickersTotal": 30
+                },
+                "look": null,
+                "bosses": 0,
+                "zones": [
+                    {
+                        "from": 0,
+                        "zone": "Europe/Brussels"
+                    }
+                ],
+                "story": [],
+                "assets": [],
+                "sec": {
+                    "words": {
+                        "v": 1,
+                        "description": "A calm wanderer",
+                        "personality": "Patient",
+                        "relationship": "Old friend"
+                    },
+                    "perks": {
+                        "v": 1,
+                        "perks": {
+                            "FROST": 1,
+                            "IRON": 2
+                        },
+                        "tokens": 2
+                    },
+                    "quests": {
+                        "v": 1,
+                        "days": [
+                            {
+                                "day": "2026-12-19",
+                                "closed": false,
+                                "slots": [
+                                    {
+                                        "key": "manga",
+                                        "tier": "adventure",
+                                        "target": 1.0,
+                                        "moment": "QUICK",
+                                        "state": "open",
+                                        "swap": false
+                                    }
+                                ]
+                            },
+                            {
+                                "day": "2026-12-18",
+                                "closed": false,
+                                "slots": [
+                                    {
+                                        "key": "listen",
+                                        "tier": "adventure",
+                                        "target": 30.0,
+                                        "moment": "CAR",
+                                        "state": "open",
+                                        "swap": false
+                                    },
+                                    {
+                                        "key": "manga",
+                                        "tier": "adventure",
+                                        "target": 3.0,
+                                        "moment": "QUICK",
+                                        "state": "replaced",
+                                        "swap": true
+                                    }
+                                ]
+                            }
+                        ],
+                        "weeks": [
+                            {
+                                "week": "2026-12-14",
+                                "minutes": 300,
+                                "moments": 2,
+                                "closed": false
+                            },
+                            {
+                                "week": "2026-12-07",
+                                "minutes": 360,
+                                "moments": 3,
+                                "closed": false
+                            }
+                        ]
+                    },
+                    "goals": {
+                        "v": 1,
+                        "list": [
+                            {
+                                "id": "goal_cccccccccccccccccccccccccccccccc",
+                                "kind": "time",
+                                "name": null,
+                                "item": null,
+                                "moment": "QUICK",
+                                "amount": 120.0,
+                                "period": "week",
+                                "due": null,
+                                "state": "active",
+                                "pinned": false
+                            },
+                            {
+                                "id": "goal_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                                "kind": "finish",
+                                "name": null,
+                                "item": 2,
+                                "moment": null,
+                                "amount": 1.0,
+                                "period": "once",
+                                "due": "2026-12-31",
+                                "state": "active",
+                                "pinned": false
+                            },
+                            {
+                                "id": "goal_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                "kind": "custom",
+                                "name": "Custom goal words 7f3a",
+                                "item": null,
+                                "moment": null,
+                                "amount": 1.0,
+                                "period": "once",
+                                "due": null,
+                                "state": "active",
+                                "pinned": false
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "fights": {
+                        "v": 1,
+                        "open": [
+                            {
+                                "item": 1,
+                                "run": 1,
+                                "ord": 1,
+                                "scope": "WHOLE",
+                                "stagePct": 0
+                            }
+                        ],
+                        "won": [
+                            {
+                                "item": 2,
+                                "run": 1,
+                                "ord": 1,
+                                "wonAt": 1796039995000,
+                                "cause": "FINISH",
+                                "family": "MANGA:3",
+                                "tier": 3,
+                                "boss": "Moss Golem",
+                                "legacy": false
+                            },
+                            {
+                                "item": 3,
+                                "run": 1,
+                                "ord": 1,
+                                "wonAt": 1796039991000,
+                                "cause": "CATCH_UP",
+                                "family": "SERIES:2",
+                                "tier": 2,
+                                "boss": "",
+                                "legacy": false
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "runs": {
+                        "v": 1,
+                        "list": [
+                            {
+                                "item": 2,
+                                "run": 1,
+                                "startedAt": 1796039910000,
+                                "finishedAt": 1796039995000,
+                                "progress": "Chapter 120",
+                                "minutes": 600,
+                                "rating": 4,
+                                "withdrawn": false
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "companions": {
+                        "v": 1,
+                        "list": [
+                            {
+                                "item": 2,
+                                "name": "Fïnn",
+                                "plan": "QUAD",
+                                "form": 2,
+                                "forms": 4,
+                                "born": 1796039920000,
+                                "legacy": false,
+                                "life": [
+                                    {
+                                        "kind": "fell",
+                                        "at": 1796039993000,
+                                        "undone": false
+                                    },
+                                    {
+                                        "kind": "revived",
+                                        "at": 1796039994000,
+                                        "undone": false
+                                    }
+                                ]
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "cards": {
+                        "v": 1,
+                        "owned": {
+                            "crd_shown01": 1,
+                            "st_a": 2,
+                            "st_b": 1
+                        },
+                        "fav": [
+                            "st_b"
+                        ],
+                        "hidden": 1,
+                        "locked": 26
+                    },
+                    "events": {
+                        "v": 1,
+                        "lines": [
+                            "Event line 0 · +0 gold · Mönk 🐉",
+                            "Event line 1 · +1 gold · Mönk 🐉",
+                            "Event line 2 · +2 gold · Mönk 🐉",
+                            "Event line 3 · +3 gold · Mönk 🐉",
+                            "Event line 4 · +4 gold · Mönk 🐉",
+                            "Event line 5 · +5 gold · Mönk 🐉",
+                            "Event line 6 · +6 gold · Mönk 🐉",
+                            "Event line 7 · +7 gold · Mönk 🐉",
+                            "Event line 8 · +8 gold · Mönk 🐉",
+                            "Event line 9 · +9 gold · Mönk 🐉",
+                            "Event line 10 · +10 gold · Mönk 🐉",
+                            "Event line 11 · +11 gold · Mönk 🐉",
+                            "Event line 12 · +12 gold · Mönk 🐉",
+                            "Event line 13 · +13 gold · Mönk 🐉",
+                            "Event line 14 · +14 gold · Mönk 🐉",
+                            "Event line 15 · +15 gold · Mönk 🐉",
+                            "Event line 16 · +16 gold · Mönk 🐉",
+                            "Event line 17 · +17 gold · Mönk 🐉",
+                            "Event line 18 · +18 gold · Mönk 🐉",
+                            "Event line 19 · +19 gold · Mönk 🐉",
+                            "Event line 20 · +20 gold · Mönk 🐉",
+                            "Event line 21 · +21 gold · Mönk 🐉",
+                            "Event line 22 · +22 gold · Mönk 🐉",
+                            "Event line 23 · +23 gold · Mönk 🐉",
+                            "Event line 24 · +24 gold · Mönk 🐉",
+                            "Event line 25 · +25 gold · Mönk 🐉",
+                            "Event line 26 · +26 gold · Mönk 🐉",
+                            "Event line 27 · +27 gold · Mönk 🐉",
+                            "Event line 28 · +28 gold · Mönk 🐉",
+                            "Event line 29 · +29 gold · Mönk 🐉",
+                            "Event line 30 · +30 gold · Mönk 🐉",
+                            "Event line 31 · +31 gold · Mönk 🐉",
+                            "Event line 32 · +32 gold · Mönk 🐉",
+                            "Event line 33 · +33 gold · Mönk 🐉",
+                            "Event line 34 · +34 gold · Mönk 🐉",
+                            "Event line 35 · +35 gold · Mönk 🐉",
+                            "Event line 36 · +36 gold · Mönk 🐉",
+                            "Event line 37 · +37 gold · Mönk 🐉",
+                            "Event line 38 · +38 gold · Mönk 🐉",
+                            "Event line 39 · +39 gold · Mönk 🐉",
+                            "Event line 40 · +40 gold · Mönk 🐉",
+                            "Event line 41 · +41 gold · Mönk 🐉",
+                            "Event line 42 · +42 gold · Mönk 🐉",
+                            "Event line 43 · +43 gold · Mönk 🐉",
+                            "Event line 44 · +44 gold · Mönk 🐉",
+                            "Event line 45 · +45 gold · Mönk 🐉",
+                            "Event line 46 · +46 gold · Mönk 🐉",
+                            "Event line 47 · +47 gold · Mönk 🐉",
+                            "Event line 48 · +48 gold · Mönk 🐉",
+                            "Event line 49 · +49 gold · Mönk 🐉"
+                        ],
+                        "more": 10
+                    },
+                    "sets": {
+                        "v": 1,
+                        "done": [
+                            {
+                                "slug": "invented-set",
+                                "at": 1796039998000
+                            }
+                        ]
+                    },
+                    "later": {
+                        "x": 1
+                    }
+                }
+            },
+            "expect": {
+                "refused": true
+            }
+        },
+        {
+            "name": "known section, v as text",
+            "row": {
+                "v": 2,
+                "heroGen": 3,
+                "epoch": "golden-epoch",
+                "heroRev": 41,
+                "heroFormat": 5,
+                "heroClass": "MONK",
+                "name": "Invented Hero",
+                "summary": {
+                    "class": "Monk",
+                    "level": 12,
+                    "xp": 4518,
+                    "gold": 420,
+                    "stickersOwned": 2,
+                    "stickersTotal": 30
+                },
+                "look": null,
+                "bosses": 0,
+                "zones": [
+                    {
+                        "from": 0,
+                        "zone": "Europe/Brussels"
+                    }
+                ],
+                "story": [],
+                "assets": [],
+                "sec": {
+                    "words": {
+                        "v": 1,
+                        "description": "A calm wanderer",
+                        "personality": "Patient",
+                        "relationship": "Old friend"
+                    },
+                    "perks": {
+                        "v": "1",
+                        "perks": {
+                            "FROST": 1,
+                            "IRON": 2
+                        },
+                        "tokens": 2
+                    },
+                    "quests": {
+                        "v": 1,
+                        "days": [
+                            {
+                                "day": "2026-12-19",
+                                "closed": false,
+                                "slots": [
+                                    {
+                                        "key": "manga",
+                                        "tier": "adventure",
+                                        "target": 1.0,
+                                        "moment": "QUICK",
+                                        "state": "open",
+                                        "swap": false
+                                    }
+                                ]
+                            },
+                            {
+                                "day": "2026-12-18",
+                                "closed": false,
+                                "slots": [
+                                    {
+                                        "key": "listen",
+                                        "tier": "adventure",
+                                        "target": 30.0,
+                                        "moment": "CAR",
+                                        "state": "open",
+                                        "swap": false
+                                    },
+                                    {
+                                        "key": "manga",
+                                        "tier": "adventure",
+                                        "target": 3.0,
+                                        "moment": "QUICK",
+                                        "state": "replaced",
+                                        "swap": true
+                                    }
+                                ]
+                            }
+                        ],
+                        "weeks": [
+                            {
+                                "week": "2026-12-14",
+                                "minutes": 300,
+                                "moments": 2,
+                                "closed": false
+                            },
+                            {
+                                "week": "2026-12-07",
+                                "minutes": 360,
+                                "moments": 3,
+                                "closed": false
+                            }
+                        ]
+                    },
+                    "goals": {
+                        "v": 1,
+                        "list": [
+                            {
+                                "id": "goal_cccccccccccccccccccccccccccccccc",
+                                "kind": "time",
+                                "name": null,
+                                "item": null,
+                                "moment": "QUICK",
+                                "amount": 120.0,
+                                "period": "week",
+                                "due": null,
+                                "state": "active",
+                                "pinned": false
+                            },
+                            {
+                                "id": "goal_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                                "kind": "finish",
+                                "name": null,
+                                "item": 2,
+                                "moment": null,
+                                "amount": 1.0,
+                                "period": "once",
+                                "due": "2026-12-31",
+                                "state": "active",
+                                "pinned": false
+                            },
+                            {
+                                "id": "goal_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                "kind": "custom",
+                                "name": "Custom goal words 7f3a",
+                                "item": null,
+                                "moment": null,
+                                "amount": 1.0,
+                                "period": "once",
+                                "due": null,
+                                "state": "active",
+                                "pinned": false
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "fights": {
+                        "v": 1,
+                        "open": [
+                            {
+                                "item": 1,
+                                "run": 1,
+                                "ord": 1,
+                                "scope": "WHOLE",
+                                "stagePct": 0
+                            }
+                        ],
+                        "won": [
+                            {
+                                "item": 2,
+                                "run": 1,
+                                "ord": 1,
+                                "wonAt": 1796039995000,
+                                "cause": "FINISH",
+                                "family": "MANGA:3",
+                                "tier": 3,
+                                "boss": "Moss Golem",
+                                "legacy": false
+                            },
+                            {
+                                "item": 3,
+                                "run": 1,
+                                "ord": 1,
+                                "wonAt": 1796039991000,
+                                "cause": "CATCH_UP",
+                                "family": "SERIES:2",
+                                "tier": 2,
+                                "boss": "",
+                                "legacy": false
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "runs": {
+                        "v": 1,
+                        "list": [
+                            {
+                                "item": 2,
+                                "run": 1,
+                                "startedAt": 1796039910000,
+                                "finishedAt": 1796039995000,
+                                "progress": "Chapter 120",
+                                "minutes": 600,
+                                "rating": 4,
+                                "withdrawn": false
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "companions": {
+                        "v": 1,
+                        "list": [
+                            {
+                                "item": 2,
+                                "name": "Fïnn",
+                                "plan": "QUAD",
+                                "form": 2,
+                                "forms": 4,
+                                "born": 1796039920000,
+                                "legacy": false,
+                                "life": [
+                                    {
+                                        "kind": "fell",
+                                        "at": 1796039993000,
+                                        "undone": false
+                                    },
+                                    {
+                                        "kind": "revived",
+                                        "at": 1796039994000,
+                                        "undone": false
+                                    }
+                                ]
+                            }
+                        ],
+                        "more": 0
+                    },
+                    "cards": {
+                        "v": 1,
+                        "owned": {
+                            "crd_shown01": 1,
+                            "st_a": 2,
+                            "st_b": 1
+                        },
+                        "fav": [
+                            "st_b"
+                        ],
+                        "hidden": 1,
+                        "locked": 26
+                    },
+                    "events": {
+                        "v": 1,
+                        "lines": [
+                            "Event line 0 · +0 gold · Mönk 🐉",
+                            "Event line 1 · +1 gold · Mönk 🐉",
+                            "Event line 2 · +2 gold · Mönk 🐉",
+                            "Event line 3 · +3 gold · Mönk 🐉",
+                            "Event line 4 · +4 gold · Mönk 🐉",
+                            "Event line 5 · +5 gold · Mönk 🐉",
+                            "Event line 6 · +6 gold · Mönk 🐉",
+                            "Event line 7 · +7 gold · Mönk 🐉",
+                            "Event line 8 · +8 gold · Mönk 🐉",
+                            "Event line 9 · +9 gold · Mönk 🐉",
+                            "Event line 10 · +10 gold · Mönk 🐉",
+                            "Event line 11 · +11 gold · Mönk 🐉",
+                            "Event line 12 · +12 gold · Mönk 🐉",
+                            "Event line 13 · +13 gold · Mönk 🐉",
+                            "Event line 14 · +14 gold · Mönk 🐉",
+                            "Event line 15 · +15 gold · Mönk 🐉",
+                            "Event line 16 · +16 gold · Mönk 🐉",
+                            "Event line 17 · +17 gold · Mönk 🐉",
+                            "Event line 18 · +18 gold · Mönk 🐉",
+                            "Event line 19 · +19 gold · Mönk 🐉",
+                            "Event line 20 · +20 gold · Mönk 🐉",
+                            "Event line 21 · +21 gold · Mönk 🐉",
+                            "Event line 22 · +22 gold · Mönk 🐉",
+                            "Event line 23 · +23 gold · Mönk 🐉",
+                            "Event line 24 · +24 gold · Mönk 🐉",
+                            "Event line 25 · +25 gold · Mönk 🐉",
+                            "Event line 26 · +26 gold · Mönk 🐉",
+                            "Event line 27 · +27 gold · Mönk 🐉",
+                            "Event line 28 · +28 gold · Mönk 🐉",
+                            "Event line 29 · +29 gold · Mönk 🐉",
+                            "Event line 30 · +30 gold · Mönk 🐉",
+                            "Event line 31 · +31 gold · Mönk 🐉",
+                            "Event line 32 · +32 gold · Mönk 🐉",
+                            "Event line 33 · +33 gold · Mönk 🐉",
+                            "Event line 34 · +34 gold · Mönk 🐉",
+                            "Event line 35 · +35 gold · Mönk 🐉",
+                            "Event line 36 · +36 gold · Mönk 🐉",
+                            "Event line 37 · +37 gold · Mönk 🐉",
+                            "Event line 38 · +38 gold · Mönk 🐉",
+                            "Event line 39 · +39 gold · Mönk 🐉",
+                            "Event line 40 · +40 gold · Mönk 🐉",
+                            "Event line 41 · +41 gold · Mönk 🐉",
+                            "Event line 42 · +42 gold · Mönk 🐉",
+                            "Event line 43 · +43 gold · Mönk 🐉",
+                            "Event line 44 · +44 gold · Mönk 🐉",
+                            "Event line 45 · +45 gold · Mönk 🐉",
+                            "Event line 46 · +46 gold · Mönk 🐉",
+                            "Event line 47 · +47 gold · Mönk 🐉",
+                            "Event line 48 · +48 gold · Mönk 🐉",
+                            "Event line 49 · +49 gold · Mönk 🐉"
+                        ],
+                        "more": 10
+                    },
+                    "sets": {
+                        "v": 1,
+                        "done": [
+                            {
+                                "slug": "invented-set",
+                                "at": 1796039998000
+                            }
+                        ]
+                    }
+                }
             },
             "expect": {
                 "refused": true

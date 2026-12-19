@@ -43,5 +43,9 @@ class P706GuardTest {
         val own = setOf("HeroView.kt", "HeroToday.kt")
         val found = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name !in own && readers.containsMatchIn(it.readText()) }.map { it.name }.toList()
         assertEquals(emptyList<String>(), found)
+        // Review A-F9: the row ids through their constants: only the sync engine (which writes them) names them.
+        val ids = Regex("""HeroView\.ID\b|HeroToday\.ID\b|VIEW_KEY\b|TODAY_KEY\b""")
+        val named = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name !in own + "SyncEngine.kt" && ids.containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), named)
     }
 }

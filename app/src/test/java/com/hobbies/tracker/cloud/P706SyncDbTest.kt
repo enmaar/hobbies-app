@@ -223,6 +223,19 @@ class P706SyncDbTest {
         assertTrue(todayFresh(a))
     }
 
+    @Test fun reviewB_F2_aHeroSentWithoutTodayRow_thenBackToTheSameHero_todayIsSentAgain() = runBlocking {
+        val a = seeded(guarded)
+        a.sync()
+        a.unpaid = true; a.local.makeHero(gold = 250); a.sync()
+        assertTrue(!todayFresh(a))
+        a.local.makeHero(gold = 100); a.sync()
+        val n = a.remote.writes.size
+        a.unpaid = false
+        assertEquals(Outcome.Done, a.sync())
+        assertEquals(listOf(listOf(HeroToday.ID)), a.rpgWrites(n))
+        assertTrue(todayFresh(a))
+    }
+
     @Test fun ac2_refusedToday_heroAndViewStillGo_andItIsNotResentUntilItChanges() = runBlocking {
         val a = seeded(guarded)
         a.remote.breakToday = true

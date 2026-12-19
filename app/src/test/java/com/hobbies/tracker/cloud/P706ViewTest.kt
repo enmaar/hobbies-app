@@ -81,9 +81,11 @@ class P706ViewTest {
                 colDone = listOf(CollDone("invented-set", t - 2_000, true)),
             )
             return RpgState(heroClass = "MONK", name = "Invented Hero", startedAt = t - 200_000, seed = 9_007_199_254_740_993L, gold = 420,
-                perks = mapOf("IRON" to 2, "FROST" to 1), stickers = mapOf("st_a" to 2, "st_b" to 1, "st_c" to 0),
+                perks = mapOf("IRON" to 2, "FROST" to 1), stickers = mapOf("st_a" to 2, "st_b" to 1, "st_c" to 0, "crd_hidden01" to 1, "crd_shown01" to 1),
                 claimed = setOf("kill:1", "goal:secretclaim"), log = List(60) { "Event line $it · +${it} gold · Mönk 🐉" },
-                stable = stable, cards = CardBook(fav = listOf("st_b", "st_zzz")))
+                stable = stable, cards = CardBook(fav = listOf("st_b", "st_zzz", "crd_hidden01"), seen = listOf("crd_shown01"),
+                    cat = mapOf("crd_hidden01" to com.hobbies.tracker.rpg.CardCat("MS", "EPIC", 2, "Hidden Spoiler Card", spoiler = true),
+                        "crd_shown01" to com.hobbies.tracker.rpg.CardCat("MS", "RARE", 2, "Revealed Card", spoiler = true))))
         }
 
         /** The hero row as the phone sends it (forCloud + format + a summary shaped like RpgStore.cloudJson's). */
@@ -146,9 +148,9 @@ class P706ViewTest {
         assertFalse(view.toString().contains(COMPANION_SEED.toString()))
         // Cards: owned with copies (a zero count is not owned), favourites only of owned cards, locked as a count.
         val cards = sec["cards"]!!.jsonObject
-        assertEquals(setOf("st_a", "st_b"), cards["owned"]!!.jsonObject.keys)
+        assertEquals(setOf("st_a", "st_b", "crd_shown01"), cards["owned"]!!.jsonObject.keys)
         assertEquals(listOf("st_b"), cards["fav"]!!.jsonArray.map { it.jsonPrimitive.content })
-        assertEquals(28, cards["locked"]!!.jsonPrimitive.content.toInt())
+        assertEquals(26, cards["locked"]!!.jsonPrimitive.content.toInt())
         assertFalse("a locked card id never appears", view.toString().contains("st_zzz"))
         // Events: the newest 50 lines exactly, with the rest counted.
         val ev = sec["events"]!!.jsonObject
@@ -159,6 +161,18 @@ class P706ViewTest {
         assertFalse(view.toString().contains("tok1"))
         // Words from the summary.
         assertEquals("Patient", sec["words"]!!.jsonObject["personality"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun ac6_hiddenSpoilerCard_onlyAsACount_revealedOneShown() {
+        val c = sec["cards"]!!.jsonObject
+        assertFalse(view.toString().contains("crd_hidden01"))
+        assertTrue("crd_shown01" in c["owned"]!!.jsonObject)
+        assertEquals(1, c["hidden"]!!.jsonPrimitive.content.toInt())
+        assertEquals(listOf("st_b"), c["fav"]!!.jsonArray.map { it.jsonPrimitive.content })
+        // Revealing it (seen) shows it.
+        val seen = HeroView.build(row(st.copy(cards = st.cards.copy(seen = st.cards.seen + "crd_hidden01"))), 3, "e1")["sec"]!!.jsonObject["cards"]!!.jsonObject
+        assertTrue("crd_hidden01" in seen["owned"]!!.jsonObject)
+        assertEquals(0, seen["hidden"]!!.jsonPrimitive.content.toInt())
     }
 
     @Test fun ac6_neverList_holdsOnTheRichHero_noClaimNoSeedNoLookId() {
@@ -176,8 +190,21 @@ class P706ViewTest {
         // Phone-only parts (seed, claims, ledger, vault, pending, wardrobe, card provenance) change nothing in the view.
         val other = st.copy(seed = 1, claimed = setOf("x"), pending = emptyList(), wardrobe = st.wardrobe.copy(v = 1, from = 99),
             stable = st.stable.copy(companions = st.stable.companions.mapValues { it.value.copy(seed = 3) }, xp = emptyMap(), surpriseFloor = 77),
-            cards = st.cards.copy(seen = listOf("st_a"), spoil = mapOf("x" to "on")))
+            cards = st.cards.copy(seen = st.cards.seen + "st_a", spoil = mapOf("x" to "on")))
         assertEquals(view, HeroView.build(row(other), 3, "e1"))
+    }
+
+    @Test fun ac6_privacyPair_realWardrobeSummary_strengthLookVsGearLook_identicalView() {
+        // Review A-F2: the worn look as the phone's own Wardrobe.summary writes it (a private strength-stage look id vs.
+        // another look id): the same view bytes.
+        fun summaryWith(id: String): Map<String, Any> {
+            val w = st.copy(wardrobe = st.wardrobe.copy(v = 1, shown = mapOf(com.hobbies.tracker.rpg.Wardrobe.LOOK to id)))
+            return defaultSummary() + com.hobbies.tracker.rpg.Wardrobe.summary(w, com.hobbies.tracker.rpg.Tiers(1, 1, 0))!!
+        }
+        val a = summaryWith("wlk_" + "a".repeat(32)); val b = summaryWith("wlk_" + "b".repeat(32))
+        assertTrue("wornLook" in a)
+        assertEquals(HeroView.build(row(st, a), 3, "e1").toString(), HeroView.build(row(st, b), 3, "e1").toString())
+        assertFalse(HeroView.build(row(st, a), 3, "e1").toString().contains("wlk_"))
     }
 
     @Test fun ac6_switchedOffFeatures_haveNoSection() {

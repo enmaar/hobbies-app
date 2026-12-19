@@ -89,6 +89,8 @@ class P706GoldenTest {
             "known section, other version" to bad(view, HeroViewSections.GOALS),
             "known section, failed check" to secWith(view, HeroViewSections.PERKS, buildJsonObject { put("v", 1); put("perks", "x") }),
             "sec not an object" to with(view, "sec", JsonArray(emptyList())),
+            "unknown section without v" to secWith(view, "later", buildJsonObject { put("x", 1) }),
+            "known section, v as text" to secWith(view, HeroViewSections.PERKS, JsonObject(view["sec"]!!.jsonObject[HeroViewSections.PERKS]!!.jsonObject + ("v" to JsonPrimitive("1")))),
         )
         val todayCases = linkedMapOf(
             "as built" to today,

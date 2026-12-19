@@ -62,9 +62,10 @@ object HeroToday {
     data class Inputs(val unlocked: Set<String>, val freezeOn: Boolean, val pinned: String?, val off: Set<Moment>, val now: Long, val zone: ZoneId)
 
     /**
-     * Today's row content `{ day, sec }` for hero [st] and history [raw] (the history as read from the database, before
-     * the hero's saved days are applied), or null: no class, or the reward round still has something to pay on this
-     * snapshot. Pure.
+     * Today's row content `{ day, sec }` for hero [st] and history [raw], or null: no class, or the reward round still
+     * has something to pay on this snapshot. Pure. [raw] may already carry the hero's saved days (the phone passes
+     * `Repository.snapshotNow`): [Rpg.streakView] is applied again here for [Inputs.now] and [Inputs.zone] and gives the
+     * same result on a viewed snapshot (it replaces the day clock and saved days; break days are a union).
      */
     fun content(st: RpgState, raw: Snapshot, i: Inputs): JsonObject? {
         if (st.cls == null) return null
@@ -128,6 +129,15 @@ object HeroToday {
         val c = NextReward.pick(NextReward.candidates(h), pinned) ?: return null
         return buildJsonObject { put("v", ver(NEXT)); put("key", c.key); put("emoji", c.emoji); put("line", c.line); put("confidence", c.confidence.name) }
     }
+
+    /**
+     * The local part of today's change key (plan §3.3 "Cheap when nothing changed"): every setting [content] reads
+     * besides the hero and the title / session rows (which the sync engine hashes itself). Pure; tested input by input.
+     */
+    fun keyText(freeze: Boolean, pauseDays: String, dayRuleAt: Long, off: Set<Moment>, pinned: String?, unlocked: Set<String>,
+                replays: List<String>, zone: ZoneId, day: String): String =
+        listOf("freeze=$freeze", "pause=$pauseDays", "rule=$dayRuleAt", "off=${off.map { it.name }.sorted()}", "pin=${pinned.orEmpty()}",
+            "unlocked=${unlocked.sorted()}", "replays=${replays.sorted()}", "zone=${zone.id}", "day=$day", "sections=$VERSIONS").joinToString("\n")
 
     /** The row as written: [content] with this phone's generation, save history and (sent alone) the hero row's rev. */
     fun wrap(content: JsonObject, heroGen: Int, epoch: String?, heroRev: Long?): JsonObject = buildJsonObject {

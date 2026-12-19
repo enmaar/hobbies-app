@@ -52,7 +52,8 @@ class P706TodayTest {
         val logs = mutableListOf<LogEntry>()
         var nextLog = 1L
         fun date(t: Long = now): LocalDate = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
-        fun raw() = Snapshot(items.toList(), logs.toList(), true, 0, emptySet(), asOf = date())
+        var pause = emptySet<LocalDate>()
+        fun raw() = Snapshot(items.toList(), logs.toList(), true, 0, pause, asOf = date())
         /** What the phone's screens compute (Repository.snapshotNow + Rpg.hero). */
         fun screens() = Rpg.hero(Rpg.streakView(raw(), st, true, now, zone).let { it.copy(asOf = it.dayClock.gameDay(now)) }, st, emptySet(), true, now, zone)
         fun process(firstTime: Boolean = false) {
@@ -127,6 +128,50 @@ class P706TodayTest {
         assertNull("a session the round hasn't paid yet: no today row", s.today())
         s.process()
         assertNotNull(s.today())
+    }
+
+    @Test fun ac1_aBreakDayToggled_changesTheContent_andTheKey() {
+        val s = sim()
+        s.log(1); s.process()
+        val a = s.today()!!
+        s.pause = setOf(s.date().minusDays(1), s.date().minusDays(2))
+        assertNotEquals(a, s.today())
+        val k = { pause: String -> HeroToday.keyText(true, pause, 0, emptySet(), null, emptySet(), emptyList(), zone, "2026-11-30") }
+        assertNotEquals(k(""), k("2026-11-29"))
+    }
+
+    @Test fun ac1_everyKeyInput_changesTheKey_andTheKeyIsStable() {
+        fun k(freeze: Boolean = true, pause: String = "", rule: Long = 0, off: Set<Moment> = emptySet(), pin: String? = null,
+              unlocked: Set<String> = setOf("a", "b"), replays: List<String> = listOf("r2", "r1"), z: ZoneId = zone, day: String = "2026-11-30") =
+            HeroToday.keyText(freeze, pause, rule, off, pin, unlocked, replays, z, day)
+        val base = k()
+        assertEquals(base, k(unlocked = setOf("b", "a"), replays = listOf("r1", "r2")))
+        listOf(k(freeze = false), k(pause = "2026-11-29"), k(rule = 5), k(off = setOf(Moment.KOBO)), k(pin = "quest:x"), k(unlocked = setOf("a")),
+            k(replays = listOf("r1")), k(z = ZoneId.of("Europe/Brussels")), k(day = "2026-12-01")).forEach { assertNotEquals(base, it) }
+    }
+
+    @Test fun ac6_privacyPairs_todayRow_byteIdentical() {
+        // Everything outside the hobby side (the worn look, the wardrobe, phone-only hero parts) never changes the row;
+        // private XP, strength stages and calm state aren't inputs at all (no parameter, see ac6_pureSources).
+        val s = sim()
+        s.log(1); s.process()
+        val a = s.today()!!.toString()
+        val look = { id: String -> s.st.copy(wardrobe = s.st.wardrobe.copy(shown = mapOf(com.hobbies.tracker.rpg.Wardrobe.LOOK to id))) }
+        val base = s.st
+        s.st = look("wlk_" + "1".repeat(32)); val b = s.today()!!.toString()
+        s.st = look("wlk_" + "2".repeat(32)); val c = s.today()!!.toString()
+        assertEquals(b, c)
+        s.st = base.copy(seed = 1)
+        assertEquals(a, s.today()!!.toString())
+    }
+
+    @Test fun reviewA_F5_anAlreadyViewedSnapshot_givesTheSameRow() {
+        // The phone passes Repository.snapshotNow (saved days already applied); the row must not depend on that.
+        val s = sim()
+        s.log(1); s.log(2, minutes = 40); s.process()
+        s.now += 2 * day; s.log(1); s.process()
+        val inputs = HeroToday.Inputs(emptySet(), true, null, emptySet(), s.now, zone)
+        assertEquals(HeroToday.content(s.st, s.raw(), inputs), HeroToday.content(s.st, Rpg.streakView(s.raw(), s.st, true, s.now, zone), inputs))
     }
 
     @Test fun noClass_noRow() {

@@ -80,10 +80,8 @@ class AndroidLocalSave(
         val zone = java.time.ZoneId.systemDefault()
         val p = repo.prefs.get()
         val day = rpg().gameDayOf(now, zone) ?: return@runCatching null
-        val replays = db.ops().replayOps().sorted()
-        listOf("freeze=${p.streakFreeze}", "pause=${com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(p))}",
-            "rule=${p.dayRuleAt}", "off=${p.ui.offMoments.map { it.name }.sorted()}", "pin=${p.reward.pinned.orEmpty()}",
-            "unlocked=${p.unlocked.sorted()}", "replays=$replays", "zone=${zone.id}", "day=$day").joinToString("\n")
+        HeroToday.keyText(p.streakFreeze, com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(p)), p.dayRuleAt,
+            p.ui.offMoments, p.reward.pinned, p.unlocked, db.ops().replayOps(), zone, day)
     }.onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero today key", it) }.getOrNull()
     override suspend fun heroCloudToday(now: Long): Triple<JsonElement, Int, JsonObject?>? = runCatching { rpg().cloudToday(now, java.time.ZoneId.systemDefault()) }
         .onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero sync", it) }.getOrNull()

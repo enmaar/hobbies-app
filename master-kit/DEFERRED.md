@@ -1242,3 +1242,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 |---|---|---|---|
 | P7-06C1-1 | First contact writes the display rows twice (the first hero write raises the generation, then view and today are refreshed once): P7-04a behaviour, now with two rows. | L | next sync batch |
 | P7-06C1-2 | Expedition state, ranks (Hobbies Test only) and card holo/set progress are not in the display rows; add a section version when C3 needs them. | L | C3 |
+| P7-06C1-3 | Review A-F7: the 256 KB trim shortens only the long lists (events, won fights, runs, companions, goals); a view made big by owned cards, open fights, quest slots or companion life lists stays over the target (the server sets no row limit). | L | C3 |
+| P7-06C1-4 | Review B-F3: the hero row's summary (and the view's core numbers) is worked out from its own history read (`cloudJson` -> `hero(st)`), not the snapshot the today row uses; display only, same as `cloudExact` before. | L | next sync batch |
+| P7-06C1-5 | Review B-F5: a non-finite number (NaN/Infinity) in a display row would make the whole atomic write invalid JSON and hold the hero back (the same risk already exists for the hero row's own doubles); drop such a display row before sending. | L | P7-09 |
+| P7-06C1-6 | Review A-F10: when today's content can't be built (an error, or unpaid events the real round never pays) the snapshot and hero are worked out again every sync (key not recorded); add backoff or a one-time note. | L | next sync batch |
+| P7-06C1-7 | Review B-F1: the real `AndroidLocalSave.heroTodayKey` wiring is not run on a device (its pure part `HeroToday.keyText` is tested input by input); add KEY_SAME / KEY_PAUSE lines to the P7-06 hook. | L | C2 |

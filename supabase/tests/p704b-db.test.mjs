@@ -442,6 +442,9 @@ await check("P7-06 C1 (D606) today row: bound to its hero like the view; hobbies
   eq((await phone(u, "phoneA", [todayW(t({ heroRev: 1 }), await trev())])).status, "invalid", "older heroRev");
   eq((await phone(u, "phoneA", [todayW(t({ heroRev: await heroRev(u) }), await trev())])).status, "applied");
   eq((await call(u, "hobbies_hero_read")).todayFresh, true);
+  // Review A-F8: another device never writes today's row (the hero writer gate holds for it too).
+  const other = await phone(u, "phoneB", [todayW(t({ heroRev: await heroRev(u) }), await trev())]);
+  eq(other.status, "not_writer", JSON.stringify(other));
   // Another version, generation or save history: not fresh. Never deleted online (D600).
   for (const bad of [{ v: 2 }, { heroGen: gen + 1 }, { epoch: "other" }]) {
     eq((await phone(u, "phoneA", [todayW(t({ heroRev: await heroRev(u), ...bad }), await trev())])).status, "applied");

@@ -984,11 +984,11 @@ class SyncEngine(
     }
 
     /** P7-04a: the view's own fingerprint includes the hero it shows, the ownership generation and the save history. */
-    private fun viewFp(heroFp: Int, gen: Int, epoch: String?) = "$heroFp|$gen|${epoch.orEmpty()}|${HeroView.V}".hashCode()
+    private fun viewFp(heroFp: Int, gen: Int, epoch: String?) = "$heroFp|$gen|${epoch.orEmpty()}|${HeroView.V}|${HeroViewSections.VERSIONS}".hashCode()
 
     /** P7-06 C1: today's row fingerprint: its content, the hero it goes with, the generation and the save history. */
     private fun todayFp(content: JsonObject, heroFp: Int, gen: Int, epoch: String?) =
-        HeroToday.sha256("${HeroToday.fingerprint(content)}|$heroFp|$gen|${epoch.orEmpty()}|${HeroToday.V}")
+        HeroToday.sha256("${HeroToday.fingerprint(content)}|$heroFp|$gen|${epoch.orEmpty()}|${HeroToday.V}|${HeroToday.VERSIONS}")
 
     /**
      * P7-06 C1 (plan §3.3 "Cheap when nothing changed"): today's change key: a content hash of the title and session rows
@@ -1113,8 +1113,10 @@ class SyncEngine(
                 val gen = lng(res, "heroGen")?.toInt()
                 val mine = if (gen != null && (state.heroGen == null || state.heroGen != gen)) gen else state.heroGen
                 save(state.copy(revs = revs, hashes = hashes, heroGen = mine,
-                    todayFp = if (todayRow != null) p.todayFp else state.todayFp,
-                    todayKey = if (todayRow != null) p.todayKey else state.todayKey,
+                    // Review B-F2: a hero written without today's row (rewards still to pay) leaves the row online
+                    // for an older hero: forget what was confirmed, so the next sync builds and sends it again.
+                    todayFp = if (todayRow != null) p.todayFp else if (p.hero != null) null else state.todayFp,
+                    todayKey = if (todayRow != null) p.todayKey else if (p.hero != null) null else state.todayKey,
                     todayRefused = if (todayRow != null) null else state.todayRefused))
                 // F07: the note that the view was refused (and the hero sent) only once the server confirmed the hero.
                 if (viewRefused) note(VIEW_REFUSED)
