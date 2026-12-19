@@ -33,6 +33,7 @@ connector runs exact copies. So one imported, finished, rated manga with no sess
 - Phone: `P7AuditImportParityTest` 4/4 green **before** the web change (the expected values are the phone's answers).
 - Web, failing first (before the fix): `7 FAILURES of 1684` (values and unlocks in both worlds, Stats MONTH/YEAR/ALL).
 - After the fix: `PASS: 1685 web parity checks` (incl. the connector copy check), 364 shared ID cases, hero view/tool checks green.
+- Reviewers (fresh context, R1–R8): A 9.3 / B 9.3, no blocker; both probed the edge cases (log at the import time, 0/0 log, v1 marker, damaged markers) against the Kotlin and found them equal; small leftovers moved to DEFERRED.
 - Full unit suite and CI: **UNIT_LINE**
 
 ## F03–F05 and R8: documentation dispositions
