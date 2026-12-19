@@ -60,5 +60,32 @@ for (const [name, impl] of [["web", web], ["connector", connector]]) {
     if (got !== (c.n == null ? null : Number(c.n))) bad(`${name}: raw row ${c.kind}:${c.id} ${c.raw} = ${got}`);
   }
 }
+// P7-06 C4 (T24, D768): the phone's id kinds. Both lists together are exactly Kotlin's Ids.KINDS (read from Ids.kt, so a
+// new phone kind fails here until it is listed); the phone-only kinds are recognised but never made off the phone.
+{
+  const kt = readFileSync(new URL("../app/src/main/java/com/hobbies/tracker/data/Ids.kt", import.meta.url), "utf8");
+  const set = /val KINDS: Set<String> = setOf\(([^)]*)\)/.exec(kt);
+  const phone = set ? [...set[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]).sort() : [];
+  for (const [name, impl] of [["web", web], ["connector", connector]]) {
+    ran++;
+    const both = [...impl.KINDS, ...impl.PHONE_KINDS].sort();
+    if (!phone.length || JSON.stringify(both) !== JSON.stringify(phone)) bad(`${name}: KINDS + PHONE_KINDS = ${both} (phone ${phone})`);
+    ran++;
+    if (impl.KINDS.some((k) => impl.PHONE_KINDS.includes(k))) bad(`${name}: a kind in both lists`);
+    // Shapes the display rows and the hero name (Ids.kt comments): recognised; malformed ones are not.
+    for (const id of ["hid_0123456789abcdef0123456789abcdef", "wlk_0123456789abcdef0123456789abcdef", "crd_0123456789abcdef0123456789abcdef",
+      "mem_0123456789abcdef0123456789abcdef", "stage:7:r2:s1:3", "cmp:7", "cfm:7:2", "cml:7:1", "exp:12", "col:invented-set:done", "asc:3"]) {
+      ran++; if (!impl.isNewKindId(id)) bad(`${name}: ${id} must be recognised`);
+    }
+    for (const id of ["cmp:07", "cmp:", "hid_0123", "cmp:7:X", "zzz:1", "stagex:1"]) { ran++; if (impl.isNewKindId(id)) bad(`${name}: ${id} must not be recognised`); }
+    for (const k of impl.PHONE_KINDS) {
+      ran++;
+      let made = 0;
+      try { impl.derivedId(k, 1); made++; } catch {}
+      try { impl.mintedId(k); made++; } catch {}
+      if (made) bad(`${name}: ${k} was made off the phone`);
+    }
+  }
+}
 console.log(fail === 0 ? `PASS: ${ran} shared ID cases (web + Claude connector)` : `${fail} FAILURES of ${ran}`);
 process.exit(fail ? 1 : 0);

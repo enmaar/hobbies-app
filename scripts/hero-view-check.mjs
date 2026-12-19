@@ -38,6 +38,8 @@ check("view: summary small number as digits refused", H.readView(setPath(view, [
 check("view: 2^53 itself refused", H.readView(setPath(view, ["bosses"], 2 ** 53)), null);
 check("view: a fraction where a whole number belongs hides the section", H.readView(setPath(view, ["sec", "perks", "tokens"], 1.5)).hidden, ["perks"]);
 check("today: an impossible date refused", H.readToday(setPath(today, ["day"], "2026-13-01")), null);
+// P7-06C2-7 (C4): a 4-digit year below 100 is a real date for the phone (LocalDate.parse) and for the web reader too.
+check("day: years below 100 read like the phone", [H.day("0099-12-19"), H.day("0000-02-29"), H.day("0001-02-29"), H.day("2024-02-29"), H.day("2026-02-29")], [true, true, false, true, false]);
 check("today: progress below zero hides progress", H.readToday(setPath(today, ["sec", "progress", "quests", 0, "progress"], -1)).hidden, ["progress"]);
 check("today: combo 2 shown", Object.keys(H.readToday(setPath(today, ["sec", "streak", "combo"], 2)).sections).includes("streak"), true);
 check("not an object", [H.readView(null), H.readView([]), H.readToday("x")], [null, null, null]);

@@ -130,6 +130,8 @@ jobs:
           HOBBIES_DISPOSABLE_DB=1 node supabase/tests/hero-readback.test.mjs
           # P7-04b (D600-D604): the UNDEPLOYED hero safety drafts (supabase/deploy-later/20261217*) on the same throwaway database.
           HOBBIES_DISPOSABLE_DB=1 node supabase/tests/p704b-db.test.mjs
+          # P7-06 C4 (D768): Claude's hero tools on the phone's display rows, beside the undeployed draft read (cross-profile, read only).
+          HOBBIES_DISPOSABLE_DB=1 node supabase/tests/p706c4-db.test.mjs
 
       - name: P7-05b web page in a real browser on the isolated test database (ChatGPT closeout failure paths)
         env:

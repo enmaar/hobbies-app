@@ -24,6 +24,7 @@ import * as WN from "./whatnow.ts";
 import * as Stats from "./stats.ts";
 import * as Fame from "./fame.ts";
 import { uiFromPrefs, outMoments } from "./look.ts";
+import * as HT from "./herotools.ts";
 // P7-05e (D755-D757): the web's Undo, correction (SET) and own-length rules (an exact copy of web/opsb.js, whose rules run
 // the phone's shared cases in CI: test-fixtures/p7-05b, P705bFixtureTest).
 import { undoOperation, editOperation, editSpec, needsOp, progressOk, progressOf, undoOpen, canon, PROGRESS, NOT_STORABLE, CLEARED_ELSEWHERE, MAX_LENGTH_MINUTES } from "./opsb.ts";
@@ -161,7 +162,7 @@ class Store {
    * compared on one version of the title and a phone change that lands between two reads is never sent back as an edit.
    */
   readonly seen = new Map<string, { data: any; rev: number }>();
-  private epochAsk: Promise<string | null> | null = null;
+  private headAsk: Promise<any> | null = null;
   constructor(user: string) { this.user = user; }
 
   private keep(kind: string, rows: any[]) {
@@ -219,9 +220,13 @@ class Store {
    * new history that may reuse the same numbers for other titles) the database refuses it ("epoch") and nothing lands.
    */
   epoch(): Promise<string | null> {
+    return this.head().then((head) => head?.epoch ?? null);
+  }
+  /** The profile's head, asked once per request (P7-06 C4: also the hero generation the display rows are checked against). */
+  head(): Promise<any> {
     // Closeout review: one question per request, also when reads start at the same time (the answer is shared).
-    this.epochAsk ??= this.rpc("hobbies_head", {}).then((head) => { this.wireBlock = wireRefusal(head); return head?.epoch ?? null; });
-    return this.epochAsk;
+    this.headAsk ??= this.rpc("hobbies_head", {}).then((head) => { this.wireBlock = wireRefusal(head); return head ?? null; });
+    return this.headAsk;
   }
   /** P4-06 (D129): why this connector may not write to the profile (it needs a newer contract version), or null. */
   private wireBlock: string | null = null;
@@ -533,6 +538,16 @@ type Tool = {
   run: (s: Store, a: any) => Promise<any>;
 };
 
+/**
+ * P7-06 C4 (D768): the hero's rows for Claude's hero tools, read separately (hero, the two display rows, the head) and
+ * judged by the web's strict readers (herotools.ts heroState). Display only: never written back (rule 6).
+ */
+async function heroRead(s: Store) {
+  const [hero, view, today, status, head] = await Promise.all([s.one("rpg", "hero"), s.one("rpg", "hero_view"), s.one("rpg", "hero_today"), s.one("status", "phone"), s.head()]);
+  return HT.heroState({ hero, view, today, head }, Date.now(), status?.data?.timeZone ?? "Europe/Brussels");
+}
+const byId = (items: Item[]) => new Map(items.map((i) => [String(i.id), i]));
+
 const momentEnum = { type: "string", enum: Object.keys(MOMENTS) };
 const idSchema = { type: "number", description: "The item's id (from list_items or get_overview)." };
 
@@ -580,14 +595,46 @@ const tools: Record<string, Tool> = {
 
   get_hero: {
     description:
-      "The user's RPG hero (synced from the phone): class, level, XP, HP, stats, gold, home, gear, title, sticker count and missed days. Bosses, quests and loot are worked out on the phone from the user's progress.",
+      "The user's RPG hero (synced from the phone): class, level, XP, gold, home, gear, title, sticker count, the hero's words, perks and freeze tokens, and today's HP, stats, missed days and streak. Everything is worked out on the phone; `state` says how fresh it is (\"updating\" = only the summary until the phone syncs).",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async (s) => HT.heroOut(await heroRead(s)),
+  },
+
+  get_quests: {
+    description:
+      "The hero's quests for today (with progress), this week's raid, the user's personal goals, the next reward and the game master's line, as the phone shows them. Read only; worked out on the phone.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     run: async (s) => {
-      const hero = await s.one("rpg", "hero");
-      if (!hero?.data?.summary) return "No hero yet: the user hasn't picked a class in the app (Hero tab).";
-      const d = hero.data;
-      return { ...d.summary, name: d.name, perks: d.perks ?? {}, lastUpdated: hero.updated_at };
+      const [st, items] = await Promise.all([heroRead(s), s.items()]);
+      return HT.questsOut(st, byId(items), (m) => MOMENTS[m]?.label);
+    },
+  },
+
+  get_collection: {
+    description:
+      "The hero's collection: boss fights (open and won), companions (names, forms and life events), card counts and finished collection sets. Read only; worked out on the phone.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    run: async (s) => {
+      const [st, items] = await Promise.all([heroRead(s), s.items()]);
+      return HT.collectionOut(st, byId(items));
+    },
+  },
+
+  get_title_history: {
+    description: "Finished runs of the user's titles (first time and replays) with dates, progress, time and rating, newest first. Optionally for one title.",
+    inputSchema: { type: "object", properties: { id: { ...idSchema, description: "Only this title (from list_items). Leave out for all titles." } } },
+    annotations: { readOnlyHint: true },
+    run: async (s, a) => {
+      let id: number | null = null;
+      if (a.id != null && a.id !== "") {
+        id = idNumber(typeof a.id === "string" ? a.id : Number(a.id));
+        if (id == null) throw new UserError(`No item with id ${a.id}. Use list_items to find the right id.`);
+      }
+      const [st, items] = await Promise.all([heroRead(s), s.items()]);
+      return HT.historyOut(st, byId(items), id);
     },
   },
 
