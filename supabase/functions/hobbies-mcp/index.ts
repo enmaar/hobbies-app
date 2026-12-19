@@ -634,7 +634,7 @@ const tools: Record<string, Tool> = {
       let id: number | null = null;
       if (a.id != null && a.id !== "") {
         id = typeof a.id === "string" || typeof a.id === "number" ? idNumber(typeof a.id === "string" ? a.id : a.id) : null;
-        if (id == null) throw new UserError(`No item with id ${a.id}. Use list_items to find the right id.`);
+        if (id == null) throw new UserError(`No item with id ${typeof a.id === "object" ? "(not a number)" : String(a.id)}. Use list_items to find the right id.`);
       }
       const [st, items] = await Promise.all([heroRead(s), s.items()]);
       return HT.historyOut(st, byId(items), id);

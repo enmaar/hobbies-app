@@ -155,11 +155,14 @@ await check("no hero yet: every tool gives the old answer", async () => {
 await check("fresh: hero, view and today in one phone call = fresh for the connector and for hobbies_hero_read; values are the rows'", async () => {
   eq((await phone(A, [W("hero", heroData(1))])).status, "applied");
   const h = await head(A);
-  const r = await phone(A, [W("hero", heroData(2), await rev(A, "hero")), W("hero_view", viewOf(h)), W("hero_today", todayOf(h))]);
+  const dw = nowDay();
+  const r = await phone(A, [W("hero", heroData(2), await rev(A, "hero")), W("hero_view", viewOf(h)), W("hero_today", todayOf(h, { day: dw }))]);
   eq(r.status, "applied", JSON.stringify(r));
   const { hero, read } = await both(A, claudeA);
+  // Fix check N1: fresh is required, unless the game day really changed (04:00 Brussels) between the write and the read.
+  const want = dw === nowDay() ? "fresh" : "otherDay";
   eq([read.fresh, read.todayFresh], [true, true], "server read");
-  eq([hero.state, hero.today?.state === "fresh" || hero.today?.state === "otherDay", hero.name, hero.level, hero.today?.hp, hero.today?.xpToNextLevel], ["fresh", true, rich.view.name, rich.view.summary.level, today0.sec.numbers.hp, today0.sec.numbers.xpToNextLevel]);
+  eq([hero.state, hero.today?.state, hero.name, hero.level, hero.today?.hp, hero.today?.xpToNextLevel], ["fresh", want, rich.view.name, rich.view.summary.level, today0.sec.numbers.hp, today0.sec.numbers.xpToNextLevel]);
   ok(!("look" in hero), "no look id");
   const outs = await allTools(claudeA);
   inAllowList(outs);
@@ -207,11 +210,12 @@ await check("today sent alone for another day: the server calls it fresh (it has
 
 await check("today sent alone for today: fresh again", async () => {
   const h = await head(A);
-  eq((await phone(A, [W("hero_today", todayOf(h, { heroRev: await rev(A, "hero") }), await rev(A, "hero_today"))])).status, "applied");
+  const dw = nowDay();
+  eq((await phone(A, [W("hero_today", todayOf(h, { heroRev: await rev(A, "hero"), day: dw }), await rev(A, "hero_today"))])).status, "applied");
   const { hero, read } = await both(A, claudeA);
-  // At exactly 04:00 Brussels the test's day and the connector's may differ by one: either is the right answer then.
-  const d0 = nowDay();
-  eq([read.todayFresh, hero.today.state === "fresh" || hero.today.asOf === d0, [d0, nowDay()].includes(hero.today.gameDay)], [true, true, true]);
+  // Fresh is required, unless the game day really changed (04:00 Brussels) between the write and the read (fix check N1).
+  const same = dw === nowDay();
+  eq([read.todayFresh, hero.today.state, hero.today.gameDay], [true, same ? "fresh" : "otherDay", dw]);
 });
 
 await check("cross-profile: another login's connector reads none of this hero; row-level security hides the display rows", async () => {
