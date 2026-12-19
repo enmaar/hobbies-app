@@ -121,7 +121,7 @@ check("unknown title id = a title", page(H.readHero(rows(tDay, setPath(vAlone, [
   const p = page(H.readHero(rows(t2), "2026-12-19"));
   ok("M2: level 4 says 120 XP to Level 5, no XP bar", p.includes("120 XP to Level 5") && !/aria-label="[^"]*XP/.test(p) && !p.includes("900"));
 }
-ok("F2: another day greys the goals card and the level line", /hv-sec hv-old"><h2>🏁 Goals/.test(page(otherDay)) && /<span class=" hv-old"> · /.test(page(otherDay)));
+ok("F2: another day greys the goals card and the level line", /hv-sec hv-old"><h2>🏁 Goals/.test(page(otherDay)) && /<span class=" hv-old"> · Level 1 · 19 XP to Level 2/.test(page(otherDay)));
 {
   // F4/L1: a perk key named like an Object prototype key doesn't crash the page or pick up a prototype value.
   const v = setPath(vAlone, ["sec", "perks", "perks"], { constructor: 1, IRON: 2 });

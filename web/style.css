@@ -173,3 +173,7 @@ span.hv-old { color: var(--muted); }
 .hv-foot { text-align: center; margin-top: 18px; }
 .hv-empty { max-width: 520px; margin: 8vh auto; text-align: center; }
 @media (max-width: 900px) { .hv-sheet { grid-template-columns: 1fr; } .hv-side { position: static; } }
+
+/* P7-06 C2 verify fixes: gear spacing as the phone; another day greys the stat numbers too. */
+.hv-gear{white-space:pre-wrap}
+.hv-old .hv-stats b,.hv-stats.hv-old b{color:var(--muted)}

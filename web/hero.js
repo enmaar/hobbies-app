@@ -122,7 +122,7 @@ export function heroPage(r, { items, moments, ui = {}, loaded = true }) {
   const heroCard = `<section class="card hv-hero" aria-label="Your hero">
     <div class="hv-portrait" aria-hidden="true">${own(CLASS_EMOJI, cls) ?? "🧭"}</div>
     <h2 class="hv-name">${esc(core.name || "Your hero")}</h2>
-    <p class="hv-sub">${esc([sum.class, level != null ? `Level ${level}` : ""].filter(Boolean).join(" · "))}${xp ? `<span class="${dim}"> · ${esc(xp)}</span>` : ""}</p>
+    <p class="hv-sub">${esc(sum.class ?? "")}${level != null ? `<span class="${n ? dim : ""}">${sum.class ? " · " : ""}Level ${esc(level)}${xp ? ` · ${esc(xp)}` : ""}</span>` : ""}</p>
     <div class="hv-nums">${nums}</div>
     ${words ? `<p class="hv-words">“${esc([words.description, words.personality, words.relationship].filter(Boolean).join(". "))}”</p>` : hidden.has("words") ? newer : ""}
     ${gear ? `<p class="small muted hv-gear">${esc(gear)}</p>` : ""}
