@@ -142,6 +142,8 @@ jobs:
           # database, and every other network request is refused (supabase/tests/p705b-browser.test.mjs).
           cd supabase/tests && npm install --no-save --no-audit --no-fund pg@8.13.1 playwright@1.63.0 > /dev/null && npx --no-install playwright install --with-deps chromium > /dev/null && cd ../..
           node supabase/tests/p705b-browser.test.mjs
+          # P7-06 C2: the Hero tab (read-only display rows) on the same isolated database: states, keyboard, widths, no writes.
+          node supabase/tests/p706c2-browser.test.mjs
 
       - name: P4-09b financial journal on an isolated test database (C02 F01-F06, enforcement, recovery, restart; mock provider only)
         env:

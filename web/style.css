@@ -132,3 +132,40 @@ body[data-motion="OFF"] .live.on::before { text-shadow: none; }
 .fame .tile .cover { width: 100%; }
 .fame .tile .title { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 560px) { .achs { grid-template-columns: 1fr; } }
+
+/* P7-06 C2 (D765, owner pick "character sheet"): the Hero tab, read only. The hero card and stats stay on the left on a
+   wide screen; everything stacks on a phone. */
+.hv-state { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.hv-state.on::before { content: "●"; color: var(--mint); margin-right: 6px; }
+.hv-sheet { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+.hv-side { position: sticky; top: 76px; display: grid; gap: 14px; }
+.hv-col { display: grid; gap: 14px; min-width: 0; }
+.hv-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: start; }
+.hv-hero { text-align: center; padding: 22px; background: radial-gradient(120% 140% at 0% 0%, #3a2a5c 0%, var(--surface) 55%); }
+.hv-portrait { width: 118px; height: 118px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center; font-size: 56px;
+  background: radial-gradient(circle at 50% 40%, #4b3a70, var(--surface) 70%); box-shadow: 0 0 0 2px #ffb45455, 0 0 36px #a78bfa44; }
+.card.hv-hero .hv-name { font-size: 24px; margin: 0; }
+.hv-sub { color: var(--muted); margin: 2px 0 10px; }
+.hv-nums { display: flex; gap: 6px 14px; flex-wrap: wrap; justify-content: center; font-size: 14px; margin-top: 8px; }
+.hv-nums b { display: block; font-size: 18px; }
+.hv-words { color: var(--muted); font-style: italic; font-size: 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.hv-sec h2 { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.hv-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.hv-row:last-of-type { border-bottom: 0; }
+.hv-ic { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--surface2); flex: none; }
+.hv-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hv-t .bar { margin: 5px 0 0; }
+.hv-done { color: var(--mint); }
+.hv-next { font-size: 17px; margin: 0 0 10px; }
+.hv-gm { font-style: italic; border-left: 3px solid var(--amber); padding: 4px 0 4px 12px; margin: 0; }
+.hv-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.hv-chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--surface2); }
+.hv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; margin-top: 12px; text-align: center; font-size: 12px; color: var(--muted); }
+.hv-stats b { display: block; color: var(--text); font-size: 16px; }
+.hv-ev { font-size: 14px; padding: 6px 0; border-bottom: 1px dashed var(--line); color: var(--muted); overflow-wrap: anywhere; }
+.hv-ev:first-child { color: var(--text); }
+.hv-old { opacity: .55; }
+.hv-newer { margin: 4px 0; }
+.hv-foot { text-align: center; margin-top: 18px; }
+.hv-empty { max-width: 520px; margin: 8vh auto; text-align: center; }
+@media (max-width: 900px) { .hv-sheet { grid-template-columns: 1fr; } .hv-side { position: static; } }

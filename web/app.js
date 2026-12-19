@@ -21,6 +21,8 @@ import * as WN from "./whatnow.js";
 import * as Stats from "./stats.js";
 // P7-05d (T27, F14; D730): the phone's achievements and Hall of fame, read only (shared cases: web-cases-4.json).
 import * as Fame from "./fame.js";
+import { readHero } from "./heroview.js";
+import { heroPage, heroWords, runsBlock } from "./hero.js";
 import { outMoments } from "./look.js";
 // P7-05a3/c closeout (F02-F04): the editor saves only what you changed, on the confirmed title, in the same profile.
 import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
@@ -357,14 +359,14 @@ function applyLook() {
   document.body.dataset.covers = ui.covers ? "on" : "off";
   document.body.dataset.motion = ui.motion;
   // The phone's start tab, until a tab is picked here (Hero and Stats have no web tab yet: Now).
-  if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : ui.startTab === "STATS" ? "stats" : "now";
+  if (!state.tabChosen && state.prefs) state.tab = ui.startTab === "LIBRARY" ? "library" : ui.startTab === "STATS" ? "stats" : ui.startTab === "HERO" ? "hero" : "now";
   return ui;
 }
 
 function render() {
   if (!state.session) return renderLogin();
   const ui = applyLook();
-  const tabs = [["now", "Now"], ["library", "Library"], ["stats", "Stats"], ["settings", "Settings"]];
+  const tabs = [["now", "Now"], ["hero", "Hero"], ["library", "Library"], ["stats", "Stats"], ["settings", "Settings"]];
   $app.innerHTML = `
     <header>
       <h1>Hobbies</h1>
@@ -372,7 +374,7 @@ function render() {
       <div class="grow"></div>
       <span class="live"></span>
     </header>
-    <main>${state.tab === "now" ? viewNow(ui) : state.tab === "library" ? viewLibrary() : state.tab === "stats" ? viewStats() : viewSettings()}</main>`;
+    <main>${state.tab === "now" ? viewNow(ui) : state.tab === "hero" ? viewHero() : state.tab === "library" ? viewLibrary() : state.tab === "stats" ? viewStats() : viewSettings()}</main>`;
   renderHeader();
   // P7-05a (T14): a title shared to the installed web app opens Add, filled in, once you are signed in.
   // Only once the library is read, so the duplicate check sees every title.
@@ -516,9 +518,23 @@ function hiddenNote(ui) {
   return hidden.length ? `<p class="faint small" style="margin-top:12px">Hidden on your phone: ${hidden.map((m) => `${MOMENTS[m].emoji} ${MOMENTS[m].label}`).join(", ")}. Their titles are in Library.</p>` : "";
 }
 
+// P7-06 C2: the hero as the phone's display rows show it (web/heroview.js reads them strictly; web/hero.js draws it).
+// Today's game day is the phone's (04:00 to 04:00 in the zone the phone is in now), as on the Now tab.
+function heroNow() {
+  const tz = state.status?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = Date.now();
+  const rows = state.heroRows ?? {};
+  return readHero({ hero: rows.hero, view: rows.hero_view, today: rows.hero_today, head: state.heroHead }, gameDay(now, zoneAt(state.zones, now, tz)));
+}
+
+function viewHero() {
+  return heroPage(heroNow(), { items: state.items, moments: MOMENTS, ui: { allEvents: state.heroAllEvents === true }, loaded: state.loaded });
+}
+
 // P5-04a (D194): the universal hero's words, read only (made and changed on the phone only).
+// P7-06 C2: from the fresh display row (`words`), no longer from the hero row itself.
 function heroCard() {
-  const h = state.heroText;
+  const h = heroWords(heroNow());
   if (!h) return "";
   const who = [h.personality, h.relationship].filter(Boolean).join(" · ");
   return `<section class="card" style="margin-top:16px"><h2>🧑‍🎨 ${esc(h.name || "Your hero")}</h2>
@@ -812,6 +828,7 @@ function editDialog(id) {
     <div class="row chips" style="margin-top:4px">${TAG_STARTERS.map((t) => `<button type="button" class="chip" data-tagstart="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
     ${lengthBlock(i)}
     ${historyBlock(i)}
+    ${runsBlock(heroNow(), i.id)}
     <div class="dialog-actions">
       <button class="btn danger" id="e-del">Delete</button><span class="grow"></span>
       <button class="btn" id="e-cancel">Cancel</button><button class="btn primary" id="e-save">Save</button>
@@ -1045,6 +1062,7 @@ document.addEventListener("click", async (e) => {
     else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
     else if (d.liblen) { state.lib.lengths = toggle(state.lib.lengths, d.liblen); render(); }
     else if (d.statsp) { state.statsPeriod = d.statsp; render(); }
+    else if (d.heroevents !== undefined) { state.heroAllEvents = !state.heroAllEvents; render(); }
     else if (d.fame !== undefined) { state.fameMoment = d.fame && d.fame !== state.fameMoment ? d.fame : null; render(); }
     else if (t.id === "whatnow") whatNowDialog();
     else if (d.libplatform) { state.lib.platforms = toggle(state.lib.platforms, d.libplatform); render(); }
