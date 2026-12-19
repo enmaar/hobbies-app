@@ -6,6 +6,8 @@ step "B15-B16 Hero navigation and motion"
 #     to the overview first, the break is one tap away, and at the largest text every tile stays inside the screen.
 #     B16: screens change with Motion Full (animations switched on for this part), Motion Off and Remove animations
 #     without a crash, and the core +1 still works. (Sound, buzz, weapon flight and house crossfade: owner phone test.)
+# A targeted run of this section alone needs a hero first: start it with its setup sections B03a,B03b (like B04b),
+# otherwise the Hero screen shows the hero creator and no tile is ever found.
 b15_fail=0
 W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
 [ -z "$W" ] && { W=320; H=640; }
