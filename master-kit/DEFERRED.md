@@ -1266,7 +1266,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-06C4-1 | The connector reads head, view and today, then the hero row last (review B-F5: revisions only rise, so a display row is judged against a hero row at least as new; no mix of an older hero with newer rows); still separate reads, so a race can show "updating" once. `hobbies_hero_read` (P7-04b draft) removes it. | L | P7-13 |
 | P7-06C4-2 | `get_collection` and `get_title_history` show only the view's newest 50 wins/runs (`more` counts); older ones stay on the phone. | L | — |
 
-## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)
+## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 CLOSED: seven-shard full run 50470263752 on fb14b26b all green, 2,908 checks, P6-12b §5.1)
 | Source | Item | Target | Status |
 |---|---|---|---|
 | Phase 6 audit F03 (MEDIUM) | A custom bedtime before 21:00 is not respected the same way across character talk, the world and the reveal (check each against the user's own bedtime start, not a fixed hour) | P7-10 polish (before release) | Open |
