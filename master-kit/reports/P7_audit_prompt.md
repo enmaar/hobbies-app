@@ -3,7 +3,8 @@
 **Use:** the owner pastes this as the first message of a **fresh** ChatGPT chat at the end of Phase 7 (owner rule: new chat
 + handover only at phase end), with `CHATGPT_HANDOVER.md`, `P7_audit_summary.md`, `DEFERRED.md` and `P7-11_open_items.md`
 attached. Diff parts are sent afterwards, a few per message, only when ChatGPT asks for them or for the spot checks in
-step 2. Draft written 2026-12-18 (D752), final 2026-12-19 (D781) on `integration` `0707fc08`.
+step 2. `STORY_CHAPTERS_SIDE_BY_SIDE.pdf` is a private file (owner's project files `p7-audit/private/`, never in this repo).
+Draft written 2026-12-18 (D752), final 2026-12-19 (D781) on `integration` `0707fc08`.
 This is the Phase 7 phase-end audit, not the P7-12 release review (that one comes after Phase 8, with the Bug Check report).
 
 ---
@@ -20,7 +21,7 @@ steps now; tell me only what must stay true through Phase 8 so the later Bug Che
 
 Attached: `CHATGPT_HANDOVER.md` (status and decisions), `P7_audit_summary.md` (batches, save formats, seams, decisions,
 evidence), `DEFERRED.md` (everything we chose to postpone) and `P7-11_open_items.md` (gates, release blockers, owner
-checks). I can paste code diffs in parts (index below); ask for the ones you want.
+checks), plus `STORY_CHAPTERS_SIDE_BY_SIDE.pdf` (story chapters, original next to converted; for question 8). I can paste code diffs in parts (index below); ask for the ones you want.
 
 Please act as an independent senior Android and web engineer.
 
@@ -49,6 +50,11 @@ Please act as an independent senior Android and web engineer.
    or AI spending that should block the release?
 6. **Deferred items:** which `DEFERRED.md` entries must be done **before the Ultimate Bug Check**, and which can wait?
 7. **Checklist upkeep:** should a row of R1–R7 be added, merged or retired based on what you saw?
+8. **Story chapters, original vs converted (my extra ask).** `STORY_CHAPTERS_SIDE_BY_SIDE.pdf` shows complete chapters
+   side by side: (A) the hand-written sample story, prose chapter next to its panel script; (B) the real AI story-writer
+   pilot, its prose next to its own panel version; (C) one scene turned into manhwa pictures. Made-up world only; the writer
+   and pictures stay switched off. Does each converted version stay faithful to its original (no new facts, no spoilers,
+   no lost or changed key moments, speakers right)? Name any chapter that drifts and what the writer rules should add.
 
 Answer with: a verdict (PHASE 7 ACCEPTED / ACCEPTED WITH CONDITIONS / NOT ACCEPTED), a score out of 10, the R1–R7
 answers, a short ranked list of findings (severity, batch, why, what to do) and the list of deferred items to do before
