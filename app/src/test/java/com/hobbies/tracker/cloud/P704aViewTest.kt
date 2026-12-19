@@ -64,8 +64,10 @@ class P704aViewTest {
     @Test fun ac7_strictReader_refusesOtherVersions_missingOrExtraKeys_wrongTypes_andBigNumbersAsNumbers() {
         val v = HeroView.build(heroRow(), 3, "e1")
         assertNotNull(HeroView.read(v))
-        assertNull("unknown v", HeroView.read(JsonObject(v + ("v" to JsonPrimitive(2)))))
-        assertNull("v as text", HeroView.read(JsonObject(v + ("v" to JsonPrimitive("1")))))
+        // P7-06 C1: the view is version 2 now; a v1 view (older app) and an unknown newer one are both refused.
+        assertNull("older v1", HeroView.read(JsonObject(v + ("v" to JsonPrimitive(1)))))
+        assertNull("unknown v", HeroView.read(JsonObject(v + ("v" to JsonPrimitive(3)))))
+        assertNull("v as text", HeroView.read(JsonObject(v + ("v" to JsonPrimitive("2")))))
         assertNull("missing key", HeroView.read(JsonObject(v - "zones")))
         assertNull("extra key", HeroView.read(JsonObject(v + ("seed" to JsonPrimitive(1)))))
         assertNull("heroGen as text", HeroView.read(JsonObject(v + ("heroGen" to JsonPrimitive("3")))))

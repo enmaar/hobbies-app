@@ -1236,6 +1236,18 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-04c-4 | ChatGPT closeout check N3: a refusal is also forgotten when its row is skipped for another reason this round (set aside, deleted online, session of a set-aside title); when the row comes back it is sent once more and the "refused" note may show again. Noise only. | L | next sync batch |
 | P7-04c-5 | ChatGPT closeout check N4 (older): while a half-finished recovery waits (needs "recovery" + barrier), the card still says "this phone is empty"; the action (Use my online profile) is right, the wording isn't. | L | visual/UX cleanup pass |
 
+## P7-06 C1 (hero display rows, 2026-12-19)
+
+| ID | Finding | Sev | Where next |
+|---|---|---|---|
+| P7-06C1-1 | First contact writes the display rows twice (the first hero write raises the generation, then view and today are refreshed once): P7-04a behaviour, now with two rows. | L | next sync batch |
+| P7-06C1-2 | Expedition state, ranks (Hobbies Test only) and card holo/set progress are not in the display rows; add a section version when C3 needs them. | L | C3 |
+| P7-06C1-3 | **CLOSED 2026-12-19 (ChatGPT closeout F03, D764):** largest whole sections left out until it fits; a core over the cap = no view, hero still sent. Review A-F7: the 256 KB trim shortens only the long lists (events, won fights, runs, companions, goals); a view made big by owned cards, open fights, quest slots or companion life lists stays over the target (the server sets no row limit). | L | C3 |
+| P7-06C1-4 | Review B-F3: the hero row's summary (and the view's core numbers) is worked out from its own history read (`cloudJson` -> `hero(st)`), not the snapshot the today row uses; display only, same as `cloudExact` before. | L | next sync batch |
+| P7-06C1-5 | **CLOSED 2026-12-19 (ChatGPT closeout F04, D764):** display rows the strict reader would refuse (incl. non-finite numbers) are not sent; the hero is. Review B-F5: a non-finite number (NaN/Infinity) in a display row would make the whole atomic write invalid JSON and hold the hero back (the same risk already exists for the hero row's own doubles); drop such a display row before sending. | L | P7-09 |
+| P7-06C1-6 | Review A-F10: when today's content can't be built (an error, or unpaid events the real round never pays) the snapshot and hero are worked out again every sync (key not recorded); add backoff or a one-time note. | L | next sync batch |
+| P7-06C1-7 | Review B-F1: the real `AndroidLocalSave.heroTodayKey` wiring is not run on a device (its pure part `HeroToday.keyText` is tested input by input); add KEY_SAME / KEY_PAUSE lines to the P7-06 hook. | L | C2 |
+
 ## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)
 | Source | Item | Target | Status |
 |---|---|---|---|

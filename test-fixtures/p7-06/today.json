@@ -1,0 +1,81 @@
+{
+    "v": 1,
+    "heroGen": 3,
+    "epoch": "golden-epoch",
+    "heroRev": 41,
+    "day": "2026-11-30",
+    "sec": {
+        "numbers": {
+            "v": 1,
+            "level": 1,
+            "xp": 81,
+            "xpToNextLevel": 19,
+            "hp": 100,
+            "maxHp": 100,
+            "missedDays": 0,
+            "stats": {
+                "strength": 1,
+                "dexterity": 1,
+                "intelligence": 1,
+                "wisdom": 1,
+                "luck": 1
+            }
+        },
+        "streak": {
+            "v": 1,
+            "days": 1,
+            "tier": "NONE",
+            "freezesLeft": 0,
+            "firstWin": null,
+            "combo": null
+        },
+        "progress": {
+            "v": 1,
+            "quests": [
+                {
+                    "id": "quest:2026-11-30:two",
+                    "key": "two",
+                    "progress": 2.0,
+                    "target": 2.0,
+                    "done": true
+                },
+                {
+                    "id": "quest:2026-11-30:deck",
+                    "key": "deck",
+                    "progress": 45.0,
+                    "target": 60.0,
+                    "done": false
+                },
+                {
+                    "id": "quest:2026-11-30:manga",
+                    "key": "manga",
+                    "progress": 3.0,
+                    "target": 3.0,
+                    "done": true
+                }
+            ],
+            "raid": {
+                "id": "raid:2026-11-30",
+                "minutes": 75,
+                "targetMinutes": 360,
+                "moments": 2,
+                "targetMoments": 3,
+                "endsOn": "2026-12-06",
+                "closed": false,
+                "done": false
+            },
+            "goals": []
+        },
+        "next": {
+            "v": 1,
+            "key": "level",
+            "emoji": "⭐",
+            "line": "19 XP to Level 2",
+            "confidence": "EXACT"
+        },
+        "gm": {
+            "v": 1,
+            "line": "A calm day for an adventure. Golden Game is close at hand."
+        }
+    }
+}

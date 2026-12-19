@@ -21,7 +21,7 @@
 # the shard count from here (--matrix), so a rebalance or a new shard count needs no workflow change. Sections that share counters
 # stay in one shard: P4-02's totals count the exact restore checks of B04a, B19, B20, B21 and B04b (SMOKE_SHARD_TOGETHER).
 SMOKE_SHARDS=7
-SMOKE_SHARD_1="B03a B03b B04a B17 B18 B19 B20 B21 B22 B23 B24 B25 B04b B05a P4-02 Screenshots P6-03 P5-06b P7-08p SEASON0 MEDIA-A MEDIA-B MEDIA-C P7-04"
+SMOKE_SHARD_1="B03a B03b B04a B17 B18 B19 B20 B21 B22 B23 B24 B25 B04b B05a P4-02 Screenshots P6-03 P5-06b P7-08p SEASON0 MEDIA-A MEDIA-B MEDIA-C P7-04 P7-06"
 SMOKE_SHARD_2="P4-03 P4-04 P4-05 P4-07 P4-09b B12-B14 B15-B16 P4-10 P4-14b P4-13b P5-02b P5-06a P5-09 P5-PIC P7-03 P6-02b P6-02a"
 SMOKE_SHARD_3="P4-15 P5-03a P5-05a P5-11 P5-12 P6-05p P6-10 P7-02 P7-09 SIGNIN"
 SMOKE_SHARD_4="P4-11 P4-12b P4-17 P4-SAFE P5-02a P5-02c P5-04a P6-04p P6-06p P6-07p P7-01"

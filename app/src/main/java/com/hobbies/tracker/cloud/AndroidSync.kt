@@ -74,6 +74,17 @@ class AndroidLocalSave(
     override fun heroFingerprint(): Int = rpg().fingerprintSource().hashCode()
     override suspend fun heroCloudExact(): Pair<JsonElement, Int>? = runCatching { rpg().cloudExact() }
         .onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero sync", it) }.getOrNull()
+    // P7-06 C1 (plan §3.3): today's change key and the one-read hero + today content. Hobbies Test has no online profile,
+    // so this runs in the real app only (and in the Hobbies Test hook, which builds the rows without a network).
+    override suspend fun heroTodayKey(now: Long): String? = runCatching {
+        val zone = java.time.ZoneId.systemDefault()
+        val p = repo.prefs.get()
+        val day = rpg().gameDayOf(now, zone) ?: return@runCatching null
+        HeroToday.keyText(p.streakFreeze, com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(p)), p.dayRuleAt,
+            p.ui.offMoments, p.reward.pinned, p.unlocked, db.ops().replayOps(), zone, day)
+    }.onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero today key", it) }.getOrNull()
+    override suspend fun heroCloudToday(now: Long): TodayBuild? = runCatching { rpg().cloudToday(now, java.time.ZoneId.systemDefault()) }
+        .onFailure { com.hobbies.tracker.system.CrashLog.error(context, "hero sync", it) }.getOrNull()
     override fun heroReadable(e: JsonElement): Boolean = rpg().canRead(e)
     override suspend fun replaceHero(e: JsonElement): Boolean = rpg().replaceFromCloud(e)
     override fun setHeroReadOnly(readOnly: Boolean) = rpg().setReadOnly(readOnly)

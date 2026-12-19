@@ -25,6 +25,32 @@ import java.io.File
 class RpgStore(private val context: Context) {
     companion object {
         /**
+         * P7-06 C1: today's row from ONE read: the settings ([readPrefs], once), the snapshot made with exactly those
+         * settings ([readSnapshot] gets them: ChatGPT closeout F02-R), the hero after that read ([state]), and the key
+         * text of those same settings (ChatGPT closeout F02). Settings that moved during the build = no key text.
+         */
+        internal suspend fun todayBuild(now: Long, zone: java.time.ZoneId, readPrefs: suspend () -> com.hobbies.tracker.data.Settings,
+            readSnapshot: suspend (com.hobbies.tracker.data.Settings) -> Pair<Set<com.hobbies.tracker.data.Moment>, com.hobbies.tracker.data.Snapshot>?,
+            state: () -> RpgState, rowOf: suspend (RpgState) -> Pair<kotlinx.serialization.json.JsonElement, Int>,
+            onError: (Throwable) -> Unit = {}): com.hobbies.tracker.cloud.TodayBuild {
+            val prefs = readPrefs()
+            val read = readSnapshot(prefs)
+            val st = state()
+            val (row, fp) = rowOf(st)
+            if (read == null || st.cls == null) return com.hobbies.tracker.cloud.TodayBuild(row, fp, null, emptyList(), emptyList(), null)
+            val (off, snap) = read
+            val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { com.hobbies.tracker.cloud.HeroToday.content(st, snap, com.hobbies.tracker.cloud.HeroToday.Inputs(prefs.unlocked, prefs.streakFreeze, prefs.reward.pinned, off, now, zone)) }
+                    .onFailure(onError).getOrNull()
+            }
+            val after = readPrefs()
+            val keyText = if (after != prefs || off != prefs.ui.offMoments) null else com.hobbies.tracker.cloud.HeroToday.keyText(prefs.streakFreeze,
+                com.hobbies.tracker.data.PauseDays.format(com.hobbies.tracker.data.PauseDays.of(prefs)), prefs.dayRuleAt, off, prefs.reward.pinned,
+                prefs.unlocked, snap.replays.toList(), zone, Stable.clockOf(st, zone).gameDay(now).toString())
+            return com.hobbies.tracker.cloud.TodayBuild(row, fp, content, snap.items, snap.logs, keyText)
+        }
+
+        /**
          * B03b: what a bought freeze covers. It can protect the current game day (which ends at 04:00) or a later one,
          * never a day that had already ended when it was bought.
          */
@@ -1131,6 +1157,25 @@ class RpgStore(private val context: Context) {
 
     /** P4-14b re-review F03-R: the hero row and its fingerprint from ONE read of the hero (what is sent = what is acknowledged). */
     suspend fun cloudExact(): Pair<JsonElement, Int> { val st = _state.value; return cloudJson(st) to fingerprintSource(st).hashCode() }
+
+    /**
+     * P7-06 C1 (plan §3.3, D606): the hero row, its fingerprint and today's display row content from ONE hero state and ONE
+     * history snapshot: the hero state is taken inside the snapshot's own transaction, through the hero book's ordered read
+     * (as a reward round reads), with the moment switch in force during the whole read. One [now] and one [zone] for every
+     * value. The content is null when the reward round still has something to pay on this snapshot (or the switch kept
+     * moving): the today row then waits for a later sync.
+     */
+    suspend fun cloudToday(now: Long, zone: java.time.ZoneId): com.hobbies.tracker.cloud.TodayBuild {
+        val repo = context.repo
+        var held: RpgState? = null
+        return todayBuild(now, zone, { repo.prefs.get() },
+            { p -> com.hobbies.tracker.data.MomentSwitch.readSettled({ repo.prefs.get().ui.offMoments },
+                { book.readOrdered { inTx -> repo.snapshotNow({ inTx(); held = _state.value }, settings = p) } })?.let { it.first to it.second.second } },
+            { held ?: _state.value }, { st -> cloudJson(st) to fingerprintSource(st).hashCode() }) { CrashLog.error(context, "hero today", it) }
+    }
+
+    /** P7-06 C1: the game day of [now] on this hero's own clock (for today's change key). */
+    fun gameDayOf(now: Long, zone: java.time.ZoneId): String? = _state.value.takeIf { it.cls != null }?.let { Stable.clockOf(it, zone).gameDay(now).toString() }
 
     /** P4-07: the read-only line for Settings › Backup & recovery ("Reward records: N · books balance"), or null. */
     fun ledgerSummary(): String? = Ledger.summary(_state.value)
