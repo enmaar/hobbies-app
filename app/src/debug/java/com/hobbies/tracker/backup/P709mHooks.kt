@@ -28,6 +28,8 @@ object P709mHooks {
     private const val PREFIX = "P709M "
     /** Far above every phone id Hobbies Test hands out in a run, below the web band. */
     private const val BASE = 9_000_000_000L
+    /** The real quick pick that `seed` moved to Up next; `clean` makes it the pick again. */
+    private var oldPick: Long? = null
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -54,8 +56,9 @@ object P709mHooks {
                             at = now - 60_000L - (rnd.nextDouble() * year).toLong(), minutes = 6, units = 1.0, kind = ProgressRules.KIND_PLUS)
                     }
                     // The current quick pick steps aside (Up next) so the made-up one is the only active quick title.
-                    val keep = repo.allItemsOnce().filter { !it.title.startsWith(PREFIX) }
-                        .map { if (it.moment == Moment.QUICK && it.status == Status.ACTIVE) it.copy(status = Status.UP_NEXT) else it }
+                    val before = repo.allItemsOnce().filter { !it.title.startsWith(PREFIX) }
+                    before.firstOrNull { it.moment == Moment.QUICK && it.status == Status.ACTIVE }?.let { oldPick = it.id }
+                    val keep = before.map { if (it.moment == Moment.QUICK && it.status == Status.ACTIVE) it.copy(status = Status.UP_NEXT) else it }
                     val keepLogs = repo.allLogsOnce().filter { it.itemId < BASE }
                     repo.withProgressPaused { repo.replaceAll(keep + made, keepLogs + madeLogs, repo.allOpsOnce()) }
                     line("SEED_ITEMS", n); line("SEED_LOGS", m)
@@ -93,6 +96,8 @@ object P709mHooks {
                             repo.replaceAll(all.filter { it.id !in ids }, repo.allLogsOnce().filter { it.itemId !in ids }, repo.allOpsOnce())
                         }
                     }
+                    oldPick?.let { id -> repo.get(id)?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) } }
+                    oldPick = null
                     line("CLEAN_ITEMS", mine.size)
                 }
                 else -> line("UNKNOWN", parts[0])

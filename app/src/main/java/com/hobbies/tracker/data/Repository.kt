@@ -13,6 +13,7 @@ import com.hobbies.tracker.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
@@ -90,6 +91,8 @@ class Repository(
             runCatching { com.hobbies.tracker.system.CrashLog.error(context, "snapshot", e) }
             kotlinx.coroutines.delay(minOf(1_000L shl n.toInt().coerceAtMost(6), 60_000L)); true
         }
+        // Review B5: a slow collector (moment switch, release memory) never holds the newest list back from the others.
+        .conflate()
         .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
     /**

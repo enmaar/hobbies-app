@@ -206,7 +206,7 @@ object FxBus {
     fun emit(e: FxEvent) { events.tryEmit(e) }
 }
 
-/** Shows [FxEvent]s one after another as a short banner. Skipped entirely in CALM and OFF. */
+/** Shows [FxEvent]s one after another as a short banner; how (moving, still or not at all) is [Motion.banner]. */
 @Composable
 fun BoxScope.FxHost() {
     val motion = LocalMotion.current

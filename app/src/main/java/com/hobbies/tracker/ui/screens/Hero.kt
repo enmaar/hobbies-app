@@ -757,10 +757,10 @@ private fun TitlesCard(h: Hero) {
             h.titles.forEach { t ->
                 val sel = h.state.title == t.id
                 Box(
-                    Modifier.clip(RoundedCornerShape(50)).background(if (sel) C.Amber.copy(alpha = 0.25f) else C.Surface2)
-                        // P7-09 A11Y-5: a chip TalkBack reads as selected or not; 48 dp to touch around the small pill.
-                        .minimumInteractiveComponentSize()
-                        .selectable(selected = sel, role = androidx.compose.ui.semantics.Role.Checkbox) { scope.launch { ctx.rpgStore.setTitle(if (sel) null else t.id) } }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    // P7-09 A11Y-5: a chip TalkBack reads as selected or not (one title at a time, tap again to clear); 48 dp to
+                    // touch around the small pill, which keeps its size (the min size comes first, like Sheets' chips).
+                    Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(if (sel) C.Amber.copy(alpha = 0.25f) else C.Surface2)
+                        .selectable(selected = sel, role = androidx.compose.ui.semantics.Role.RadioButton) { scope.launch { ctx.rpgStore.setTitle(if (sel) null else t.id) } }.padding(horizontal = 12.dp, vertical = 6.dp),
                 ) { Text(t.text, color = if (sel) C.Amber else C.Text, fontSize = 13.sp) }
             }
         }
