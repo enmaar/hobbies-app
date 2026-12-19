@@ -1270,3 +1270,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | F02 review (LOW) | Crafting marks `x:<event>#<card>` are not read by `HeroIdRefs` (they name surprise events, not titles; add a rule if an event id ever names a title) | When crafting ids change | Open |
 | F02 review (LOW) | Optional sanity cap: a crafted backup naming a number near `Ids.PHONE_END` could push the restored floor there and use up the phone band (refuse a floor far above the restored table) | Ultimate Bug Check | Open |
 
+
+### Hero scene blank square fix (owner screenshot 2026-12-19, D318 display guard; reviews 9.2 / 9.1)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| Review A-F2 / B-F6 (LOW) | The hero creator's preview scene and identity/wardrobe thumbnails (`HeroCreatorUi` `IdentityImage`, `HeroCreator.bitmap`) still show the mock's opaque square in Hobbies Test; apply the same cut-out rule there if rule 30 should cover thumbnails | P7-10 polish | Open |
+| Review B-F2 (LOW) | The scene check uses `Bitmap.hasAlpha()` (format can hold transparency); an RGBA picture with an opaque background would still pass. Imports already check the corners; a display-side corner check would match them | P7-10 polish | Open |
