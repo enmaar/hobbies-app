@@ -52,11 +52,14 @@ import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.accent
 
 /** A soft colored halo behind a component. */
-fun Modifier.glow(color: Color, radius: Dp = 24.dp, alpha: Float = 0.35f): Modifier = drawBehind {
+fun Modifier.glow(color: Color, radius: Dp = 24.dp, alpha: Float = 0.35f): Modifier = glow(color, radius) { alpha }
+
+/** P7-09 PERF-10: like [glow], with the strength read while drawing (a pulsing glow redraws without recomposing). */
+fun Modifier.glow(color: Color, radius: Dp, alpha: () -> Float): Modifier = drawBehind {
     val r = radius.toPx()
     drawRoundRect(
         brush = Brush.radialGradient(
-            colors = listOf(color.copy(alpha = alpha), Color.Transparent),
+            colors = listOf(color.copy(alpha = alpha()), Color.Transparent),
             center = center,
             radius = maxOf(size.width, size.height) / 2 + r,
         ),

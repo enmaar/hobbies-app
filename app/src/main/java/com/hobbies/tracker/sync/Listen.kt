@@ -29,6 +29,11 @@ class ListenSyncService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        // P7-09 BAT-12: with Listen sync switched off, Hobbies asks Android to stop sending it anything (no binding, no
+        // media-session callbacks). Switching it back on asks for the binding again ([rebindIfOn], from the app).
+        applicationContext.appScope.launch {
+            if (runCatching { !repo.prefs.get().listenSync }.getOrDefault(false)) runCatching { requestUnbind() }
+        }
         val m = getSystemService(MediaSessionManager::class.java) ?: return
         msm = m
         val me = ComponentName(this, ListenSyncService::class.java)
@@ -85,6 +90,14 @@ class ListenSyncService : NotificationListenerService() {
             val flat = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners") ?: return false
             val me = ComponentName(c, ListenSyncService::class.java)
             return flat.split(':').any { ComponentName.unflattenFromString(it) == me }
+        }
+
+        /**
+         * P7-09 BAT-12: Listen sync is (back) on: ask Android to bind the listener again after an unbind. Does nothing
+         * without notification access or while it is already bound.
+         */
+        fun rebindIfOn(c: Context, on: Boolean) {
+            if (on && isEnabled(c)) runCatching { NotificationListenerService.requestRebind(ComponentName(c, ListenSyncService::class.java)) }
         }
 
         fun settingsIntent() = android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -51,7 +51,19 @@ class Repository(
     private val items = db.items()
     private val logs = db.logs()
 
+    /**
+     * P7-09 PERF-13: one shared titles query for the whole app (four background collectors and the Library, Fame and
+     * release screens each ran their own). Shared while anyone collects it and 5 s after; no value kept once nobody does
+     * (a later collector never starts on an old list). Every collector is long-lived; one-off reads use [allItemsOnce].
+     */
     val allItems: Flow<List<Item>> = items.all()
+        // Like [snapshot]: a failing read is logged and started again (at most a minute apart), never ends the shared copy.
+        .retryWhen { e, n ->
+            if (e is kotlinx.coroutines.CancellationException) return@retryWhen false
+            runCatching { com.hobbies.tracker.system.CrashLog.error(context, "titles", e) }
+            kotlinx.coroutines.delay(minOf(1_000L shl n.toInt().coerceAtMost(6), 60_000L)); true
+        }
+        .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
     val activeItems: Flow<List<Item>> = items.active()
     val allLogs: Flow<List<LogEntry>> = logs.all()
     /** P7-09d (PERF-9): only [itemId]'s logs, for the title page (not the whole table). */
@@ -611,6 +623,15 @@ class Repository(
     suspend fun seedOnce() {
         if (prefs.get().seedVersion >= Seed.VERSION) return
         if (com.hobbies.tracker.backup.RestoreGuard.active) return // tried again at the next start
+        // DEFERRED (P7-09): the writes run inside the edit gate, so a restore that starts meanwhile waits for them (or they
+        // are skipped and tried again at the next start); the guard check above alone could race a restore.
+        val added = edits.run(emptyList<Long>()) { seedLocked() }
+        added.forEach { runCatching { enrich(it) } }
+        if (added.isNotEmpty()) changed()
+    }
+
+    private suspend fun seedLocked(): List<Long> {
+        if (prefs.get().seedVersion >= Seed.VERSION) return emptyList()
         fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
         // Version 1 put the Kobo books in the car queue: move them to Kobo reading.
         val kobo = Seed.entries.filter { it.moment == Moment.KOBO }
@@ -642,8 +663,7 @@ class Repository(
         }
         prefs.setSeedVersion(Seed.VERSION)
         changed()
-        added.forEach { runCatching { enrich(it) } }
-        changed()
+        return added
     }
 
 

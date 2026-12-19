@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -224,7 +226,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         item(key = "hero-next") {
             Column {
                 NextRewardBar(hero, prefs, readOnly = heroReadOnly)
-                if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable { sectionKey = HeroSection.WARDROBE.key })
+                if (newLook) Text("✨ A new look is ready in your Wardrobe.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).clickable(onClickLabel = "Open the wardrobe", role = androidx.compose.ui.semantics.Role.Button) { sectionKey = HeroSection.WARDROBE.key })
                 CompanionLine(st.stable, s.items, calmNow) { sectionKey = HeroSection.COMPANIONS.key }
                 TalkLine(hero, s.items, s.logs, prefs) // P6-04a: characters talk (switch, Hobbies Test only for now)
                 // P6-05: the way into the village (Hobbies Test only while G06/G22 are open); inside this item, so the
@@ -405,7 +407,7 @@ private fun ClassPicker(padding: PaddingValues) {
                 Surface(
                     shape = RoundedCornerShape(20.dp), color = if (sel) Color(c.color).copy(alpha = 0.18f) else C.Surface,
                     border = if (sel) BorderStroke(2.dp, Color(c.color)) else null,
-                    modifier = Modifier.fillMaxWidth().clickable { pick = c },
+                    modifier = Modifier.fillMaxWidth().selectable(selected = sel, role = androidx.compose.ui.semantics.Role.RadioButton) { pick = c },
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(c.emoji, fontSize = 34.sp)
@@ -756,7 +758,9 @@ private fun TitlesCard(h: Hero) {
                 val sel = h.state.title == t.id
                 Box(
                     Modifier.clip(RoundedCornerShape(50)).background(if (sel) C.Amber.copy(alpha = 0.25f) else C.Surface2)
-                        .clickable { scope.launch { ctx.rpgStore.setTitle(if (sel) null else t.id) } }.padding(horizontal = 12.dp, vertical = 6.dp),
+                        // P7-09 A11Y-5: a chip TalkBack reads as selected or not; 48 dp to touch around the small pill.
+                        .minimumInteractiveComponentSize()
+                        .selectable(selected = sel, role = androidx.compose.ui.semantics.Role.Checkbox) { scope.launch { ctx.rpgStore.setTitle(if (sel) null else t.id) } }.padding(horizontal = 12.dp, vertical = 6.dp),
                 ) { Text(t.text, color = if (sel) C.Amber else C.Text, fontSize = 13.sp) }
             }
         }
@@ -957,7 +961,7 @@ private fun StickerCard(s: Sticker, owned: Int, wide: Boolean = false, onOpen: (
     val base = Modifier.fillMaxWidth().clip(shape)
         .background(if (have) col.copy(alpha = 0.12f) else C.Surface)
         .rarityBorder(s.rarity, have, shape)
-        .then(if (have && onOpen != null) Modifier.clickable { onOpen(s) } else Modifier)
+        .then(if (have && onOpen != null) Modifier.clickable(onClickLabel = "Open the card", role = androidx.compose.ui.semantics.Role.Button) { onOpen(s) } else Modifier)
         .padding(8.dp)
     if (wide) {
         Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

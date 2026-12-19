@@ -13,7 +13,7 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 /**
- * P7-09 proper (D767): the measurements of the pre-audit §6 on a large made-up library, Hobbies Test only. Prints numbers
+ * P7-09 proper (D772): the measurements of the pre-audit §6 on a large made-up library, Hobbies Test only. Prints numbers
  * (KEY=value), never titles. Every made-up title is called "P709M <n>" and has an id in its own high band, so `clean`
  * finds exactly them. Commands, comma-separated, in order:
  *   seed:N:M  adds N made-up manga (one is the quick-moment pick, the rest in the Someday list) and M made-up +1 logs
