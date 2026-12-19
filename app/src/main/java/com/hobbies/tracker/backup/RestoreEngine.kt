@@ -35,7 +35,8 @@ interface SaveStores {
      * P4 safety closeout (ChatGPT P4-SAFE F01): raise the phone's number floors past the title/session numbers in the
      * restored hero's claimed reward ids. Runs BEFORE the restore is marked finished; a failure rolls the restore back.
      */
-    suspend fun raiseIdFloors(claimed: Set<String>) {}
+    /** Phase 6 audit F02: raise the phone's title and session number floors to at least [items] / [logs] (only ever raised). */
+    suspend fun raiseIdFloors(items: Long, logs: Long) {}
     /** B04a: the one-day-rule switch-over moment of a save without a hero (`Settings.dayRuleAt`, 0 = not set). */
     suspend fun readDayRuleAt(): Long = 0L
     suspend fun writeDayRuleAt(at: Long) {}
@@ -271,7 +272,10 @@ class RestoreEngine(
             applyExactly(data, safety)
             // ChatGPT P4-SAFE F01: the floors first (durable, only ever raised), so a kill after the commit point can never
             // leave the restored hero without them; a failure here rolls the whole restore back.
-            stores.raiseIdFloors(stores.readHero().claimed)
+            // Phase 6 audit F02: every title/session number the restored hero and story still name (claimed or not), so a
+            // new title can never take the number of a deleted one that kept media cards, a list, a companion or an arc.
+            val (itemFloor, logFloor) = com.hobbies.tracker.rpg.HeroIdRefs.floors(stores.readHero(), stores.readStory())
+            stores.raiseIdFloors(itemFloor, logFloor)
             checkpoint("floors-raised")
             LocalFiles.writeAtomic(journal, journalJson.encodeToString(Journal.serializer(), Journal(safetyName, started, committed = true)))
             checkpoint("committed")

@@ -1235,3 +1235,14 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-04c-3 | A refused `merge` of the current pick (ACTIVE) is resent every sync, as before P7-04c (the server only applies the two-picks rule to non-merge writes; the phone skips remembering every ACTIVE refusal to stay safe). | L | next sync batch |
 | P7-04c-4 | ChatGPT closeout check N3: a refusal is also forgotten when its row is skipped for another reason this round (set aside, deleted online, session of a set-aside title); when the row comes back it is sent once more and the "refused" note may show again. Noise only. | L | next sync batch |
 | P7-04c-5 | ChatGPT closeout check N4 (older): while a half-finished recovery waits (needs "recovery" + barrier), the card still says "this phone is empty"; the action (Use my online profile) is right, the wording isn't. | L | visual/UX cleanup pass |
+
+## Phase 6 audit (ChatGPT 8.6, accepted with conditions, 2026-12-19; F02 CLOSED by the ChatGPT focused review 9.5 (PR 258, D713); F01 (seven-shard full run on one final commit) PENDING until verified in P6-12b §5)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| Phase 6 audit F03 (MEDIUM) | A custom bedtime before 21:00 is not respected the same way across character talk, the world and the reveal (check each against the user's own bedtime start, not a fixed hour) | P7-10 polish (before release) | Open |
+| Phase 6 audit F04 (MEDIUM) | A reveal that is already open must calm down at once when driving, quiet hours or the motion setting change (today it reads them when it opens) | P7-10 polish (before release) | Open |
+| Phase 6 audit F05 (LOW) | Mark the stored story → reveal binding and the village monuments as PARTIAL in the seam table (I08/I09) until their consumers are live in the real app | P7-10 / next seam table | Open |
+| Phase 6 audit F06 (LOW) | A precise test that a hidden living scene draws no frames (today: background ticks vs a foreground control window) and a short note on what a visible idle scene still draws | P7-10 | Open |
+| F02 review (LOW) | Crafting marks `x:<event>#<card>` are not read by `HeroIdRefs` (they name surprise events, not titles; add a rule if an event id ever names a title) | When crafting ids change | Open |
+| F02 review (LOW) | Optional sanity cap: a crafted backup naming a number near `Ids.PHONE_END` could push the restored floor there and use up the phone band (refuse a floor far above the restored table) | Ultimate Bug Check | Open |
+
