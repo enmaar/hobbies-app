@@ -1235,3 +1235,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P7-04c-3 | A refused `merge` of the current pick (ACTIVE) is resent every sync, as before P7-04c (the server only applies the two-picks rule to non-merge writes; the phone skips remembering every ACTIVE refusal to stay safe). | L | next sync batch |
 | P7-04c-4 | ChatGPT closeout check N3: a refusal is also forgotten when its row is skipped for another reason this round (set aside, deleted online, session of a set-aside title); when the row comes back it is sent once more and the "refused" note may show again. Noise only. | L | next sync batch |
 | P7-04c-5 | ChatGPT closeout check N4 (older): while a half-finished recovery waits (needs "recovery" + barrier), the card still says "this phone is empty"; the action (Use my online profile) is right, the wording isn't. | L | visual/UX cleanup pass |
+
+## P7-06 C1 (hero display rows, 2026-12-19)
+
+| ID | Finding | Sev | Where next |
+|---|---|---|---|
+| P7-06C1-1 | First contact writes the display rows twice (the first hero write raises the generation, then view and today are refreshed once): P7-04a behaviour, now with two rows. | L | next sync batch |
+| P7-06C1-2 | Expedition state, ranks (Hobbies Test only) and card holo/set progress are not in the display rows; add a section version when C3 needs them. | L | C3 |
