@@ -71,7 +71,9 @@ object P6F02Hooks {
         line("F02_OLD_SETUP", "x=$x old=$oldItems hidden=${hidden.size} seen=${com.hobbies.tracker.cloud.SyncEngine.seenFloorsIn(syncFile)}")
         val z = repo.add("F02 old rule title", MediaType.MANGA, Moment.QUICK, someday = true)
         line("F02_OLD_Z", z)
-        line("F02_OLD_RULE_REUSES", z == x)
+        // At or below the deleted title: a number given out before (here, after earlier sections deleted titles, the old
+        // rule may even reach back below x; on a phone whose last title was x it is x itself).
+        line("F02_OLD_RULE_REUSES", z <= x)
         repo.delete(z)
         freshPhone()
         line("F02_FLOORS_CLEARED", floor(app, "items") == null)
