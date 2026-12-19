@@ -172,7 +172,7 @@ check("bedtime defaults", [wn.bedtimeOf(null), wn.bedtimeOf({ bedtimeEnabled: fa
 // P7-05d (D731): the Claude connector's What now, stats, achievements and Hall of fame are exact copies of the web's
 // modules (first line = its header; local imports end in .ts instead of .js). P7-05e (D756): opsb (Undo, correction, own length) too.
 // P7-06 C4 (D768): the hero display rows' readers and wording (heroview, herotext).
-for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame", "opsb", "heroview", "herotext"]) {
+for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame", "opsb", "heroview", "herotext", "imports"]) {
   const ts = readFileSync(new URL(`../supabase/functions/hobbies-mcp/${m}.ts`, import.meta.url), "utf8");
   const js = readFileSync(new URL(`../web/${m}.js`, import.meta.url), "utf8");
   check(`connector ${m}.ts is web/${m}.js`, ts.slice(ts.indexOf("\n") + 1), js.replace(/(from "\.\/[a-z]+)\.js"/g, '$1.ts"'));
@@ -188,6 +188,26 @@ for (const m of ["places", "lengths", "look", "whatnow", "stats", "fame", "opsb"
   }
   // Values the page shows are never raw text from the status row (a bad report reads as "unknown").
   check("phone status: only whole counts", [fame.values([], [], f4.tz, { streak: { best: "7" }, scrollCatcher: { choseHobby: 1e20 } }).streak, fame.values([], [], f4.tz, { scrollCatcher: { choseHobby: 1e20 } }).scroll], [null, null]);
+}
+
+// Phase 7 audit F02 (D782): imported history (P7-08, D720) counts like on the phone: dormant titles and imported finishes
+// stay out of achievements and Stats finishes, the Hall of fame keeps every finished title (test-fixtures/p7-audit/
+// import-parity.json; the phone runs P7AuditImportParityTest). The connector's copies run the same cases.
+{
+  const fi = JSON.parse(readFileSync(new URL("../test-fixtures/p7-audit/import-parity.json", import.meta.url), "utf8"));
+  for (const w of fi.worlds) {
+    const v = fame.values(w.items, w.logs, fi.tz, null);
+    check(`${w.name} import values`, { finished: v.finished, finishedAudiobook: v.finishedAudiobook, finishedEbook: v.finishedEbook, rated: v.rated }, w.values);
+    const all = fame.achievements(w.items, w.logs, fi.tz, null);
+    const un = Object.fromEntries(Object.keys(w.unlocked).map((id) => [id, all.find((a) => a.id === id).unlocked]));
+    check(`${w.name} import unlocks`, un, w.unlocked);
+    const h = fame.hallOfFame(w.items, null);
+    check(`${w.name} import hall of fame`, { ids: h.titles.map((i) => i.id), line: h.line }, w.fame);
+    for (const c of w.stats) {
+      const sm = stats.summary(c.period, w.items, w.logs, c.today, fi.tz, fi.now);
+      check(`${w.name} import stats ${c.period}`, { finished: sm.finished, highlights: sm.highlights }, { finished: c.finished, highlights: c.highlights });
+    }
+  }
 }
 
 console.log(fail === 0 ? `PASS: ${ran} web parity checks (look, Library, duplicates, tags, back to Up next, share, sessions, lengths, What now, stats, tag writing, row ids, Wave B ops, achievements, Hall of fame)` : `${fail} FAILURES of ${ran}`);
