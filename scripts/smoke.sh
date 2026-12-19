@@ -5,6 +5,13 @@ set -u
 # The debug build is the separate "Hobbies Test" app (B02a), with its own package.
 PKG=com.hobbies.tracker.test
 ACT=$PKG/com.hobbies.tracker.MainActivity
+# Phase 6 end full run (2026-12-18): Hobbies Test's Hero screen drafts free mock media card lists for every started title
+# (since media cards C2), and those titles then pay media cards in other sections' exact checks. The run switches that
+# automatic pass off with a flag file (MediaListJobs.AUTO_OFF, read only by Hobbies Test); MEDIA-C runs its passes by hook.
+media_auto_off() {
+  local f; f=$(adb shell "run-as $PKG sh -c 'mkdir -p no_backup && touch no_backup/media-lists-auto-off && ls no_backup/media-lists-auto-off'" 2>&1 | tr -d '\r')
+  echo "Media lists automatic pass off: $(echo "$f" | grep -q 'media-lists-auto-off$' && echo yes || echo "NO ($f)")"
+}
 APK=app/build/outputs/apk/debug/app-debug.apk
 mkdir -p smoke
 # Everything is also written to smoke/console.txt, so the log survives even if the job is stopped for taking too long.
@@ -232,6 +239,7 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "Before update: $before"
   out=$(adb install -r -d "$APK" 2>&1); echo "$out"
+  media_auto_off
   after=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "After update:  $after"
   if echo "$out" | grep -q Success && [ "$before" = "$after" ] && echo "$before" | grep -q upgrade-marker; then
@@ -378,6 +386,7 @@ else
 fi
 
 adb install -r "$APK"
+media_auto_off
 
 check() {
   local name=$1
@@ -637,6 +646,7 @@ step "No hero yet"
 # 2. No hero yet: clear the app and open the Hero tab.
 adb shell pm clear $PKG
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+media_auto_off
 adb logcat -c
 timeout 60 adb shell am start -W -n $ACT --es open_route hero
 sleep 25
