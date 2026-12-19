@@ -98,7 +98,7 @@ check 29, B physical 13, C P7-09/10 hardening 66, D staging/web/sync 39, E named
    C5 story not built; C6 pictures needs its own card. Also left from P7-05: connector Undo/SET/own length, web log minutes (T25).
 3. **P7-04b staging** (staging project + staging app variant, C10 matrix): **parked** on D280.
 4. **P7-09 proper:** measured before/after, TalkBack walkthrough, D287 thresholds card; RISKY leftovers PRIV-9 (car
-   Bluetooth) and box tombstones; D716 web vendoring (owner-merged).
+   Bluetooth) and box tombstones (P7-09r-1) = **known limits, not built (D766, owner 2026-12-19)**; D716 web vendoring (owner-merged).
 5. **P7-10** integrated polish (look choices; the owner's wished-for "fewer buttons" clean-up fits after it).
 6. **P7-11** audit (start from this file and the Phase 7 audit pack, D752) → **P7-12** Ultimate Bug Check → **P7-13** release.
 Phase 5/6 parts that stay off or Hobbies Test-only at launch unless the owner decides otherwise (P7-11 lists each
