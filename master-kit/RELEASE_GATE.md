@@ -400,3 +400,8 @@ clears its alarm, and no production notification appears outside a ritual the ow
   `reports/P7-13_launch_prep.md`; the owner's real-app settings checklist (D288 hook, part A before launch day, part B
   after the restore) is `reports/P7-13_owner_settings_checklist.md`. Nothing above is replaced; P7-11 re-checks both
   against the release candidate.
+
+## Phase 7 audit (2026-12-19, D784): Ultimate Bug Check additions
+- A backup whose `operations` or `privateBox` section is malformed (wrong type, missing or extra keys, oversize) is refused whole and the save stays untouched (`BackupFormat.kt:298–299, 402–403`).
+- Extreme ID floors (near Long max, negative, mixed old/new kinds) survive restore and sync without lowering a floor or colliding.
+- Web and Claude parity on a copy of the real save: finishes, ratings and Stats finishes match the phone (R8, D782).

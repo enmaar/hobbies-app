@@ -1303,3 +1303,18 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | hosted Security Advisor | `hobbies_caller(uuid)` is reachable over `/rest/v1/rpc/` by signed-in users (it only returns their own id or refuses); revoke EXECUTE from `authenticated`/`anon` in a later migration (the other `hobbies_*` functions call it as definer). Low. | before or at P7-13 L2 | OPEN |
 | hosted Security Advisor | Leaked-password protection is off by default on a new project; the apps sign in by e-mail link, so optional. Owner may switch it on for the live project at L3. | P7-13 owner settings | OPEN |
 | staging scope | Not covered on staging: e-mail-link mail delivery, Realtime delivery, the real web page and the real `hobbies-mcp`/`hobbies-pair` deployments (covered by Node/DB CI jobs and the L3 live checks). | P7-13 L3 checks | OPEN |
+
+### Phase 7 audit closeout (ChatGPT 8.5 accepted with conditions, 2026-12-19; D782–D784)
+| Source | Item | Target | Status |
+|---|---|---|---|
+| Audit F03 (Phase 6 F03) | Custom bedtime window consistent everywhere it is read | Phase 8 | Open |
+| Audit F03 (Phase 6 F04) | Calm mode applies at once when driving, quiet hours or reduced motion change (no wait for the next minute tick) | Phase 8 | Open |
+| Audit F03 (P7-09M) | Four small or unlabelled nodes: Hero "+1" ~46 px, Hero "Lively" pill, Library "Paused" pill, unlabelled Library card-sized view | Phase 8 | Open |
+| Audit F03 (A11Y-8) | TalkBack reads the still loot/streak banner on its first appearance (owner phone step) | Phase 8 | Open |
+| Audit F03 (Phase 6 F06) | Hidden-scene rendering checks (scenes drawn while hidden) | Phase 8 | Open |
+| Audit F04 | Malformed `operations` / `privateBox` backup sections (`BackupFormat.kt:298–299, 402–403`) refused whole, save untouched | Ultimate Bug Check | Open (registered in RELEASE_GATE) |
+| Audit F04 | Extreme ID-floor values (near Long max, negative, mixed) through restore and sync | Ultimate Bug Check | Open (registered in RELEASE_GATE) |
+| Audit F02 note | `web/imports.js` reads the import time as a JS number: exact up to 2^53 ms (year 287,000); a marker beyond that is still valid but compared approximately | — | Known limit |
+| Audit F02 review (A/B 9.3) | Shared import fixture edges not yet in `import-parity.json` (log exactly at the import time, 0-minute/0-unit log after it, `importBase` without `importId`, v1 marker, imported finish reopened ON_HOLD); reviewers probed all five and the web matches Android | Next touch of the fixture | Open |
+| Audit F02 review | Android quirk copied faithfully by web: an imported finish reopened by hand (not FINISHED, `finishedAt` still at or before the import) counts as a stats finish (`Wellbeing.kt:69`); arguably against D720 | Ultimate Bug Check (decide) | Open |
+| Audit F02 review | Web `isImported` reads top-level keys only; Android also matches nested `extra` keys. Same result today because `CloudRows.kt` writes extra keys to the row's top level | — | Known limit |

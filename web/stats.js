@@ -3,6 +3,7 @@
 // pop-up counts are measured on the phone and never online, so the web never shows or guesses them.
 // Checked against the phone in CI (test-fixtures/p7-05a/web-cases-2.json).
 import { calendarDay as dayOf } from "./dayrules.js";
+import { importedFinish } from "./imports.js";
 
 // One day lookup per (zone, time) while the tab is open: a long history re-renders on every live update.
 const days = new Map();
@@ -67,7 +68,8 @@ function unitText(type, n) {
     default: return `${fmtN(n)} episode${n === 1 ? "" : "s"} of`;
   }
 }
-const finishedBy = (i, now) => i.finishedAt != null && num0(i.finishedAt) <= now;
+// Phase 7 audit F02 (D782): Wellbeing.finishedBy: an imported finish is history from before Hobbies (P7-08, D720).
+const finishedBy = (i, now) => i.finishedAt != null && num0(i.finishedAt) <= now && !importedFinish(i);
 const big = (v) => { try { return BigInt(String(v)); } catch { return null; } };
 // Ids are Longs (compared exactly, like the phone); a malformed id sorts as text instead of breaking the page.
 const idCmp = (a, b) => { const x = big(a), y = big(b); if (x == null || y == null) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0; return x < y ? -1 : x > y ? 1 : 0; };

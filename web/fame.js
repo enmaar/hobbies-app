@@ -6,6 +6,7 @@
 // An achievement the phone already unlocked stays unlocked here too (the phone keeps them once earned).
 // Checked against the phone in CI (test-fixtures/p7-05d/web-cases-4.json; the phone runs P705dFixtureTest).
 import { calendarDay as dayOf } from "./dayrules.js";
+import { awake, isImported } from "./imports.js";
 
 // One day lookup per (zone, time) while the tab is open (as in stats.js): a long history re-renders on every live update.
 const days = new Map();
@@ -59,22 +60,25 @@ function reported(v) { return typeof v === "number" && Number.isSafeInteger(v) &
  * `status` is the phone's `status/phone` row (or null).
  */
 export function values(items, logs, tz, status) {
+  // Phase 7 audit F02 (D782): like the phone's Snapshot (P7-08, D720), dormant imported titles never count as finished,
+  // and a rating counts only on a title that was not imported. Sessions count as they are (an import writes none).
+  const counted = awake(items, logs);
   let minutes = 0; for (const l of logs) minutes += num0(l.minutes);
   let timer = 0; for (const l of logs) if (l.kind === "TIMER") timer = Math.max(timer, num0(l.minutes));
   return {
     logs: logs.length,
     streak: reported(status?.streak?.best),
-    finished: finished(items),
+    finished: finished(counted),
     allsix: allSix(logs, tz),
     manga: units(logs, "MANGA"),
     audiobook: units(logs, "AUDIOBOOK"),
-    finishedAudiobook: finished(items, "AUDIOBOOK"),
-    finishedEbook: finished(items, "EBOOK"),
+    finishedAudiobook: finished(counted, "AUDIOBOOK"),
+    finishedEbook: finished(counted, "EBOOK"),
     games: units(logs, "GAME"),
     bedtime: units(logs, "ANIME") + units(logs, "SERIES"),
     timer,
     scroll: reported(status?.scrollCatcher?.choseHobby),
-    rated: items.filter((i) => i.rating != null).length,
+    rated: counted.filter((i) => i.rating != null && !isImported(i)).length,
     minutes,
   };
 }

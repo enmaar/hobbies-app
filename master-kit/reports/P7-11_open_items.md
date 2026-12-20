@@ -6,8 +6,36 @@ P7-12 and P7-13 need the owner's own words, D289). Changes no code, closes no ga
 Companion files: [`P7-11_traceability.md`](P7-11_traceability.md) (generated matrix),
 [`P7-12_bugcheck_script_draft.md`](P7-12_bugcheck_script_draft.md) (draft run script).
 First snapshot: `integration` at `7a2b7ce` (2026-12-15). Refreshed 2026-12-17 at `211faeff` (D620, §0).
-**Refreshed again 2026-12-18 at `7d16ef61` (D750–D754, §00): read §00 first; §0–§7 below are the 2026-12-17 state, kept for history, with the
+**Refreshed 2026-12-19 at `0707fc08` (D781, §000) and 2026-12-18 at `7d16ef61` (D750–D754, §00): read §000 and §00 first; §0–§7 below are the 2026-12-17 state, kept for history, with the
 changed release blockers in §3 marked.**
+
+## 000. Refresh 2026-12-19 (D781; Phase 7 end, paper only)
+On `integration` `0707fc08` (PR #269). **All Phase 7 builds are merged**; §00.6 items 1–4 are done: P7-04c #253, P7-05e #257,
+P7-06 C1 #259 / C2 #263 / C4 #264, P7-09 proper #267 / #269, media cards C3b-5 #268 (still off), hosted staging
+rehearsal 20/20 (D780, #270/#271; temporary project paused, the owner deletes it). Phase 6 signed off (D484).
+- **Not built:** P7-06 C3 (web Collection tab), C5 (story, D607), C6 (pictures, needs a card). **P7-10 polish moves into
+  Phase 8** (owner order 2026-12-19: look only, no save or sync changes); the open a11y nodes from the P7-09M run stay in DEFERRED.
+- **Order (owner, 2026-12-19):** Phase 7 ChatGPT audit (`P7_audit_prompt.md`) + full seven-shard run + owner sign-off →
+  Phase 8 (two waves) → P7-12 Ultimate Bug Check on the final look → P7-13 launch. P7-12/P7-13 stay NOT AUTHORIZED (D289).
+- **O5 done** (staging, D780). Still open from the staging run (DEFERRED "P7-04b hosted staging rehearsal"): mail, Realtime
+  and the real web/connector deploy are checked live at P7-13 (L3).
+- Traceability regenerated on `0707fc08` (`P7-11_traceability.md`).
+- **Phase 7 audit (ChatGPT 8.5, accepted with conditions; closeout `P7_audit_closeout.md`, D782–D784):** F01 shard 7
+  emulator death in P6-08p (own fix thread) and F02 web/Claude import parity (fixed) close before the owner's sign-off.
+- **Reconciled statuses (audit F05):** P7-04, P7-05, P7-09 DONE; P7-06 PART (C1/C2/C4 built, **C3 web Collection tab not
+  built, C5 story not built (D607), C6 pictures needs a card**); P7-10 moved into Phase 8; P7-11 this audit; P7-12/P7-13 not
+  authorized. Traceability snapshot: requirements 50 built / 22 partly / 1 in progress; acceptance cases 63 / 9 / 3; the
+  partly-built and in-progress cases stay **outstanding** until P7-12 reads their evidence.
+- **Integration rows:** I08 consumers ready (P6-03); **I09 incomplete** (consumers P6-05/P6-06 Hobbies Test only, producer
+  P6-01 partly); **I10 and I11 parity incomplete** (P7-06 C3 not built; web/Claude parity now checked against phone outputs
+  for imports, R8, D782; the rest of I10/I11 at P7-12).
+- **P7-09h known limits:** live join without any reply has no timeout; pre-Android-13 Listen off/on in one stretch records
+  the stretch; a 408/429 token refresh shows "can't be reached" (DEFERRED "P7-09h").
+- **Feature switches at launch (unchanged, all OFF unless the owner decides):** paid art (P5-05b/07b/08b), in-app pictures and
+  text (P5-PICb1/b2), story writer (P6-01b), paid manga (P6-02a), character talk/memories (G21), living world (G22), museum
+  switch (P6-08), ranks (P6-11a), media-card lists (D634).
+- **Phase 8 guardrails (D784):** look only; Room v8, backup 33, hero format 5, IDs, WIRE 2, phone-only hero writer, sync/Undo
+  protections, dormant imports, accessibility, D770 targets, all paid switches OFF; effects never pay, start jobs or write.
 
 ## 00. Refresh 2026-12-18 (D750–D754; paper only, after P7-08, P7-09f and P7-05d merged)
 Re-run on `integration` at `7d16ef61` (PR #254). Open PRs then: #251 (full-run fix: older test files carry no media cards,
