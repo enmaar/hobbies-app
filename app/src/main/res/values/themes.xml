@@ -19,5 +19,5 @@
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>
-    <color name="bg">#FF0D0A12</color>
+    <color name="bg">#FF10131C</color>
 </resources>

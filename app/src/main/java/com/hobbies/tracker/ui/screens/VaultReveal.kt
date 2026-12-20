@@ -298,7 +298,7 @@ private fun RevealView(e: VaultEntry, start: Int, still: Boolean, token: MarkGua
             else Vault.shown(e.copy(level = level, state = if (full) Vault.REVEALED else Vault.READY))
             // TalkBack reads one line per level (title and text), never more than the level shows (spoiler rails, D170).
             Column(Modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, color = if (full && !anticipating) color else Color(0xFFF3EEF8), fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                Text(title, color = if (full && !anticipating) color else Color(0xFFFFF4E4), fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                 if (text.isNotEmpty()) Text(text, color = C.Muted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp))
                 if (full && !anticipating) Text("Already yours since you earned it.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }

@@ -179,7 +179,7 @@ class BlockActivity : ComponentActivity() {
                     ?: if (moment == Moment.BEDTIME) ScrollLearning.ShortsButton.PHONE_DOWN else ScrollLearning.ShortsButton.READ_MANGA // still loading
                 val calm = button == ScrollLearning.ShortsButton.FIND_BETTER
                 Box(
-                    Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xF20D0A12), Color(0xFF0D0A12)))).padding(28.dp).imePadding(),
+                    Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xF210131C), Color(0xFF10131C)))).padding(28.dp).imePadding(),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
