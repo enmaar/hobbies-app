@@ -168,6 +168,8 @@ private fun BarSurface(accent: Color, small: Boolean, clickLabel: String?, onCli
         verticalAlignment = Alignment.CenterVertically,
     ) {
         content()
+        // B1a: an 8 dp gap, so Save / +1 and ⋮ never share a touch edge.
+        Spacer(Modifier.width(8.dp))
         MoreButton(menu)
     }
 }
@@ -227,7 +229,8 @@ private fun PickBar(state: AppState, item: Item, settings: Settings, small: Bool
             }
         }
         Spacer(Modifier.width(8.dp))
-        PlusButton(item.type.plusLabel.substringBefore(' '), C.Violet, onLongClick = { state.amountFor = item }, title = item.title, step = item.type.plusLabel) { state.plusOne(item) }
+        // B1a: the unit-aware short label and the quiet style (the leading filled +1 is on Home's focus card).
+        PlusButton(dockPlus(item.type.plusLabel), C.Violet, onLongClick = { state.amountFor = item }, title = item.title, step = item.type.plusLabel, quiet = true) { state.plusOne(item) }
     }
 }
 
@@ -254,15 +257,17 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
         if (!small) {
             val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
             val label = dockPlus(timed.type.plusLabel)
+            // B1a: a clearly tappable quiet pill (never a Save lookalike), 8 dp apart from Save.
             Box(
-                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(quietFill(C.Violet))
                     .let { m -> m.semantics { contentDescription = plusSpoken(timed.type.plusLabel, timed.title) } }
                     .combinedClickableCompat(onLongLabel = "add a different amount", onLong = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = timed }) {
                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); state.plusOne(timed)
                     }
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, color = C.Violet, style = W1.action, modifier = Modifier.clearAndSetSemanticsCompat()) }
+            Spacer(Modifier.width(8.dp))
         }
         Box(
             Modifier.heightIn(min = if (small) 48.dp else 56.dp).clip(RoundedCornerShape(16.dp)).background(C.Violet)
