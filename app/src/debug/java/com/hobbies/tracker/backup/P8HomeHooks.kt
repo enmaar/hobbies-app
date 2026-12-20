@@ -1,0 +1,58 @@
+package com.hobbies.tracker.backup
+
+import android.content.Context
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
+
+/**
+ * Phase 8 B1a Sanctuary Home (D788), Hobbies Test only: a made-up manga whose real fight is an Ink Wyrm, so the emulator
+ * run and the review pictures show the owner's bundled Ink Wyrm portraits on Home through the app's own paths (encounters
+ * switched on, a real +1, the real reward round). The creature kind follows the encounter id, so the made-up title gets a
+ * fixed id in its own high band that the app's rule maps to an Ink Wyrm. KEY=value lines, never real titles.
+ *   wyrm   switches encounters on, adds "P8 Sanctuary manga" as the quick pick (the old pick steps to Up next), +1, one
+ *          round: KIND, HP, MAX
+ *   clean  removes the made-up title and its logs and gives the quick pick back: CLEAN_ITEMS
+ */
+object P8HomeHooks {
+    private const val PREFIX = "P8 Sanctuary manga"
+    /** enc:8800000000:s1 is an Ink Wyrm (Encounters.originalBoss); far from every id Hobbies Test hands out. */
+    private const val ID = 8_800_000_000L
+    private var oldPick: Long? = null
+
+    suspend fun step(c: Context, arg: String, out: StringBuilder) {
+        fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
+        val app = c.applicationContext
+        val repo = app.repo
+        val store = app.rpgStore
+        for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
+            "wyrm" -> {
+                store.updateForTest { st -> st.copy(stable = st.stable.copy(encountersFrom = System.currentTimeMillis() - 60_000)) }
+                val all = repo.allItemsOnce()
+                if (all.none { it.id == ID }) {
+                    all.firstOrNull { it.moment == Moment.QUICK && it.status == Status.ACTIVE }?.let { oldPick = it.id }
+                    val keep = all.map { if (it.moment == Moment.QUICK && it.status == Status.ACTIVE) it.copy(status = Status.UP_NEXT) else it }
+                    val made = Item(id = ID, title = PREFIX, type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE,
+                        chapter = 30, totalChapters = 100, addedAt = System.currentTimeMillis() - 86_400_000L)
+                    repo.withProgressPaused { repo.replaceAll(keep + made, repo.allLogsOnce(), repo.allOpsOnce()) }
+                }
+                line("PLUS", if (repo.plusOne(ID) != null) "ok" else "none")
+                runCatching { store.process() }
+                val e = store.state.value.stable.encounters[ID.toString()]?.lastOrNull()
+                line("KIND", e?.boss?.kind ?: "none")
+            }
+            "clean" -> {
+                val all = repo.allItemsOnce()
+                val n = all.count { it.id == ID }
+                if (n > 0) repo.withProgressPaused { repo.replaceAll(all.filter { it.id != ID }, repo.allLogsOnce().filter { it.itemId != ID }, repo.allOpsOnce()) }
+                oldPick?.let { id -> repo.get(id)?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) } }
+                oldPick = null
+                line("CLEAN_ITEMS", n)
+            }
+            else -> line("UNKNOWN", cmd)
+        }
+    }
+}

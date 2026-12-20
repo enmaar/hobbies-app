@@ -122,12 +122,25 @@ fun MomentCard(
     topPick: Boolean = false,
     /** B1a: opens this moment's Up next queue (the "Up next · <title> ›" line). */
     onQueue: () -> Unit = onOpen,
+    /**
+     * Phase 8 B1a Sanctuary (D788): this title's own boss, drawn at the bottom of the top pick's panel (any density).
+     * Only passed when the Home boss is the boss of this very title (same item id); otherwise Home gives it its own strip.
+     */
+    boss: (@Composable () -> Unit)? = null,
 ) {
     when {
-        density == CardDensity.LARGE -> LargeCard(moment, item, info, actions, onOpen, onAdd, onQueue, covers, topPick)
-        density == CardDensity.NORMAL && focus -> FocusPanel(moment, item, info, actions, onOpen, onAdd, onQueue, covers, topPick)
-        else -> FlatRow(moment, item, info, actions, onOpen, onAdd, onQueue, covers, raised = focus, topPick = topPick)
+        density == CardDensity.LARGE -> LargeCard(moment, item, info, actions, onOpen, onAdd, onQueue, covers, topPick, boss)
+        density == CardDensity.NORMAL && focus -> FocusPanel(moment, item, info, actions, onOpen, onAdd, onQueue, covers, topPick, boss)
+        else -> FlatRow(moment, item, info, actions, onOpen, onAdd, onQueue, covers, raised = focus, topPick = topPick, boss = boss)
     }
+}
+
+/** B1a Sanctuary: the boss below a hairline at the panel's foot (its own tap target, apart from the title's). */
+@Composable
+private fun PanelBoss(boss: (@Composable () -> Unit)?) {
+    if (boss == null) return
+    androidx.compose.material3.HorizontalDivider(color = C.Line)
+    boss()
 }
 
 private val PanelShape = RoundedCornerShape(20.dp)
@@ -326,7 +339,7 @@ private fun Plus(item: Item, actions: CardActions, short: Boolean, quiet: Boolea
 // ------------------------------------------------------------------------------------------ Flat row
 
 @Composable
-private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, onQueue: () -> Unit, covers: Boolean, raised: Boolean, topPick: Boolean) {
+private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, onQueue: () -> Unit, covers: Boolean, raised: Boolean, topPick: Boolean, boss: (@Composable () -> Unit)? = null) {
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = raised); return }
     val accent = moment.accent
     var menu by remember { mutableStateOf(false) }
@@ -369,6 +382,7 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
         }
     }
     UpNextLink(moment, info.next, onQueue, onAdd, Modifier.padding(start = if (covers) 60.dp else 0.dp, end = 4.dp))
+    if (boss != null) Column(Modifier.padding(horizontal = if (raised) 12.dp else 0.dp)) { PanelBoss(boss) }
     }
 }
 
@@ -376,7 +390,7 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, onQueue: () -> Unit, covers: Boolean, topPick: Boolean) {
+private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, onQueue: () -> Unit, covers: Boolean, topPick: Boolean, boss: (@Composable () -> Unit)? = null) {
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
     val accent = moment.accent
     val v = ProgressView.of(item)
@@ -416,13 +430,14 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
         }
         androidx.compose.material3.HorizontalDivider(color = C.Line)
         UpNextLink(moment, info.next, onQueue, onAdd)
+        PanelBoss(boss)
     }
 }
 
 // ------------------------------------------------------------------------------------------ Large
 
 @Composable
-private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, onQueue: () -> Unit, covers: Boolean, topPick: Boolean) {
+private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, onQueue: () -> Unit, covers: Boolean, topPick: Boolean, boss: (@Composable () -> Unit)? = null) {
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
     val accent = moment.accent
     Column(Modifier.fillMaxWidth().clip(PanelShape).background(C.Surface2).clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)) {
@@ -456,6 +471,7 @@ private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: Card
             }
             androidx.compose.material3.HorizontalDivider(color = C.Line)
             UpNextLink(moment, info.next, onQueue, onAdd)
+            PanelBoss(boss)
         }
     }
 }

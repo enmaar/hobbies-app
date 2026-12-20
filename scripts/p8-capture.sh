@@ -154,6 +154,19 @@ display t130 411 1.3; home; shot H-t130 "411 dp, text 1.3"
 display t200 411 2.0; home; shot H-t200 "411 dp, text 2.0"
 display w360t200 360 2.0; home; shot H-360t200 "360 dp, text 2.0"
 display normal 411 1.0
+# B1a Sanctuary (D788), after build only: the bundled Ink Wyrm on Home through a real fight (test_p8home), the
+# details under the fraction, the boss view from the strip, 360 dp + 2x text and landscape. The before build has no
+# such hook, so these exist on the "after" side only (said so in the index).
+if [ "$PART" = H2 ]; then
+  log "wyrm: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 120)"
+  home; shot H-wyrm "Home with an Ink Wyrm fight (made-up manga, real +1)"
+  home; if tap_any "1 of" || tap_any "0 of" || tap_any "2 of"; then shot H-today-details "today's details opened from the fraction"; else miss "fraction tap"; fi
+  home; if tap_any "Boss Ink Wyrm"; then sleep 2; shot H-wyrm-view "boss view opened from the strip"; adb shell input keyevent BACK; sleep 1; else miss "boss strip tap"; fi
+  display w360t200 360 2.0; home; shot H-wyrm-360t200 "Ink Wyrm, 360 dp, text 2.0"; display normal 411 1.0
+  adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
+  home; shot H-land "landscape (no window)"; adb shell settings put system user_rotation 0; sleep 3
+  log "clean: $(hook --es test_p8home clean | tr '\n' ' ' | head -c 80)"
+fi
 log "crowd: $(hook --es test_p709m "seed:400:3000,sizes" | tr '\n' ' ' | head -c 120)"
 home; shot H-crowded "400 made-up titles"
 finish; exit 0

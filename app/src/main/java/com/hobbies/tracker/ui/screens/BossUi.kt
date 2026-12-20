@@ -119,6 +119,28 @@ private object PaidBossArt {
 }
 
 /**
+ * Phase 8 B1a (D788): the art slot for bundled Chronicle boss portraits (art request R3): assets/boss/boss_<kind>_<n>.webp,
+ * e.g. boss_ink_wyrm_1 .. _4 (pristine, damaged, critical, defeated; owner's R3 delivery 2026-12-20, stored as WebP).
+ * Kinds without bundled art return null and the existing fallbacks draw. A figure must be a cut-out (D318): a picture without transparency is refused.
+ */
+internal object BundledBossArt {
+    private val cache = LruCache<String, ImageBitmap>(4)
+    private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
+    fun path(kind: String, n: Int): String = "boss/boss_" + kind.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') + "_${n.coerceIn(1, 4)}.webp"
+    suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
+        val p = path(kind, n)
+        cache.get(p)?.let { return it }
+        if (p in missing) return null
+        return withContext(Dispatchers.IO) {
+            val bmp = runCatching {
+                ctx.assets.open(p).use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bmp == null || !bmp.hasAlpha()) { missing += p; null } else bmp.asImageBitmap().also { cache.put(p, it) }
+        }
+    }
+}
+
+/**
  * A boss picture: the owner's paid picture of the creature kind when imported (P5-07b), else the stage's mock picture
  * (Hobbies Test), else the title's own cover with the stage's damage tint. Locked stages never reach here (gallery).
  */
@@ -130,8 +152,10 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
     val paid by produceState<ImageBitmap?>(null, kind, pn, imported) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
     val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
-    Box(modifier.background(C.Line)) {
-        val pp = paid
+    val bundled by produceState<ImageBitmap?>(null, kind, n) { value = kind?.takeIf { it.isNotEmpty() }?.let { BundledBossArt.load(ctx, it, n) } }
+    val pp = paid ?: bundled
+    // A painted cut-out stands on the deep ink plane (B1a Sanctuary); the drawn fallback keeps its plain card.
+    Box(modifier.background(if (pp != null) HomeWindow.Deep else C.Line)) {
         val pic = img
         if (pp != null) Image(pp, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
         else if (pic != null) Image(pic, contentDescription = null, contentScale = ContentScale.Crop, alignment = crop, modifier = Modifier.fillMaxSize())
@@ -190,28 +214,80 @@ fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings): HomeBo
 fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
     if (Encounters.on(rpg.stable, now)) rpg.stable.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
 
-/**
- * Phase 8 Wave 1 (D786, owner card 1): the Home boss as one slim row: "Boss · <its real source title>", the stage and
- * HP line and a thin HP bar. Tap opens the same overview as before; a genuine hit still gives the short shake.
- */
-@Composable
-fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
+/** Phase 8 B1a Sanctuary (D788): boss HP on Home, the brief's muted coral, always with its "HP" words beside it. */
+internal val HOME_HP = Color(0xFFFF989B)
+
+/** The source line of a Home boss strip: inside the top pick's panel, or its own strip naming the real title and moment. */
+internal fun homeBossSource(hb: HomeBoss, inPanel: Boolean): String =
+    if (inPanel) "Boss of this title" else "Boss · ${hb.boss.item.title} (${hb.boss.item.moment.label})"
+
+/** The creature's name without the title (the strip already says which title): "Ink Wyrm"; "Boss" before a fight exists. */
+internal fun homeBossName(hb: HomeBoss): String = hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "Boss"
+
+/** "★★ Elite · Manga": the real tier stars and name and the kind of title. */
+internal fun homeBossTier(b: Boss): String = "${"★".repeat(b.tier.coerceIn(1, 5))} ${b.tierName} · ${b.item.type.label}"
+
+/** "2,400 / 6,000 HP" with the phone's digit grouping (sans numerals, from the boss snapshot only). */
+internal fun homeBossHp(b: Boss): String {
+    val f = java.text.NumberFormat.getIntegerInstance()
+    return "${f.format(b.hp)} / ${f.format(b.maxHp)} HP"
+}
+
+/** What TalkBack hears for the strip, once: source, name, HP, stage or "Length unknown". Starts with "Boss" (smoke checks). */
+internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean): String {
     val b = hb.boss
     val v = hb.view
-    val stageLine = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
-    val name = hb.fight?.boss?.name?.ifEmpty { null }
-    // B1a: one calm line after your moments: "Boss · <real title>" and the short stage. No HP bar in red and no shake
-    // on Home; the name, HP, preview note, next threshold and the fight effects stay in the boss view (one tap).
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = "Open the boss", onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = "Boss ${name?.let { "$it " } ?: ""}of ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" },
-        verticalAlignment = Alignment.CenterVertically,
+    val stage = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
+    val src = if (inPanel) "of this title" else "of ${b.item.title}, ${b.item.moment.label}"
+    return "Boss ${homeBossName(hb)} $src, ${b.tierName}, HP ${b.hp} of ${b.maxHp}, $stage"
+}
+
+/**
+ * Phase 8 B1a Sanctuary Home (D788): the Home boss back on the first view. A portrait (the creature's art when there is
+ * some, else the title's cover with the stage's damage tint), the creature's name, its tier, the real HP numbers and a
+ * labelled HP bar, and the stage line. [inPanel] = drawn inside the top pick's panel (the boss of that same title);
+ * otherwise it is its own strip that names the real source title and moment. Unknown length = the honest words and no
+ * bar. Values come only from the Home boss snapshot ([rememberHomeBoss]); tap opens the same boss view as before.
+ * No hit animation here (that is the next slice).
+ */
+@Composable
+fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val b = hb.boss
+    val v = hb.view
+    val known = v.stages > 0
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(if (inPanel) 12.dp else 16.dp))
+            .let { if (inPanel) it else it.background(C.Surface2) }
+            .clickable(onClickLabel = "Open the boss", role = Role.Button, onClick = onOpen)
+            .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, inPanel) }
+            .padding(horizontal = if (inPanel) 0.dp else 12.dp, vertical = if (inPanel) 8.dp else 12.dp),
     ) {
-        Text("Boss · " + b.item.title, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        // The short stage, still marked "(preview)" while the fight's stage plan isn't locked (never shown as real).
-        Text(BossStages.label(v).substringBefore(" · ") + if (v.stages > 0 && !v.locked) " (preview)" else "", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint)
+        Text(
+            homeBossSource(hb, inPanel), color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BossPicture(b, v, Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(homeBossName(hb), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.action.copy(fontSize = 17.sp, lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(homeBossTier(b), color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(homeBossHp(b), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
+                // A bar only for a known length (its HP falls as the title progresses); unknown = words only, never a fake amount.
+                if (known) {
+                    Spacer(Modifier.height(4.dp))
+                    GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    BossStages.label(v) + if (known && !v.locked) " (preview)" else "", color = C.Faint,
+                    style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint, modifier = Modifier.padding(start = 4.dp))
+        }
     }
 }
 
