@@ -8,7 +8,7 @@ spending, Phase 8 work or Bug Check, and is **not** the Phase 7 sign-off (that i
 **ChatGPT closeout verification (owner, 2026-12-19 19:22 UTC): 9.5/10, CLOSED WITH NOTES.** F01 and F02 verified closed;
 all seven shards confirmed green; F02 reproduced (7 failures before, 0 after); connector copies verified; R1–R8 clear
 within scope. Note: the emulator GPU limit is strongly supported, its exact cause not conclusively proven. No further
-work on this closeout. Deferred items and gates unchanged. Owner phone check on Hobbies Test 1273: done (owner, 2026-12-20 10:29 UTC). Phase 7 sign-off: owner's, pending.
+work on this closeout. Deferred items and gates unchanged. Owner phone check on Hobbies Test 1273: done (owner, 2026-12-20 10:29 UTC). **Phase 7 SIGNED OFF by the owner 2026-12-20 10:29 UTC (D785).**
 
 ## F01 (HIGH): emulator shard 7 dies in the P6-08p museum proof
 Diagnosed and fixed in its own thread (coordinator split; root cause, fix and targeted run in that thread's report).
