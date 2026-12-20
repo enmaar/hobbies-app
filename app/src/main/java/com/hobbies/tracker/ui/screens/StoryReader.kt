@@ -454,7 +454,7 @@ private fun PictureOnItsWay(label: String) {
     val moving = LocalMotion.current == MotionLevel.FULL
     LaunchedEffect(moving) { if (moving) while (true) { t.snapTo(0f); t.animateTo(1f, tween(1800, easing = LinearEasing)) } }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1A1424)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp)),
+        Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1D2330)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {

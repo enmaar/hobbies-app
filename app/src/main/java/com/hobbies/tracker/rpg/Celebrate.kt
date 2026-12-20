@@ -241,7 +241,7 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(m.text, color = Color(0xFFFFF4E4), fontSize = 17.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(18.dp))
-            Text("Tap to continue", color = Color(0xFF8F86A3), fontSize = 12.sp)
+            Text("Tap to continue", color = Color(0xFFA9B4C8), fontSize = 12.sp)
         }
     }
 }
