@@ -43,6 +43,16 @@ Look only, same PR. No saved data, preference, rule, progression or reward chang
 - Reviews (LOW-RISK, 1 round): A 9.3, B 9.2; minor fixes applied (no painting-to-paid swap, known-missing art starts on the cover, bundled cache 8, HP bar beside HP at big text, capture script stops timers and never presses Back after a missed tap).
 - Deferred: at 1.5× text the window draws 117 dp (below the 1.3× band; no window from 1.8×).
 
+## Round 3 (Art Director round 2 = ADJUST 8.2; owner card "Approve round 3 fixes" 2026-12-20 22:58 UTC)
+Code 2c73a24 = Hobbies Test 1295. LOW-RISK, presentation only (no save, sync, IDs, progression, boss choice, Undo or timer change).
+- F13: the Home progress line is plain text, so the position and "Next" change together after +1 (the rolling number lagged: "33 · next 35").
+- F15: series focus card: "S2 · Episode 3 of 8", "Next · S2 E4", "1 of 2 tonight", one bar; the whole series and season caption stay on the title page. TalkBack still hears the full words.
+- F01/F08: the Sanctuary window folds while a timer runs on phones 360 dp wide or less (resting sizes unchanged).
+- F14: the boss view dialog has no window animation when the motion level is Off (app Motion Off or Android "Remove animations"); Full, Reduced, car and bedtime keep the short system fade; battery saver doesn't change the motion level.
+- Capture: exact car Up next (inside the safe area, destination "Now & up next" checked, fingerprint before/after), Add next + Back (fingerprint), +1/Undo twice (fingerprint), unknown-length boss, empty Home (no hero = no boss slot), 360 dp Today open/closed with timers, 1.3x/2x with the Wyrm, motion matrix with Android scales saved and restored.
+- Reviews (1 round, LOW-RISK): 8.0 / 8.6 on the first diff; all findings that could give false evidence or leave state behind were fixed (car-queue check needed a queue-only marker, car mode was not cleared after a restart, +1 +1 Undo Undo left a net +1, empty fingerprints counted as equal) plus TalkBack full words; the rest is in DEFERRED.
+- Registered only: F16 (What now), F17 (Undo lane, B2a).
+
 ## Owner phone check (short, D165)
 1. Home at a glance: window, Today, your pick, the boss with HP. Does it feel right on the S23 Ultra? (30 sec)
 2. Tap "1/2 moments" → details open; tap again → closed. (10 sec)

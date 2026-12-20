@@ -1325,3 +1325,8 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-B1a-R2 review (A F3) | At 1.5x text the window draws ~117 dp, below the 1.3x band (120-144) | Art Director round 2 | Open |
 | P8-B1a-R2 review (B F4) | Opening Today folds the window, so the fraction chip moves up under the finger | Art Director round 2 (taste) | Open |
 | P8-B1a-R2 (F03) | Global bottom-navigation labels at 2x text (e.g. Settings) are not part of this Home round | Wave 1 Batch 10 | Open |
+| P8-B1a-R3 (F16) | What now sheet: lead with the recommended title and Start; filters as a refinement | Later Phase 8 batch (registered only) | Open |
+| P8-B1a-R3 (F17) | Confirmation/Undo lane: the light snackbar covers the queue after +1 | B2a | Open |
+| P8-B1a-R3 review (B F5) | Compact rows still say "Episode 1 of 2 tonight" (focus/large cards say "1 of 2 tonight") | Art Director round 3 (taste) | Open |
+| P8-B1a-R3 review (B F6) | The narrow-timer fold is instant: on a 360 dp phone starting/saving a timer moves the focus card by the window height | Art Director round 3 (taste) | Open |
+| P8-B1a-R3 review (A F7) | Capture: test_ui "set:" resets every display setting not named (old behaviour), so motion steps end on defaults | p8-capture tooling | Open |
