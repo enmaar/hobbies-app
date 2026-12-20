@@ -34,7 +34,10 @@ object P8HomeHooks {
                 val all = repo.allItemsOnce()
                 if (all.none { it.id == ID }) {
                     all.firstOrNull { it.moment == Moment.QUICK && it.status == Status.ACTIVE }?.let { oldPick = it.id }
-                    val keep = all.map { if (it.moment == Moment.QUICK && it.status == Status.ACTIVE) it.copy(status = Status.UP_NEXT) else it }
+                    // The old pick goes to the head of the Quick queue (the app's own top-insert rule), so `clean` can find
+                    // it again after an app restart.
+                    val head = (all.filter { it.moment == Moment.QUICK && it.status == Status.UP_NEXT }.minOfOrNull { it.queueOrder } ?: 1) - 1
+                    val keep = all.map { if (it.moment == Moment.QUICK && it.status == Status.ACTIVE) it.copy(status = Status.UP_NEXT, queueOrder = head) else it }
                     val made = Item(id = ID, title = PREFIX, type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE,
                         chapter = 30, totalChapters = 100, addedAt = System.currentTimeMillis() - 86_400_000L)
                     repo.withProgressPaused { repo.replaceAll(keep + made, repo.allLogsOnce(), repo.allOpsOnce()) }

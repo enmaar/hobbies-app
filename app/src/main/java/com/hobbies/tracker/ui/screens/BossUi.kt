@@ -128,16 +128,20 @@ internal object BundledBossArt {
     private val cache = LruCache<String, ImageBitmap>(4)
     private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
     fun path(kind: String, n: Int): String = "boss/boss_" + kind.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') + "_${n.coerceIn(1, 4)}.webp"
-    suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
+    /**
+     * [full] = the full 1024 px picture (the boss view, which fills the screen); otherwise half size (the 84 dp Home strip
+     * and the stage gallery), so neither is blurred nor oversized.
+     */
+    suspend fun load(ctx: android.content.Context, kind: String, n: Int, full: Boolean = false): ImageBitmap? {
         val p = path(kind, n)
-        cache.get(p)?.let { return it }
+        val key = "$p@" + if (full) 1 else 2
+        cache.get(key)?.let { return it }
         if (p in missing) return null
         return withContext(Dispatchers.IO) {
             val bmp = runCatching {
-                // Half size (512 px) is plenty for the Home strip and the boss view, as for the paid pictures.
-                ctx.assets.open(p).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }
+                ctx.assets.open(p).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = if (full) 1 else 2 }) }
             }.getOrNull()
-            if (bmp == null || !bmp.hasAlpha()) { missing += p; null } else bmp.asImageBitmap().also { cache.put(p, it) }
+            if (bmp == null || !bmp.hasAlpha()) { missing += p; null } else bmp.asImageBitmap().also { cache.put(key, it) }
         }
     }
 }
@@ -147,14 +151,14 @@ internal object BundledBossArt {
  * (Hobbies Test), else the title's own cover with the stage's damage tint. Locked stages never reach here (gallery).
  */
 @Composable
-private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null) {
+private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null, full: Boolean = false) {
     val ctx = LocalContext.current
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
     val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
     val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
     val paid by produceState<ImageBitmap?>(null, kind, pn, imported) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
     val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
-    val bundled by produceState<ImageBitmap?>(null, kind, n) { value = kind?.takeIf { it.isNotEmpty() }?.let { BundledBossArt.load(ctx, it, n) } }
+    val bundled by produceState<ImageBitmap?>(null, kind, n, full) { value = kind?.takeIf { it.isNotEmpty() }?.let { BundledBossArt.load(ctx, it, n, full) } }
     val pp = paid ?: bundled
     // A painted cut-out stands on a lifted plane with a soft warm glow behind it, so dark ink still separates (B1a
     // Sanctuary, review B4); the drawn fallback keeps its plain card.
@@ -314,7 +318,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
             if (artOnly) {
                 Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }
                     .semantics { contentDescription = "Boss picture, ${BossStages.label(v)}" }) {
-                    BossPicture(b, v, Modifier.fillMaxSize().then(breathing()), crop = Alignment.Center, kind = fight?.boss?.kind)
+                    BossPicture(b, v, Modifier.fillMaxSize().then(breathing()), crop = Alignment.Center, kind = fight?.boss?.kind, full = true)
                 }
                 return@Surface
             }
@@ -324,7 +328,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
                     Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).semantics { role = Role.Button }.padding(8.dp))
                 }
                 BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).then(breathing())
-                    .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center, kind = fight?.boss?.kind)
+                    .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center, kind = fight?.boss?.kind, full = true)
                 Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, fontSize = 14.sp)
                 fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(it, color = C.Faint, fontSize = 13.sp) }
                 GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 10.dp)

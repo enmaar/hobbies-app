@@ -87,7 +87,7 @@ object HomeWindow {
 
     /** The frame, decoded once at most [maxW] px wide; refused (null, the drawn arch then shows) without transparency (D318). */
     fun frame(ctx: android.content.Context, maxW: Int): ImageBitmap? = frameCache
-        ?: slot(ctx, FRAME, maxW)?.takeIf { it.hasAlpha() }?.asImageBitmap()?.also { frameCache = it }
+        ?: slot(ctx, FRAME, maxW)?.let { if (it.hasAlpha()) it else { missing += FRAME; null } }?.asImageBitmap()?.also { frameCache = it }
 
     /** The view for [sky]: the bundled sanctuary view when there is one (R2), else the valley sky; the last one is kept. */
     fun view(ctx: android.content.Context, sky: String, maxW: Int): ImageBitmap? = viewCache?.takeIf { it.first == sky }?.second
@@ -127,7 +127,9 @@ fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, header: @Composable
     val widthPx = ctx.resources.displayMetrics.widthPixels
     // Review A2/B1: both start from the kept pictures (no flash on return); only a first visit decodes, off the main thread.
     val view by produceState(HomeWindow.viewCache?.takeIf { it.first == sky }?.second, sky) {
-        if (value == null) value = withContext(Dispatchers.IO) { HomeWindow.view(ctx, sky, widthPx) }
+        // A new time of day while Home stays open loads the new sky (the kept one is used only for the same sky).
+        val kept = HomeWindow.viewCache?.takeIf { it.first == sky }?.second
+        value = kept ?: withContext(Dispatchers.IO) { HomeWindow.view(ctx, sky, widthPx) }
     }
     var frameTried by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(HomeWindow.frameCache != null) }
     val frame by produceState(HomeWindow.frameCache) {
