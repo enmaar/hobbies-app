@@ -92,13 +92,17 @@ private val HP_RED = Color(0xFFFF5A7A)
  */
 private object PaidBossArt {
     private val cache = LruCache<String, ImageBitmap>(6)
+    /** Round 2 review: kinds known to have no imported picture at this import revision (a new import starts afresh). */
+    private val none = java.util.Collections.synchronizedSet(HashSet<String>())
     /** The cached picture, without loading (round 2 F07: draw a known match at once instead of a stand-in). */
     fun peek(kind: String, n: Int): ImageBitmap? = cache.get("${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n")
+    /** True only when an earlier load at this revision found no imported picture (so the bundled one may show at once). */
+    fun knownAbsent(kind: String, n: Int): Boolean = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n" in none
     suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
         val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val f = runCatching { com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull() ?: return@withContext null
+            val f = runCatching { com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull() ?: run { none += key; return@withContext null }
             runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
         }
     }
@@ -110,7 +114,8 @@ private object PaidBossArt {
  * Kinds without bundled art return null and the existing fallbacks draw. A figure must be a cut-out (D318): a picture without transparency is refused.
  */
 internal object BundledBossArt {
-    private val cache = LruCache<String, ImageBitmap>(4)
+    // Round 2 review: 8, so the Home strip, the full view and the stage gallery don't push each other out.
+    private val cache = LruCache<String, ImageBitmap>(8)
     private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
     /**
      * The cached picture without loading: the size asked for, else (for the full boss view) the half-size one already on
@@ -120,6 +125,8 @@ internal object BundledBossArt {
         val p = path(kind, n)
         return cache.get("$p@" + if (full) 1 else 2) ?: if (full) cache.get("$p@2") else null
     }
+    /** True when this kind and stage is known to have no bundled picture (an earlier load found none). */
+    fun knownMissing(kind: String, n: Int): Boolean = path(kind, n) in missing
     fun path(kind: String, n: Int): String = "boss/boss_" + kind.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') + "_${n.coerceIn(1, 4)}.webp"
     /**
      * [full] = the full 1024 px picture (the boss view, which fills the screen); otherwise half size (the 84 dp Home strip
@@ -157,7 +164,7 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
     val k = kind?.takeIf { it.isNotEmpty() }
     val pic = remember(b.item.id, k, n, pn, full, imported) {
-        mutableStateOf<BossPic>(if (k == null) BossPic.Fallback else (PaidBossArt.peek(k, pn) ?: BundledBossArt.peek(k, n, full))?.let { BossPic.Art(it) } ?: BossPic.Pending)
+        mutableStateOf(startPic(k, n, pn, full))
     }
     LaunchedEffect(b.item.id, k, n, pn, full, imported) {
         if (k == null) return@LaunchedEffect
@@ -180,6 +187,19 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
 }
 
 /** What [BossPicture] draws: a matching painted picture, a quiet tile while one may still load, or the honest cover. */
+/**
+ * Round 2 (F07, review): the first frame. A cached paid picture; the cached bundled one only when the kind is known to
+ * have no paid picture (so a painting never swaps for the paid one); the cover fallback when both are known to be absent;
+ * otherwise the neutral tile until the loader answers. Never another boss's picture: every key names this kind and stage.
+ */
+private fun startPic(k: String?, n: Int, pn: Int, full: Boolean): BossPic {
+    if (k == null) return BossPic.Fallback
+    PaidBossArt.peek(k, pn)?.let { return BossPic.Art(it) }
+    if (!PaidBossArt.knownAbsent(k, pn)) return BossPic.Pending
+    BundledBossArt.peek(k, n, full)?.let { return BossPic.Art(it) }
+    return if (BundledBossArt.knownMissing(k, n)) BossPic.Fallback else BossPic.Pending
+}
+
 private sealed interface BossPic {
     data class Art(val img: ImageBitmap) : BossPic
     data object Pending : BossPic
@@ -308,12 +328,15 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
                 }
             }
             // Big text: name and HP first (they must stay on the first view); the source follows.
-            if (big) { hp(); source() } else { source(); Spacer(Modifier.height(2.dp)); hp() }
             // A bar only for a known length (its HP falls as the title progresses); unknown = words only, never a fake amount.
-            if (known) {
-                Spacer(Modifier.height(4.dp))
-                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF))
+            val bar: @Composable () -> Unit = {
+                if (known) {
+                    Spacer(Modifier.height(4.dp))
+                    GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF))
+                }
             }
+            // Big text: name, HP and its bar first (they must stay on the first view); the source follows.
+            if (big) { hp(); bar(); Spacer(Modifier.height(2.dp)); source() } else { source(); Spacer(Modifier.height(2.dp)); hp(); bar() }
             Spacer(Modifier.height(4.dp))
             Text(
                 BossStages.label(v) + if (known && !v.locked) " (preview)" else "", color = C.Faint,

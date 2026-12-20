@@ -155,6 +155,8 @@ tap_not() {
   set -- $b; LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 2
 }
 FRAC='[0-9]* of [0-9]* moments'
+# Round 2 review: never leave a session running into the next pictures (Save only if the dock shows it).
+stop_timer() { dump | grep -q 'text="Save"' && { tap_exact "Save" || miss "R2: a timer could not be saved"; }; return 0; }
 end_of_home() { local i; for i in 1 2 3 4 5 6; do swipe_up; done; }
 
 # ---------------------------------------------------------------- setup
@@ -242,27 +244,28 @@ if [ "$PART" = H2 ]; then
   # Recording R7: identity switch Wyrm -> Oni -> Wyrm through the strip (F07: never the wrong picture).
   log "wyrm again: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
   home; rec_begin R7-identities; mark "Home, Ink Wyrm strip"
-  tap_any "Boss Ink Wyrm" && markt "tap Ink Wyrm strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  if tap_any "Boss Ink Wyrm"; then markt "tap Ink Wyrm strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
   hook --es test_p8home oni > /dev/null; mark "Paper Oni becomes the quick pick (test hook)"; sleep 3
-  tap_any "Boss Paper Oni" && markt "tap Paper Oni strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  if tap_any "Boss Paper Oni"; then markt "tap Paper Oni strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Paper Oni"; fi; sleep 2
   hook --es test_p8home wyrm > /dev/null; mark "Ink Wyrm is the quick pick again (test hook)"; sleep 3
-  tap_any "Boss Ink Wyrm" && markt "tap Ink Wyrm strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  if tap_any "Boss Ink Wyrm"; then markt "tap Ink Wyrm strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
   rec_stop R7-identities "Boss identity switch: Ink Wyrm -> Paper Oni -> Ink Wyrm, each opened from the strip" "test hook switches the quick pick between two made-up manga"
   # Recording R2: Today open/close with a timer, then the boss view cold (first open after start) and warm.
   home; tap_any "Start a session timer" || true; sleep 2
   adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
   rec_begin R2-today-boss; mark "Home after a cold start, timer running"
   tap_any "$FRAC" && markt "tap fraction: Today open"; sleep 3; tap_any "$FRAC" && markt "tap fraction: Today closed"; sleep 2
-  tap_any "Boss Ink Wyrm" && markt "tap strip: boss view (cold, first open)"; sleep 4; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
-  tap_any "Boss Ink Wyrm" && markt "tap strip: boss view (warm, second open)"; sleep 4; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
-  tap_any "Boss Ink Wyrm" && markt "tap strip: boss view (third open)"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  if tap_any "Boss Ink Wyrm"; then markt "tap strip: boss view (cold, first open)"; sleep 4; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
+  if tap_any "Boss Ink Wyrm"; then markt "tap strip: boss view (warm, second open)"; sleep 4; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
+  if tap_any "Boss Ink Wyrm"; then markt "tap strip: boss view (third open)"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
   rec_stop R2-today-boss "Today open/close with timer, then boss view cold, warm, repeat -> Back" "timer on the focus title"
   # Recording R5: timer Save.
   rec_begin R5-timer-save; mark "Home, timer running"; sleep 2; tap_exact "Save" && markt "tap Save"; sleep 4
   rec_stop R5-timer-save "Timer Save from the dock" "timer started before the recording"
+  stop_timer
   # Recording R1: scroll -> Up next -> queue -> Back.
   home; rec_begin R1-upnext-queue; mark "Home top"
-  LAST_TAP_MS=$(date +%s%3N); swipe_up; markt "scroll"; tap_any "Up next" && markt "tap Up next line"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  LAST_TAP_MS=$(date +%s%3N); swipe_up; markt "scroll"; if tap_any "Up next"; then markt "tap Up next line"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Up next"; fi; sleep 2
   rec_stop R1-upnext-queue "Home scroll -> Up next line -> queue -> Back" ""
   # Recording R3: a real +1 on the Wyrm's own title -> HP -> Undo.
   home; rec_begin R3-plus-undo; mark "Home, Ink Wyrm strip with HP"
@@ -275,7 +278,7 @@ if [ "$PART" = H2 ]; then
   # Recording R6: system animations off (calm), +1 and the boss view.
   adb shell settings put global animator_duration_scale 0; adb shell settings put global transition_animation_scale 0
   home; rec_begin R6-calm; mark "Home, system animations off"
-  tap_any "Boss Ink Wyrm" && markt "tap strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  if tap_any "Boss Ink Wyrm"; then markt "tap strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
   rec_stop R6-calm "Animations off (Android setting): boss view open/close" ""
   adb shell settings put global animator_duration_scale 1; adb shell settings put global transition_animation_scale 1
   # Optional cards switched on: they sit after every moment (F10).
@@ -283,6 +286,7 @@ if [ "$PART" = H2 ]; then
   home; hook --es test_p610 set:breakdays=8 > /dev/null; sleep 3; shot R2-optional-top "optional cards on: first view"
   end_of_home; shot R2-optional-end "optional cards on: after every moment"
   hook --es test_p502a home:off > /dev/null; hook --es test_p605 set:preview=0 > /dev/null; hook --es test_p610 set:welcome=0,breakdays=0 > /dev/null
+  home; stop_timer
   log "clean: $(hook --es test_p8home clean | tr '\n' ' ' | head -c 80)"
   home; shot R2-no-made-up-boss "after clean: Home with the save's own boss (or none)"
 fi

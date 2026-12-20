@@ -65,8 +65,8 @@ object HomeWindow {
         if (screenHeightDp < SHORT_SCREEN_DP || screenWidthDp > screenHeightDp) return 0
         // Very big text (about 2x): the window goes, so the title, boss and +1 keep the first view (review B7).
         if (fontScale >= COLLAPSE_FONT_SCALE) return 0
-        // Round 2 (Art Director F01/F02): a lower base (about 172 dp with the status bar at 411 dp) and one multiplier per
-        // reason, so the narrow / text / density rules never compound into a sliver.
+        // Round 2 (Art Director F01/F02): a lower base (about 172 dp drawn with the status bar at 411 dp) and one multiplier
+        // per reason (text, narrow, density). They do multiply together; the 88 dp floor keeps the result from a sliver.
         var h = screenHeightDp * 0.17f
         if (fontScale > 1.3f) h *= 0.6f else if (fontScale > 1.0f) h *= 0.75f
         if (screenWidthDp <= 360) h *= 0.85f
