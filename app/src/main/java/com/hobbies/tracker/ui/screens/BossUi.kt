@@ -1,5 +1,11 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.material3.Icon
+
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+
+import androidx.compose.material.icons.Icons
+
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.core.RepeatMode
@@ -219,6 +225,41 @@ fun HomeBossCard(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
                 Text("HP ${b.hp} / ${b.maxHp} · $stageLine", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (density != CardDensity.COMPACT) Text(mediaLine(b), color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/**
+ * Phase 8 Wave 1 (D786, owner card 1): the Home boss as one slim row: "Boss · <its real source title>", the stage and
+ * HP line and a thin HP bar. Tap opens the same overview as before; a genuine hit still gives the short shake.
+ * (The portrait card [HomeBossCard] stays for other places.)
+ */
+@Composable
+fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
+    val b = hb.boss
+    val v = hb.view
+    val shake = hitShake(b, hb.logs, Motion.nightOrDriving(settings))
+    val stageLine = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
+    val name = hb.fight?.boss?.name?.ifEmpty { null }
+    Column(
+        Modifier.fillMaxWidth().offset { IntOffset(shake.value.toInt(), 0) }.clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "Open the boss", onClick = onOpen)
+            .semantics(mergeDescendants = true) { contentDescription = "Boss ${name ?: ""} of ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" }
+            .padding(vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (name?.let { "$it · " } ?: "Boss · ") + b.item.title,
+                    color = C.Text, style = com.hobbies.tracker.ui.theme.W1.body, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text("$stageLine · HP ${"%,d".format(b.hp)} / ${"%,d".format(b.maxHp)}", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint)
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.Line)) {
+            Box(Modifier.fillMaxWidth((b.hp / b.maxHp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)).height(3.dp).background(HP_RED))
         }
     }
 }

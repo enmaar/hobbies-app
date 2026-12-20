@@ -37,6 +37,13 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var amountFor by mutableStateOf<Item?>(null)
     /** B14: the moment card at the top of Home (mostly on screen), so the Continue bar doesn't repeat it. */
     var homeTopMoment by mutableStateOf<Moment?>(null)
+    /**
+     * Wave 1 (D786): the title whose running session the bottom dock shows right now (-1 = none). Home then hides
+     * the same Stop and +1 on that title's card, so one action is never on screen twice. Not saved anywhere.
+     */
+    var dockTimerId by mutableStateOf(-1L)
+    /** Wave 1: the dock also shows that session's +1 (not in its one-line size). */
+    var dockTimerPlus by mutableStateOf(false)
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 

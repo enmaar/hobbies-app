@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.hobbies.tracker.ui.theme.W1
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -108,6 +111,11 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
         keyboardOpen = WindowInsets.isImeVisible,
         cramped = ContinueBar.cramped(LocalDensity.current.fontScale, landscape),
     )
+    // Wave 1 (D786): tell Home which running session the dock shows, so its card doesn't repeat Stop and +1.
+    val dockTimer = if (mode != BarMode.HIDDEN && timed != null) timed.id else -1L
+    val dockPlusShown = dockTimer >= 0 && mode == BarMode.FULL
+    LaunchedEffect(dockTimer, dockPlusShown) { state.dockTimerId = dockTimer; state.dockTimerPlus = dockPlusShown }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.dockTimerId = -1L; state.dockTimerPlus = false } }
     val still = LocalMotion.current == MotionLevel.OFF
     // Keep the last thing shown while the bar slides away, so it doesn't go blank mid-animation.
     val last = remember { arrayOf(mode) }
@@ -141,14 +149,17 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
 /** The ⋮ menu's choices. */
 private class BarMenu(val small: Boolean, val canHide: Boolean, val onSize: () -> Unit, val onHide: () -> Unit, val onSettings: () -> Unit)
 
-private val Shape = RoundedCornerShape(18.dp)
+private val Shape = RoundedCornerShape(20.dp)
 
-/** One solid surface for every state of the bar: no see-through gradient and no glow, a thin accent edge. */
+/**
+ * One solid surface for every state of the bar: no see-through gradient and no glow. Wave 1 (D786): the raised
+ * Warm Midnight plane with a quiet divider edge; the moment's color is only the small dot by the title.
+ */
 @Composable
 private fun BarSurface(accent: Color, small: Boolean, clickLabel: String?, onClick: (() -> Unit)?, menu: BarMenu, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (small) 48.dp else 64.dp)
-            .clip(Shape).background(C.Surface2).border(1.dp, accent.copy(alpha = 0.45f), Shape)
+            .clip(Shape).background(C.Surface2).border(1.dp, C.Line, Shape)
             .let { m -> if (onClick != null) m.clickable(onClickLabel = clickLabel, onClick = onClick) else m }
             .padding(start = if (small) 12.dp else 8.dp, end = 0.dp, top = if (small) 2.dp else 6.dp, bottom = if (small) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -165,7 +176,7 @@ private fun MoreButton(menu: BarMenu) {
         IconButton(onClick = { open = true }, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(Icons.Filled.MoreVert, "Continue bar options", tint = C.Muted)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.Surface2) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.Sheet) {
             DropdownMenuItem(text = { Text(if (menu.small) "Make it bigger" else "Make it one line") }, onClick = { open = false; menu.onSize() })
             if (menu.canHide) DropdownMenuItem(text = { Text("Hide for today") }, onClick = { open = false; menu.onHide() })
             DropdownMenuItem(text = { Text("Continue bar settings") }, onClick = { open = false; menu.onSettings() })
@@ -203,13 +214,17 @@ private fun PickBar(state: AppState, item: Item, settings: Settings, small: Bool
             BarArt(item)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("▶ CONTINUE · ${item.moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.title, color = C.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(step, color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(accent))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Continue · ${item.moment.label}", style = W1.meta.copy(fontWeight = FontWeight.SemiBold), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(item.title, color = C.Text, style = W1.action, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(step, color = C.Muted, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(8.dp))
-        PlusButton(item.type.plusLabel.substringBefore(' '), accent, onLongClick = { state.amountFor = item }, title = item.title, step = item.type.plusLabel) { state.plusOne(item) }
+        PlusButton(item.type.plusLabel.substringBefore(' '), C.Violet, onLongClick = { state.amountFor = item }, title = item.title, step = item.type.plusLabel) { state.plusOne(item) }
     }
 }
 
@@ -220,31 +235,51 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
     val secs = ((now - settings.timerStart) / 1000).coerceAtLeast(0)
     val time = "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60)
     val accent = timed.moment.accent
-    BarSurface(accent, small, "Stop and save the session", { state.stopTimer(timed.title) }, menu) {
+    // Wave 1 (D786, owner card 1): the title, a big steady time and ONE Save in your accent (the same handler as
+    // before: [AppState.stopTimer] = Timer.stop, the very call the card's Stop made). +1 stays one quiet tap here.
+    // The surface itself no longer saves on a tap (a miss next to +1 must not end the session); Save is its own button.
+    BarSurface(accent, small, null, null, menu) {
+        Column(Modifier.weight(1f).padding(start = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Session running: ${timed.title}, $time" }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent))
+                Spacer(Modifier.width(6.dp))
+                Text(timed.title, color = C.Text, style = W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(time, color = C.Text, style = if (small) W1.action.copy(fontFeatureSettings = "tnum") else W1.timer, maxLines = 1)
+        }
+        Spacer(Modifier.width(4.dp))
         if (!small) {
-            BarArt(timed)
-            Spacer(Modifier.width(10.dp))
-        } else {
-            Text("⏱", fontSize = 18.sp)
-            Spacer(Modifier.width(10.dp))
+            val label = dockPlus(timed.type.plusLabel)
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                    .let { m -> m.semantics { contentDescription = plusSpoken(timed.type.plusLabel, timed.title) } }
+                    .combinedClickableCompat(onLongLabel = "add a different amount", onLong = { state.amountFor = timed }) { state.plusOne(timed) }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = C.Violet, style = W1.action, modifier = Modifier.clearAndSetSemanticsCompat()) }
         }
-        Column(Modifier.weight(1f).semantics { contentDescription = "Session running: ${timed.title}, $time" }) {
-            if (!small) Text("${timed.moment.emoji} SESSION RUNNING", style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
-            Text(timed.title, color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(time, color = accent, fontWeight = FontWeight.Bold, fontSize = if (small) 12.sp else 14.sp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(accent).clickable(onClickLabel = "Stop and save the session") { state.stopTimer(timed.title) }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.Stop, null, tint = C.Bg)
-            Spacer(Modifier.width(4.dp))
-            Text("Save", color = C.Bg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
+        Box(
+            Modifier.heightIn(min = if (small) 48.dp else 56.dp).clip(RoundedCornerShape(16.dp)).background(C.Violet)
+                .clickable(onClickLabel = "Stop and save the session") { state.stopTimer(timed.title) }
+                .padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("Save", color = C.Bg, style = W1.action.copy(fontSize = 17.sp)) }
     }
 }
+
+/** The dock's short +1 label: "+1 ch", "+1 ep", "+1 h", "+5%". */
+internal fun dockPlus(plusLabel: String): String {
+    val unit = plusLabel.substringAfter(' ', "")
+    val short = when (unit) { "chapter" -> "ch"; "episode" -> "ep"; "hour" -> "h"; else -> unit }
+    return (plusLabel.substringBefore(' ') + " " + short).trim()
+}
+
+/** A clickable with a long-press (the dock's quiet +1). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableCompat(onLongLabel: String, onLong: () -> Unit, onClick: () -> Unit) =
+    this.combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = onLongLabel, onLongClick = onLong, onClick = onClick)
+
+private fun Modifier.clearAndSetSemanticsCompat() = this.clearAndSetSemantics { }
 
 /** The bar's picture: the cover, or (Cover artwork off in Appearance) the moment's emoji on its color. */
 @Composable

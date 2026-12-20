@@ -142,9 +142,13 @@ private fun sharedCover(item: Item?, on: Boolean): Modifier {
 
 /** Cover art with a tasteful fallback (moment emoji on a tinted gradient). */
 @Composable
-fun Cover(item: Item?, modifier: Modifier = Modifier, emojiSize: Int = 28, fallbackUrl: String? = null, alignment: Alignment = Alignment.Center, shared: Boolean = false) {
+fun Cover(
+    item: Item?, modifier: Modifier = Modifier, emojiSize: Int = 28, fallbackUrl: String? = null, alignment: Alignment = Alignment.Center, shared: Boolean = false,
+    /** Wave 1 (D786): what to draw without artwork (Home's bookmark fallback); null = the moment's emoji as before. */
+    fallback: (@Composable BoxScope.() -> Unit)? = null,
+) {
     val accent = item?.moment?.accent ?: C.Violet
-    val placeholder: @Composable BoxScope.() -> Unit = {
+    val placeholder: @Composable BoxScope.() -> Unit = fallback ?: {
         Box(
             Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), C.Surface2))),
             contentAlignment = Alignment.Center,

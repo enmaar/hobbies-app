@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
@@ -40,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +63,7 @@ import com.hobbies.tracker.ui.components.glow
 import com.hobbies.tracker.ui.externalAppName
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.LocalUi
+import com.hobbies.tracker.ui.theme.W1
 import com.hobbies.tracker.ui.theme.accent
 
 /**
@@ -83,14 +88,23 @@ class CardInfo(
     val timerRunning: Boolean = false,
     /** B20: "Done in 3–5 weeks" when your measured pace allows it (Normal and Large cards only; never at night). */
     val finish: String? = null,
+    /**
+     * Wave 1 (D786): the bottom dock shows this very session right now (same title, its Save and +1). The card then
+     * hides its own Stop and +1 so the same action is never on screen twice; the dock carries them (one tap each).
+     */
+    val dockSession: Boolean = false,
+    /** ...and the dock shows its +1 too (the one-line dock has Save only, so the card keeps its +1 then). */
+    val dockPlus: Boolean = false,
 )
 
 /**
- * One moment on Home in the chosen card density (B12):
- * - Compact: one row: small cover, moment, title, progress, +1 and a menu for the app and the timer.
- * - Normal: the classic card (cover, progress, +1, app, timer, up next). The default.
- * - Large: big artwork first; progress and the same buttons below it.
- * Every density keeps one-tap +1 (long-press for an amount) and reaches the app and the timer.
+ * One moment on Home (Phase 8 Wave 1, D786; owner card 1 "Home with a running timer").
+ * - [focus] (the first moment on Home): one calm raised panel: cover, full title, one progress line and a thin track,
+ *   +1, the moment's app, the timer and Up next / Add next.
+ * - Not [focus]: a flat row: small cover, moment, title, short progress, +1 and a ⋮ menu (app, timer, details).
+ * Density (B12) still applies: Compact = every moment a flat row (the first one raised); Normal = focus panel + rows;
+ * Large = the big artwork card for every moment. Every density keeps one-tap +1 (hold for an amount) and reaches the
+ * app and the timer. +1 and Save use your chosen accent; a moment's own color is only its small mark, label and bar.
  */
 @Composable
 fun MomentCard(
@@ -102,49 +116,80 @@ fun MomentCard(
     onAdd: () -> Unit,
     density: CardDensity = LocalUi.current.cardDensity,
     covers: Boolean = LocalUi.current.covers,
+    focus: Boolean = true,
 ) {
-    when (density) {
-        CardDensity.COMPACT -> CompactCard(moment, item, info, actions, onOpen, onAdd, covers)
-        CardDensity.NORMAL -> NormalCard(moment, item, info, actions, onOpen, onAdd, covers)
-        CardDensity.LARGE -> LargeCard(moment, item, info, actions, onOpen, onAdd, covers)
+    when {
+        density == CardDensity.LARGE -> LargeCard(moment, item, info, actions, onOpen, onAdd, covers)
+        density == CardDensity.NORMAL && focus -> FocusPanel(moment, item, info, actions, onOpen, onAdd, covers)
+        else -> FlatRow(moment, item, info, actions, onOpen, onAdd, covers, raised = focus)
     }
 }
 
-private val CardShape = RoundedCornerShape(24.dp)
+private val PanelShape = RoundedCornerShape(20.dp)
+private val RowShape = RoundedCornerShape(12.dp)
+private val CoverShape = RoundedCornerShape(8.dp)
 
-private fun Modifier.cardSurface(accent: Color, onOpen: () -> Unit, label: String) = this
-    .fillMaxWidth()
-    .clip(CardShape)
-    .background(C.Surface)
-    .border(1.dp, Brush.verticalGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent)), CardShape)
-    .clickable(onClickLabel = label, onClick = onOpen)
-
-/** "🌙  BEDTIME" (or the golden-day note) above a title. */
+/**
+ * Wave 1: a cover without artwork: the title's initials on the raised plane with the small apricot bookmark (the one
+ * warm detail; the same split-arch shape returns on Hero later). Decorative: TalkBack reads the title elsewhere.
+ */
 @Composable
-private fun Overline(moment: Moment, golden: Boolean, showTagline: Boolean, modifier: Modifier = Modifier) {
-    val accent = moment.accent
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("${moment.emoji}  ${moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.weight(1f))
-        if (golden) Text("✨ Golden day: double surprises", color = C.Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
-        else if (showTagline) Text(moment.tagline, color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+fun BookmarkFallback(item: Item?, initialsSize: Int = 26) {
+    val initials = item?.title.orEmpty().split(' ', ':', '-').filter { it.isNotBlank() && it.first().isLetterOrDigit() }
+        .take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "·" }
+    Box(Modifier.fillMaxSize().background(C.Surface2).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        Text(initials, color = C.Muted, style = W1.page.copy(fontSize = initialsSize.sp, lineHeight = (initialsSize + 4).sp))
+        androidx.compose.foundation.Canvas(Modifier.align(Alignment.TopEnd).padding(end = 10.dp).width(14.dp).height(24.dp)) {
+            val w = size.width; val h = size.height
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, 0f); lineTo(w, 0f); lineTo(w, h); lineTo(w / 2, h * 0.74f); lineTo(0f, h); close()
+            }
+            drawPath(path, C.Apricot)
+        }
     }
 }
 
-/** A moment without a current title: say so and offer Add (same in every density). */
+/** The cover on Home: real artwork when there is some, otherwise [BookmarkFallback]. */
 @Composable
-private fun EmptyMoment(moment: Moment, onOpen: () -> Unit, onAdd: () -> Unit, compact: Boolean) {
+private fun HomeCover(item: Item, modifier: Modifier, initialsSize: Int, shared: Boolean = false) {
+    Cover(item, modifier.clip(CoverShape), shared = shared, fallback = { BookmarkFallback(item, initialsSize) })
+}
+
+/** The small square of the moment's color and its name ("■ Quick moments"), plus the running / golden note. */
+@Composable
+private fun MomentMark(moment: Moment, info: CardInfo, topPick: Boolean = false) {
     val accent = moment.accent
-    Column(Modifier.cardSurface(accent, onOpen, "Add a title to ${moment.label}").padding(horizontal = 16.dp, vertical = if (compact) 10.dp else 16.dp)) {
-        if (!compact) { Overline(moment, golden = false, showTagline = true); Spacer(Modifier.height(12.dp)) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (compact) Text("${moment.emoji}  ${moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
-                Text("Nothing picked yet", color = C.Muted, style = MaterialTheme.typography.bodyMedium)
-            }
-            OutlinedButton(onClick = onAdd, border = BorderStroke(1.dp, accent.copy(alpha = 0.6f))) {
-                Icon(Icons.Filled.Add, null, tint = accent); Spacer(Modifier.width(4.dp)); Text("Add", color = accent)
-            }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (info.timerRunning) Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+        else Box(Modifier.size(8.dp).background(accent))
+        Spacer(Modifier.width(8.dp))
+        val label = buildString {
+            if (info.timerRunning) append("Session running · ")
+            append(moment.label)
+            if (topPick && !info.timerRunning) append(" · top pick")
+        }
+        Text(label, color = accent, style = W1.meta.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (info.golden) Text("  ✨ Golden day: double surprises", color = C.Amber, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A moment without a current title: say so and offer Add. */
+@Composable
+private fun EmptyMoment(moment: Moment, onOpen: () -> Unit, onAdd: () -> Unit, panel: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clip(if (panel) PanelShape else RowShape).background(if (panel) C.Surface2 else Color.Transparent)
+            .clickable(onClickLabel = "Add a title to ${moment.label}", onClick = onOpen)
+            .heightIn(min = 72.dp).padding(horizontal = if (panel) 16.dp else 0.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(48.dp).height(68.dp).clip(CoverShape).background(C.Surface2).border(1.dp, C.Line, CoverShape))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            MomentMark(moment, CardInfo())
+            Text("Nothing picked yet", color = C.Muted, style = W1.secondary)
+        }
+        androidx.compose.material3.TextButton(onClick = onAdd, modifier = Modifier.heightIn(min = 48.dp)) {
+            Icon(Icons.Filled.Add, null, tint = C.Violet); Spacer(Modifier.width(4.dp)); Text("Add", color = C.Violet, style = W1.action)
         }
     }
 }
@@ -156,9 +201,8 @@ private fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
 
 @Composable
 private fun TimerButton(item: Item, info: CardInfo, actions: CardActions) {
-    val accent = item.moment.accent
     IconButton(onClick = { actions.toggleTimer(item, info.timerRunning) }) {
-        Icon(if (info.timerRunning) Icons.Filled.Stop else Icons.Filled.Timer, if (info.timerRunning) "Stop the session timer" else "Start a session timer", tint = if (info.timerRunning) accent else C.Muted)
+        Icon(if (info.timerRunning) Icons.Filled.Stop else Icons.Filled.Timer, if (info.timerRunning) "Stop the session timer" else "Start a session timer", tint = if (info.timerRunning) C.Violet else C.Muted)
     }
 }
 
@@ -169,28 +213,35 @@ private fun AppButton(item: Item, actions: CardActions) {
     }
 }
 
-/** The small "Up next" line under a card, or the nudge to add one. */
+/** "Up next: <title>", or "Up next: nothing yet" with Add next (a 48 dp target). */
 @Composable
-private fun UpNextLine(moment: Moment, next: Item?, onAdd: () -> Unit) {
-    if (next != null) Text("Up next: ${next.title}", color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    else Text(
-        "Up next: nothing yet. Tap to add one so you're not stuck when this ends.", color = moment.accent.copy(alpha = 0.85f), fontSize = 12.sp,
-        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClickLabel = "Add a title to Up next", onClick = onAdd),
-    )
+private fun UpNextLine(next: Item?, onAdd: () -> Unit) {
+    if (next != null) Text("Up next: ${next.title}", color = C.Faint, style = W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(vertical = 12.dp))
+    else Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Up next: nothing yet", color = C.Faint, style = W1.secondary, modifier = Modifier.weight(1f))
+        Row(
+            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Add a title to Up next", onClick = onAdd).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Add next", color = C.Violet, style = W1.action)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Violet, modifier = Modifier.size(18.dp))
+        }
+    }
 }
 
 /**
- * B13: the progress lines of a card: the main line (season and episode, chapter, % or playtime), the next episode or
- * chapter, and one more fact (the whole series, time left, playtime), all worded the same everywhere.
+ * B13: the progress lines: the main line (season and episode, chapter, % or playtime), the next episode or chapter,
+ * and one more fact (the whole series, time left, playtime), all worded the same everywhere.
  */
 @Composable
 private fun ProgressText(v: ProgressView, item: Item, info: CardInfo, accent: Color, style: androidx.compose.ui.text.TextStyle) {
     RollingText(v.main, C.Muted, style)
-    v.next?.let { Text(it, color = C.Text.copy(alpha = 0.82f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    v.extra?.let { Text(it, color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    item.achievementPct?.let { Text("🏆 $it% trophies", color = C.Faint, fontSize = 12.sp) }
-    tonightText(info)?.let { Text(it, color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-    if (info.tonight == null) info.finish?.let { Text(it, color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    v.next?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    v.extra?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    item.achievementPct?.let { Text("🏆 $it% trophies", color = C.Faint, style = W1.meta) }
+    tonightText(info)?.let { Text(it, color = accent, style = W1.meta, fontWeight = FontWeight.SemiBold) }
+    if (info.tonight == null) info.finish?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 /**
@@ -219,37 +270,45 @@ fun ProgressBarLine(v: ProgressView, accent: Color, height: androidx.compose.ui.
     }
 }
 
-// ------------------------------------------------------------------------------------------ Compact
+/** The +1 pill in your accent ("+1 chapter", or "+1" where space is short). */
+@Composable
+private fun Plus(item: Item, actions: CardActions, short: Boolean) {
+    PlusButton(
+        if (short) item.type.plusLabel.substringBefore(' ') else item.type.plusLabel, C.Violet,
+        onLongClick = { actions.amount(item) }, title = item.title, step = item.type.plusLabel,
+    ) { actions.plus(item) }
+}
+
+// ------------------------------------------------------------------------------------------ Flat row
 
 @Composable
-private fun CompactCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean) {
-    if (item == null) { EmptyMoment(moment, onOpen, onAdd, compact = true); return }
+private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean, raised: Boolean) {
+    if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = raised); return }
     val accent = moment.accent
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.cardSurface(accent, onOpen, "Open ${item.title}").heightIn(min = 72.dp).padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().clip(if (raised) PanelShape else RowShape).background(if (raised) C.Surface2 else Color.Transparent)
+            .clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)
+            .heightIn(min = 72.dp).padding(start = if (raised) 12.dp else 0.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (covers) {
-            Cover(item, Modifier.width(44.dp).height(62.dp).clip(RoundedCornerShape(10.dp)), emojiSize = 20)
+            HomeCover(item, Modifier.width(48.dp).height(68.dp), initialsSize = 16)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                (if (info.golden) "✨ " else "") + "${moment.emoji}  ${moment.label.uppercase()}" + if (info.timerRunning) "  · ⏱ RUNNING" else "",
-                style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(item.title, style = MaterialTheme.typography.titleSmall, color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MomentMark(moment, info)
+            Text(item.title, style = W1.action, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val v = ProgressView.of(item)
-            Text(tonightText(info) ?: v.short, style = MaterialTheme.typography.bodySmall, color = if (info.tonight != null) accent else C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tonightText(info) ?: v.short, style = W1.meta, color = if (info.tonight != null) accent else C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
-            ProgressBarLine(v, accent, 4.dp, caption = false)
+            ProgressBarLine(v, accent, 3.dp, caption = false)
         }
-        Spacer(Modifier.width(10.dp))
-        PlusButton(item.type.plusLabel.substringBefore(' '), accent, onLongClick = { actions.amount(item) }, title = item.title, step = item.type.plusLabel) { actions.plus(item) }
+        Spacer(Modifier.width(8.dp))
+        if (!info.dockPlus) Plus(item, actions, short = true)
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More for ${item.title}", tint = C.Muted) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = C.Surface2) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = C.Sheet) {
                 item.moment.externalAppName()?.let { app ->
                     DropdownMenuItem(text = { Text("Open $app") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menu = false; actions.openApp(item) })
                 }
@@ -264,95 +323,49 @@ private fun CompactCard(moment: Moment, item: Item?, info: CardInfo, actions: Ca
     }
 }
 
-// ------------------------------------------------------------------------------------------ Normal
+// ------------------------------------------------------------------------------------------ Focus panel
 
-@Composable
-private fun NormalCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean) {
-    if (item == null) { EmptyMoment(moment, onOpen, onAdd, compact = false); return }
-    val accent = moment.accent
-    Box(Modifier.cardSurface(accent, onOpen, "Open ${item.title}")) {
-        // Backdrop: the cover art, darkened, with a soft glow of the moment's color (as before B12).
-        if (covers && (item.coverUrl != null || item.bannerUrl != null)) {
-            Cover(item, Modifier.matchParentSize().background(C.Surface), fallbackUrl = item.bannerUrl)
-            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(C.Surface.copy(alpha = 0.97f), C.Surface.copy(alpha = 0.88f), C.Surface.copy(alpha = 0.72f)))))
-        }
-        Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(accent.copy(alpha = 0.18f), Color.Transparent), center = Offset(80f, 600f), radius = 700f)))
-
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(16.dp)) {
-            // B12 closeout: next to the cover the buttons get the text column's width only. On a narrow phone or with
-            // large text that is not enough for +1, Open app and the timer, so they move under the cover row, across
-            // the whole card, and wrap onto a second line if they still don't fit. Every action stays reachable.
-            val textColumn = maxWidth - (if (covers) 106.dp else 0.dp)
-            val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-            // What the button row needs: the +1 pill grows with the text size (about 8.2 dp a letter at 14 sp, plus
-            // its padding); each icon button stays 48 dp.
-            val icons = if (item.moment.externalAppName() != null) 2 else 1
-            val needed = (item.type.plusLabel.length * 8.2f + 32f).dp * scale + 48.dp * icons + 8.dp
-            val stacked = textColumn < needed
-            Column {
-                Overline(moment, info.golden, showTagline = true)
-                Spacer(Modifier.height(12.dp))
-                val v = ProgressView.of(item)
-                Row {
-                    if (covers) {
-                        Cover(item, Modifier.width(92.dp).height(132.dp).glow(accent, 10.dp, 0.3f).clip(RoundedCornerShape(16.dp)), emojiSize = 32, shared = true)
-                        Spacer(Modifier.width(14.dp))
-                    }
-                    // With a cover the text column is at least as tall as the cover; the bar and buttons sit at its bottom.
-                    Column(
-                        Modifier.weight(1f).then(if (covers && !stacked) Modifier.heightIn(min = 132.dp) else Modifier),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column {
-                            Text(item.title, style = MaterialTheme.typography.titleLarge, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(2.dp))
-                            ProgressText(v, item, info, accent, MaterialTheme.typography.bodyMedium)
-                        }
-                        if (!stacked) Column(Modifier.padding(top = 8.dp)) {
-                            ProgressBarLine(v, accent, 6.dp, caption = true)
-                            Spacer(Modifier.height(10.dp))
-                            CardButtons(item, info, actions, accent, wrap = false)
-                        }
-                    }
-                }
-                if (stacked) {
-                    Spacer(Modifier.height(10.dp))
-                    ProgressBarLine(v, accent, 6.dp, caption = true)
-                    Spacer(Modifier.height(10.dp))
-                    CardButtons(item, info, actions, accent, wrap = true)
-                }
-                Spacer(Modifier.height(10.dp))
-                UpNextLine(moment, info.next, onAdd)
-            }
-        }
-    }
-}
-
-/** +1 on the left, the moment's app and the session timer on the right; [wrap] lets them flow onto a second line. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun CardButtons(item: Item, info: CardInfo, actions: CardActions, accent: Color, wrap: Boolean) {
-    if (!wrap) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }, title = item.title) { actions.plus(item) }
-            Spacer(Modifier.weight(1f))
-            AppButton(item, actions)
-            TimerButton(item, info, actions)
-        }
-    } else {
-        androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Box(Modifier.align(Alignment.CenterVertically)) {
-                PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }, title = item.title) { actions.plus(item) }
+private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean) {
+    if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
+    val accent = moment.accent
+    val v = ProgressView.of(item)
+    Column(
+        Modifier.fillMaxWidth().clip(PanelShape).background(C.Surface2)
+            .clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    ) {
+        MomentMark(moment, info)
+        Spacer(Modifier.height(12.dp))
+        Row {
+            if (covers) {
+                HomeCover(item, Modifier.width(80.dp).height(112.dp), initialsSize = 26, shared = true)
+                Spacer(Modifier.width(16.dp))
             }
+            Column(Modifier.weight(1f)) {
+                Text(item.title, style = W1.title, color = C.Text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                ProgressText(v, item, info, accent, W1.secondary)
+                Spacer(Modifier.height(8.dp))
+                ProgressBarLine(v, accent, 4.dp, caption = true)
+            }
+        }
+        // +1, the app and the timer. While the dock shows this same session, its Save and +1 are the ones on screen.
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (!info.dockPlus) Box(Modifier.align(Alignment.CenterVertically)) { Plus(item, actions, short = false) }
+            Spacer(Modifier.weight(1f))
             Row(Modifier.align(Alignment.CenterVertically)) {
                 AppButton(item, actions)
-                TimerButton(item, info, actions)
+                if (!(info.timerRunning && info.dockSession)) TimerButton(item, info, actions)
             }
         }
+        androidx.compose.material3.HorizontalDivider(color = C.Line)
+        UpNextLine(info.next, onAdd)
     }
 }
 
@@ -360,48 +373,39 @@ private fun CardButtons(item: Item, info: CardInfo, actions: CardActions, accent
 
 @Composable
 private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean) {
-    if (item == null) { EmptyMoment(moment, onOpen, onAdd, compact = false); return }
+    if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
     val accent = moment.accent
-    Column(Modifier.cardSurface(accent, onOpen, "Open ${item.title}")) {
+    Column(Modifier.fillMaxWidth().clip(PanelShape).background(C.Surface2).clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)) {
         // The artwork: a wide banner when there is one, otherwise the cover (cropped from the top, where titles and
-        // faces usually are). Without artwork, or with covers turned off: the moment's color and emoji.
-        // B12 closeout: the tall banner only for real artwork; no artwork (or covers off) gets the slim header.
+        // faces usually are). B12 closeout: the tall banner only for real artwork; none (or covers off) = slim header.
         val hasArt = covers && (item.coverUrl != null || item.bannerUrl != null)
-        Box(Modifier.fillMaxWidth().height(if (hasArt) 200.dp else 96.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (hasArt) 200.dp else 72.dp)) {
             if (hasArt) {
                 val art = item.copy(coverUrl = item.bannerUrl ?: item.coverUrl, bannerUrl = item.coverUrl)
                 Cover(art, Modifier.matchParentSize(), emojiSize = 56, alignment = Alignment.TopCenter)
-            } else {
-                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(accent.copy(alpha = 0.40f), C.Surface2))), contentAlignment = Alignment.CenterEnd) {
-                    Text(moment.emoji, fontSize = 44.sp, modifier = Modifier.padding(end = 20.dp).semantics { contentDescription = "" })
-                }
-            }
-            // A dark fade at the bottom, so the title is always readable on any picture.
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to C.Surface.copy(alpha = 0.35f), 1f to C.Surface)))
-            Box(
-                Modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(C.Bg.copy(alpha = 0.72f)).padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text((if (info.golden) "✨ " else "") + "${moment.emoji}  ${moment.label.uppercase()}", style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
+                // A solid fade at the bottom, so the title is always readable on any picture.
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to C.Surface2.copy(alpha = 0.55f), 1f to C.Surface2)))
             }
             Text(
-                item.title, style = MaterialTheme.typography.headlineSmall, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                item.title, style = W1.title, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             )
         }
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 4.dp)) {
-            val v = ProgressView.of(item)
-            ProgressText(v, item, info, accent, MaterialTheme.typography.bodyLarge)
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp, top = 4.dp)) {
+            MomentMark(moment, info)
+            Spacer(Modifier.height(6.dp))
+            ProgressText(v = ProgressView.of(item), item = item, info = info, accent = accent, style = W1.body)
             Spacer(Modifier.height(10.dp))
-            ProgressBarLine(v, accent, 8.dp, caption = true)
-            Spacer(Modifier.height(12.dp))
+            ProgressBarLine(ProgressView.of(item), accent, 6.dp, caption = true)
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PlusButton(item.type.plusLabel, accent, onLongClick = { actions.amount(item) }, title = item.title) { actions.plus(item) }
+                if (!info.dockPlus) Plus(item, actions, short = false)
                 Spacer(Modifier.weight(1f))
                 AppButton(item, actions)
-                TimerButton(item, info, actions)
+                if (!(info.timerRunning && info.dockSession)) TimerButton(item, info, actions)
             }
-            Spacer(Modifier.height(8.dp))
-            UpNextLine(moment, info.next, onAdd)
+            androidx.compose.material3.HorizontalDivider(color = C.Line)
+            UpNextLine(info.next, onAdd)
         }
     }
 }
