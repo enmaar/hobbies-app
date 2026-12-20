@@ -22,22 +22,43 @@ log() { echo "[p8 $(date -u +%H:%M:%S)] $*"; }
 miss() { echo "$*" >> "$MISS"; log "MISSING $*"; }
 
 dump() {
-  local x=""
-  for t in 1 2 3; do
-    adb shell rm -f /sdcard/ui.xml
-    timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-    x=$(adb shell cat /sdcard/ui.xml 2>/dev/null)
-    echo "$x" | grep -q "<hierarchy" && break
-    sleep 2
+  local x="" t a
+  for a in 1 2 3 4; do
+    for t in 1 2 3; do
+      adb shell rm -f /sdcard/ui.xml
+      timeout 30 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+      x=$(adb shell cat /sdcard/ui.xml 2>/dev/null)
+      echo "$x" | grep -q "<hierarchy" && break
+      sleep 2
+    done
+    sys_anr_clear "$x" || break
   done
   echo "$x"
+}
+# 2026-12-20 (capture run 13): a "Pixel Launcher isn't responding" dialog covered every H2 picture. Like smoke.sh's
+# sys_anr_clear: tap Wait (then Close app) on a System UI / launcher dialog only, and dump again. A dialog of the app
+# itself is never dismissed (it stays in the picture and in missing.txt).
+sys_anr_clear() {
+  local who b btn=Wait
+  who=$(echo "$1" | grep -o 'text="[^"]* isn\(&apos;\|'"'"'\)t responding"' | head -1 | sed 's/^text="//; s/ isn.*//')
+  case "$who" in "System UI"|*Launcher*) ;; "") return 1 ;; *) miss "\"$who isn't responding\" dialog on screen"; return 1 ;; esac
+  ANR_SEEN=$((${ANR_SEEN:-0} + 1)); [ "$ANR_SEEN" -gt 1 ] && btn="Close app"
+  b=$(echo "$1" | grep -o "text=\"$btn\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+  [ -z "$b" ] && return 1
+  set -- $b
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )) >&2
+  log "dismissed \"$who isn't responding\" with $btn (system dialog, not the app; seen $ANR_SEEN times)" >&2
+  sleep 3
+  return 0
 }
 # shot <id> <how>: screenshot + layout dump + one index row.
 alive() { [ "$(timeout 10 adb get-state 2>/dev/null)" = device ]; }
 shot() {
   alive || { miss "emulator lost before $1: part $PART stops here"; finish; exit 0; }
+  dump > /dev/null   # clears a system "isn't responding" dialog before the picture is taken
   adb exec-out screencap -p > "$S/$1.png"
   dump > "$S/$1-ui.xml"
+  grep -q "isn't responding\|isn&apos;t responding" "$S/$1-ui.xml" && miss "$1: a system dialog was on screen"
   echo "$1,03_screens/$1.png,$AREA,$STATE,$DISPLAY,\"${2:-}\"" >> "$IDX"
   log "shot $1"
 }
@@ -162,6 +183,9 @@ if [ "$PART" = H2 ]; then
   home; shot H-wyrm "Home with an Ink Wyrm fight (made-up manga, real +1)"
   home; if tap_any "1 of" || tap_any "0 of" || tap_any "2 of"; then shot H-today-details "today's details opened from the fraction"; else miss "fraction tap"; fi
   home; if tap_any "Boss Ink Wyrm"; then sleep 2; shot H-wyrm-view "boss view opened from the strip"; adb shell input keyevent BACK; sleep 1; else miss "boss strip tap"; fi
+  # Motion (original speed, touches shown): today's details open/close, then the boss strip -> boss view -> Back.
+  home; rec_start; { tap_any "1 of" || tap_any "0 of" || tap_any "2 of"; }; sleep 3; { tap_any "1 of" || tap_any "0 of" || tap_any "2 of"; }; sleep 2
+  tap_any "Boss Ink Wyrm"; sleep 4; adb shell input keyevent BACK; sleep 3; rec_stop F-B1a "Home: fraction -> details -> close; boss strip -> boss view -> Back" "made-up manga with an Ink Wyrm fight"
   display w360t200 360 2.0; home; shot H-wyrm-360t200 "Ink Wyrm, 360 dp, text 2.0"; display normal 411 1.0
   adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
   home; shot H-land "landscape (no window)"; adb shell settings put system user_rotation 0; sleep 3
