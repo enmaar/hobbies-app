@@ -38,8 +38,14 @@ p502a "switch on and pin the level: the bar shows it" "$(val "$r" HOME_ON)/$(val
 p502a "pinning never changes the saved hero" "$(val "$r" HERO_HASH)" "$(val "$r" HERO_HASH_BEFORE)"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 dump_ui p502a-home-on > /dev/null
-grep -q 'Next reward' smoke/p502a-home-on-ui.xml || { adb shell input swipe 540 1500 540 900 400; sleep 2; dump_ui p502a-home-on > /dev/null; }
-p502a "again on Home" "$(grep -c -e 'text="Today"' -e 'What now' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-on-ui.xml)" "yes/0"
+cp smoke/p502a-home-on-ui.xml smoke/p502a-home-on0-ui.xml   # the unscrolled view proves Home below
+# B1a: the bar may sit a few scrolls down (window and boss strip above it); swipes follow the screen size.
+psz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); psw=${psz%x*}; psh=${psz#*x}
+for ps in 1 2 3; do
+  grep -q 'Next reward' smoke/p502a-home-on-ui.xml && break
+  adb shell input swipe $((psw / 2)) $((psh * 7 / 10)) $((psw / 2)) $((psh * 3 / 10)) 400; sleep 2; dump_ui p502a-home-on > /dev/null
+done
+p502a "again on Home" "$(grep -c -e 'text="Today"' -e 'What now' smoke/p502a-home-on0-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-on-ui.xml)" "yes/0"
 p502a "Home shows the bar after the switch" "$(grep -c 'Next reward' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -2
 p502anewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)

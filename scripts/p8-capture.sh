@@ -87,6 +87,17 @@ pages() {
   done
 }
 # tap_any <text-or-description prefix>: taps the first node whose text or spoken label starts with it.
+# tap_exact <label>: like tap_any, but the whole text/label must match (B1a: "Save" also starts "Save-Point Warden").
+tap_exact() {
+  local x b
+  for attempt in 1 2 3; do
+    x=$(dump)
+    b=$(echo "$x" | grep -oE "(text|content-desc)=\"${1//&/&amp;}\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+    if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
+    sleep 1
+  done
+  return 1
+}
 tap_any() {
   local x b
   for attempt in 1 2 3; do
@@ -164,8 +175,8 @@ if [ "${PART#H}" != "$PART" ]; then
 AREA=home; STATE=default
 home; shot H-home "Home 411 dp, text 1.0"; swipe_up; shot H-home-p2 "Home scrolled"
 home; if tap_any "Up next"; then shot H-upnext-tap "tap on the Up next line"; adb shell input keyevent BACK; sleep 2; shot H-upnext-back "Back after the Up next tap"; else miss "Up next line on Home"; fi
-home; if tap_any "Start a session timer"; then sleep 3; shot H-timer "session running on the focus title"; tap_any "Save" || tap_any "Stop the session timer" || true; sleep 2; else miss "timer start on Home"; fi
-home; if tap_any "More for"; then if tap_any "Start a session timer"; then sleep 3; home; shot H-timer-other "session running for another title (top pick kept)"; tap_any "Save" || true; sleep 2; else adb shell input keyevent BACK; miss "row menu timer"; fi; else miss "row menu"; fi
+home; if tap_any "Start a session timer"; then sleep 3; shot H-timer "session running on the focus title"; tap_exact "Save" || tap_any "Stop the session timer" || true; sleep 2; else miss "timer start on Home"; fi
+home; if tap_any "More for"; then if tap_any "Start a session timer"; then sleep 3; home; shot H-timer-other "session running for another title (top pick kept)"; tap_exact "Save" || true; sleep 2; else adb shell input keyevent BACK; miss "row menu timer"; fi; else miss "row menu"; fi
 hook --es test_bar "set:onHome=false" > /dev/null; home; shot H-dock-off "Continue bar off on Home"; hook --es test_bar "set:onHome=true" > /dev/null
 hook --es test_ui "set:density=COMPACT" > /dev/null; home; shot H-compact "density Compact"
 hook --es test_ui "set:density=LARGE" > /dev/null; home; shot H-large "density Large"
@@ -211,7 +222,7 @@ shot S-quickadd "Quick add from a shared title (nothing saved)"; adb shell input
 home; tap_any "Up next" && { shot S-upnext-tap "tap on the Up next line"; adb shell input keyevent BACK; sleep 1; } || miss "Up next line on Home"
 # +1, its feedback and Undo (the snackbar), then a running timer.
 home; if tap_any "Add 1"; then shot S-plus1 "+1 tapped (feedback, Undo)"; tap_any "Undo" && shot S-undo "Undo tapped" || miss "Undo after +1"; else miss "+1 button on Home"; fi
-home; if tap_any "Start a session timer"; then sleep 3; shot S-timer-running "session timer running on Home"; open_route hero 6; shot S-timer-hero "running timer seen from Hero"; home; { tap_any "Stop" || tap_any "Save"; } && { shot S-timer-stop "timer stop"; adb shell input keyevent BACK; } || miss "timer stop control"; else miss "timer start on Home"; fi
+home; if tap_any "Start a session timer"; then sleep 3; shot S-timer-running "session timer running on Home"; open_route hero 6; shot S-timer-hero "running timer seen from Hero"; home; { tap_any "Stop" || tap_exact "Save"; } && { shot S-timer-stop "timer stop"; adb shell input keyevent BACK; } || miss "timer stop control"; else miss "timer start on Home"; fi
 
 AREA=settings
 open_route settings; pages S-settings 6 "Settings tab"
@@ -306,7 +317,7 @@ adb shell settings put system show_touches 1
 adb shell settings put system pointer_location 0
 adb shell am force-stop $PKG; sleep 2
 rec_start; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5; tap tap_any "Add 1"; sleep 2; tap tap_any "Undo"; sleep 3; rec_stop F01 "Cold start -> current title -> +1 -> Undo" "cold start by am start"
-home; rec_start; tap tap_any "Start a session timer"; sleep 4; adb shell input keyevent HOME; sleep 4; timeout 30 adb shell am start -n $ACT > /dev/null; sleep 4; tap tap_any "Stop" || tap tap_any "Save"; sleep 4; rec_stop F02 "Start timer -> leave -> return -> stop/save" "pause control not separate; see notes in 09_gaps"
+home; rec_start; tap tap_any "Start a session timer"; sleep 4; adb shell input keyevent HOME; sleep 4; timeout 30 adb shell am start -n $ACT > /dev/null; sleep 4; tap tap_any "Stop" || tap tap_exact "Save"; sleep 4; rec_stop F02 "Start timer -> leave -> return -> stop/save" "pause control not separate; see notes in 09_gaps"
 home; rec_start; timeout 30 adb shell am start -n $ACT -a com.hobbies.tracker.WHAT_NOW > /dev/null; sleep 5; scroll swipe_up; sleep 2; adb shell input keyevent BACK; sleep 2; rec_stop F03 "What now -> look at choices" "choice not tapped (would start a title)"
 open_route library; rec_start; tap tap_any "Search all moments"; adb shell input text "Test"; sleep 3; adb shell input keyevent BACK; sleep 1; scroll swipe_up; sleep 2; rec_stop F04 "Library search (add title and reorder not recorded)" "add/reorder would write; see 09_gaps"
 open_route library; rec_start; tap tap_any "Now & up next"; sleep 2; scroll swipe_up; tap tap_any "Test RPG"; sleep 4; scroll swipe_up; sleep 2; adb shell input keyevent BACK; sleep 3; rec_stop F06 "Library filter -> detail -> Back (scroll kept?)" "progress correction not saved"
