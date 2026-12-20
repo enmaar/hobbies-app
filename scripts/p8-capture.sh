@@ -159,13 +159,13 @@ tap_not() {
   set -- $b; LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 2
 }
 FRAC='[0-9]* of [0-9]* moments'
-# Round 3 (F12): tap_safe <exact text>: the node with exactly this text; swipe until its 48 dp clickable row is fully
+# Round 3 (F12): tap_safe <exact text or spoken label>: the node with exactly this text or label; swipe until its 48 dp clickable row is fully
 # between the status bar and the dock/navigation (both measured from the dump), then tap its centre. 1 = not found.
 tap_safe() {
   local i x b top bot lim
   for i in 1 2 3 4 5 6; do
     x=$(dump)
-    b=$(echo "$x" | grep -oE "text=\"${1}\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+    b=$(echo "$x" | grep -oE "(text|content-desc)=\"${1}\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
     lim=$(echo "$x" | grep -oE '(content-desc="Continue bar options"|content-desc="Session running[^"]*"|text="Home")[^>]*bounds="[^"]*"' | grep -o 'bounds="\[[0-9]*,[0-9]*\]' | grep -o '[0-9]*\]$' | tr -d ']' | sort -n | head -1)
     if [ -n "$b" ]; then
       set -- "$1" $b; top=$(( $3 - 60 )); bot=$(( $5 + 60 ))
@@ -255,7 +255,6 @@ if [ "$PART" = H2 ]; then
   # ---- B1a round 2 (Art Director F01-F12): the focused evidence list, after build only.
   STATE=r2
   home; end_of_home; shot R2-home-end "Home 411 dp scrolled to its last action"
-  home; if tap_any "Add next"; then shot R2-add-next "empty Add next opened"; adb shell input keyevent BACK; sleep 2; else miss "R2: no moment without Up next (empty Add next) in the synthetic save"; fi
   home; if tap_any "What now"; then shot R2-whatnow "What now sheet"; adb shell input keyevent BACK; sleep 2; shot R2-whatnow-closed "What now dismissed"; else miss "R2: What now"; fi
   # A timer on another title than the top pick, then today's details open and closed with it running (F08, F09).
   home; if tap_any "More for"; then if tap_any "Start a session timer"; then sleep 3; home; shot R2-timer-other "timer on another title (dock names it)"
@@ -317,14 +316,15 @@ if [ "$PART" = H2 ]; then
   rec_stop R3-empty-add "Home -> Add next -> add screen -> Back (cancel)" "moment without Up next"
   F1=$(fp); same_fp R3-empty-add "$F0" "$F1"
   # Recording R3: a real +1 on the Wyrm's own title -> HP -> Undo.
+  log "wyrm for +1/Undo: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
   home; F0=$(fp); rec_begin R3-plus-undo; mark "Home, Ink Wyrm strip with HP"
   # Each snackbar undoes one step and a new one replaces it, so the pairs are +1 -> Undo, twice.
-  tap_any "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (1)"; sleep 3; tap_any "Undo" && markt "tap Undo (1)" || mark "MISSED: Undo (1)"; sleep 3
-  tap_any "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (2)"; sleep 3; tap_any "Undo" && markt "tap Undo (2)" || mark "MISSED: Undo (2)"; sleep 3
+  tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (1)" || mark "MISSED: +1 (1)"; sleep 3; tap_any "Undo" && markt "tap Undo (1)" || mark "MISSED: Undo (1)"; sleep 3
+  tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (2)" || mark "MISSED: +1 (2)"; sleep 3; tap_any "Undo" && markt "tap Undo (2)" || mark "MISSED: Undo (2)"; sleep 3
   rec_stop R3-plus-undo "Real +1 -> Undo, twice, on the boss's own title (F13: current and next change together)" "made-up manga"
   F1=$(fp); same_fp R3-plus-undo "$F0" "$F1"
   # Round 3 (F12): a boss whose title has no known length (an RPG): truthful words, no bar. Undone afterwards.
-  home; F0=$(fp); if tap_any 'Add 1[^"]*Test RPG: Crystal Saga'; then sleep 3
+  home; F0=$(fp); if tap_safe "Add 1 hour to Test RPG: Crystal Saga"; then sleep 3
       if dump | grep -q 'Test RPG: Crystal Saga · '; then shot R3-unknown-length-boss "after +1 on an RPG with no known length: its boss on Home"; else miss "R3: the Home boss did not switch to the Crystal Saga fight"; fi
       tap_any "Undo" || miss "R3: undo after RPG +1"; sleep 2
     else miss "R3: +1 on Test RPG: Crystal Saga"; fi
@@ -337,6 +337,7 @@ if [ "$PART" = H2 ]; then
   # saved first and put back afterwards; app Motion is set with the Settings preference (test_ui), never inferred.
   A0=$(adb shell settings get global animator_duration_scale | tr -d '\r'); T0=$(adb shell settings get global transition_animation_scale | tr -d '\r'); W0=$(adb shell settings get global window_animation_scale | tr -d '\r')
   echo "R3-motion,system_scales_before,animator=$A0 transition=$T0 window=$W0" >> "$MEAS"
+  log "wyrm for motion: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
   boss_trip() { if tap_any "Boss Ink Wyrm"; then markt "tap strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2; }
   for m in FULL REDUCED OFF; do
     hook --es test_ui "set:density=NORMAL,motion=$m" > /dev/null
