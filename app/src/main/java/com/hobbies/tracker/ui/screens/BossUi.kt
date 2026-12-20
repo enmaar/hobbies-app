@@ -10,7 +10,6 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -25,8 +24,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -78,7 +76,6 @@ import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.ui.components.Cover
 import com.hobbies.tracker.ui.components.GlowBar
 import com.hobbies.tracker.ui.fx.LocalMotion
-import com.hobbies.tracker.ui.fx.Motion
 import com.hobbies.tracker.ui.fx.MotionLevel
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.accent
@@ -201,29 +198,20 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
 fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
     val b = hb.boss
     val v = hb.view
-    val shake = hitShake(b, hb.logs, Motion.nightOrDriving(settings))
     val stageLine = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
     val name = hb.fight?.boss?.name?.ifEmpty { null }
-    Column(
-        Modifier.fillMaxWidth().offset { IntOffset(shake.value.toInt(), 0) }.clip(RoundedCornerShape(12.dp))
+    // B1a: one calm line after your moments: "Boss · <real title>" and the short stage. No HP bar in red and no shake
+    // on Home; the name, HP, preview note, next threshold and the fight effects stay in the boss view (one tap).
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
             .clickable(onClickLabel = "Open the boss", onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = "Boss ${name?.let { "$it " } ?: ""}of ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" }
-            .padding(vertical = 8.dp),
+            .semantics(mergeDescendants = true) { contentDescription = "Boss ${name?.let { "$it " } ?: ""}of ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    (name?.let { "$it · " } ?: "Boss · ") + b.item.title,
-                    color = C.Text, style = com.hobbies.tracker.ui.theme.W1.body, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                Text("$stageLine · HP ${"%,d".format(b.hp)} / ${"%,d".format(b.maxHp)}", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint)
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.Line)) {
-            Box(Modifier.fillMaxWidth((b.hp / b.maxHp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)).height(3.dp).background(HP_RED))
-        }
+        Text("Boss · " + b.item.title, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // The short stage, still marked "(preview)" while the fight's stage plan isn't locked (never shown as real).
+        Text(BossStages.label(v).substringBefore(" · ") + if (v.stages > 0 && !v.locked) " (preview)" else "", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint)
     }
 }
 
@@ -231,28 +219,6 @@ fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
 private fun mediaLine(b: Boss): String {
     val pct = Progress.fraction(b.item)?.takeIf { BossStages.exactProgress(b.item) }?.let { " · ${(it * 100).toInt()}%" } ?: ""
     return "📖 ${Progress.main(b.item)}$pct"
-}
-
-/**
- * A short shake (pixels) when a genuine new log of this boss's title arrives while the screen is open (AC 9): never on
- * opening, never while driving or at bedtime, never with motion off. The stage itself is reached at once regardless.
- */
-@Composable
-private fun hitShake(b: Boss, logs: List<LogEntry>, calm: Boolean): androidx.compose.runtime.State<Float> {
-    val motion = LocalMotion.current
-    // Review A6: what was seen is kept for the whole card (all titles), so a +1 that makes another title the Home boss
-    // still shakes it; null until the first look (never a hit on opening).
-    val seen = remember { mutableStateOf<Set<Long>?>(null) }
-    val x = remember { Animatable(0f) }
-    LaunchedEffect(b.item.id, logs) {
-        val hit = BossStages.hit(seen.value, logs, b.item.id, System.currentTimeMillis(), calm, motion == MotionLevel.OFF)
-        seen.value = logs.map { it.id }.toSet()
-        if (hit) {
-            val amp = if (motion == MotionLevel.FULL) 14f else 6f
-            for (k in listOf(amp, -amp, amp * 0.6f, -amp * 0.6f, 0f)) x.animateTo(k, tween(60))
-        }
-    }
-    return x.asState()
 }
 
 /**

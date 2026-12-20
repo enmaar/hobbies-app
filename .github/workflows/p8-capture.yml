@@ -24,7 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [A, B, C]
+        # B1a: "[p8-home]" = only the Home before/after set: H1 = the "[p8-before:<tag>]" build, H2 = "[p8-capture:<tag>]".
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[p8-home]') && '["H1","H2"]' || '["A","B","C"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: The Hobbies Test APK to capture
@@ -32,7 +33,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MSG: ${{ github.event.head_commit.message }}
         run: |
-          tag=$(printf '%s' "$MSG" | grep -o '\[p8-capture:hobbies-test-[0-9]*\]' | head -1 | sed 's/^\[p8-capture://; s/\]$//')
+          key=p8-capture; [ "${{ matrix.part }}" = H1 ] && key=p8-before
+          tag=$(printf '%s' "$MSG" | grep -o "\[$key:hobbies-test-[0-9]*\]" | head -1 | sed "s/^\[$key://; s/\]\$//")
           [ -n "$tag" ] && BUILD_TAG=$tag && echo "BUILD_TAG=$tag" >> "$GITHUB_ENV"
           echo "capturing $BUILD_TAG"
           mkdir -p apk

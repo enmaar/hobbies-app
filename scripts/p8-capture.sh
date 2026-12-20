@@ -43,7 +43,13 @@ shot() {
 }
 open_route() { timeout 60 adb shell am start -W -n $ACT --es open_route "$1" > /dev/null; sleep "${2:-5}"; }
 open_item() { timeout 60 adb shell am start -W -n $ACT --el open_item "$1" > /dev/null; sleep "${2:-5}"; }
-home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6; }
+# B1a: a cold start opens the start tab (Home); if anything else is showing (open_route can't ask for Home), tap the
+# Home tab and say so in missing.txt when even that fails, so no picture is filed under the wrong screen.
+home() {
+  adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+  dump | grep -q 'text="Today"' && return 0
+  tap_any "Home"; sleep 2; dump | grep -q 'text="Today"' || miss "Home did not open (state $STATE, display $DISPLAY)"
+}
 H() { adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2; }
 W() { adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1; }
 swipe_up() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 3 / 4)) $((w * 97 / 100)) $((h / 4)) 400; sleep 2; }
@@ -80,7 +86,7 @@ hook() {
 display() {
   DISPLAY=$1; local d=$(( PXW * 160 / $2 )); adb shell wm size ${PXW}x${PXH}; adb shell wm density "$d"; adb shell settings put system font_scale "$3"; sleep 3
 }
-if [ "$PART" = A ]; then PXW=1080; PXH=2400; else PXW=720; PXH=1600; fi
+case $PART in A|H*) PXW=1080; PXH=2400 ;; *) PXW=720; PXH=1600 ;; esac
 finish() {
   adb shell settings put system show_touches 0 2>/dev/null
   adb shell am broadcast -a com.android.systemui.demo -e command exit > /dev/null 2>&1
@@ -130,6 +136,28 @@ log "restore: $(hook --es test_restore_file p8.json | tr '\n' ' ' | head -c 300)
 log "hero: $(hook --es test_create_hero KNIGHT | tr '\n' ' ' | head -c 200)"
 log "kobo on: $(hook --es test_p403 on | tr '\n' ' ' | head -c 200)"
 sleep 4
+
+# ---------------------------------------------------------------- H. Home-only before/after set (B1a; part H1 = before, H2 = after)
+# The same synthetic save, clock and order for both builds, so the pictures compare like for like.
+if [ "${PART#H}" != "$PART" ]; then
+AREA=home; STATE=default
+home; shot H-home "Home 411 dp, text 1.0"; swipe_up; shot H-home-p2 "Home scrolled"
+home; if tap_any "Up next"; then shot H-upnext-tap "tap on the Up next line"; adb shell input keyevent BACK; sleep 2; shot H-upnext-back "Back after the Up next tap"; else miss "Up next line on Home"; fi
+home; if tap_any "Start a session timer"; then sleep 3; shot H-timer "session running on the focus title"; tap_any "Save" || tap_any "Stop the session timer" || true; sleep 2; else miss "timer start on Home"; fi
+home; if tap_any "More for"; then if tap_any "Start a session timer"; then sleep 3; home; shot H-timer-other "session running for another title (top pick kept)"; tap_any "Save" || true; sleep 2; else adb shell input keyevent BACK; miss "row menu timer"; fi; else miss "row menu"; fi
+hook --es test_bar "set:onHome=false" > /dev/null; home; shot H-dock-off "Continue bar off on Home"; hook --es test_bar "set:onHome=true" > /dev/null
+hook --es test_ui "set:density=COMPACT" > /dev/null; home; shot H-compact "density Compact"
+hook --es test_ui "set:density=LARGE" > /dev/null; home; shot H-large "density Large"
+hook --es test_ui "set:density=NORMAL" > /dev/null
+display w360 360 1.0; home; shot H-360 "360 dp"
+display t130 411 1.3; home; shot H-t130 "411 dp, text 1.3"
+display t200 411 2.0; home; shot H-t200 "411 dp, text 2.0"
+display w360t200 360 2.0; home; shot H-360t200 "360 dp, text 2.0"
+display normal 411 1.0
+log "crowd: $(hook --es test_p709m "seed:400:3000,sizes" | tr '\n' ' ' | head -c 120)"
+home; shot H-crowded "400 made-up titles"
+finish; exit 0
+fi
 
 # ---------------------------------------------------------------- 3. default populated pass (411 dp, text 1.0)
 STATE=default

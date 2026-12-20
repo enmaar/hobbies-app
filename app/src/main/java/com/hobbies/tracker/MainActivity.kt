@@ -395,7 +395,7 @@ class MainActivity : ComponentActivity() {
                 popExitTransition = { com.hobbies.tracker.ui.fx.NavMotion.popExit(motion, this) },
             ) {
                 composable("home") { androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
-                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onWorldOpen = ::worldOpen) } }
+                    onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onWorldOpen = ::worldOpen, onQueue = ::library) } }
                 // P6-05: the village (Hobbies Test only while G06/G22 are open; the screen says so otherwise).
                 composable("world") { com.hobbies.tracker.ui.screens.WorldScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("hero") }, onOpen = ::worldOpen) }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {

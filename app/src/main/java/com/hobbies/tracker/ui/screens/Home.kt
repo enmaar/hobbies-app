@@ -41,6 +41,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
@@ -108,6 +110,8 @@ fun HomeScreen(
     onHabits: () -> Unit = {},
     onWorld: () -> Unit = {},
     onWorldOpen: (String) -> Unit = {},
+    /** B1a: a moment's queue (Library on that moment, "Now & up next"); Back returns here. */
+    onQueue: (Moment) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -182,6 +186,7 @@ fun HomeScreen(
                     actions = actions,
                     onOpen = { active?.let { onOpenItem(it.id) } ?: onAdd(m) },
                     onAdd = { onAdd(m) },
+                    onQueue = { onQueue(m) },
                     focus = focus,
                     topPick = focus && settings.timerItemId > 0 && !running,
                 )
@@ -191,12 +196,14 @@ fun HomeScreen(
         // for a running timer: if it runs for another title, the panel says "top pick", the dock names the running
         // title and its row says "Session running".
         order.firstOrNull()?.let { first -> item(key = first.name) { moment(first, focus = true) } }
-        // One quiet What now? row (same sheet as before).
-        item(key = "what-now") { WhatNowRow { state.showWhatNow = true } }
-        // P5-07a (D214), Wave 1: the active boss as one slim row with its real title (only when there is one).
-        homeBoss?.let { hb -> item(key = "home-boss") { HomeBossRow(hb, settings) { bossOpen = hb } } }
-        // P7-02 (AC8): a ritual's in-app card, only when notifications are off and a ritual you made is due now.
-        item(key = "ritual") { RitualHomeCard(onOpenItem) }
+        // One quiet What now? row (same sheet as before). P7-02 (AC8): a ritual's in-app card sits under it, only when
+        // notifications are off and a ritual you made is due now (B1a: in the same item, so no empty gap when there's none).
+        item(key = "what-now") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                WhatNowRow { state.showWhatNow = true }
+                RitualHomeCard(onOpenItem)
+            }
+        }
         // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
         welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
         // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
@@ -207,9 +214,12 @@ fun HomeScreen(
         if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
         val rest = order.drop(1)
         if (rest.isNotEmpty()) item(key = "other-moments") {
-            Text("Other moments", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.section, modifier = Modifier.padding(top = 12.dp))
+            Text("Other moments", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.section, modifier = Modifier.padding(top = 4.dp))
         }
         items(rest, key = { it.name }) { m -> moment(m, focus = false) }
+        // P5-07a (D214), Wave 1, B1a: the active boss as one slim row after your moments ("Boss · <title>  Stage 4 of 7 ›",
+        // only when there is one); every boss detail stays one tap away in the boss view.
+        homeBoss?.let { hb -> item(key = "home-boss") { HomeBossRow(hb, settings) { bossOpen = hb } } }
         // B13: hidden moments are one tap away, never lost.
         val hidden = ui.hiddenMoments - ui.offMoments // P4-03: a switched-off moment is not "hidden" (its switch is in Settings)
         if (hidden.isNotEmpty()) item(key = "hidden") {
@@ -255,32 +265,39 @@ private fun Header(snap: Snapshot?, s: Settings) {
     val saved = snap?.today?.isNotEmpty() == true
     val total = snap?.totalMinutes ?: 0
     Column {
+        // B1a: today's fraction is said once: in the ring ("0/2 moments"), read once by TalkBack. Under "Today" one quiet
+        // line (hobby time, streak, freeze) that opens the small details (nothing is saved); also at zero streak.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Today", style = com.hobbies.tracker.ui.theme.W1.page, color = C.Text)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (done >= s.dailyGoal) "$done of ${s.dailyGoal} moments done · goal reached" else "$done of ${s.dailyGoal} moments done",
-                    style = com.hobbies.tracker.ui.theme.W1.body, color = C.Muted,
-                )
+                val parts = buildList {
+                    if (total > 0) add("${Progress.duration(total)} of hobbies in total")
+                    if (streak > 0) add("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}")
+                    if (snap?.freezeUsedThisWeek == true) add("freeze used")
+                }
+                val line = parts.joinToString(" · ").ifEmpty { if (saved) "Today is saved. Nice." else "Swap a scroll for a story today." }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                        .semantics { stateDescription = if (detail) "details shown" else "details hidden" }
+                        .clickable(onClickLabel = if (detail) "Hide today's details" else "Show today's details") { detail = !detail },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(line, color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary, modifier = Modifier.weight(1f, fill = false))
+                    Icon(
+                        if (detail) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
+                        tint = C.Faint, modifier = Modifier.padding(start = 2.dp).size(18.dp),
+                    )
+                }
             }
-            GoalRing(done = done, goal = s.dailyGoal, size = 56, quiet = true)
+            Spacer(Modifier.width(12.dp))
+            GoalRing(done = done, goal = s.dailyGoal, size = 64, quiet = true)
         }
-        val parts = buildList {
-            if (total > 0) add("${Progress.duration(total)} of hobbies in total")
-            if (streak > 0) add("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}")
-            if (snap?.freezeUsedThisWeek == true) add("freeze used")
-        }
-        val line = parts.joinToString(" · ").ifEmpty { if (saved) "Today is saved. Nice." else "Swap a scroll for a story today." }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                .let { m -> if (streak > 0) m.semantics { stateDescription = if (detail) "details shown" else "details hidden" }.clickable(onClickLabel = if (detail) "Hide streak details" else "Show streak details") { detail = !detail } else m },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(line, color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary, modifier = Modifier.weight(1f))
-        }
-        if (detail && streak > 0) Text(
-            if (saved) "Streak safe until ${resetTime(ctx)}." else "One small step today keeps it going (the day resets at ${resetTime(ctx)}).",
+        if (detail) Text(
+            when {
+                streak > 0 && saved -> "Streak safe until ${resetTime(ctx)}."
+                streak > 0 -> "One small step today keeps it going (the day resets at ${resetTime(ctx)})."
+                else -> "One small step today starts a streak (the day resets at ${resetTime(ctx)})."
+            },
             color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta,
         )
         // Scrolling time counts from midnight, so hobby time is compared over the same calendar day (B03b).
@@ -298,11 +315,11 @@ private fun Header(snap: Snapshot?, s: Settings) {
 fun GoalRing(done: Int, goal: Int, size: Int = 58, quiet: Boolean = false) {
     val f = (done.toFloat() / goal).coerceIn(0f, 1f)
     val reached = done >= goal
-    // Wave 1 (D786): [quiet] (Home) = no glow, a plain track and your accent; silent for TalkBack there (the header line
-    // next to it already says "x of y moments done").
+    // Wave 1 (D786): [quiet] (Home) = no glow, a plain track and your accent. B1a: on Home the ring is the one place
+    // that says today's fraction ("0/2 moments"), and TalkBack reads it once here.
     Box(
         Modifier.size(size.dp).let { if (quiet) it else it.glow(C.Amber, 10.dp, if (reached) 0.5f else 0.18f) }
-            .let { m -> if (quiet) m.clearAndSetSemantics { } else m.semantics(mergeDescendants = true) { contentDescription = "$done of $goal moments today" } },
+            .semantics(mergeDescendants = true) { contentDescription = "$done of $goal moments done today" + if (reached) ", goal reached" else "" },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -314,8 +331,10 @@ fun GoalRing(done: Int, goal: Int, size: Int = 58, quiet: Boolean = false) {
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clearAndSetSemantics { }) {
-            Text(if (reached) "✓" else "$done/$goal", fontWeight = FontWeight.Bold, color = C.Text, fontSize = 15.sp)
+            Text(if (reached && !quiet) "✓" else "$done/$goal", fontWeight = FontWeight.Bold, color = C.Text, fontSize = 15.sp)
             if (!quiet) Text("today", color = C.Muted, fontSize = 12.sp)
+            // The small word only while it fits the ring (big system text keeps just the fraction; TalkBack says it all).
+            else if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) Text(if (reached) "done" else "moments", color = C.Muted, fontSize = 11.sp, lineHeight = 12.sp)
         }
     }
 }
@@ -346,14 +365,17 @@ private fun WhatNowRow(onClick: () -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, title: String? = null, step: String = label, onClick: () -> Unit) {
+fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, title: String? = null, step: String = label, quiet: Boolean = false, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val popper = com.hobbies.tracker.ui.fx.rememberPop()
     var taps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val spoken = plusSpoken(step, title)
     Box(contentAlignment = Alignment.Center) {
         Box(
-            Modifier.minimumInteractiveComponentSize().pop(popper).glow(accent, 8.dp, 0.35f).clip(CircleShape).background(accent)
+            // B1a: [quiet] = a solid tinted surface, no glow (secondary rows, the idle bar, a top pick while another title's
+            // session runs); only the leading +1 is filled with your accent.
+            Modifier.minimumInteractiveComponentSize().pop(popper).let { if (quiet) it else it.glow(accent, 8.dp, 0.35f) }
+                .clip(CircleShape).background(if (quiet) quietFill(accent) else accent)
                 .semantics { contentDescription = spoken }
                 .combinedClickable(
                     role = Role.Button,
@@ -362,11 +384,14 @@ fun PlusButton(label: String, accent: Color, onLongClick: (() -> Unit)? = null, 
                     onLongClick = onLongClick?.let { l -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); l() } },
                 )
                 .padding(horizontal = 16.dp, vertical = 9.dp)
-        ) { Text(label, color = C.Bg, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics { }) }
+        ) { Text(label, color = if (quiet) accent else C.Bg, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics { }) }
         // "+1 ch" floats up from the button (not at night or in the car).
         com.hobbies.tracker.ui.fx.FloatingPlus(label, accent, taps, Modifier.matchParentSize())
     }
 }
+
+/** B1a: the quiet +1 surface: your accent lightly mixed into the raised plane (solid, readable in all five accents). */
+fun quietFill(accent: Color): Color = androidx.compose.ui.graphics.lerp(C.Surface2, accent, 0.14f)
 
 /**
  * The pick the Continue bar offers right now. B22 (D76): the adaptive ranker with no questions asked (habit, momentum,
