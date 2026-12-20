@@ -1,0 +1,61 @@
+name: Phase 8 design input capture
+
+# Phase 8 design input package (read-only capture, owner GO 2026-12-20): screenshots, layout dumps, recordings and
+# baseline numbers of the signed Phase 7 Hobbies Test build (hobbies-test-1273, commit b74dcb92) with the synthetic
+# save only. No app code change, no build. Runs only with "[p8-capture]" in the commit message; the result is a
+# pre-release (p8-capture-<run>) because cloud sessions can't download CI artifacts.
+on:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: write
+
+env:
+  BUILD_TAG: hobbies-test-1273
+
+jobs:
+  capture:
+    if: contains(github.event.head_commit.message, '[p8-capture]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: The signed Phase 7 Hobbies Test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apk
+          gh release download "$BUILD_TAG" --repo "$GITHUB_REPOSITORY" --pattern Hobbies-Test.apk --dir apk
+          sha256sum apk/Hobbies-Test.apk
+      - name: Free disk space and enable KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          disk-size: 4000M
+          ram-size: 3072M
+          script: timeout 65m bash scripts/p8-capture.sh apk/Hobbies-Test.apk p8 2>&1 | tee p8-capture-log.txt
+      - name: Publish as a pre-release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d p8 ] || exit 0
+          cp p8-capture-log.txt p8/ 2>/dev/null || true
+          (cd p8 && zip -qr ../p8-screens.zip . -x '04_flows/*')
+          (cd p8 && zip -qr ../p8-flows.zip 04_flows flows.csv) || true
+          ls -la p8-*.zip
+          tag="p8-capture-${{ github.run_number }}"
+          gh release create "$tag" p8-screens.zip $( [ -f p8-flows.zip ] && echo p8-flows.zip ) --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Phase 8 design input capture (run ${{ github.run_number }})" \
+            --notes "Screenshots, layout dumps, recordings and baseline numbers of $BUILD_TAG (signed Phase 7 build). Synthetic data only."
