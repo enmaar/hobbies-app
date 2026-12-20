@@ -71,7 +71,7 @@ fun Modifier.glow(color: Color, radius: Dp, alpha: () -> Float): Modifier = draw
 
 /** Progress bar with a glowing fill. Null means unknown total: shows a gentle shimmer stub. */
 @Composable
-fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp, announce: Boolean = true) {
+fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp, announce: Boolean = true, track: Color = Color(0x1FFFFFFF)) {
     // B16: the bar fills smoothly; shorter when calm, instant with Motion Off (in-app or Android's Remove animations).
     val ms = com.hobbies.tracker.ui.fx.HeroMotion.barFillMs(com.hobbies.tracker.ui.fx.LocalMotion.current)
     val anim = animateFloatAsState(fraction ?: 0f, if (ms == 0) snap() else tween(ms), label = "bar")
@@ -79,7 +79,7 @@ fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, heigh
     // false where a merged parent already says the percentage, so it isn't read twice.
     val range = glowBarRange(fraction)
     Box(
-        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))
+        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(track)
             .then(if (announce) Modifier.semantics { progressBarRangeInfo = range } else Modifier)
     ) {
         if (fraction != null) {

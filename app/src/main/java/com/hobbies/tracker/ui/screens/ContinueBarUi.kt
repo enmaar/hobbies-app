@@ -249,7 +249,9 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent))
                 Spacer(Modifier.width(6.dp))
-                Text(timed.title, color = C.Text, style = W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // B1a round 2 (F09): the running title gets two lines, so a timer on another title than the top pick is
+                // recognisable by its real name (never shortened by us); compact docks keep one line.
+                Text(timed.title, color = C.Text, style = W1.secondary, maxLines = if (small) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
             Text(time, color = C.Text, style = if (small) W1.action.copy(fontFeatureSettings = "tnum") else W1.timer, maxLines = 1)
         }

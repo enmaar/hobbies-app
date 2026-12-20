@@ -397,13 +397,15 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
     Column(
         Modifier.fillMaxWidth().clip(PanelShape).background(C.Surface2)
             .clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
     ) {
+        // Round 2 (Art Director F02): tighter space between the title block and its actions (the Compact rhythm as the
+        // reference), so the first other moment and its Up next fit on the first view; touch targets stay 48 dp.
         MomentMark(moment, info, topPick)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Row {
             if (covers) {
-                HomeCover(item, Modifier.width(80.dp).height(112.dp), initialsSize = 26, shared = true)
+                HomeCover(item, Modifier.width(76.dp).height(104.dp), initialsSize = 26, shared = true)
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -416,7 +418,7 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
         }
         // +1, the app and the timer. While the dock shows this same session, its Save and +1 are the ones on screen.
         androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
+            Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.Center,
         ) {

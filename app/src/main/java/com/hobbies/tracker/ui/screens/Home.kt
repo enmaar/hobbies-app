@@ -147,14 +147,17 @@ fun HomeScreen(
     // phones and is the first thing to go). It runs behind the status bar (D57), so the list starts at the very top then.
     val viewH = HomeWindow.viewHeightDp(conf.screenWidthDp, conf.screenHeightDp, androidx.compose.ui.platform.LocalDensity.current.fontScale, settings.ui.cardDensity)
     val topPad = padding.calculateTopPadding()
+    // Round 2 (F08): today's details (opened from the fraction) fold the window away while they show; nothing is saved.
+    var todayOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = side, end = side, top = if (viewH > 0) 0.dp else topPad + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "today") {
-            if (viewH > 0) SanctuaryWindow(viewH.dp, topPad, side) { Header(snap, settings) } else Header(snap, settings)
+            if (viewH > 0) SanctuaryWindow(viewH.dp, topPad, side, folded = todayOpen) { Header(snap, settings, todayOpen) { todayOpen = !todayOpen } }
+            else Header(snap, settings, todayOpen) { todayOpen = !todayOpen }
         }
         // B13: the order of Settings › Home & moments. Smart: the moment that fits right now first, then your order;
         // Your order: exactly as set. Hidden moments are left out here (their titles stay in Library and search).
@@ -214,20 +217,12 @@ fun HomeScreen(
         homeBoss?.takeIf { it.boss.item.id != topId }?.let { hb ->
             item(key = "home-boss") { HomeBossStrip(hb, inPanel = false, onOpen = { bossOpen = hb }) }
         }
-        // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
-        welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
-        // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
-        if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
-        // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
-        if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
-        // P6-05 (D257, I12): the optional small village (off by default; Hobbies Test only while G06/G22 are open).
-        if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
         val rest = order.drop(1)
         // B1a Sanctuary (D788): "Other moments" with a quiet What now? beside it (the same sheet). With only one moment on
         // Home, What now? stands alone. P7-02 (AC8): a ritual's in-app card sits just above, only when notifications are
         // off and a ritual you made is due now (in the same item, so no empty gap when there's none).
         item(key = "what-now") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RitualHomeCard(onOpenItem)
                 OtherMomentsHeader(showLabel = rest.isNotEmpty()) { state.showWhatNow = true }
             }
@@ -248,6 +243,15 @@ fun HomeScreen(
                 Text("Change", color = C.Violet, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
             }
         }
+        // B1a round 2 (F10): optional cards come after every moment, so the moments and their Up next stay on the first view.
+        // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
+        welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
+        // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
+        if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
+        // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
+        if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
+        // P6-05 (D257, I12): the optional small village (off by default; Hobbies Test only while G06/G22 are open).
+        if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
     }
 }
 
@@ -271,10 +275,9 @@ fun homeActions(state: AppState, settings: Settings) = CardActions(
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Header(snap: Snapshot?, s: Settings) {
+private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -> Unit) {
     val ctx = LocalContext.current
     val scrollMin = remember(snap?.calendarToday?.size, s.scrollApps) { ScrollTime.todayMinutes(ctx, s.scrollApps) }
-    var detail by remember { androidx.compose.runtime.mutableStateOf(false) }
     val done = snap?.momentsToday ?: 0
     val streak = snap?.currentStreak ?: 0
     val saved = snap?.today?.isNotEmpty() == true
@@ -286,7 +289,7 @@ private fun Header(snap: Snapshot?, s: Settings) {
             verticalArrangement = Arrangement.Center,
         ) {
             Text("Today", style = com.hobbies.tracker.ui.theme.W1.page, color = C.Text, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp))
-            TodayFraction(done, s.dailyGoal, detail, Modifier.align(Alignment.CenterVertically)) { detail = !detail }
+            TodayFraction(done, s.dailyGoal, detail, Modifier.align(Alignment.CenterVertically), onToggle)
         }
         if (detail) Column(
             Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(12.dp),
@@ -380,7 +383,7 @@ fun GoalRing(done: Int, goal: Int, size: Int = 58, quiet: Boolean = false) {
 @Composable
 private fun OtherMomentsHeader(showLabel: Boolean, onWhatNow: () -> Unit) {
     androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.Center,
     ) {

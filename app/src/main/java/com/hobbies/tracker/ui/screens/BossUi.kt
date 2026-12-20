@@ -87,28 +87,13 @@ import kotlinx.coroutines.withContext
 private val HP_RED = Color(0xFFFF5A7A)
 
 /**
- * P5-07a mock stage pictures: the P4-10 lab boss pictures, which only Hobbies Test carries (debug assets). The real app
- * has none, so it always draws the fallback card (D324). Decoded off the main thread, kept in a small cache.
- */
-private object BossArt {
-    private val cache = LruCache<Int, ImageBitmap>(4)
-    private val names = listOf("boss-1-pristine", "boss-2-damaged", "boss-3-critical", "boss-4-defeated")
-
-    suspend fun load(ctx: android.content.Context, n: Int): ImageBitmap? {
-        cache.get(n)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            runCatching { ctx.assets.open("${ArtLab.DIR}/cheap-${names[(n - 1).coerceIn(0, 3)]}.webp").use { BitmapFactory.decodeStream(it) } }
-                .getOrNull()?.asImageBitmap()?.also { cache.put(n, it) }
-        }
-    }
-}
-
-/**
  * P5-07b (D386): the owner's imported paid picture of a creature kind (1 = its first half, 2 = battered), decoded off the
  * main thread at a bounded size and cached; null when none is imported (the real app then draws the fallback card).
  */
 private object PaidBossArt {
     private val cache = LruCache<String, ImageBitmap>(6)
+    /** The cached picture, without loading (round 2 F07: draw a known match at once instead of a stand-in). */
+    fun peek(kind: String, n: Int): ImageBitmap? = cache.get("${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n")
     suspend fun load(ctx: android.content.Context, kind: String, n: Int): ImageBitmap? {
         val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
         cache.get(key)?.let { return it }
@@ -127,6 +112,14 @@ private object PaidBossArt {
 internal object BundledBossArt {
     private val cache = LruCache<String, ImageBitmap>(4)
     private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
+    /**
+     * The cached picture without loading: the size asked for, else (for the full boss view) the half-size one already on
+     * Home, so the same creature shows at once and the sharp one replaces it (round 2 F07). Null when not cached.
+     */
+    fun peek(kind: String, n: Int, full: Boolean): ImageBitmap? {
+        val p = path(kind, n)
+        return cache.get("$p@" + if (full) 1 else 2) ?: if (full) cache.get("$p@2") else null
+    }
     fun path(kind: String, n: Int): String = "boss/boss_" + kind.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_') + "_${n.coerceIn(1, 4)}.webp"
     /**
      * [full] = the full 1024 px picture (the boss view, which fills the screen); otherwise half size (the 84 dp Home strip
@@ -147,8 +140,14 @@ internal object BundledBossArt {
 }
 
 /**
- * A boss picture: the owner's paid picture of the creature kind when imported (P5-07b), else the stage's mock picture
- * (Hobbies Test), else the title's own cover with the stage's damage tint. Locked stages never reach here (gallery).
+ * A boss picture: the owner's paid picture of the creature kind when imported (P5-07b), else the bundled painted
+ * portrait of that kind (B1a, R3), else the title's own cover with the stage's damage tint. Locked stages never reach here.
+ *
+ * Round 2 (F07, F11): one loader decides, so a stand-in can never flash before the right creature. While a picture
+ * that may exist is loading, a quiet empty tile shows (a cached match of the same kind and stage shows at once; the
+ * boss view starts from the Home-size one). Every change of title, kind, stage or size starts again from that state,
+ * so an old creature never lingers. The Hobbies Test lab mock is no longer used here: a generic figure must not look
+ * like the portrait of a differently named boss (the lab screens keep their own pictures).
  */
 @Composable
 private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null, full: Boolean = false) {
@@ -156,21 +155,35 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
     val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
     val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
-    val paid by produceState<ImageBitmap?>(null, kind, pn, imported) { value = kind?.takeIf { it.isNotEmpty() }?.let { PaidBossArt.load(ctx, it, pn) } }
-    val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
-    val bundled by produceState<ImageBitmap?>(null, kind, n, full) { value = kind?.takeIf { it.isNotEmpty() }?.let { BundledBossArt.load(ctx, it, n, full) } }
-    val pp = paid ?: bundled
-    // A painted cut-out stands on a lifted plane with a soft warm glow behind it, so dark ink still separates (B1a
-    // Sanctuary, review B4); the drawn fallback keeps its plain card.
-    Box(modifier.background(if (pp != null) Brush.radialGradient(listOf(Color(0xFF4A3F55), C.Sheet)) else androidx.compose.ui.graphics.SolidColor(C.Line))) {
-        val pic = img
-        if (pp != null) Image(pp, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
-        else if (pic != null) Image(pic, contentDescription = null, contentScale = ContentScale.Crop, alignment = crop, modifier = Modifier.fillMaxSize())
-        else Cover(b.item, Modifier.fillMaxSize(), emojiSize = 40, alignment = crop)
-        // Missing art: the drawn card gets the stage's damage (a red tint that deepens per stage); never a spinner.
-        val tint = BossStages.damageTint(stage, v.stages)
-        if (pp == null && pic == null && tint > 0f) Box(Modifier.fillMaxSize().background(HP_RED.copy(alpha = tint * 0.5f)))
+    val k = kind?.takeIf { it.isNotEmpty() }
+    val pic = remember(b.item.id, k, n, pn, full, imported) {
+        mutableStateOf<BossPic>(if (k == null) BossPic.Fallback else (PaidBossArt.peek(k, pn) ?: BundledBossArt.peek(k, n, full))?.let { BossPic.Art(it) } ?: BossPic.Pending)
     }
+    LaunchedEffect(b.item.id, k, n, pn, full, imported) {
+        if (k == null) return@LaunchedEffect
+        val art = PaidBossArt.load(ctx, k, pn) ?: BundledBossArt.load(ctx, k, n, full)
+        pic.value = art?.let { BossPic.Art(it) } ?: BossPic.Fallback
+    }
+    when (val p = pic.value) {
+        // A painted cut-out stands on a lifted plane with a soft warm glow behind it, so dark ink still separates.
+        is BossPic.Art -> Box(modifier.background(Brush.radialGradient(listOf(Color(0xFF4A3F55), C.Sheet)))) {
+            Image(p.img, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
+        }
+        BossPic.Pending -> Box(modifier.background(C.Sheet))
+        BossPic.Fallback -> Box(modifier.background(C.Line)) {
+            Cover(b.item, Modifier.fillMaxSize(), emojiSize = 40, alignment = crop)
+            // Missing art: the title's cover gets the stage's damage (a red tint that deepens per stage); never a spinner.
+            val tint = BossStages.damageTint(stage, v.stages)
+            if (tint > 0f) Box(Modifier.fillMaxSize().background(HP_RED.copy(alpha = tint * 0.5f)))
+        }
+    }
+}
+
+/** What [BossPicture] draws: a matching painted picture, a quiet tile while one may still load, or the honest cover. */
+private sealed interface BossPic {
+    data class Art(val img: ImageBitmap) : BossPic
+    data object Pending : BossPic
+    data object Fallback : BossPic
 }
 
 /**
@@ -224,9 +237,12 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
 /** Phase 8 B1a Sanctuary (D788): boss HP on Home, the brief's muted coral, always with its "HP" words beside it. */
 internal val HOME_HP = Color(0xFFFF989B)
 
-/** The source line of a Home boss strip: inside the top pick's panel, or its own strip naming the real title and moment. */
+/**
+ * The source line of a Home boss strip. Round 2 (F09): its own strip names the real title first ("Test Series: Night
+ * Shift · Bedtime", a readable secondary line right under the boss's name); inside the top pick's panel it is short.
+ */
 internal fun homeBossSource(hb: HomeBoss, inPanel: Boolean): String =
-    if (inPanel) "Boss of this title" else "Boss · ${hb.boss.item.title} (${hb.boss.item.moment.label})"
+    if (inPanel) "Boss of this title" else "${hb.boss.item.title} · ${hb.boss.item.moment.label}"
 
 /** The creature's name without the title (the strip already says which title): "Ink Wyrm"; "Boss" before a fight exists. */
 internal fun homeBossName(hb: HomeBoss): String = hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "${hb.boss.tierName} boss"
@@ -251,51 +267,60 @@ internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean): String {
 }
 
 /**
- * Phase 8 B1a Sanctuary Home (D788): the Home boss back on the first view. A portrait (the creature's art when there is
- * some, else the title's cover with the stage's damage tint), the creature's name, its tier, the real HP numbers and a
- * labelled HP bar, and the stage line. [inPanel] = drawn inside the top pick's panel (the boss of that same title);
- * otherwise it is its own strip that names the real source title and moment. Unknown length = the honest words and no
- * bar. Values come only from the Home boss snapshot ([rememberHomeBoss]); tap opens the same boss view as before.
- * No hit animation here (that is the next slice).
+ * Phase 8 B1a Sanctuary Home (D788): the Home boss on the first view. A portrait (the creature's art when there is
+ * some, else the title's cover with the stage's damage tint), the creature's name, where it comes from, the real HP
+ * numbers with its tier, a labelled HP bar, and the stage line. [inPanel] = drawn inside the top pick's panel (the boss
+ * of that same title); otherwise its own strip names the real source title and moment. Unknown length = the honest
+ * words and no bar. Values come only from the Home boss snapshot ([rememberHomeBoss]); tap opens the same boss view.
+ *
+ * Round 2 (Art Director F02, F03, F09): no separate "Boss ·" line; the name, then the source title (secondary, more
+ * prominent than the tier), then HP with the tier beside it (wraps when it can't fit). With big text (over 1.3x) the
+ * portrait gets smaller and the HP comes right after the name, so name and HP lead; nothing is cut or hidden.
+ * No hit animation here (B2a).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val b = hb.boss
     val v = hb.view
     val known = v.stages > 0
-    Column(
+    val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+    val type = com.hobbies.tracker.ui.theme.W1
+    Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(if (inPanel) 12.dp else 16.dp))
             .let { if (inPanel) it else it.background(C.Surface2) }
             .clickable(onClickLabel = "Open the boss", role = Role.Button, onClick = onOpen)
             .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, inPanel) }
-            .padding(horizontal = if (inPanel) 0.dp else 12.dp, vertical = if (inPanel) 8.dp else 12.dp),
+            .padding(horizontal = if (inPanel) 0.dp else 12.dp, vertical = if (inPanel) 8.dp else 10.dp),
+        verticalAlignment = if (big) Alignment.Top else Alignment.CenterVertically,
     ) {
-        Text(
-            homeBossSource(hb, inPanel), color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BossPicture(b, v, Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(homeBossName(hb), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.section.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(homeBossTier(b), color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(homeBossHp(b), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
-                // A bar only for a known length (its HP falls as the title progresses); unknown = words only, never a fake amount.
-                if (known) {
-                    Spacer(Modifier.height(4.dp))
-                    GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false)
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    BossStages.label(v) + if (known && !v.locked) " (preview)" else "", color = C.Faint,
-                    style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+        BossPicture(b, v, Modifier.size(if (big) 56.dp else 76.dp).clip(RoundedCornerShape(8.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(homeBossName(hb), color = C.Text, style = type.section.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val source: @Composable () -> Unit = {
+                Text(homeBossSource(hb, inPanel), color = C.Muted, style = if (inPanel) type.meta else type.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint, modifier = Modifier.padding(start = 4.dp))
+            val hp: @Composable () -> Unit = {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+                    Text(homeBossHp(b), color = C.Text, style = type.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), modifier = Modifier.align(Alignment.CenterVertically))
+                    Text(homeBossTier(b), color = C.Muted, style = type.meta, modifier = Modifier.align(Alignment.CenterVertically))
+                }
+            }
+            // Big text: name and HP first (they must stay on the first view); the source follows.
+            if (big) { hp(); source() } else { source(); Spacer(Modifier.height(2.dp)); hp() }
+            // A bar only for a known length (its HP falls as the title progresses); unknown = words only, never a fake amount.
+            if (known) {
+                Spacer(Modifier.height(4.dp))
+                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                BossStages.label(v) + if (known && !v.locked) " (preview)" else "", color = C.Faint,
+                style = type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
         }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint, modifier = Modifier.padding(start = 4.dp).let { if (big) it.padding(top = 16.dp) else it })
     }
 }
 
@@ -330,7 +355,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
                 BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).then(breathing())
                     .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center, kind = fight?.boss?.kind, full = true)
                 Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, fontSize = 14.sp)
-                fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(it, color = C.Faint, fontSize = 13.sp) }
+                fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(loreArticle(it), color = C.Faint, fontSize = 13.sp) }
                 GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 10.dp)
                 Text("HP ${b.hp} / ${b.maxHp} · ${"★".repeat(b.tier)} ${b.tierName}", color = C.Text, fontSize = 13.sp)
                 Text(mediaLine(b), color = C.Muted, fontSize = 13.sp)
@@ -378,3 +403,10 @@ private fun StageGallery(b: Boss, v: BossStages.View, kind: String? = null) {
 private fun LockedCover(modifier: Modifier) {
     Box(modifier.background(C.Line), contentAlignment = Alignment.Center) { Text("?", color = C.Faint, fontSize = 22.sp) }
 }
+
+/**
+ * B1a round 2 (F04): presentation only. Saved lore like "A Elite-sized ..." reads "An Elite-sized ..." on screen; the
+ * saved text itself is never changed.
+ */
+internal fun loreArticle(lore: String): String =
+    if (lore.length > 2 && lore.startsWith("A ") && lore[2].lowercaseChar() in "aeiou") "An " + lore.substring(2) else lore

@@ -92,6 +92,9 @@ p605 "off screen: no village frames and the loop is stopped" "$([ "$b" -le $(( a
 hook --es test_p605 set:preview=1 > /dev/null
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
+# B1a round 2 (F10): optional cards sit after every moment, so scroll to the end of Home first (swipes follow the screen size).
+p605z=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); p605w=${p605z%x*}; p605h=${p605z#*x}
+for i in 1 2 3 4 5; do adb shell input swipe $((p605w / 2)) $((p605h * 7 / 10)) $((p605w / 2)) $((p605h * 3 / 10)) 400; sleep 1; done; sleep 2
 r=$(hook --es test_p605 get); p605 "switched on, Home shows the small village (built without an error)" "$([ "$(val "$r" PREVIEW_BUILDS)" -ge 1 ] && echo yes || echo "$(val "$r" PREVIEW_BUILDS)")/$(val "$r" PREVIEW)/$(val "$r" ERROR)" "yes/true/none"
 p605 "the Home preview keeps one flat picture, not the map layers (D671)" "$(val "$r" PREVIEW_FLAT)" "$(val "$r" PREVIEW_BUILDS)"
 check p605-home-preview

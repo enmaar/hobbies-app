@@ -65,10 +65,12 @@ object HomeWindow {
         if (screenHeightDp < SHORT_SCREEN_DP || screenWidthDp > screenHeightDp) return 0
         // Very big text (about 2x): the window goes, so the title, boss and +1 keep the first view (review B7).
         if (fontScale >= COLLAPSE_FONT_SCALE) return 0
-        var h = screenHeightDp * 0.20f
-        if (fontScale > 1.3f) h *= 0.6f else if (fontScale > 1.0f) h *= 0.85f
+        // Round 2 (Art Director F01/F02): a lower base (about 172 dp with the status bar at 411 dp) and one multiplier per
+        // reason, so the narrow / text / density rules never compound into a sliver.
+        var h = screenHeightDp * 0.17f
+        if (fontScale > 1.3f) h *= 0.6f else if (fontScale > 1.0f) h *= 0.75f
         if (screenWidthDp <= 360) h *= 0.85f
-        when (density) { CardDensity.COMPACT -> h *= 0.8f; CardDensity.LARGE -> h *= 0.75f; else -> Unit }
+        when (density) { CardDensity.COMPACT -> h *= 0.88f; CardDensity.LARGE -> h *= 0.8f; else -> Unit }
         return h.toInt().coerceIn(88, 220)
     }
 
@@ -97,11 +99,12 @@ object HomeWindow {
         ?: (slot(ctx, "home/sanctuary_view_$sky.webp", maxW) ?: HeroArtAssets.get(ctx).background(sky))?.asImageBitmap()?.also { viewCache = sky to it }
 
     /**
-     * The height of the whole window (status bar included) in dp. With the painted frame it follows the frame's 2:1
-     * shape at full width, never taller than the size rules allow (smaller = the frame's top is cropped, its sill kept).
+     * The height of the whole window (status bar included) in dp. With the painted frame it is at most 0.42 of the width
+     * (round 2: 172 dp at 411 dp), never taller than the size rules allow; the frame is anchored at its sill, so a lower
+     * window crops the top of the arch and keeps the lantern and cloth.
      */
     fun artHeightDp(widthDp: Int, statusTopDp: Int, viewHeightDp: Int, frame: Boolean): Int =
-        if (!frame) statusTopDp + viewHeightDp else minOf(widthDp / 2, statusTopDp + viewHeightDp)
+        if (!frame) statusTopDp + viewHeightDp else minOf(widthDp * 42 / 100, statusTopDp + viewHeightDp)
 
     private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -124,7 +127,7 @@ object HomeWindow {
  * full-bleed). [header] is drawn at the bottom, over a fade into the page colour.
  */
 @Composable
-fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, header: @Composable () -> Unit) {
+fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, folded: Boolean = false, header: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val sky = HeroArt.currentSky()
     val widthPx = ctx.resources.displayMetrics.widthPixels
@@ -150,7 +153,10 @@ fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, header: @Composable
             layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
         },
     ) {
-        Box(Modifier.fillMaxWidth().height(artH).background(HomeWindow.Deep).clearAndSetSemantics { }) {
+        // Round 2 (F08): while today's details are open the window folds away (decoration goes first), so the focus title,
+        // the boss and the dock keep their room; it comes back when they close. Instant in every motion level (no new
+        // animation); the header stays the same node, so TalkBack focus stays on the fraction.
+        if (!folded) Box(Modifier.fillMaxWidth().height(artH).background(HomeWindow.Deep).clearAndSetSemantics { }) {
             view?.let { Image(it, null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, 0.1f), modifier = Modifier.matchParentSize()) }
             val f = frame
             if (hasFrame && (f != null || !frameTried)) {
@@ -171,7 +177,7 @@ fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, header: @Composable
         }
         // "Today" and the fraction: on the faded sill of the stand-in, or just under the painted sill (never over the
         // bright lantern light, so the words keep their contrast).
-        Column(Modifier.fillMaxWidth().padding(start = side, end = side, top = if (hasFrame) artH + 4.dp else artH - 44.dp)) { header() }
+        Column(Modifier.fillMaxWidth().padding(start = side, end = side, top = when { folded -> statusTop + 12.dp; hasFrame -> artH + 4.dp; else -> artH - 44.dp })) { header() }
     }
 }
 

@@ -24,7 +24,7 @@ class P8SanctuaryHomeTest {
     )
 
     @Test fun windowIsAboutAFifthOfAPortraitPhone() {
-        assertEquals(183, HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.NORMAL))
+        assertEquals(155, HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.NORMAL))
     }
 
     @Test fun windowShrinksForBigTextNarrowPhonesAndDensityButNeverBelowItsFloor() {
@@ -51,14 +51,31 @@ class P8SanctuaryHomeTest {
     }
 
     @Test fun paintedFrameKeepsItsTwoToOneShapeButNeverGrowsPastTheSizeRules() {
-        assertEquals(205, HomeWindow.artHeightDp(411, 40, 183, frame = true))
+        assertEquals(172, HomeWindow.artHeightDp(411, 40, 183, frame = true))
         assertEquals(40 + 110, HomeWindow.artHeightDp(411, 40, 110, frame = true))
         assertEquals(40 + 183, HomeWindow.artHeightDp(411, 40, 183, frame = false))
     }
 
+    /** Round 2 (Art Director F01/F02): the drawn window heights (status bar 24 dp, painted frame) per case land in the asked ranges. */
+    @Test fun roundTwoWindowHeightsLandInTheArtDirectorsRanges() {
+        fun art(w: Int, h: Int, f: Float, d: CardDensity) = HomeWindow.artHeightDp(w, 24, HomeWindow.viewHeightDp(w, h, f, d), frame = true)
+        assertTrue(art(411, 915, 1f, CardDensity.NORMAL) in 168..176)
+        assertTrue(art(360, 800, 1f, CardDensity.NORMAL) in 128..140)
+        assertTrue(art(411, 915, 1f, CardDensity.COMPACT) in 148..160)
+        assertTrue(art(411, 915, 1f, CardDensity.LARGE) in 136..152)
+        assertTrue(art(411, 915, 1.3f, CardDensity.NORMAL) in 120..144)
+    }
+
+    @Test fun loreReadsAnBeforeAVowelOnScreenOnly() {
+        assertEquals("An Elite-sized wyrm", loreArticle("A Elite-sized wyrm"))
+        assertEquals("A Small-sized wyrm", loreArticle("A Small-sized wyrm"))
+        assertEquals("Ancient ink", loreArticle("Ancient ink"))
+        assertEquals("A", loreArticle("A"))
+    }
+
     @Test fun stripNamesItsSourceInsideThePanelAndOnItsOwn() {
         assertEquals("Boss of this title", homeBossSource(hb(2400, 6000, 7), inPanel = true))
-        assertEquals("Boss · Paper Fists (Quick moments)", homeBossSource(hb(2400, 6000, 7), inPanel = false))
+        assertEquals("Paper Fists · Quick moments", homeBossSource(hb(2400, 6000, 7), inPanel = false))
     }
 
     @Test fun hpIsTheSnapshotsRealNumbersWithGrouping() {

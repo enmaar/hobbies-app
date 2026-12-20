@@ -93,7 +93,7 @@ tap_exact() {
   for attempt in 1 2 3; do
     x=$(dump)
     b=$(echo "$x" | grep -oE "(text|content-desc)=\"${1//&/&amp;}\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
-    if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
+    if [ -n "$b" ]; then set -- "$1" $b; LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
     sleep 1
   done
   return 1
@@ -103,7 +103,7 @@ tap_any() {
   for attempt in 1 2 3; do
     x=$(dump)
     b=$(echo "$x" | grep -oE "(text|content-desc)=\"${1//&/&amp;}[^\"]*\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
-    if [ -n "$b" ]; then set -- "$1" $b; adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
+    if [ -n "$b" ]; then set -- "$1" $b; LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
     sleep 1
   done
   return 1
@@ -127,7 +127,7 @@ finish() {
 }
 # Recordings: screenrecord in the background, touches shown (Android's own developer option).
 REC_PID=""; REC_T0=0; REC_TAPS=0; REC_SCROLLS=0
-rec_start() { adb shell rm -f /sdcard/rec.mp4; adb shell screenrecord --time-limit 60 --bit-rate 4000000 /sdcard/rec.mp4 & REC_PID=$!; REC_T0=$(date +%s); REC_TAPS=0; REC_SCROLLS=0; sleep 1; }
+rec_start() { adb shell rm -f /sdcard/rec.mp4; adb shell screenrecord --time-limit 60 --bit-rate 4000000 /sdcard/rec.mp4 & REC_PID=$!; REC_T0=$(date +%s); REC_T0MS=$(date +%s%3N); REC_TAPS=0; REC_SCROLLS=0; sleep 1; }
 tap() { REC_TAPS=$((REC_TAPS + 1)); "$@"; }
 scroll() { REC_SCROLLS=$((REC_SCROLLS + 1)); "$@"; }
 rec_stop() {   # rec_stop <id> <journey> <notes>
@@ -138,6 +138,24 @@ rec_stop() {   # rec_stop <id> <journey> <notes>
   echo "$1,\"$2\",04_flows/$1.mp4,$secs,$REC_TAPS,$REC_SCROLLS,\"$3\"" >> "$FLOWS"
   log "recorded $1 (${secs}s)"
 }
+
+# B1a round 2 (F12): timestamped marks inside a recording (ms after the recording started), checked against the video.
+MARKS=$OUT/flow_marks.csv; [ -f "$MARKS" ] || echo "flow,ms,event" > "$MARKS"
+REC_ID=""; REC_T0MS=0
+mark() { echo "$REC_ID,$(( $(date +%s%3N) - REC_T0MS )),\"$1\"" >> "$MARKS"; }
+rec_begin() { REC_ID=$1; rec_start; mark "recording started (screenrecord launched 1 s earlier)"; }
+# A tap's mark uses the moment the tap was sent (LAST_TAP_MS), not the time after the helper's own wait.
+markt() { echo "$REC_ID,$(( ${LAST_TAP_MS:-$(date +%s%3N)} - REC_T0MS )),\"$1\"" >> "$MARKS"; }
+# tap_not <prefix> <skip>: the first node starting with <prefix> whose text/label does not contain <skip>.
+tap_not() {
+  local x b
+  x=$(dump)
+  b=$(echo "$x" | grep -oE "(text|content-desc)=\"${1}[^\"]*\"[^>]*bounds=\"[^\"]*\"" | grep -v "$2" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+  [ -z "$b" ] && return 1
+  set -- $b; LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 2
+}
+FRAC='[0-9]* of [0-9]* moments'
+end_of_home() { local i; for i in 1 2 3 4 5 6; do swipe_up; done; }
 
 # ---------------------------------------------------------------- setup
 adb shell pm uninstall $PKG > /dev/null 2>&1
@@ -200,7 +218,73 @@ if [ "$PART" = H2 ]; then
   display w360t200 360 2.0; home; shot H-wyrm-360t200 "Ink Wyrm, 360 dp, text 2.0"; display normal 411 1.0
   adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
   home; shot H-land "landscape (no window)"; adb shell settings put system user_rotation 0; sleep 3
+  # ---- B1a round 2 (Art Director F01-F12): the focused evidence list, after build only.
+  STATE=r2
+  home; end_of_home; shot R2-home-end "Home 411 dp scrolled to its last action"
+  home; if tap_any "Add next"; then shot R2-add-next "empty Add next opened"; adb shell input keyevent BACK; sleep 2; else miss "R2: no moment without Up next (empty Add next) in the synthetic save"; fi
+  home; if tap_any "What now"; then shot R2-whatnow "What now sheet"; adb shell input keyevent BACK; sleep 2; shot R2-whatnow-closed "What now dismissed"; else miss "R2: What now"; fi
+  # A timer on another title than the top pick, then today's details open and closed with it running (F08, F09).
+  home; if tap_any "More for"; then if tap_any "Start a session timer"; then sleep 3; home; shot R2-timer-other "timer on another title (dock names it)"
+      tap_any "$FRAC" && shot R2-today-open-timer "Today open with a running timer (window folded)" || miss "R2: fraction with timer"
+      tap_any "$FRAC" && shot R2-today-closed-timer "Today closed again, timer running" || true
+      display w360 360 1.0; home; shot R2-360-timer-other "360 dp, timer on another title"
+      tap_any "$FRAC" && shot R2-360-today-open-timer "360 dp, Today open with timer" || miss "R2: 360 fraction with timer"
+      display normal 411 1.0; home; tap_exact "Save" || true; sleep 2
+    else adb shell input keyevent BACK; miss "R2: row menu timer"; fi; else miss "R2: row menu"; fi
+  home; if tap_any "Start a session timer"; then sleep 3; shot R2-timer-focus "timer on the focus title"
+      display w360 360 1.0; home; shot R2-360-timer-focus "360 dp, timer on the focus title"; display normal 411 1.0; home; tap_exact "Save" || true; sleep 2
+    else miss "R2: focus timer"; fi
+  display w360 360 1.0; home; shot R2-360 "360 dp, no timer"; display normal 411 1.0
+  # A second real boss identity (Paper Oni: no bundled art yet = the title's cover with the damage tint, F11).
+  log "oni: $(hook --es test_p8home oni | tr '\n' ' ' | head -c 120)"
+  home; shot R2-oni "Paper Oni fight on Home (no art: cover fallback)"
+  home; if tap_any "Boss Paper Oni"; then sleep 2; shot R2-oni-view "Paper Oni boss view"; adb shell input keyevent BACK; sleep 1; else miss "R2: oni strip"; fi
+  # Recording R7: identity switch Wyrm -> Oni -> Wyrm through the strip (F07: never the wrong picture).
+  log "wyrm again: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
+  home; rec_begin R7-identities; mark "Home, Ink Wyrm strip"
+  tap_any "Boss Ink Wyrm" && markt "tap Ink Wyrm strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  hook --es test_p8home oni > /dev/null; mark "Paper Oni becomes the quick pick (test hook)"; sleep 3
+  tap_any "Boss Paper Oni" && markt "tap Paper Oni strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  hook --es test_p8home wyrm > /dev/null; mark "Ink Wyrm is the quick pick again (test hook)"; sleep 3
+  tap_any "Boss Ink Wyrm" && markt "tap Ink Wyrm strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  rec_stop R7-identities "Boss identity switch: Ink Wyrm -> Paper Oni -> Ink Wyrm, each opened from the strip" "test hook switches the quick pick between two made-up manga"
+  # Recording R2: Today open/close with a timer, then the boss view cold (first open after start) and warm.
+  home; tap_any "Start a session timer" || true; sleep 2
+  adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 5
+  rec_begin R2-today-boss; mark "Home after a cold start, timer running"
+  tap_any "$FRAC" && markt "tap fraction: Today open"; sleep 3; tap_any "$FRAC" && markt "tap fraction: Today closed"; sleep 2
+  tap_any "Boss Ink Wyrm" && markt "tap strip: boss view (cold, first open)"; sleep 4; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  tap_any "Boss Ink Wyrm" && markt "tap strip: boss view (warm, second open)"; sleep 4; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  tap_any "Boss Ink Wyrm" && markt "tap strip: boss view (third open)"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  rec_stop R2-today-boss "Today open/close with timer, then boss view cold, warm, repeat -> Back" "timer on the focus title"
+  # Recording R5: timer Save.
+  rec_begin R5-timer-save; mark "Home, timer running"; sleep 2; tap_exact "Save" && markt "tap Save"; sleep 4
+  rec_stop R5-timer-save "Timer Save from the dock" "timer started before the recording"
+  # Recording R1: scroll -> Up next -> queue -> Back.
+  home; rec_begin R1-upnext-queue; mark "Home top"
+  LAST_TAP_MS=$(date +%s%3N); swipe_up; markt "scroll"; tap_any "Up next" && markt "tap Up next line"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  rec_stop R1-upnext-queue "Home scroll -> Up next line -> queue -> Back" ""
+  # Recording R3: a real +1 on the Wyrm's own title -> HP -> Undo.
+  home; rec_begin R3-plus-undo; mark "Home, Ink Wyrm strip with HP"
+  tap_any "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 on the Wyrm's title"; sleep 3; tap_any "Undo" && markt "tap Undo"; sleep 3
+  rec_stop R3-plus-undo "Real +1 on the boss's own title -> HP drops -> Undo" "made-up manga"
+  # Recording R4: +1 on an unrelated title (the strip must not change or claim the hit).
+  home; rec_begin R4-plus-other; mark "Home"
+  tap_not "Add 1" "P8 Sanctuary" && markt "tap +1 on another title"; sleep 3; tap_any "Undo" && markt "tap Undo"; sleep 3
+  rec_stop R4-plus-other "+1 on an unrelated title: the boss strip does not change" ""
+  # Recording R6: system animations off (calm), +1 and the boss view.
+  adb shell settings put global animator_duration_scale 0; adb shell settings put global transition_animation_scale 0
+  home; rec_begin R6-calm; mark "Home, system animations off"
+  tap_any "Boss Ink Wyrm" && markt "tap strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2
+  rec_stop R6-calm "Animations off (Android setting): boss view open/close" ""
+  adb shell settings put global animator_duration_scale 1; adb shell settings put global transition_animation_scale 1
+  # Optional cards switched on: they sit after every moment (F10).
+  hook --es test_p502a home:on > /dev/null; hook --es test_p605 set:preview=1 > /dev/null; hook --es test_p610 set:welcome=1 > /dev/null
+  home; hook --es test_p610 set:breakdays=8 > /dev/null; sleep 3; shot R2-optional-top "optional cards on: first view"
+  end_of_home; shot R2-optional-end "optional cards on: after every moment"
+  hook --es test_p502a home:off > /dev/null; hook --es test_p605 set:preview=0 > /dev/null; hook --es test_p610 set:welcome=0,breakdays=0 > /dev/null
   log "clean: $(hook --es test_p8home clean | tr '\n' ' ' | head -c 80)"
+  home; shot R2-no-made-up-boss "after clean: Home with the save's own boss (or none)"
 fi
 log "crowd: $(hook --es test_p709m "seed:400:3000,sizes" | tr '\n' ' ' | head -c 120)"
 home; shot H-crowded "400 made-up titles"
