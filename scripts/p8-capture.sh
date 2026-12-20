@@ -2,11 +2,13 @@
 # Phase 8 design input (read-only capture, owner GO 2026-12-20): screenshots, layout dumps, short recordings and
 # baseline numbers of ONE Hobbies Test build (the signed Phase 7 build), with the synthetic save only (no real data,
 # no credentials, no network accounts). Changes no app code. Used by .github/workflows/p8-capture.yml.
-#   bash scripts/p8-capture.sh <apk> <out-dir>
+#   bash scripts/p8-capture.sh <apk> <out-dir> <part A|B|C>
+#   A = daily screens + settings + lab pages (1080x2400); B = Hero, world, readers, museum, state matrix (720x1600, lighter
+#   for the CI software GPU, same 411 dp layout); C = offline/denied/crowded states, baseline numbers, recordings (720x1600).
 # Writes <out>/03_screens/*.png (+ *-ui.xml), <out>/04_flows/F*.mp4, <out>/capture_index.csv, <out>/flows.csv,
 # <out>/measurements.txt and <out>/missing.txt. Best effort: a step that can't be captured is listed, never retried in a loop.
 set -u
-APK=$1; OUT=$2
+APK=$1; OUT=$2; PART=${3:-A}
 PKG=com.hobbies.tracker.test
 ACT=$PKG/com.hobbies.tracker.MainActivity
 S=$OUT/03_screens; F=$OUT/04_flows
@@ -31,7 +33,9 @@ dump() {
   echo "$x"
 }
 # shot <id> <how>: screenshot + layout dump + one index row.
+alive() { [ "$(timeout 10 adb get-state 2>/dev/null)" = device ]; }
 shot() {
+  alive || { miss "emulator lost before $1: part $PART stops here"; finish; exit 0; }
   adb exec-out screencap -p > "$S/$1.png"
   dump > "$S/$1-ui.xml"
   echo "$1,03_screens/$1.png,$AREA,$STATE,$DISPLAY,\"${2:-}\"" >> "$IDX"
@@ -72,8 +76,16 @@ hook() {
   timeout 20 adb shell am broadcast -n $PKG/com.hobbies.tracker.backup.TestHookReceiver "$@" > /dev/null
   for i in $(seq 1 30); do r=$(adb shell "run-as $PKG cat files/test_hook_result.txt 2>/dev/null" | tr -d '\r'); [ -n "$r" ] && { echo "$r"; return; }; sleep 2; done
 }
-display() {   # display <name> <density> <font scale>: 1080x2400 px; 420 dpi = 411 dp wide, 480 dpi = 360 dp wide
-  DISPLAY=$1; adb shell wm size 1080x2400; adb shell wm density "$2"; adb shell settings put system font_scale "$3"; sleep 3
+# display <name> <dp-width> <font scale>: the size in px is per part; density is worked out so the width is <dp-width> dp.
+display() {
+  DISPLAY=$1; local d=$(( PXW * 160 / $2 )); adb shell wm size ${PXW}x${PXH}; adb shell wm density "$d"; adb shell settings put system font_scale "$3"; sleep 3
+}
+if [ "$PART" = A ]; then PXW=1080; PXH=2400; else PXW=720; PXH=1600; fi
+finish() {
+  adb shell settings put system show_touches 0 2>/dev/null
+  adb shell am broadcast -a com.android.systemui.demo -e command exit > /dev/null 2>&1
+  echo "Crash check:"; adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION" -A12 | head -40
+  log "done part $PART: $(ls "$S" | grep -c png) screenshots, $(ls "$F" | grep -c mp4) recordings, $(wc -l < "$MISS") missing"
 }
 # Recordings: screenrecord in the background, touches shown (Android's own developer option).
 REC_PID=""; REC_T0=0; REC_TAPS=0; REC_SCROLLS=0
@@ -98,16 +110,18 @@ adb shell am broadcast -a com.android.systemui.demo -e command enter > /dev/null
 adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1930 > /dev/null
 adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 80 -e plugged false > /dev/null
 adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false > /dev/null
-display normal 420 1.0
+display normal 411 1.0
 echo "device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'), $(adb shell wm size | tail -1 | tr -d '\r'), $(adb shell wm density | tail -1 | tr -d '\r')" >> "$MEAS"
 echo "apk_bytes=$(stat -c %s "$APK")" >> "$MEAS"
 
 # ---------------------------------------------------------------- 1. empty app (first start, no titles, no hero)
+if [ "$PART" = A ]; then
 AREA=daily; STATE=empty
 home; shot S-empty-home "first start, no titles"
 open_route library; shot S-empty-library "first start"
 open_route hero 6; shot S-empty-hero "first start, no hero (class picker entry)"
 open_route stats; shot S-empty-stats "first start"
+fi
 
 # ---------------------------------------------------------------- 2. synthetic save + the owner's class (Knight)
 adb push test-fixtures/synthetic-save-v3.json /data/local/tmp/p8.json > /dev/null
@@ -119,12 +133,13 @@ sleep 4
 
 # ---------------------------------------------------------------- 3. default populated pass (411 dp, text 1.0)
 STATE=default
+if [ "$PART" = A ]; then
 AREA=daily
 home; pages S-home 6 "Home tab"
 open_route library; pages S-library 5 "Library tab"
 for id in 1 3 4 5 7 8 10; do open_item $id; pages "S-detail-$id" 6 "title detail id $id (open_item)"; adb shell input keyevent BACK; sleep 1; done
 open_route stats; pages S-stats 6 "Stats tab"
-for r in week releases discover year habits; do open_route $r 6; pages "S-$r" 5 "open_route $r"; done
+for r in week releases discover habits; do open_route $r 6; pages "S-$r" 5 "open_route $r"; done
 timeout 60 adb shell am start -W -n $ACT -a com.hobbies.tracker.WHAT_NOW > /dev/null; sleep 5; shot S-whatnow "What now sheet (shortcut action)"; adb shell input keyevent BACK; sleep 1
 timeout 60 adb shell am start -W -n $ACT -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Test Manga: Paper Fists" > /dev/null; sleep 5
 shot S-quickadd "Quick add from a shared title (nothing saved)"; adb shell input keyevent BACK; sleep 1
@@ -143,6 +158,8 @@ for key in design artlab pictures genqueue workshop privatebox cinema storyengin
   open_route "settings/$key" 6; pages "S-lab-$key" 4 "Hobbies Test only: settings/$key"
 done
 
+fi
+if [ "$PART" = B ]; then
 AREA=fantasy
 open_route hero 6; pages S-hero 8 "Hero tab (Knight)"
 for sec in overview bosses quests stickers skills shop wardrobe companions; do open_route "hero/$sec" 6; pages "S-hero-$sec" 6 "hero/$sec"; done
@@ -160,6 +177,7 @@ for p in scene reveal manga novel; do
 done
 open_route hero/stickers 6; tap_any "★" && { shot S-card-open "first card in the book opened"; adb shell input keyevent BACK; } || miss "open a card from the book"
 
+fi
 # ---------------------------------------------------------------- 4. state matrix on the key surfaces
 KEY_ROUTES="home hero library hero/stickers hero/companions settings/cinema"
 key_pass() {   # key_pass <prefix>
@@ -167,12 +185,13 @@ key_pass() {   # key_pass <prefix>
   open_item 1; shot "$1-detail_1" "title detail id 1"; adb shell input keyevent BACK
   hook --es test_p605 "set:mode=SANCTUARY" > /dev/null; open_route world 8; shot "$1-world_sanctuary" "world, sanctuary"
 }
+if [ "$PART" = B ]; then
 AREA=matrix
-STATE=narrow;  display w360 480 1.0; key_pass M-360
-STATE=text130; display t130 420 1.3; key_pass M-t130
-STATE=text200; display t200 420 2.0; key_pass M-t200
-STATE=text200-360; display w360t200 480 2.0; open_route home; shot M-360t200-home "home"; open_route hero 6; shot M-360t200-hero "hero"
-display normal 420 1.0
+STATE=narrow;  display w360 360 1.0; key_pass M-360
+STATE=text130; display t130 411 1.3; key_pass M-t130
+STATE=text200; display t200 411 2.0; key_pass M-t200
+STATE=text200-360; display w360t200 360 2.0; open_route home; shot M-360t200-home "home"; open_route hero 6; shot M-360t200-hero "hero"
+display normal 411 1.0
 STATE=compact; hook --es test_ui "set:density=COMPACT" > /dev/null; home; shot M-compact-home "density COMPACT"; open_route library; shot M-compact-library "density COMPACT"
 STATE=large-density; hook --es test_ui "set:density=LARGE" > /dev/null; home; shot M-large-home "density LARGE"; open_route library; shot M-large-library "density LARGE"
 hook --es test_ui "set:density=NORMAL" > /dev/null
@@ -182,6 +201,11 @@ STATE=saver; hook --es test_p612 "set:saver=on" > /dev/null; open_route hero 6; 
 STATE=bedtime; hook --es test_p603 "clock:23:15" > /dev/null; home; shot M-bedtime-home "quiet-hours clock 23:15"; open_route hero 6; shot M-bedtime-hero "quiet-hours clock 23:15"
 hook --es test_p603 "clock:real" > /dev/null
 STATE=car; hook --es test_p603 "drive:1" > /dev/null; home; shot M-car-home "drive mode on (simulated)"; open_route hero 6; shot M-car-hero "drive mode on"; hook --es test_p603 "drive:0" > /dev/null
+# Heavy screens last (the CI software GPU lost the emulator on the year review once at 1080x2400).
+AREA=daily; STATE=default; open_route year 6; pages S-year 5 "open_route year"
+fi
+if [ "$PART" = C ]; then
+AREA=matrix
 STATE=offline; adb shell svc wifi disable; adb shell svc data disable; sleep 3
 open_route discover 6; shot M-offline-discover "network off"; home; shot M-offline-home "network off"; open_route settings/profile 5; shot M-offline-profile "network off"
 adb shell svc wifi enable; adb shell svc data enable; sleep 3
@@ -227,9 +251,6 @@ rec_start; open_route hero/companions 6; scroll swipe_up; sleep 2; scroll swipe_
 rec_start; open_route hero/stickers 6; scroll swipe_up; tap tap_any "★"; sleep 3; adb shell input keyevent BACK; sleep 3; rec_stop F10 "Card book -> open card -> Back to position" "no eligible reveal in the synthetic save"
 open_route settings/cinema 5; rec_start; hook --es test_p602p "play:manga" > /dev/null; sleep 8; hook --es test_p602p close > /dev/null; hook --es test_p602p "play:novel" > /dev/null; sleep 8; hook --es test_p602p close > /dev/null; sleep 2; rec_stop F11 "Story readers: manhwa then novel (proof story)" "started by test hook, not by taps"
 rec_start; hook --es test_p603 "clock:23:15" > /dev/null; home; sleep 3; open_route hero 5; hook --es test_p603 "clock:real,drive:1" > /dev/null; home; sleep 3; hook --es test_p603 "drive:0" > /dev/null; hook --es test_ui "set:motion=OFF" > /dev/null; open_route hero 5; hook --es test_ui "set:motion=FULL" > /dev/null; sleep 2; rec_stop F12 "Bedtime clock, car mode, still mode (simulated)" "states set by test hooks"
-miss "F05 finish -> reward/recap -> next title: not recorded (finishing writes the save; the B17 recap screenshots in 06_existing cover the look)"
-adb shell settings put system show_touches 0
-
-adb shell am broadcast -a com.android.systemui.demo -e command exit > /dev/null
-echo "Crash check:"; adb logcat -d | grep -E "FATAL EXCEPTION" -A12 | head -40
-log "done: $(ls "$S" | grep -c png) screenshots, $(ls "$F" | grep -c mp4) recordings, $(wc -l < "$MISS") missing"
+miss "F05 finish -> reward/recap -> next title: not recorded (finishing writes the save; the B17 recap screenshots in existing_fullrun cover the look)"
+fi
+finish

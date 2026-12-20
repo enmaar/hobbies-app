@@ -19,6 +19,10 @@ jobs:
     if: contains(github.event.head_commit.message, '[p8-capture]')
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [A, B, C]
     steps:
       - uses: actions/checkout@v4
       - name: The signed Phase 7 Hobbies Test APK
@@ -44,7 +48,7 @@ jobs:
           disable-animations: false
           disk-size: 4000M
           ram-size: 3072M
-          script: timeout 65m bash scripts/p8-capture.sh apk/Hobbies-Test.apk p8 2>&1 | tee p8-capture-log.txt
+          script: timeout 60m bash scripts/p8-capture.sh apk/Hobbies-Test.apk p8 ${{ matrix.part }} 2>&1 | tee p8-capture-log.txt
       - name: Publish as a pre-release
         if: always()
         env:
@@ -52,10 +56,10 @@ jobs:
         run: |
           [ -d p8 ] || exit 0
           cp p8-capture-log.txt p8/ 2>/dev/null || true
-          (cd p8 && zip -qr ../p8-screens.zip . -x '04_flows/*')
-          (cd p8 && zip -qr ../p8-flows.zip 04_flows flows.csv) || true
+          (cd p8 && zip -qr ../p8-screens-${{ matrix.part }}.zip . -x '04_flows/*')
+          (cd p8 && [ -n "$(ls 04_flows 2>/dev/null)" ] && zip -qr ../p8-flows-${{ matrix.part }}.zip 04_flows flows.csv) || true
           ls -la p8-*.zip
-          tag="p8-capture-${{ github.run_number }}"
-          gh release create "$tag" p8-screens.zip $( [ -f p8-flows.zip ] && echo p8-flows.zip ) --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Phase 8 design input capture (run ${{ github.run_number }})" \
+          tag="p8-capture-${{ github.run_number }}-${{ matrix.part }}"
+          gh release create "$tag" p8-screens-*.zip $(ls p8-flows-*.zip 2>/dev/null) --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Phase 8 design input capture (run ${{ github.run_number }}, part ${{ matrix.part }})" \
             --notes "Screenshots, layout dumps, recordings and baseline numbers of $BUILD_TAG (signed Phase 7 build). Synthetic data only."
