@@ -156,7 +156,10 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "today") {
-            if (viewH > 0) SanctuaryWindow(viewH.dp, topPad, side, folded = todayOpen) { Header(snap, settings, todayOpen) { todayOpen = !todayOpen } }
+            // Round 3 (Art Director F01/F08): on narrow phones (<= 360 dp) a running timer folds the window too, so the dock
+            // and the boss strip both fit; it comes back when the timer is saved. Nothing is saved by this.
+            val timerFold = settings.timerItemId > 0 && HomeWindow.foldForTimer(conf.screenWidthDp)
+            if (viewH > 0) SanctuaryWindow(viewH.dp, topPad, side, folded = todayOpen || timerFold) { Header(snap, settings, todayOpen) { todayOpen = !todayOpen } }
             else Header(snap, settings, todayOpen) { todayOpen = !todayOpen }
         }
         // B13: the order of Settings › Home & moments. Smart: the moment that fits right now first, then your order;

@@ -58,7 +58,11 @@ shot() {
   dump > /dev/null   # clears a system "isn't responding" dialog before the picture is taken
   adb exec-out screencap -p > "$S/$1.png"
   dump > "$S/$1-ui.xml"
-  grep -q "isn't responding\|isn&apos;t responding" "$S/$1-ui.xml" && miss "$1: a system dialog was on screen"
+  # Round 3 (F12): a system dialog that appeared during the picture is cleared and the picture taken once more.
+  if grep -q "isn't responding\|isn&apos;t responding" "$S/$1-ui.xml"; then
+    dump > /dev/null; sleep 2; adb exec-out screencap -p > "$S/$1.png"; dump > "$S/$1-ui.xml"
+    grep -q "isn't responding\|isn&apos;t responding" "$S/$1-ui.xml" && miss "$1: a system dialog was on screen"
+  fi
   echo "$1,03_screens/$1.png,$AREA,$STATE,$DISPLAY,\"${2:-}\"" >> "$IDX"
   log "shot $1"
 }
@@ -155,6 +159,28 @@ tap_not() {
   set -- $b; LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 2
 }
 FRAC='[0-9]* of [0-9]* moments'
+# Round 3 (F12): tap_safe <exact text>: the node with exactly this text; swipe until its 48 dp clickable row is fully
+# between the status bar and the dock/navigation (both measured from the dump), then tap its centre. 1 = not found.
+tap_safe() {
+  local i x b top bot lim
+  for i in 1 2 3 4 5 6; do
+    x=$(dump)
+    b=$(echo "$x" | grep -oE "text=\"${1}\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+    lim=$(echo "$x" | grep -oE '(content-desc="Continue bar options"|content-desc="Session running[^"]*"|text="Home")[^>]*bounds="[^"]*"' | grep -o 'bounds="\[[0-9]*,[0-9]*\]' | grep -o '[0-9]*\]$' | tr -d ']' | sort -n | head -1)
+    if [ -n "$b" ]; then
+      set -- "$1" $b; top=$(( $3 - 60 )); bot=$(( $5 + 60 ))
+      if [ "$top" -gt 150 ] && [ "$bot" -lt "$(( ${lim:-2000} - 100 ))" ]; then LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
+      [ "$top" -le 150 ] && swipe_down_small || swipe_up_small
+    else swipe_up_small; fi
+  done
+  return 1
+}
+swipe_up_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 6 / 10)) $((w * 97 / 100)) $((h * 4 / 10)) 500; sleep 2; }
+swipe_down_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 4 / 10)) $((w * 97 / 100)) $((h * 6 / 10)) 500; sleep 2; }
+fp() { hook --es test_fingerprint 1 | tr -d '\r' | grep -E '^FINGERPRINT=' | head -1; }
+# same_fp <label> <before> <after>: the save is unchanged; an empty fingerprint (hook timed out) is a miss, never a pass.
+same_fp() { if [ -z "$2" ] || [ -z "$3" ]; then miss "$1: fingerprint missing"; elif [ "$2" = "$3" ]; then log "$1: no write ($3)"; else miss "$1: the save changed ($2 -> $3)"; fi
+  echo "$1,fingerprint_before,$2" >> "$MEAS"; echo "$1,fingerprint_after,$3" >> "$MEAS"; }
 # Round 2 review: never leave a session running into the next pictures (Save only if the dock shows it).
 stop_timer() { dump | grep -q 'text="Save"' && { tap_exact "Save" || miss "R2: a timer could not be saved"; }; return 0; }
 end_of_home() { local i; for i in 1 2 3 4 5 6; do swipe_up; done; }
@@ -181,6 +207,8 @@ open_route hero 6; shot S-empty-hero "first start, no hero (class picker entry)"
 open_route stats; shot S-empty-stats "first start"
 fi
 
+# Round 3 (F12): an empty Home (no titles yet) on the after build too.
+if [ "$PART" = H2 ]; then AREA=home; STATE=empty; home; shot R3-empty-home "first start: no titles and no hero, so no eligible boss and no boss slot (after build)"; fi
 # ---------------------------------------------------------------- 2. synthetic save + the owner's class (Knight)
 adb push test-fixtures/synthetic-save-v3.json /data/local/tmp/p8.json > /dev/null
 adb shell "run-as $PKG sh -c 'mkdir -p files && cp /data/local/tmp/p8.json files/p8.json'"
@@ -217,7 +245,11 @@ if [ "$PART" = H2 ]; then
   # Motion (original speed, touches shown): today's details open/close, then the boss strip -> boss view -> Back.
   home; rec_start; { tap_any "1 of" || tap_any "0 of" || tap_any "2 of"; }; sleep 3; { tap_any "1 of" || tap_any "0 of" || tap_any "2 of"; }; sleep 2
   tap_any "Boss Ink Wyrm"; sleep 4; adb shell input keyevent BACK; sleep 3; rec_stop F-B1a "Home: fraction -> details -> close; boss strip -> boss view -> Back" "made-up manga with an Ink Wyrm fight"
-  display w360t200 360 2.0; home; shot H-wyrm-360t200 "Ink Wyrm, 360 dp, text 2.0"; display normal 411 1.0
+  display w360t200 360 2.0; home; shot H-wyrm-360t200 "Ink Wyrm, 360 dp, text 2.0"
+  # Round 3 (F03): the same fight at 1.3x and 2x text on 411 dp (long made-up title on the focus card).
+  display t130 411 1.3; home; shot R3-wyrm-t130 "Ink Wyrm, 411 dp, text 1.3"
+  display t200 411 2.0; home; shot R3-wyrm-t200 "Ink Wyrm, 411 dp, text 2.0"
+  display normal 411 1.0
   adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
   home; shot H-land "landscape (no window)"; adb shell settings put system user_rotation 0; sleep 3
   # ---- B1a round 2 (Art Director F01-F12): the focused evidence list, after build only.
@@ -231,10 +263,14 @@ if [ "$PART" = H2 ]; then
       tap_any "$FRAC" && shot R2-today-closed-timer "Today closed again, timer running" || true
       display w360 360 1.0; home; shot R2-360-timer-other "360 dp, timer on another title"
       tap_any "$FRAC" && shot R2-360-today-open-timer "360 dp, Today open with timer" || miss "R2: 360 fraction with timer"
+      tap_any "$FRAC" && shot R3-360-today-closed-timer "360 dp, Today closed again, timer on another title" || miss "R3: 360 close Today"
       display normal 411 1.0; home; tap_exact "Save" || true; sleep 2
     else adb shell input keyevent BACK; miss "R2: row menu timer"; fi; else miss "R2: row menu"; fi
   home; if tap_any "Start a session timer"; then sleep 3; shot R2-timer-focus "timer on the focus title"
-      display w360 360 1.0; home; shot R2-360-timer-focus "360 dp, timer on the focus title"; display normal 411 1.0; home; tap_exact "Save" || true; sleep 2
+      display w360 360 1.0; home; shot R2-360-timer-focus "360 dp, timer on the focus title"
+      tap_any "$FRAC" && shot R3-360-focus-today-open "360 dp, Today open, timer on the focus title" || miss "R3: 360 Today with focus timer"
+      tap_any "$FRAC" && shot R3-360-focus-today-closed "360 dp, Today closed, timer on the focus title" || true
+      display normal 411 1.0; home; tap_exact "Save" || true; sleep 2
     else miss "R2: focus timer"; fi
   display w360 360 1.0; home; shot R2-360 "360 dp, no timer"; display normal 411 1.0
   # A second real boss identity (Paper Oni: no bundled art yet = the title's cover with the damage tint, F11).
@@ -263,24 +299,67 @@ if [ "$PART" = H2 ]; then
   rec_begin R5-timer-save; mark "Home, timer running"; sleep 2; tap_exact "Save" && markt "tap Save"; sleep 4
   rec_stop R5-timer-save "Timer Save from the dock" "timer started before the recording"
   stop_timer
-  # Recording R1: scroll -> Up next -> queue -> Back.
-  home; rec_begin R1-upnext-queue; mark "Home top"
-  LAST_TAP_MS=$(date +%s%3N); swipe_up; markt "scroll"; if tap_any "Up next"; then markt "tap Up next line"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Up next"; fi; sleep 2
-  rec_stop R1-upnext-queue "Home scroll -> Up next line -> queue -> Back" ""
+  # Round 3 (F12): R1 again, on the exact secondary car "Up next" (scrolled into the safe area first). Back is pressed
+  # only after the dump proves the car queue is open (both car titles on screen); no log may be written by the trip.
+  home; F0=$(fp); rec_begin R3-car-queue; mark "Home top"
+  if tap_safe "Up next · Test Audiobook: Second Journey"; then markt "tap car Up next · Second Journey"; sleep 3
+    Q=$(dump); if echo "$Q" | grep -q 'Now &amp; up next\|Now & up next' && echo "$Q" | grep -q "The Long Road" && echo "$Q" | grep -q "Second Journey" && ! echo "$Q" | grep -q 'text="Up next · Test Audiobook'; then mark "car queue open: Now & up next, The Long Road + Second Journey"; shot R3-car-queue "car queue opened from Home's Up next line"
+      LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; sleep 2; shot R3-car-queue-back "Back: Home again"
+    else mark "WRONG DESTINATION: car queue not found"; miss "R3: car Up next did not open the car queue"; fi
+  else mark "MISSED: car Up next"; miss "R3: car Up next not found in the safe area"; fi; sleep 1
+  rec_stop R3-car-queue "Home -> car Up next (Second Journey) -> car queue -> Back" "exact target, inside the safe viewport"
+  F1=$(fp); same_fp R3-car-queue "$F0" "$F1"
+  home; F0=$(fp); rec_begin R3-empty-add; mark "Home top"
+  if tap_safe "Add next"; then markt "tap Add next (empty Up next)"; sleep 3
+    if dump | grep -q 'text="Add next"\|text="Today"'; then mark "WRONG DESTINATION: still on Home"; miss "R3: Add next did not leave Home"
+    else shot R3-add-next "empty Add next: the add screen for this moment"; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back (cancel, nothing added)"; sleep 2; fi
+  else mark "MISSED: Add next"; miss "R3: Add next not found in the safe area"; fi
+  rec_stop R3-empty-add "Home -> Add next -> add screen -> Back (cancel)" "moment without Up next"
+  F1=$(fp); same_fp R3-empty-add "$F0" "$F1"
   # Recording R3: a real +1 on the Wyrm's own title -> HP -> Undo.
-  home; rec_begin R3-plus-undo; mark "Home, Ink Wyrm strip with HP"
-  tap_any "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 on the Wyrm's title"; sleep 3; tap_any "Undo" && markt "tap Undo"; sleep 3
-  rec_stop R3-plus-undo "Real +1 on the boss's own title -> HP drops -> Undo" "made-up manga"
+  home; F0=$(fp); rec_begin R3-plus-undo; mark "Home, Ink Wyrm strip with HP"
+  # Each snackbar undoes one step and a new one replaces it, so the pairs are +1 -> Undo, twice.
+  tap_any "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (1)"; sleep 3; tap_any "Undo" && markt "tap Undo (1)" || mark "MISSED: Undo (1)"; sleep 3
+  tap_any "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (2)"; sleep 3; tap_any "Undo" && markt "tap Undo (2)" || mark "MISSED: Undo (2)"; sleep 3
+  rec_stop R3-plus-undo "Real +1 -> Undo, twice, on the boss's own title (F13: current and next change together)" "made-up manga"
+  F1=$(fp); same_fp R3-plus-undo "$F0" "$F1"
+  # Round 3 (F12): a boss whose title has no known length (an RPG): truthful words, no bar. Undone afterwards.
+  home; F0=$(fp); if tap_any 'Add 1[^"]*Test RPG: Crystal Saga'; then sleep 3
+      if dump | grep -q 'Test RPG: Crystal Saga · '; then shot R3-unknown-length-boss "after +1 on an RPG with no known length: its boss on Home"; else miss "R3: the Home boss did not switch to the Crystal Saga fight"; fi
+      tap_any "Undo" || miss "R3: undo after RPG +1"; sleep 2
+    else miss "R3: +1 on Test RPG: Crystal Saga"; fi
+  F1=$(fp); same_fp R3-unknown-length-undo "$F0" "$F1"
   # Recording R4: +1 on an unrelated title (the strip must not change or claim the hit).
   home; rec_begin R4-plus-other; mark "Home"
   tap_not "Add 1" "P8 Sanctuary" && markt "tap +1 on another title"; sleep 3; tap_any "Undo" && markt "tap Undo"; sleep 3
   rec_stop R4-plus-other "+1 on an unrelated title: the boss strip does not change" ""
-  # Recording R6: system animations off (calm), +1 and the boss view.
-  adb shell settings put global animator_duration_scale 0; adb shell settings put global transition_animation_scale 0
-  home; rec_begin R6-calm; mark "Home, system animations off"
-  if tap_any "Boss Ink Wyrm"; then markt "tap strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2
-  rec_stop R6-calm "Animations off (Android setting): boss view open/close" ""
-  adb shell settings put global animator_duration_scale 1; adb shell settings put global transition_animation_scale 1
+  # Round 3 (F14): the boss view under each motion setting, one recording each. Android's three animation scales are
+  # saved first and put back afterwards; app Motion is set with the Settings preference (test_ui), never inferred.
+  A0=$(adb shell settings get global animator_duration_scale | tr -d '\r'); T0=$(adb shell settings get global transition_animation_scale | tr -d '\r'); W0=$(adb shell settings get global window_animation_scale | tr -d '\r')
+  echo "R3-motion,system_scales_before,animator=$A0 transition=$T0 window=$W0" >> "$MEAS"
+  boss_trip() { if tap_any "Boss Ink Wyrm"; then markt "tap strip"; sleep 3; LAST_TAP_MS=$(date +%s%3N); adb shell input keyevent BACK; markt "Back"; else mark "MISSED: Boss Ink Wyrm"; fi; sleep 2; }
+  for m in FULL REDUCED OFF; do
+    hook --es test_ui "set:density=NORMAL,motion=$m" > /dev/null
+    home; rec_begin R3-motion-app-$m; mark "Home, app Motion $m, Android scales unchanged"; boss_trip
+    rec_stop R3-motion-app-$m "App Motion $m (Settings): boss view open -> Back" "Android scales $A0/$T0/$W0"
+  done
+  hook --es test_ui "set:density=NORMAL,motion=FULL" > /dev/null
+  adb shell settings put global animator_duration_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global window_animation_scale 0
+  home; rec_begin R3-motion-android-off; mark "Home, Android: all three animation scales 0 (Remove animations), app Motion Full"; boss_trip
+  rec_stop R3-motion-android-off "Android Remove animations (all three scales 0): boss view open -> Back" "app Motion Full; Android itself removes the window fade here, so this is not the F14 proof (that is R3-motion-app-OFF)"
+  adb shell settings put global animator_duration_scale "${A0:-1}"; adb shell settings put global transition_animation_scale "${T0:-1}"; adb shell settings put global window_animation_scale "${W0:-1}"
+  [ "$A0" = null ] && adb shell settings delete global animator_duration_scale > /dev/null; [ "$T0" = null ] && adb shell settings delete global transition_animation_scale > /dev/null; [ "$W0" = null ] && adb shell settings delete global window_animation_scale > /dev/null
+  echo "R3-motion,system_scales_after,animator=$(adb shell settings get global animator_duration_scale | tr -d '\r') transition=$(adb shell settings get global transition_animation_scale | tr -d '\r') window=$(adb shell settings get global window_animation_scale | tr -d '\r')" >> "$MEAS"
+  hook --es test_p603 drive:1 > /dev/null
+  home; rec_begin R3-motion-car; mark "Home, car driving (calm)"; boss_trip
+  rec_stop R3-motion-car "Car calm (driving): boss view open -> Back (calm keeps the short system fade; only Motion Off removes it)" "test hook: car connected just now, cleared afterwards"
+  hook --es test_p603 drive:0 > /dev/null
+  home; hook --es test_p603 clock:23:30 > /dev/null; sleep 3; rec_begin R3-motion-bedtime; mark "Home, bedtime clock 23:30 (calm)"; boss_trip
+  rec_stop R3-motion-bedtime "Bedtime calm (test clock 23:30): boss view open -> Back (calm keeps the short system fade)" "in-memory test clock, no restart"
+  hook --es test_p603 clock:real > /dev/null
+  home; hook --es test_p612 set:saver=on > /dev/null; sleep 3; rec_begin R3-motion-saver; mark "Home, battery saver on (app follows it)"; boss_trip
+  rec_stop R3-motion-saver "Battery saver: boss view open -> Back (saver calms living scenes only; motion level unchanged)" "test hook forces the app's saver state"
+  hook --es test_p612 set:saver=auto > /dev/null
   # Optional cards switched on: they sit after every moment (F10).
   hook --es test_p502a home:on > /dev/null; hook --es test_p605 set:preview=1 > /dev/null; hook --es test_p610 set:welcome=1 > /dev/null
   home; hook --es test_p610 set:breakdays=8 > /dev/null; sleep 3; shot R2-optional-top "optional cards on: first view"

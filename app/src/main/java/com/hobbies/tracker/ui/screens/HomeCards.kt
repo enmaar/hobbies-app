@@ -59,7 +59,6 @@ import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.ui.components.Cover
 import com.hobbies.tracker.ui.components.GlowBar
-import com.hobbies.tracker.ui.components.RollingText
 import com.hobbies.tracker.ui.components.glow
 import com.hobbies.tracker.ui.externalAppName
 import com.hobbies.tracker.ui.theme.C
@@ -263,11 +262,15 @@ private fun UpNextLink(moment: Moment, next: Item?, onQueue: () -> Unit, onAdd: 
  */
 @Composable
 private fun ProgressText(v: ProgressView, item: Item, info: CardInfo, accent: Color, style: androidx.compose.ui.text.TextStyle) {
-    RollingText(v.main, C.Muted, style)
-    v.next?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    v.extra?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // B1a round 3 (F13): the confirmed value at once. A rolling number showed the old chapter next to the new
+    // "next chapter" for a moment after +1 ("33 · next 35"); the current and next position now change together.
+    // F15: the focus card says the position, the next step and tonight once; the whole series stays on the title page.
+    // TalkBack keeps the full words ("Season 2 · Episode 3 of 8", "Episode 1 of 2 tonight"); only the eye gets the short form.
+    Text(homeMain(v.main), color = C.Muted, style = style, modifier = Modifier.semantics { contentDescription = v.main })
+    v.next?.let { Text(homeNext(it), color = C.Faint, style = W1.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { contentDescription = it }) }
+    homeExtra(v)?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     item.achievementPct?.let { Text("🏆 $it% trophies", color = C.Faint, style = W1.meta) }
-    tonightText(info)?.let { Text(it, color = accent, style = W1.meta, fontWeight = FontWeight.SemiBold) }
+    tonightText(info)?.let { Text(homeTonight(it), color = accent, style = W1.meta, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = it }) }
     if (info.tonight == null) info.finish?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
@@ -319,7 +322,9 @@ private fun HomeBar(v: ProgressView, accent: Color, height: androidx.compose.ui.
 
 /** B1a: the parts of the bar label the main line doesn't already say ("Completion unknown"), or null. */
 internal fun homeCaption(v: ProgressView): String? {
-    if (v.completion == Completion.KNOWN && v.extra?.startsWith("Whole series") != true) return null
+    // Round 3 (F15): a known season bar needs no caption on Home any more (the line above says "S2 · Episode 3 of 8";
+    // the whole series line moved to the title page), so the bar can't be mistaken for the whole series.
+    if (v.completion == Completion.KNOWN) return null
     return v.barLabel.split(" · ").filterNot { seg -> seg == "0%" || v.main.contains(seg, ignoreCase = true) }
         .joinToString(" · ").ifBlank { null }
 }
@@ -485,3 +490,15 @@ fun previewItem(m: Moment): Item = when (m) {
     Moment.QUICK -> Item(id = -2, title = "Your manga", type = com.hobbies.tracker.data.MediaType.MANGA, moment = m, status = com.hobbies.tracker.data.Status.ACTIVE, chapter = 42)
     else -> Item(id = -3, title = "Your current title", type = m.defaultType, moment = m, status = com.hobbies.tracker.data.Status.ACTIVE, chapter = 4, totalChapters = 30)
 }
+
+/** B1a round 3 (F15), Home only: "Season 2 · Episode 3 of 8" reads "S2 · Episode 3 of 8"; other lines unchanged. */
+internal fun homeMain(main: String): String = Regex("^Season (\\d+) · ").replace(main) { "S${it.groupValues[1]} · " }
+
+/** Home only: "Next episode: S2 E4" reads "Next · S2 E4" (same facts, incl. "(new season)"); other units unchanged. */
+internal fun homeNext(next: String): String = if (next.startsWith("Next episode: ")) "Next · " + next.removePrefix("Next episode: ") else next
+
+/** Home only: the whole-series line lives on the title page; every other extra fact (time left, playtime) stays. */
+internal fun homeExtra(v: ProgressView): String? = v.extra?.takeUnless { it.startsWith("Whole series") }
+
+/** Home only: "Episode 1 of 2 tonight" reads "1 of 2 tonight"; the "done for tonight" line is unchanged. */
+internal fun homeTonight(line: String): String = Regex("^Episode (\\d+) of (\\d+) tonight$").replace(line) { "${it.groupValues[1]} of ${it.groupValues[2]} tonight" }

@@ -361,7 +361,14 @@ private fun mediaLine(b: Boss): String {
 fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>, onClose: () -> Unit) {
     val v = BossStages.view(b, fight)
     var artOnly by remember { mutableStateOf(false) }
+    val still = com.hobbies.tracker.ui.fx.LocalMotion.current == com.hobbies.tracker.ui.fx.MotionLevel.OFF
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // B1a round 3 (F14): with Motion Off (Hobbies' setting or Android's "Remove animations") the boss view opens and
+        // closes without Android's window fade; Full and Reduced keep the platform's short fade.
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            if (still) (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setWindowAnimations(0)
+        }
         Surface(color = C.Bg, modifier = Modifier.fillMaxSize()) {
             if (artOnly) {
                 Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }

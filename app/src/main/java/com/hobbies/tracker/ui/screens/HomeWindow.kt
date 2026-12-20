@@ -74,6 +74,10 @@ object HomeWindow {
         return h.toInt().coerceIn(88, 220)
     }
 
+    /** Round 3 (F01/F08): narrow portrait phones fold the window while a session timer runs (the dock takes its room). */
+    fun foldForTimer(screenWidthDp: Int): Boolean = screenWidthDp <= NARROW_TIMER_DP
+    const val NARROW_TIMER_DP = 360
+
     const val FRAME = "home/home_window_frame.webp"
     /** From this Android font scale on, Home has no window (shrink first, then collapse). */
     const val SHORT_SCREEN_DP = 660
