@@ -194,45 +194,8 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
     if (Encounters.on(rpg.stable, now)) rpg.stable.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
 
 /**
- * P5-07a (D214 = A): the boss on Home, face and shoulders, with its red HP bar and the separate media progress line.
- * Compact = a small portrait strip, normal = face and shoulders, large = a taller crop. Tap opens the overview.
- */
-@Composable
-fun HomeBossCard(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
-    // Verify A6: the logs come with the pick, so a +1 that makes another title the Home boss still shakes it.
-    val logs = hb.logs
-    val b = hb.boss
-    val v = hb.view
-    val shake = hitShake(b, logs, Motion.nightOrDriving(settings))
-    val density = settings.ui.cardDensity
-    val picH = when (density) { CardDensity.COMPACT -> 64.dp; CardDensity.LARGE -> 150.dp; else -> 108.dp }
-    // Review B5: while fights are still switched off the stage line is a preview, and says so.
-    val stageLine = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
-    Surface(
-        shape = RoundedCornerShape(20.dp), color = C.Surface,
-        modifier = Modifier.fillMaxWidth().offset { IntOffset(shake.value.toInt(), 0) }.clip(RoundedCornerShape(20.dp))
-            .clickable(onClickLabel = "Open the boss", onClick = onOpen)
-            .semantics { contentDescription = "Boss ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" },
-    ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BossPicture(b, v, Modifier.width(picH * 0.8f).height(picH).clip(RoundedCornerShape(14.dp)).then(breathing()), kind = hb.fight?.boss?.kind)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(hb.fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${"★".repeat(b.tier)} ${b.tierName} · ${b.item.moment.emoji} ${b.item.moment.label}", color = b.item.moment.accent, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 8.dp)
-                Text("HP ${b.hp} / ${b.maxHp} · $stageLine", color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (density != CardDensity.COMPACT) Text(mediaLine(b), color = C.Faint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-/**
  * Phase 8 Wave 1 (D786, owner card 1): the Home boss as one slim row: "Boss · <its real source title>", the stage and
  * HP line and a thin HP bar. Tap opens the same overview as before; a genuine hit still gives the short shake.
- * (The portrait card [HomeBossCard] stays for other places.)
  */
 @Composable
 fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
@@ -244,7 +207,7 @@ fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().offset { IntOffset(shake.value.toInt(), 0) }.clip(RoundedCornerShape(12.dp))
             .clickable(onClickLabel = "Open the boss", onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = "Boss ${name ?: ""} of ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" }
+            .semantics(mergeDescendants = true) { contentDescription = "Boss ${name?.let { "$it " } ?: ""}of ${b.item.title}, HP ${b.hp} of ${b.maxHp}, $stageLine" }
             .padding(vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

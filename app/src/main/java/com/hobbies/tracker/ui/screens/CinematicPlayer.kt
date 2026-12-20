@@ -492,7 +492,7 @@ private fun RevealPlayer(still: Boolean, onClose: () -> Unit) {
             }.semantics { contentDescription = Vault.shown(e.copy(level = level)).let { "${it.first}. ${it.second}" } })
             Spacer(Modifier.height(18.dp))
             val (title, text) = if (anticipating) "Something stirs…" to "Tap to open" else Vault.shown(e.copy(level = level, state = if (level >= Vault.FULL) Vault.REVEALED else e.state))
-            Text(title, color = if (level >= Vault.FULL && !anticipating) color else Color(0xFFF3EEF8), fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Text(title, color = if (level >= Vault.FULL && !anticipating) color else Color(0xFFFFF4E4), fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             if (text.isNotEmpty()) Text(text, color = C.Muted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp))
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -592,7 +592,7 @@ private fun MangaReader(onClose: () -> Unit) {
             }
         }
         if (ui) Row(
-            Modifier.fillMaxWidth().background(Color(0xE60D0A12)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().background(Color(0xE610131C)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onClose) { Text("Close", color = C.Violet) }

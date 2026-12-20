@@ -44,6 +44,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var dockTimerId by mutableStateOf(-1L)
     /** Wave 1: the dock also shows that session's +1 (not in its one-line size). */
     var dockTimerPlus by mutableStateOf(false)
+    /** Which dock (Home/Hero bar or the village's) last set the two values above; only that one clears them. */
+    var dockOwner: Any? = null
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 

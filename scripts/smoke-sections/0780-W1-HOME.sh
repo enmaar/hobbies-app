@@ -36,7 +36,20 @@ if w1_tap_desc "Start a session timer"; then
   w1 "the card's Stop steps aside while the dock shows the session" "$(grep -c 'content-desc="Stop the session timer"' smoke/w1-timer-ui.xml)" "0"
   w1 "the dock names the running session" "$(grep -c 'content-desc="Session running: ' smoke/w1-timer-ui.xml)" "1"
   w1 "the card says the session is running" "$([ "$(grep -c 'Session running · ' smoke/w1-timer-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
-  w1 "+1 for the running title is on screen once (the dock's)" "$([ "$(plus_count w1-timer)" -ge 1 ] && echo yes || echo no)" "yes"
+  # The running title's +1 is on screen exactly once (the dock's; the card's steps aside).
+  run_title=$(grep -o 'content-desc="Session running: [^"]*"' smoke/w1-timer-ui.xml | head -1 | sed 's/^content-desc="Session running: //; s/, [0-9]*:[0-9:]*"$//')
+  echo "running title: $run_title"
+  w1 "+1 for the running title is on screen once (the dock's)" "$(grep -cF "to $run_title\"" smoke/w1-timer-ui.xml)" "1"
+  # Back from the village (its own dock) to Home: the card must not bring its Stop back (review A2/B F1).
+  timeout 60 adb shell am start -W -n $ACT --es open_route world > /dev/null; sleep 6
+  adb shell input keyevent BACK; sleep 5
+  dump_ui w1-world-back > /dev/null
+  if grep -q 'text="Today"' smoke/w1-world-back-ui.xml; then
+    w1 "back from the village: still one Save" "$(grep -c 'text="Save"' smoke/w1-world-back-ui.xml)" "1"
+    w1 "back from the village: the card's Stop stays aside" "$(grep -c 'content-desc="Stop the session timer"' smoke/w1-world-back-ui.xml)" "0"
+  else
+    echo "info: Back from the village did not land on Home here; check skipped"
+  fi
   # 4. Narrow phone and 2x text while the session runs: the one-line dock keeps Save on screen.
   W0=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); D0=$(adb shell wm density | grep -o '[0-9]*' | tail -1)
   PW=$(echo "$W0" | cut -dx -f1)
@@ -57,6 +70,7 @@ if w1_tap_desc "Start a session timer"; then
     w1 "after Save the card offers the timer again" "$([ "$(grep -c 'content-desc="Start a session timer"' smoke/w1-saved-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
   else
     w1 "Save tapped" "no" "yes"
+    w1_tap_desc "Stop the session timer" || true  # never leave a running timer for later sections
   fi
 else
   w1 "the focus panel offers Start a session timer" "no" "yes"

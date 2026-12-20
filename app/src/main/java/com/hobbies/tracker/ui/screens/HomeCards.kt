@@ -117,11 +117,13 @@ fun MomentCard(
     density: CardDensity = LocalUi.current.cardDensity,
     covers: Boolean = LocalUi.current.covers,
     focus: Boolean = true,
+    /** Say "top pick" on the mark (a session runs for another title, so both are named explicitly). */
+    topPick: Boolean = false,
 ) {
     when {
-        density == CardDensity.LARGE -> LargeCard(moment, item, info, actions, onOpen, onAdd, covers)
-        density == CardDensity.NORMAL && focus -> FocusPanel(moment, item, info, actions, onOpen, onAdd, covers)
-        else -> FlatRow(moment, item, info, actions, onOpen, onAdd, covers, raised = focus)
+        density == CardDensity.LARGE -> LargeCard(moment, item, info, actions, onOpen, onAdd, covers, topPick)
+        density == CardDensity.NORMAL && focus -> FocusPanel(moment, item, info, actions, onOpen, onAdd, covers, topPick)
+        else -> FlatRow(moment, item, info, actions, onOpen, onAdd, covers, raised = focus, topPick = topPick)
     }
 }
 
@@ -169,7 +171,7 @@ private fun MomentMark(moment: Moment, info: CardInfo, topPick: Boolean = false)
             if (topPick && !info.timerRunning) append(" · top pick")
         }
         Text(label, color = accent, style = W1.meta.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (info.golden) Text("  ✨ Golden day: double surprises", color = C.Amber, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (info.golden) Text("  ✨ Golden day: double surprises", color = C.Amber, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
     }
 }
 
@@ -282,7 +284,7 @@ private fun Plus(item: Item, actions: CardActions, short: Boolean) {
 // ------------------------------------------------------------------------------------------ Flat row
 
 @Composable
-private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean, raised: Boolean) {
+private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean, raised: Boolean, topPick: Boolean) {
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = raised); return }
     val accent = moment.accent
     var menu by remember { mutableStateOf(false) }
@@ -297,7 +299,7 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            MomentMark(moment, info)
+            MomentMark(moment, info, topPick)
             Text(item.title, style = W1.action, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val v = ProgressView.of(item)
             Text(tonightText(info) ?: v.short, style = W1.meta, color = if (info.tonight != null) accent else C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -327,7 +329,7 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean) {
+private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean, topPick: Boolean) {
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
     val accent = moment.accent
     val v = ProgressView.of(item)
@@ -336,7 +338,7 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
             .clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
     ) {
-        MomentMark(moment, info)
+        MomentMark(moment, info, topPick)
         Spacer(Modifier.height(12.dp))
         Row {
             if (covers) {
@@ -372,7 +374,7 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
 // ------------------------------------------------------------------------------------------ Large
 
 @Composable
-private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean) {
+private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: CardActions, onOpen: () -> Unit, onAdd: () -> Unit, covers: Boolean, topPick: Boolean) {
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
     val accent = moment.accent
     Column(Modifier.fillMaxWidth().clip(PanelShape).background(C.Surface2).clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)) {
@@ -392,7 +394,7 @@ private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: Card
             )
         }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp, top = 4.dp)) {
-            MomentMark(moment, info)
+            MomentMark(moment, info, topPick)
             Spacer(Modifier.height(6.dp))
             ProgressText(v = ProgressView.of(item), item = item, info = info, accent = accent, style = W1.body)
             Spacer(Modifier.height(10.dp))

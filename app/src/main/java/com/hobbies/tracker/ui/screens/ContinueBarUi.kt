@@ -114,8 +114,11 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
     // Wave 1 (D786): tell Home which running session the dock shows, so its card doesn't repeat Stop and +1.
     val dockTimer = if (mode != BarMode.HIDDEN && timed != null) timed.id else -1L
     val dockPlusShown = dockTimer >= 0 && mode == BarMode.FULL
-    LaunchedEffect(dockTimer, dockPlusShown) { state.dockTimerId = dockTimer; state.dockTimerPlus = dockPlusShown }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.dockTimerId = -1L; state.dockTimerPlus = false } }
+    // Two docks can be on screen for a moment (the village's and the tab bar's during a screen change): each one owns
+    // what it wrote, and a dock that leaves clears the values only if it was the last to write them.
+    val me = remember { Any() }
+    LaunchedEffect(dockTimer, dockPlusShown) { state.dockOwner = me; state.dockTimerId = dockTimer; state.dockTimerPlus = dockPlusShown }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (state.dockOwner === me) { state.dockOwner = null; state.dockTimerId = -1L; state.dockTimerPlus = false } } }
     val still = LocalMotion.current == MotionLevel.OFF
     // Keep the last thing shown while the bar slides away, so it doesn't go blank mid-animation.
     val last = remember { arrayOf(mode) }
@@ -249,11 +252,14 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
         }
         Spacer(Modifier.width(4.dp))
         if (!small) {
+            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
             val label = dockPlus(timed.type.plusLabel)
             Box(
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                     .let { m -> m.semantics { contentDescription = plusSpoken(timed.type.plusLabel, timed.title) } }
-                    .combinedClickableCompat(onLongLabel = "add a different amount", onLong = { state.amountFor = timed }) { state.plusOne(timed) }
+                    .combinedClickableCompat(onLongLabel = "add a different amount", onLong = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = timed }) {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); state.plusOne(timed)
+                    }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, color = C.Violet, style = W1.action, modifier = Modifier.clearAndSetSemanticsCompat()) }

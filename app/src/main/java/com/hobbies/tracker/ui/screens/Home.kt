@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -182,12 +183,13 @@ fun HomeScreen(
                     onOpen = { active?.let { onOpenItem(it.id) } ?: onAdd(m) },
                     onAdd = { onAdd(m) },
                     focus = focus,
+                    topPick = focus && settings.timerItemId > 0 && !running,
                 )
             }
         }
-        // Wave 1 (D786): the first moment of your order is the focus panel: the session you are in, or the top pick.
-        // The order is never changed for a running timer: if it runs for another title, the dock names that title
-        // and its row says "Session running".
+        // Wave 1 (D786): the first moment of your order (the top pick) is the focus panel. The order is never changed
+        // for a running timer: if it runs for another title, the panel says "top pick", the dock names the running
+        // title and its row says "Session running".
         order.firstOrNull()?.let { first -> item(key = first.name) { moment(first, focus = true) } }
         // One quiet What now? row (same sheet as before).
         item(key = "what-now") { WhatNowRow { state.showWhatNow = true } }
@@ -265,14 +267,14 @@ private fun Header(snap: Snapshot?, s: Settings) {
             GoalRing(done = done, goal = s.dailyGoal, size = 56, quiet = true)
         }
         val parts = buildList {
-            if (total > 0) add("${Progress.duration(total)} of hobbies")
+            if (total > 0) add("${Progress.duration(total)} of hobbies in total")
             if (streak > 0) add("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}")
             if (snap?.freezeUsedThisWeek == true) add("freeze used")
         }
         val line = parts.joinToString(" · ").ifEmpty { if (saved) "Today is saved. Nice." else "Swap a scroll for a story today." }
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                .let { m -> if (streak > 0) m.clickable(onClickLabel = if (detail) "Hide streak details" else "Show streak details") { detail = !detail } else m },
+                .let { m -> if (streak > 0) m.semantics { stateDescription = if (detail) "details shown" else "details hidden" }.clickable(onClickLabel = if (detail) "Hide streak details" else "Show streak details") { detail = !detail } else m },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(line, color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary, modifier = Modifier.weight(1f))
@@ -296,10 +298,11 @@ private fun Header(snap: Snapshot?, s: Settings) {
 fun GoalRing(done: Int, goal: Int, size: Int = 58, quiet: Boolean = false) {
     val f = (done.toFloat() / goal).coerceIn(0f, 1f)
     val reached = done >= goal
-    // Wave 1 (D786): [quiet] (Home) = no glow, a plain track and your accent; the text below is TalkBack's too.
+    // Wave 1 (D786): [quiet] (Home) = no glow, a plain track and your accent; silent for TalkBack there (the header line
+    // next to it already says "x of y moments done").
     Box(
         Modifier.size(size.dp).let { if (quiet) it else it.glow(C.Amber, 10.dp, if (reached) 0.5f else 0.18f) }
-            .semantics(mergeDescendants = true) { contentDescription = "$done of $goal moments today" },
+            .let { m -> if (quiet) m.clearAndSetSemantics { } else m.semantics(mergeDescendants = true) { contentDescription = "$done of $goal moments today" } },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {

@@ -194,7 +194,7 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
     val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "a")
     val pulse by spin.animateFloat(0.85f, 1.1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "p")
     Box(
-        Modifier.fillMaxSize().alpha(fade.value).background(Color(0xE60D0A12))
+        Modifier.fillMaxSize().alpha(fade.value).background(Color(0xE610131C))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() },
         contentAlignment = Alignment.Center,
     ) {
@@ -239,7 +239,7 @@ fun BigMomentOverlay(m: BigMoment, onDone: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(m.title, color = color, fontSize = 30.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
-            Text(m.text, color = Color(0xFFF3EEF8), fontSize = 17.sp, textAlign = TextAlign.Center)
+            Text(m.text, color = Color(0xFFFFF4E4), fontSize = 17.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(18.dp))
             Text("Tap to continue", color = Color(0xFF8F86A3), fontSize = 12.sp)
         }
@@ -258,7 +258,7 @@ private fun QuietMoment(m: BigMoment, onDone: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         androidx.compose.foundation.layout.Row(
             Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
-                .background(Color(0xFF211A2C), androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                .background(Color(0xFF1D2330), androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
                 .border(1.dp, color.copy(alpha = 0.5f), androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
                 .clickable(onClickLabel = "Close") { onDone() }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -270,7 +270,7 @@ private fun QuietMoment(m: BigMoment, onDone: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(m.title, color = color, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 2)
-                Text(m.text, color = Color(0xFFF3EEF8), fontSize = 13.sp, maxLines = 2)
+                Text(m.text, color = Color(0xFFFFF4E4), fontSize = 13.sp, maxLines = 2)
             }
         }
     }
@@ -335,7 +335,7 @@ private fun android.graphics.Bitmap.asImageBitmapSafe(): androidx.compose.ui.gra
 private fun BuildUp(kind: String, build: Celebration.Build, color: Color, progress: () -> Float, fade: () -> Float, onSkip: () -> Unit) {
     val win = build == Celebration.Build.WIN
     Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = fade() }.background(Color(0xF20D0A12))
+        Modifier.fillMaxSize().graphicsLayer { alpha = fade() }.background(Color(0xF210131C))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSkip() },
         contentAlignment = Alignment.Center,
     ) {
@@ -387,7 +387,7 @@ private fun BuildUp(kind: String, build: Celebration.Build, color: Color, progre
         ) {
             Text(
                 if (win) "The final blow…" else when (kind) { "level" -> "Power gathers…"; "home" -> "Something is changing…"; else -> "Something is coming…" },
-                color = Color(0xFFF3EEF8), fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                color = Color(0xFFFFF4E4), fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(16.dp))
             com.hobbies.tracker.ui.components.SecondaryButton("Skip", onSkip)
