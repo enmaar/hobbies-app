@@ -60,7 +60,9 @@ object HomeWindow {
      * short screens. Pure maths so the rules are unit-tested.
      */
     fun viewHeightDp(screenWidthDp: Int, screenHeightDp: Int, fontScale: Float, density: CardDensity): Int {
-        if (screenHeightDp < 520 || screenWidthDp > screenHeightDp) return 0
+        // Short phones (under ~660 dp of app height, e.g. 320 x 640 or 360 x 640) and landscape: no window, so the
+        // title, the boss strip and the +1 keep the first view (smoke W1-SANCT on the 320 x 640 CI emulator).
+        if (screenHeightDp < SHORT_SCREEN_DP || screenWidthDp > screenHeightDp) return 0
         // Very big text (about 2x): the window goes, so the title, boss and +1 keep the first view (review B7).
         if (fontScale >= COLLAPSE_FONT_SCALE) return 0
         var h = screenHeightDp * 0.20f
@@ -72,6 +74,7 @@ object HomeWindow {
 
     const val FRAME = "home/home_window_frame.webp"
     /** From this Android font scale on, Home has no window (shrink first, then collapse). */
+    const val SHORT_SCREEN_DP = 660
     const val COLLAPSE_FONT_SCALE = 1.8f
 
     @Volatile private var frameKnown: Boolean? = null

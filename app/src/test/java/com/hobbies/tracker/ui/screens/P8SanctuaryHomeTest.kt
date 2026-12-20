@@ -34,7 +34,10 @@ class P8SanctuaryHomeTest {
         assertTrue(HomeWindow.viewHeightDp(360, 780, 1f, CardDensity.NORMAL) < normal)
         assertTrue(HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.LARGE) < normal)
         assertTrue(HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.COMPACT) < normal)
-        assertEquals(88, HomeWindow.viewHeightDp(360, 640, 1.5f, CardDensity.LARGE))
+        assertEquals(88, HomeWindow.viewHeightDp(360, 740, 1.5f, CardDensity.LARGE))
+        // Short phones lose the window so the boss strip stays above the dock.
+        assertEquals(0, HomeWindow.viewHeightDp(360, 640, 1.0f, CardDensity.NORMAL))
+        assertEquals(0, HomeWindow.viewHeightDp(320, 590, 1.0f, CardDensity.NORMAL))
     }
 
     @Test fun noWindowAtVeryBigText() {

@@ -27,7 +27,8 @@ dump_ui w1-home > /dev/null
 w1 "Home says Today" "$(grep -c 'text="Today"' smoke/w1-home-ui.xml)" "1"
 # B1a Sanctuary (D788): What now? sits on the "Other moments" row now, which may be just below the first view.
 if ! grep -q 'text="What now?"' smoke/w1-home-ui.xml; then
-  adb shell input swipe 540 1500 540 700 400; sleep 2; dump_ui w1-home-what > /dev/null
+  wsz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); wsw=${wsz%x*}; wsh=${wsz#*x}
+  adb shell input swipe $((wsw / 2)) $((wsh * 7 / 10)) $((wsw / 2)) $((wsh * 3 / 10)) 400; sleep 2; dump_ui w1-home-what > /dev/null
   w1 "Home has the quiet What now? row" "$(grep -c 'text="What now?"' smoke/w1-home-what-ui.xml)" "1"
   w1_home; dump_ui w1-home > /dev/null
 else

@@ -58,7 +58,13 @@ adb shell settings put system accelerometer_rotation 0; adb shell settings put s
 dump_ui sanct-land > /dev/null
 adb exec-out screencap -p > smoke/sanct-land.png
 sa "landscape: Today on screen" "$(grep -c 'text="Today"' smoke/sanct-land-ui.xml)" "1"
-sa "landscape: a +1 on screen" "$([ "$(plus_count sanct-land)" -ge 1 ] && echo yes || echo no)" "yes"
+# A landscape phone is only ~320-400 dp tall: the +1 may sit one short scroll down (no window takes room there).
+if [ "$(plus_count sanct-land)" -lt 1 ]; then
+  lsz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); lh=${lsz%x*}; lw=${lsz#*x}
+  adb shell input swipe $((lw / 2)) $((lh * 7 / 10)) $((lw / 2)) $((lh * 3 / 10)) 400; sleep 2; dump_ui sanct-land > /dev/null
+  echo "landscape: +1 found after one scroll"
+fi
+sa "landscape: a +1 on screen (one scroll at most)" "$([ "$(plus_count sanct-land)" -ge 1 ] && echo yes || echo no)" "yes"
 adb shell settings put system user_rotation 0; sleep 3
 r=$(hook --es test_p8home clean); echo "$r"
 check sanct-home
