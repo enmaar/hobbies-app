@@ -1319,3 +1319,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | Audit F02 review | Android quirk copied faithfully by web: an imported finish reopened by hand (not FINISHED, `finishedAt` still at or before the import) counts as a stats finish (`Wellbeing.kt:69`); arguably against D720 | Ultimate Bug Check (decide) | Open |
 | Audit F02 review | Web `isImported` reads top-level keys only; Android also matches nested `extra` keys. Same result today because `CloudRows.kt` writes extra keys to the row's top level | — | Known limit |
 | P8-W1-B1a review (A F5 / B F6) | Back from a Home "Up next" queue tap returns to the start tab when it isn't Home (existing `library(m)` pops to the start destination) | Wave 1 Batch 10 | Open |
+| P8-B1a-SANCT review (B F6) | Large density with a banner can push the in-panel boss below the dock (reachable by scrolling) | B2a or Wave 1 Batch 10 | Open |
+| P8-B1a-SANCT review (B F10) | Status-bar legibility over the window checked on one sky only; check dawn/day on the phone | Owner phone check | Open |
+| P8-B1a-SANCT review (B F8) | Due ritual card now sits after Welcome / next reward / Habits / village (still above Other moments) | B2a | Open |

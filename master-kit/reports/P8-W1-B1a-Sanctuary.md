@@ -1,0 +1,36 @@
+# P8-W1-B1a Sanctuary Home (Phase 8, master slice B1a, LOW-RISK, look only, D788)
+
+**Authorization:** owner card "Approve Sanctuary Home" 2026-12-20 17:07 UTC (thread "Plan the Floating Sanctuary redesign"; look card `card1_sanctuary_home.png`, plan doc "Floating Sanctuary implementation plan"). Final art direction: Floating Sanctuary (A) + Chronicle of Battles (B) + Celestial Observatory (C), owner 2026-12-20. This slice only; B2a (hit feedback) needs its own approval.
+**Risk:** LOW-RISK. No saved field, preference, ID, migration, backup, sync, money, reward, eligibility, Undo or timing change. Every value shown comes from existing state (`rememberHomeBoss`, the snapshot, Settings).
+
+## What changed
+1. **Window to the world** (`HomeWindow.kt`): the existing valley sky for the time of day (dawn/day/dusk/night) through the owner's painted window frame (art request R1, delivered 2026-12-20: arch, ivy, lantern, violet cloth on the sill; bundled 1440×720 WebP with a transparent centre). Full-bleed, behind the status bar (D57) with a soft shade only behind the status icons. 2:1 at full width (205 dp at 411 dp), smaller for 1.3× text, 360 dp and Compact/Large; **no window** at ≥ 1.8× text, in landscape and on short screens. Decorative (hidden from TalkBack). Empty sill (no figure). Art slots: `home/sanctuary_view_<sky>.webp` (R2, not delivered) replaces the sky; without the frame (or a frame without transparency, D318) a plain drawn arch is drawn. Decoded once off the main thread and kept for the process (no flash on return).
+2. **Today + "1/2 moments ›"**: the fraction (same `momentsToday`/daily goal) is a chip and the one tap target for today's details: streak + tier, safe-until / day reset, freeze used, all-time hobby time ("all time"). The scrolling comparison stays visible. TalkBack reads "N of M moments done today" once (button, details shown/hidden).
+3. **Boss on the first view** (`HomeBossStrip`, `BossUi.kt`): portrait, creature name (without the title), tier stars + name + kind, real "2,400 / 6,000 HP" (grouped digits, tabular), a labelled coral #FF989B bar, the stage line ("(preview)" kept). **Inside the top pick's panel** when the Home boss is that title's boss (item ids compared; any density), else **its own strip right under the panel** labelled "Boss · <real title> (<moment>)". Unknown length: the honest "Length unknown · won on the finish", no bar. No boss: no slot. Tap = the same `BossOverview`. The old slim row after the moments is gone (no second boss). No hit animation (B2a).
+4. **Boss art slot** (art request R3, delivered 2026-12-20): `assets/boss/boss_<kind>_<1..4>.webp`, first kind Ink Wyrm (pristine, damaged, critical, defeated), refused without transparency (D318), decoded at half size off the main thread. Order: owner's paid import → bundled → Hobbies Test lab mock → title cover with damage tint. Other 23 kinds keep the fallback.
+5. **"Other moments" with "What now?" beside it** (same sheet; it stands alone when Home shows one moment). The due ritual card sits just above this row (same item, no empty gap). Rows, dock, Up next and every handler unchanged.
+
+## Deviations (stated for the Art Director)
+- Window ≈ 18–20 % of a 411×915 dp screen (not 22 %): the frame keeps its 2:1 painted shape; "Today" sits just under the sill, not over it, so the words never sit on the bright lantern light.
+- Boss strip is stacked under the title in every width (reference A's side-by-side only fits short titles); one layout = no squeezed long titles.
+- Window collapses at ≥ 1.8× text (brief: shrink first, then collapse).
+- The empty-day encouragement lines ("Today is saved. Nice.", "Swap a scroll for a story today.") are gone with the always-visible line; the details keep every fact.
+- Before a fight exists (encounters off) the name reads "<tier> boss" and TalkBack never says "Boss Boss".
+
+## Evidence
+- Unit tests: full `testDebugUnitTest` green locally on the final code (new `P8SanctuaryHomeTest`: window size rules incl. collapse, frame 2:1 rule, source labels, grouped HP, spoken line, unknown length, art slot names).
+- Emulator: targeted run `[smoke-only:W1-SANCT,W1-HOME,W1-B1A,P5-07a,P5-02a,B12-B14]` on the head (run id in the PR; code = Hobbies Test 1284, commit 0736282). New section **W1-SANCT**: a made-up manga with a real Ink Wyrm fight (Hobbies Test hook `test_p8home`, real +1 and reward round), strip on the first view and above the dock (measured from the same dump), real HP and stage in the strip's spoken line, fraction opens the details, What now? on the Other moments row, strip opens the boss view, landscape keeps Today and a +1; cleanup gives the Quick pick back. Adjusted: P5-07a (no scroll), W1-HOME and P5-02a (What now? may be just below the first view; "Today" proves Home), B12-B14 (start-tab check uses "Today").
+- Pictures: capture part H (`scripts/p8-capture.sh`, before Hobbies Test 1281, after Hobbies Test 1284), plus after-only H-wyrm, H-today-details, H-wyrm-view, H-wyrm-360t200, H-land.
+
+## Reviews (D110 / D199, LOW-RISK = 1 round)
+Two fresh-context reviewers: A 9.1, B 8.8 (no data, sync, ID, privacy or signing risk). Fix list applied: frame and sky kept between visits (no flash, no re-decode; `hasFrame` once per process), refused/failed frame falls back to the drawn arch, half-size boss decode, lifted portrait plane with a soft warm glow (dark ink separates), no window at ≥ 1.8× text, no "Boss Boss", hook `clean` restores the Quick pick after app restarts and removes the made-up fight, smoke compares the strip with the dock's measured top and prints which variant showed, W1-HOME/P5-02a/B12 anchors made layout-proof, boss name on the 18 sp section style, 8 dp rhythm, stronger status-bar shade. R1–R6: not affected (no data paths in main code).
+
+## Deferred
+- Large density with a banner can push the in-panel boss below the dock (reachable by normal scrolling; "where practical").
+- Status-bar legibility checked on the captured sky only; dawn/day check on the phone.
+- The due ritual card now sits after Welcome/next reward/Habits/village (still above Other moments).
+
+## Owner phone check (short, D165)
+1. Home at a glance: window, Today, your pick, the boss with HP. Does it feel right on the S23 Ultra? (30 sec)
+2. Tap "1/2 moments" → details open; tap again → closed. (10 sec)
+3. Tap the boss → the boss view; Back. (10 sec)
