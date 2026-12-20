@@ -43,8 +43,13 @@ shot() {
 }
 open_route() { timeout 60 adb shell am start -W -n $ACT --es open_route "$1" > /dev/null; sleep "${2:-5}"; }
 open_item() { timeout 60 adb shell am start -W -n $ACT --el open_item "$1" > /dev/null; sleep "${2:-5}"; }
-# B1a: always ask for Home (a plain start reopens the last screen, which put the M-*-home shots on the village).
-home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT --es open_route home > /dev/null; sleep 6; }
+# B1a: a cold start opens the start tab (Home); if anything else is showing (open_route can't ask for Home), tap the
+# Home tab and say so in missing.txt when even that fails, so no picture is filed under the wrong screen.
+home() {
+  adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+  dump | grep -q 'text="Today"' && return 0
+  tap_any "Home"; sleep 2; dump | grep -q 'text="Today"' || miss "Home did not open (state $STATE, display $DISPLAY)"
+}
 H() { adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2; }
 W() { adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1; }
 swipe_up() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 3 / 4)) $((w * 97 / 100)) $((h / 4)) 400; sleep 2; }

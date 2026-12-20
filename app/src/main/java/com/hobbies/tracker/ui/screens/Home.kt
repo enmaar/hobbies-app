@@ -333,7 +333,8 @@ fun GoalRing(done: Int, goal: Int, size: Int = 58, quiet: Boolean = false) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clearAndSetSemantics { }) {
             Text(if (reached && !quiet) "✓" else "$done/$goal", fontWeight = FontWeight.Bold, color = C.Text, fontSize = 15.sp)
             if (!quiet) Text("today", color = C.Muted, fontSize = 12.sp)
-            else Text(if (reached) "done" else "moments", color = C.Muted, fontSize = 11.sp, lineHeight = 12.sp)
+            // The small word only while it fits the ring (big system text keeps just the fraction; TalkBack says it all).
+            else if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) Text(if (reached) "done" else "moments", color = C.Muted, fontSize = 11.sp, lineHeight = 12.sp)
         }
     }
 }

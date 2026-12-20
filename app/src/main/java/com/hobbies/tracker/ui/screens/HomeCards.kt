@@ -231,7 +231,7 @@ private fun UpNextLink(moment: Moment, next: Item?, onQueue: () -> Unit, onAdd: 
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Row(
             Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = if (next != null) "Open the ${moment.label} queue" else "Add a title to Up next", onClick = if (next != null) onQueue else onAdd)
+                .clickable(onClickLabel = if (next != null) "Open the ${moment.label} queue" else "Add a title to Up next", role = androidx.compose.ui.semantics.Role.Button, onClick = if (next != null) onQueue else onAdd)
                 .padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -292,7 +292,8 @@ fun ProgressBarLine(v: ProgressView, accent: Color, height: androidx.compose.ui.
  */
 @Composable
 private fun HomeBar(v: ProgressView, accent: Color, height: androidx.compose.ui.unit.Dp, caption: Boolean) {
-    val track = v.fraction != null && !(v.completion == Completion.ZERO && v.barLabel.contains("unknown"))
+    // A not-started game ("0h played") or a length marked unknown has no real total, so no track either.
+    val track = v.fraction != null && !(v.completion == Completion.ZERO && (v.barLabel.contains("unknown") || v.barLabel.contains("played")))
     val extra = homeCaption(v)
     if (!track && (!caption || extra == null)) return
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = v.barLabel }) {

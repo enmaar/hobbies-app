@@ -209,7 +209,8 @@ fun HomeBossRow(hb: HomeBoss, settings: Settings, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Boss · " + b.item.title, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(BossStages.label(v).substringBefore(" · "), color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+        // The short stage, still marked "(preview)" while the fight's stage plan isn't locked (never shown as real).
+        Text(BossStages.label(v).substringBefore(" · ") + if (v.stages > 0 && !v.locked) " (preview)" else "", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint)
     }
 }
