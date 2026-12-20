@@ -30,11 +30,16 @@ class P8SanctuaryHomeTest {
     @Test fun windowShrinksForBigTextNarrowPhonesAndDensityButNeverBelowItsFloor() {
         val normal = HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.NORMAL)
         assertTrue(HomeWindow.viewHeightDp(411, 915, 1.3f, CardDensity.NORMAL) < normal)
-        assertTrue(HomeWindow.viewHeightDp(411, 915, 2f, CardDensity.NORMAL) < HomeWindow.viewHeightDp(411, 915, 1.3f, CardDensity.NORMAL))
+        assertTrue(HomeWindow.viewHeightDp(411, 915, 1.5f, CardDensity.NORMAL) < HomeWindow.viewHeightDp(411, 915, 1.3f, CardDensity.NORMAL))
         assertTrue(HomeWindow.viewHeightDp(360, 780, 1f, CardDensity.NORMAL) < normal)
         assertTrue(HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.LARGE) < normal)
         assertTrue(HomeWindow.viewHeightDp(411, 915, 1f, CardDensity.COMPACT) < normal)
-        assertEquals(88, HomeWindow.viewHeightDp(360, 640, 2f, CardDensity.LARGE))
+        assertEquals(88, HomeWindow.viewHeightDp(360, 640, 1.5f, CardDensity.LARGE))
+    }
+
+    @Test fun noWindowAtVeryBigText() {
+        assertEquals(0, HomeWindow.viewHeightDp(411, 915, 2f, CardDensity.NORMAL))
+        assertEquals(0, HomeWindow.viewHeightDp(360, 780, 1.8f, CardDensity.NORMAL))
     }
 
     @Test fun noWindowInLandscapeOrOnVeryShortScreens() {
@@ -75,8 +80,10 @@ class P8SanctuaryHomeTest {
         assertTrue(homeBossSpoken(hb(6000, 6000, 0), inPanel = true).endsWith("Length unknown · won on the finish"))
     }
 
-    @Test fun nameWithoutAFightIsPlainBossAndTierShowsRealStars() {
-        assertEquals("Boss", homeBossName(hb(2400, 6000, 7)))
+    @Test fun nameWithoutAFightIsTheTierAndNeverSaysBossTwice() {
+        assertEquals("Very big boss".let { homeBossName(hb(2400, 6000, 7)) }, "${hb(2400, 6000, 7).boss.tierName} boss")
+        assertFalse(homeBossSpoken(hb(2400, 6000, 7), inPanel = true).contains("Boss Boss"))
+        assertTrue(homeBossSpoken(hb(2400, 6000, 7), inPanel = true).startsWith("Boss of this title"))
         assertTrue(homeBossTier(hb(2400, 6000, 7).boss).startsWith("★★★ "))
         assertTrue(homeBossTier(hb(2400, 6000, 7).boss).endsWith(" · Manga"))
     }

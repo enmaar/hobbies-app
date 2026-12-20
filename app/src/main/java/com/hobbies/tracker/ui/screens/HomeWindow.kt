@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -60,6 +61,8 @@ object HomeWindow {
      */
     fun viewHeightDp(screenWidthDp: Int, screenHeightDp: Int, fontScale: Float, density: CardDensity): Int {
         if (screenHeightDp < 520 || screenWidthDp > screenHeightDp) return 0
+        // Very big text (about 2x): the window goes, so the title, boss and +1 keep the first view (review B7).
+        if (fontScale >= COLLAPSE_FONT_SCALE) return 0
         var h = screenHeightDp * 0.20f
         if (fontScale > 1.3f) h *= 0.6f else if (fontScale > 1.0f) h *= 0.85f
         if (screenWidthDp <= 360) h *= 0.85f
@@ -68,9 +71,27 @@ object HomeWindow {
     }
 
     const val FRAME = "home/home_window_frame.webp"
+    /** From this Android font scale on, Home has no window (shrink first, then collapse). */
+    const val COLLAPSE_FONT_SCALE = 1.8f
 
-    /** Whether the painted frame is bundled (checked once, so the layout never jumps when it loads). */
-    fun hasFrame(ctx: android.content.Context): Boolean = runCatching { ctx.assets.list("home")?.contains("home_window_frame.webp") == true }.getOrDefault(false)
+    @Volatile private var frameKnown: Boolean? = null
+    /** The decoded frame and the last sky, kept for the app's life, so returning to Home never flashes or decodes again. */
+    @Volatile var frameCache: ImageBitmap? = null
+        private set
+    @Volatile var viewCache: Pair<String, ImageBitmap>? = null
+        private set
+
+    /** Whether the painted frame is bundled (looked up once per process, so the layout never jumps when it loads). */
+    fun hasFrame(ctx: android.content.Context): Boolean = frameKnown
+        ?: runCatching { ctx.assets.list("home")?.contains("home_window_frame.webp") == true }.getOrDefault(false).also { frameKnown = it }
+
+    /** The frame, decoded once at most [maxW] px wide; refused (null, the drawn arch then shows) without transparency (D318). */
+    fun frame(ctx: android.content.Context, maxW: Int): ImageBitmap? = frameCache
+        ?: slot(ctx, FRAME, maxW)?.takeIf { it.hasAlpha() }?.asImageBitmap()?.also { frameCache = it }
+
+    /** The view for [sky]: the bundled sanctuary view when there is one (R2), else the valley sky; the last one is kept. */
+    fun view(ctx: android.content.Context, sky: String, maxW: Int): ImageBitmap? = viewCache?.takeIf { it.first == sky }?.second
+        ?: (slot(ctx, "home/sanctuary_view_$sky.webp", maxW) ?: HeroArtAssets.get(ctx).background(sky))?.asImageBitmap()?.also { viewCache = sky to it }
 
     /**
      * The height of the whole window (status bar included) in dp. With the painted frame it follows the frame's 2:1
@@ -104,15 +125,16 @@ fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, header: @Composable
     val ctx = LocalContext.current
     val sky = HeroArt.currentSky()
     val widthPx = ctx.resources.displayMetrics.widthPixels
-    val view by produceState<ImageBitmap?>(null, sky) {
-        value = withContext(Dispatchers.IO) {
-            (HomeWindow.slot(ctx, "home/sanctuary_view_$sky.webp", widthPx) ?: HeroArtAssets.get(ctx).background(sky))?.asImageBitmap()
-        }
+    // Review A2/B1: both start from the kept pictures (no flash on return); only a first visit decodes, off the main thread.
+    val view by produceState(HomeWindow.viewCache?.takeIf { it.first == sky }?.second, sky) {
+        if (value == null) value = withContext(Dispatchers.IO) { HomeWindow.view(ctx, sky, widthPx) }
     }
-    val frame by produceState<ImageBitmap?>(null) {
-        value = withContext(Dispatchers.IO) { HomeWindow.slot(ctx, HomeWindow.FRAME, widthPx)?.takeIf { it.hasAlpha() }?.asImageBitmap() }
+    var frameTried by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(HomeWindow.frameCache != null) }
+    val frame by produceState(HomeWindow.frameCache) {
+        if (value == null) value = withContext(Dispatchers.IO) { HomeWindow.frame(ctx, widthPx) }
+        frameTried = true
     }
-    val hasFrame = androidx.compose.runtime.remember { HomeWindow.hasFrame(ctx) }
+    val hasFrame = HomeWindow.hasFrame(ctx)
     val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val artH = HomeWindow.artHeightDp(widthDp, statusTop.value.toInt(), viewHeight.value.toInt(), hasFrame).dp
     // Full-bleed: widen past Home's side margins (the list keeps them for everything else).
@@ -126,12 +148,13 @@ fun SanctuaryWindow(viewHeight: Dp, statusTop: Dp, side: Dp, header: @Composable
         Box(Modifier.fillMaxWidth().height(artH).background(HomeWindow.Deep).clearAndSetSemantics { }) {
             view?.let { Image(it, null, contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, 0.1f), modifier = Modifier.matchParentSize()) }
             val f = frame
-            if (hasFrame) {
+            if (hasFrame && (f != null || !frameTried)) {
                 // The painted frame keeps its sill (cropped from the top when the window is small).
                 if (f != null) Image(f, null, contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter, modifier = Modifier.matchParentSize())
                 // A soft shade behind the status bar only, so the clock and icons stay readable over the ivy.
-                Box(Modifier.fillMaxWidth().height(statusTop + 12.dp).background(Brush.verticalGradient(0f to HomeWindow.Deep.copy(alpha = 0.7f), 1f to Color.Transparent)))
+                Box(Modifier.fillMaxWidth().height(statusTop + 12.dp).background(Brush.verticalGradient(0f to HomeWindow.Deep.copy(alpha = 0.8f), 0.7f to HomeWindow.Deep.copy(alpha = 0.3f), 1f to Color.Transparent)))
             } else {
+                // No frame bundled, or it was refused (no transparency) or failed to decode: the drawn stand-in.
                 ArchStandIn(statusTop, side, Modifier.matchParentSize())
                 // The sill: the view fades into the page, so the words on it always read on a calm, dark plane.
                 Box(

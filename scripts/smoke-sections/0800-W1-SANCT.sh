@@ -23,8 +23,13 @@ sa "Home says Today" "$(grep -c 'text="Today"' smoke/sanct-home-ui.xml)" "1"
 sa "today's fraction is said once" "$(grep -o 'content-desc="[0-9]* of [0-9]* moments done today' smoke/sanct-home-ui.xml | wc -l | tr -d ' ')" "1"
 boss=$(sa_bounds sanct-home-ui.xml 'content-desc="Boss Ink Wyrm')
 echo "boss strip: $boss (screen $sw x $sh)"
+# The dock's top edge from the same dump (its menu button), else the tabs' top: the strip must end above it.
+dock=$(sa_bounds sanct-home-ui.xml 'content-desc="Continue bar options"'); set -- $dock; dock_t=${2:-}
+[ -z "$dock_t" ] && { tabs=$(sa_bounds sanct-home-ui.xml 'text="Home"'); set -- $tabs; dock_t=${2:-$((sh * 85 / 100))}; }
+echo "dock top: $dock_t"
 set -- $boss
-sa "the boss strip is on the first view, fully above the dock area" "$([ $# -eq 4 ] && [ "$4" -le $((sh * 85 / 100)) ] && echo yes || echo no)" "yes"
+sa "the boss strip is on the first view, fully above the dock" "$([ $# -eq 4 ] && [ "$4" -le "$dock_t" ] && echo yes || echo no)" "yes"
+echo "boss strip variant: $(grep -q 'content-desc="Boss Ink Wyrm of this title' smoke/sanct-home-ui.xml && echo 'in the top pick panel' || echo 'own strip')"
 sa "the strip says the real HP" "$(grep -cE 'content-desc="Boss Ink Wyrm[^"]*HP [0-9]+ of [0-9]+' smoke/sanct-home-ui.xml)" "1"
 sa "the strip names its stage" "$(grep -cE 'content-desc="Boss Ink Wyrm[^"]*Stage [0-9]+ of [0-9]+' smoke/sanct-home-ui.xml)" "1"
 # 2. The fraction opens today's details (nothing saved).

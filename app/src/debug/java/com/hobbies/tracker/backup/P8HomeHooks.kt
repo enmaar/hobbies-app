@@ -48,9 +48,16 @@ object P8HomeHooks {
                 val all = repo.allItemsOnce()
                 val n = all.count { it.id == ID }
                 if (n > 0) repo.withProgressPaused { repo.replaceAll(all.filter { it.id != ID }, repo.allLogsOnce().filter { it.itemId != ID }, repo.allOpsOnce()) }
-                oldPick?.let { id -> repo.get(id)?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) } }
+                // Review A1/B3: the smoke run restarts the app between wyrm and clean (the kept id is gone then), so the head
+                // of the Quick queue becomes the pick again when Quick has none; the made-up fight goes too.
+                val back = oldPick?.let { repo.get(it) }
+                    ?: repo.allItemsOnce().takeIf { l -> l.none { it.moment == Moment.QUICK && it.status == Status.ACTIVE } }
+                        ?.filter { it.moment == Moment.QUICK && it.status == Status.UP_NEXT }?.minByOrNull { it.queueOrder }
+                back?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) }
                 oldPick = null
+                store.updateForTest { st -> st.copy(stable = st.stable.copy(encounters = st.stable.encounters - ID.toString())) }
                 line("CLEAN_ITEMS", n)
+                line("PICK_BACK", if (back != null) "yes" else "no")
             }
             else -> line("UNKNOWN", cmd)
         }

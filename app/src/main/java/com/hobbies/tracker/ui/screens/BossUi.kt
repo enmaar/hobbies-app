@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -133,7 +134,8 @@ internal object BundledBossArt {
         if (p in missing) return null
         return withContext(Dispatchers.IO) {
             val bmp = runCatching {
-                ctx.assets.open(p).use { BitmapFactory.decodeStream(it) }
+                // Half size (512 px) is plenty for the Home strip and the boss view, as for the paid pictures.
+                ctx.assets.open(p).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }
             }.getOrNull()
             if (bmp == null || !bmp.hasAlpha()) { missing += p; null } else bmp.asImageBitmap().also { cache.put(p, it) }
         }
@@ -154,8 +156,9 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val img by produceState<ImageBitmap?>(null, n) { value = BossArt.load(ctx, n) }
     val bundled by produceState<ImageBitmap?>(null, kind, n) { value = kind?.takeIf { it.isNotEmpty() }?.let { BundledBossArt.load(ctx, it, n) } }
     val pp = paid ?: bundled
-    // A painted cut-out stands on the deep ink plane (B1a Sanctuary); the drawn fallback keeps its plain card.
-    Box(modifier.background(if (pp != null) HomeWindow.Deep else C.Line)) {
+    // A painted cut-out stands on a lifted plane with a soft warm glow behind it, so dark ink still separates (B1a
+    // Sanctuary, review B4); the drawn fallback keeps its plain card.
+    Box(modifier.background(if (pp != null) Brush.radialGradient(listOf(Color(0xFF4A3F55), C.Sheet)) else androidx.compose.ui.graphics.SolidColor(C.Line))) {
         val pic = img
         if (pp != null) Image(pp, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
         else if (pic != null) Image(pic, contentDescription = null, contentScale = ContentScale.Crop, alignment = crop, modifier = Modifier.fillMaxSize())
@@ -222,7 +225,7 @@ internal fun homeBossSource(hb: HomeBoss, inPanel: Boolean): String =
     if (inPanel) "Boss of this title" else "Boss · ${hb.boss.item.title} (${hb.boss.item.moment.label})"
 
 /** The creature's name without the title (the strip already says which title): "Ink Wyrm"; "Boss" before a fight exists. */
-internal fun homeBossName(hb: HomeBoss): String = hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "Boss"
+internal fun homeBossName(hb: HomeBoss): String = hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "${hb.boss.tierName} boss"
 
 /** "★★ Elite · Manga": the real tier stars and name and the kind of title. */
 internal fun homeBossTier(b: Boss): String = "${"★".repeat(b.tier.coerceIn(1, 5))} ${b.tierName} · ${b.item.type.label}"
@@ -239,7 +242,8 @@ internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean): String {
     val v = hb.view
     val stage = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
     val src = if (inPanel) "of this title" else "of ${b.item.title}, ${b.item.moment.label}"
-    return "Boss ${homeBossName(hb)} $src, ${b.tierName}, HP ${b.hp} of ${b.maxHp}, $stage"
+    val name = if (hb.fight == null) "" else homeBossName(hb) + " "
+    return "Boss $name$src, ${b.tierName}, HP ${b.hp} of ${b.maxHp}, $stage"
 }
 
 /**
@@ -266,12 +270,12 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
             homeBossSource(hb, inPanel), color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             BossPicture(b, v, Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(homeBossName(hb), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.action.copy(fontSize = 17.sp, lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(homeBossName(hb), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.section.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(homeBossTier(b), color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(homeBossHp(b), color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
