@@ -1321,4 +1321,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-W1-B1a review (A F5 / B F6) | Back from a Home "Up next" queue tap returns to the start tab when it isn't Home (existing `library(m)` pops to the start destination) | Wave 1 Batch 10 | Open |
 | P8-B1a-SANCT review (B F6) | Large density with a banner can push the in-panel boss below the dock (reachable by scrolling) | B2a or Wave 1 Batch 10 | Open |
 | P8-B1a-SANCT review (B F10) | Status-bar legibility over the window checked on one sky only; check dawn/day on the phone | Owner phone check | Open |
-| P8-B1a-SANCT review (B F8) | Due ritual card now sits after Welcome / next reward / Habits / village (still above Other moments) | B2a | Open |
+| P8-B1a-SANCT review (B F8) | Due ritual card now sits after Welcome / next reward / Habits / village (still above Other moments) | B2a | Closed in round 2 (F10: ritual before the moments, optional cards last) |
+| P8-B1a-R2 review (A F3) | At 1.5x text the window draws ~117 dp, below the 1.3x band (120-144) | Art Director round 2 | Open |
+| P8-B1a-R2 review (B F4) | Opening Today folds the window, so the fraction chip moves up under the finger | Art Director round 2 (taste) | Open |
+| P8-B1a-R2 (F03) | Global bottom-navigation labels at 2x text (e.g. Settings) are not part of this Home round | Wave 1 Batch 10 | Open |

@@ -30,6 +30,19 @@ Two fresh-context reviewers: A 9.1, B 8.8 (no data, sync, ID, privacy or signing
 - Status-bar legibility checked on the captured sky only; dawn/day check on the phone.
 - The due ritual card now sits after Welcome/next reward/Habits/village (still above Other moments).
 
+## Round 2 (Art Director round 1 = ADJUST 7.6; owner card "Approve round 2 fixes" 2026-12-20 21:25 UTC)
+Look only, same PR. No saved data, preference, rule, progression or reward change; top pick, order, timer, Home boss, identity and HP come from the same sources.
+- **F07/F11 one boss picture**: one loader per (title id, creature kind, stage, size, import revision): the owner's paid import, else the bundled painting, else the title's cover with the damage tint; a neutral tile while it loads. The Hobbies Test lab mock (lantern figure) no longer appears as a boss portrait (it stays on the lab pages). The first frame is a cached match only: a bundled painting is shown at once only when the kind is known to have no paid picture, a kind known to have no art starts on the cover. Never another boss's picture.
+- **F02/F01 sizes**: window base 17 % of screen height, ×0.75 (text > 1.0), ×0.6 (text > 1.3), ×0.85 (≤ 360 dp), ×0.88 Compact, ×0.8 Large, floor 88, capped at 42 % of the width with the frame. Drawn (status bar 24 dp): 411 dp 172, 360×800 139, Compact 160, Large 148, 1.3× 140; collapse unchanged (≥ 1.8×, landscape, < 660 dp). Focus panel 12/8 dp gaps, cover 76×104, actions 2 dp lower gap; Home spacing 10 dp.
+- **F03/F09 strip**: a row (76 dp portrait, 56 dp at text > 1.3×): name, then "Title · Moment" (no "Boss ·"), HP + tier, bar, stage; at big text name, HP and its bar come first. HP never truncated. Empty HP track slightly clearer (0x33 white). Dock: a running title may use 2 lines (compact dock 1).
+- **F08**: opening today's details folds the window away (not saved), so the timer dock and the boss stay put. The chip moves up when the window folds (taste item for the Art Director).
+- **F10**: order = window/Today, focus, boss, due ritual + Other moments/What now, the other moments, hidden row, then the optional cards (Welcome back, next reward, Habits, village). P6-10 described Welcome back "under What now"; it still is, now after the moments (F10 asks for this order; Welcome back is off by default).
+- **F04**: lore "A Elite-sized" shows as "An Elite-sized" (display only, `loreArticle`; saved text unchanged).
+- **F05/F06**: still open (R2 sky views, 23 more boss kinds × 4).
+- Hobbies Test hook `test_p8home oni`: a second made-up manga with a Paper Oni fight (no art: cover fallback) for the identity-switch evidence; `clean` removes both.
+- Reviews (LOW-RISK, 1 round): A 9.3, B 9.2; minor fixes applied (no painting-to-paid swap, known-missing art starts on the cover, bundled cache 8, HP bar beside HP at big text, capture script stops timers and never presses Back after a missed tap).
+- Deferred: at 1.5× text the window draws 117 dp (below the 1.3× band; no window from 1.8×).
+
 ## Owner phone check (short, D165)
 1. Home at a glance: window, Today, your pick, the boss with HP. Does it feel right on the S23 Ultra? (30 sec)
 2. Tap "1/2 moments" → details open; tap again → closed. (10 sec)
