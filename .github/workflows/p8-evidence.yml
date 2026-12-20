@@ -1,0 +1,50 @@
+name: Phase 8 design input evidence
+
+# Phase 8 design input package (read-only capture): republishes the screenshots and logs of the signed
+# Phase 7 full run (synthetic data only) as a pre-release, because cloud sessions can't download CI
+# artifacts. No build, no emulator. Runs only with "[p8-evidence]" in the commit message.
+on:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  SOURCE_RUN: '50518526729'
+
+jobs:
+  evidence:
+    if: contains(github.event.head_commit.message, '[p8-evidence]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the full-run artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p raw out
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --dir raw
+          find raw -maxdepth 2 | head -50
+      - name: Keep only screenshots and text logs
+        run: |
+          cd raw
+          for d in */; do
+            s=${d%/}
+            mkdir -p "../out/$s"
+            (cd "$d" && find . -type f \( -name '*.png' -o -name '*.txt' -o -name '*.log' -o -name '*.xml' -o -name '*.csv' -o -name '*.json' \) -size -8M \
+              -not -path './app/*' -print0 | xargs -0 -I{} cp --parents {} "../../out/$s/")
+          done
+          cd ../out && find . -type f | sed 's|/[^/]*$||' | sort | uniq -c | head -80
+          du -sh .
+          zip -qr ../p8-evidence.zip .
+          ls -la ../p8-evidence.zip
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="p8-evidence-${{ github.run_number }}"
+          gh release create "$tag" p8-evidence.zip --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Phase 8 design input evidence (run ${{ github.run_number }})" \
+            --notes "Screenshots and logs of full run $SOURCE_RUN (signed Phase 7 head). Synthetic data only."
