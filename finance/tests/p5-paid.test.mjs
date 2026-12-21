@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -364,6 +364,67 @@ test("P6-02a manga sample (D515): 4 styles x (line-up + 6 panels) in 2 runs, pan
     // The manga envelope never pays for another run.
     const f4 = fakeOpenAI();
     await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "D515 never pays for bosses");
+    eq(f4.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+});
+
+test("D800 title-fitted art: 6 original bosses x 4 stages + 6 companions x 5 in 4 runs, later pictures draw on their own first, EUR 15, one envelope", async () => {
+  const B = ["p8-ta-1", "p8-ta-2"].flatMap((v) => loadJobs(".", undefined, { variant: v }));
+  const C = ["p8-ta-3", "p8-ta-4"].flatMap((v) => loadJobs(".", undefined, { variant: v }));
+  eq(`${B.length}/${C.length}`, "24/30", "24 boss stages, 30 companion sheets");
+  eq(new Set([...B, ...C].map((x) => x.key)).size, 54, "every key once");
+  ok(B.every((x) => x.size === "1024x1024"), "boss stages are square (Home slot)");
+  ok(B.filter((x) => x.key.endsWith("-st1")).every((x) => x.refs.length === 0), "stage 1 draws on nothing");
+  ok(B.filter((x) => !x.key.endsWith("-st1")).every((x) => x.refs.length === 1 && x.refs[0] === `@output:${x.key.replace(/-st[2-4]$/, "-st1")}`), "stages 2-4 draw on their own stage 1");
+  ok(C.filter((x) => /form/.test(x.key)).every((x) => x.refs.length === 1 && x.refs[0] === `@output:${x.key.split("-")[0]}-look`), "piece sheets draw on their own evolution sheet");
+  ok([...B, ...C].every((x) => /not a copy of any existing character/.test(x.prompt) && /no logos/.test(x.prompt)), "original creatures, no logos");
+  ok(B.every((x) => /EPIC legendary final-boss/.test(x.prompt)), "owner 06:15 UTC: every boss epic");
+  ok([...B, ...C].every((x) => /#(C8C8C8|00B140)/.test(x.prompt)), "flat key colour for the cut-out (D318)");
+  eq(`${RUNS.titleArt.amountCents}/${RUNS.titleArt.requests}`, "1500/70", "EUR 15 cap, 54 + 16 spare");
+  const raw = JSON.parse(readFileSync("lab/p8-ta/jobs-1.json", "utf8")).jobs;
+  const raw3 = JSON.parse(readFileSync("lab/p8-ta/jobs-3.json", "utf8")).jobs;
+  for (const [why, bad, v] of [
+    ["stage 3 drawing on another boss", raw.map((x) => x.key === "tb1-st3" ? { ...x, refs: ["@output:tb2-st1"] } : x), "p8-ta-1"],
+    ["stage 1 with a ref", raw.map((x) => x.key === "tb2-st1" ? { ...x, refs: ["@output:tb1-st1"] } : x), "p8-ta-1"],
+    ["stage 2 before its stage 1", [raw[1], raw[0], ...raw.slice(2)], "p8-ta-1"],
+    ["portrait boss", raw.map((x, i) => i === 0 ? { ...x, size: "1024x1536" } : x), "p8-ta-1"],
+    ["boss 4 in run 1", raw.map((x, i) => i === 0 ? { ...x, key: "tb4-st1" } : x), "p8-ta-1"],
+    ["piece without its sheet", raw3.map((x) => x.key === "tp1-form2" ? { ...x, refs: [] } : x), "p8-ta-3"],
+    ["look with a ref", raw3.map((x) => x.key === "tp2-look" ? { ...x, refs: ["@output:tp1-look"] } : x), "p8-ta-3"],
+    ["no key colour", raw3.map((x, i) => i === 0 ? { ...x, prompt: x.prompt.replace("#C8C8C8", "#FFFFFF") } : x), "p8-ta-3"],
+    ["a 16th picture", [...raw3, { ...raw3[1], key: "tp3-form5" }], "p8-ta-3"]]) {
+    let threw = false; try { checkJobs(bad, v); } catch { threw = true; }
+    ok(threw, "accepted " + why);
+  }
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.manga, source: "test", variant: "p6-02a-1" });
+    const none = fakeOpenAI();
+    await rejects(generate(gw, { jobs: B.slice(0, 12), variant: "p8-ta-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_title_art/, "no D800 yet");
+    eq(none.calls.length, 0, "another envelope never pays for it");
+    await rejects(approveEnvelope(j.admin, { ownerWords: "Yes, as described", source: "test", variant: "p8-ta-1" }), /D800 words/, "only the exact card words");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.titleArt, source: "test", variant: "p8-ta-3" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.titleArt, source: "again", variant: "p8-ta-1" }), /already written/, "one D800 envelope for all four runs");
+    // Run 1 stops after boss 1; a re-run on a fresh runner resumes from the encrypted cache and pays nothing twice.
+    const r1jobs = loadJobs(".", undefined, { variant: "p8-ta-1" });
+    const d1 = out(), cache = out();
+    const r1 = await generate(gw, { jobs: r1jobs.slice(0, 4), variant: "p8-ta-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
+    eq(r1.filter((r) => r.status === "settled").length, 4, "boss 1 settled before the stop");
+    eq(cacheOut(d1, cache, KEY), 4, "kept in the cache");
+    const d2 = out(); eq(cacheIn(cache, d2, KEY), 4, "back on the new runner");
+    const f = fakeOpenAI();
+    const r2 = await generate(gw, { jobs: r1jobs, variant: "p8-ta-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(r2.filter((r) => r.status === "already_done").length, 4, "boss 1 not paid again");
+    eq(r2.filter((r) => r.status === "settled").length, 8, "bosses 2-3 made");
+    ok(f.calls.filter((c) => c.form).every((c) => c.form.getAll("image[]").length === 1), "each later stage with its stage 1 attached");
+    eq(f.calls.filter((c) => c.json).length, 2, "stage 1 sent without a reference");
+    const f2 = fakeOpenAI();
+    const r3 = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-ta-4" }), variant: "p8-ta-4", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: out(), env: LAB_ENV });
+    eq(r3.filter((r) => r.status === "settled").length, 15, "a companion run shares the same envelope");
+    const spent = (await gw.query("select coalesce(sum(spent_cents),0)::int s from fin.v_money")).rows[0].s;
+    ok(spent > 0 && spent <= 1500 + 1200, "spent stays within the envelopes: " + spent);
+    const f4 = fakeOpenAI();
+    await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "D800 never pays for the old boss run");
     eq(f4.calls.length, 0, "nothing sent");
   } finally { await j.close(); }
 });
