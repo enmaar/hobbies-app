@@ -161,7 +161,7 @@ fun HomeScreen(
     // [Timer] [+1] [More] act on exactly that title. Nothing is saved.
     val focusId = run {
         val f = com.hobbies.tracker.data.HomeOrder.visible(settings.ui, nowPick(snap, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment).firstOrNull()
-        f?.let { m -> items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }?.id } ?: -1L
+        if (loaded == null) -1L else f?.let { m -> items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }?.id } ?: -1L
     }
     LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
     // Review A4: readable again on entry and on exit (the title's own dispose may run after Home's).
@@ -239,7 +239,7 @@ fun HomeScreen(
         // B1a Sanctuary (D788): the Home boss stays on the first view. When it belongs to another title than the top pick
         // (ids compared), it gets its own strip right under the panel that names its real title and moment; no boss = no slot.
         val topId = first?.let { f -> items.firstOrNull { it.moment == f && it.status == Status.ACTIVE }?.id }
-        homeBoss?.takeIf { it.boss.item.id != topId }?.let { hb ->
+        homeBoss?.takeIf { loaded != null && it.boss.item.id != topId }?.let { hb ->
             item(key = "home-boss") { HomeBossStrip(hb, inPanel = false, onOpen = { bossOpen = hb }) }
         }
         val rest = order.drop(1)

@@ -387,6 +387,9 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
             ghostHp = h!!.from
             clock.snapTo(0f)
             clock.animateTo(BossHit.TOTAL_MS.toFloat(), androidx.compose.animation.core.tween(BossHit.TOTAL_MS, easing = androidx.compose.animation.core.LinearEasing))
+        } else if (clock.value < BossHit.TOTAL_MS) {
+            // Final review F2: a hit cut short (Undo, another change within 650 ms) never leaves the light or tilt behind.
+            clock.snapTo(BossHit.TOTAL_MS.toFloat())
         }
         ghostHp = b.hp
     }
