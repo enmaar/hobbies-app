@@ -83,8 +83,8 @@ object W1 {
     )
     /** Page title ("Today"): Lora bold 31/37 (B1b). */
     val page = TextStyle(fontFamily = serif, fontWeight = FontWeight.Bold, fontSize = 31.sp, lineHeight = 37.sp)
-    /** B1b: a section heading on Home ("Other moments"): Lora semibold 22/28. */
-    val heading = TextStyle(fontFamily = serif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
+    /** B1b: a section heading on Home ("Other moments"): Lora semibold 21/27 (fits beside What now? at 320 dp). */
+    val heading = TextStyle(fontFamily = serif, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 27.sp)
     val title = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
     /** B1b: the focus title, bold sans 22/27. */
     val focusTitle = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp)

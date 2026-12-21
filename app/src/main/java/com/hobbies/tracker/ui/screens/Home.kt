@@ -418,7 +418,7 @@ private fun OtherMomentsHeader(showLabel: Boolean, onWhatNow: () -> Unit) {
     ) {
         if (showLabel) Text(
             "Other moments", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.heading,
-            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp).semantics { heading() },
+            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp).semantics { heading() },
         ) else Spacer(Modifier.width(0.dp))
         Row(
             Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
