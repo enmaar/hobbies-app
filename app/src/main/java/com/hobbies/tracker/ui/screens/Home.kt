@@ -120,7 +120,12 @@ fun HomeScreen(
     val ctx = LocalContext.current
     val repo = ctx.repo
     val snap by repo.snapshot.collectAsState(initial = null)
-    val settings by repo.prefs.flow.collectAsState(initial = Settings())
+    // Phase 8 B2a (AD closeout item 3): Home starts from the settings it last showed (memory only) and draws no moment
+    // until the real ones are read, so the cards are never laid out in the default order first and then slid across the
+    // focus panel (seen returning from Library).
+    val loaded by repo.prefs.flow.collectAsState(initial = HomeSettingsCache.last)
+    val settings = loaded ?: Settings()
+    LaunchedEffect(loaded) { loaded?.let { HomeSettingsCache.last = it } }
     val items = snap?.items ?: emptyList()
     val rpg by ctx.rpgStore.state.collectAsState()
     val showHabits = habitsOnHome()
@@ -185,7 +190,7 @@ fun HomeScreen(
             if (rpg.stable.golden[com.hobbies.tracker.rpg.Stable.weekKey(today)] != null) com.hobbies.tracker.rpg.Stable.goldenOn(rpg.stable, today)
             else com.hobbies.tracker.rpg.Surprises.goldenToday(rpg.seed, today, items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet())
         }
-        val order = com.hobbies.tracker.data.HomeOrder.visible(ui, now)
+        val order = if (loaded == null) emptyList() else com.hobbies.tracker.data.HomeOrder.visible(ui, now)
         val actions = homeActions(state, settings)
         // Wave 1: first use (no current title anywhere yet) gets one plain line; no flag is saved.
         if (snap != null && items.none { it.status == Status.ACTIVE }) item(key = "starter") {
@@ -482,3 +487,6 @@ fun nowPick(snap: Snapshot?, ui: com.hobbies.tracker.data.UiPrefs = com.hobbies.
     if (snap == null) return null
     return com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ui.smartWhatNow, ui.outMoments, bedtimeMinutes)
 }
+
+/** B2a: the settings Home last showed, in memory only (never saved): its first frame after a return uses them. */
+internal object HomeSettingsCache { @Volatile var last: Settings? = null }
