@@ -105,7 +105,7 @@ fun WeekScreen(onBack: () -> Unit) {
                 diff >= 0 -> "▲ ${Progress.duration(diff)} more than the week before"
                 else -> "▼ ${Progress.duration(-diff)} less than the week before"
             }
-            Text(vs, color = if (diff >= 0 && w.minutes > 0) Color(0xFF7BE495) else C.Muted, fontSize = 13.sp)
+            Text(vs, color = if (diff >= 0 && w.minutes > 0) C.Done else C.Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(12.dp))
 

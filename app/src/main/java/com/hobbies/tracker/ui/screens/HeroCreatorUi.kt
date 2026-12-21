@@ -224,7 +224,7 @@ private fun CreatorScene(ver: IdentityVersion?, shown: IdentityVersion?) {
         value = withContext(Dispatchers.IO) { runCatching { HeroArtAssets.get(ctx).background(HeroArt.currentSky())?.asImageBitmap() }.getOrNull() }
     }
     val pic: IdentityPicture? = ver?.let { v -> v.candidates.lastOrNull { it.assetId == v.chosen } } ?: shown?.let { Identity.picture(it, "scene") }
-    Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430))) {
+    Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(C.ArtBack)) {
         bg?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         Box(Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 12.dp)) {
             if (pic != null) IdentityImage(pic, "your hero", Modifier.size(140.dp))

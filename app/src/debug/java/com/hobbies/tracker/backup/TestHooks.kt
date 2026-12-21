@@ -484,6 +484,8 @@ object TestHooks {
         "test_p709m" to { app, arg, out -> P709mHooks.step(app, arg, out) },
         // Phase 8 B1a Sanctuary (D788): a made-up manga with a real Ink Wyrm fight for the Home boss pictures (see P8HomeHooks).
         "test_p8home" to { app, arg, out -> P8HomeHooks.step(app, arg, out) },
+        // Phase 8 F1 (D816): the skin switch and its safety check (see SkinHooks).
+        "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

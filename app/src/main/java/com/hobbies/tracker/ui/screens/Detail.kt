@@ -300,7 +300,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                         ActionRow(Icons.Filled.ImageSearch, "Find cover & info", C.Text) { onFindInfo(i.id) }
                         if (com.hobbies.tracker.sync.SyncLinks.sourcesFor(i).isNotEmpty())
                             ActionRow(Icons.Filled.Link, i.linkSource?.let { "Linked to ${com.hobbies.tracker.sync.SyncLinks.label(it)} · change" } ?: "Link to your app (Steam, PlayStation…)", C.Text) { linkDialog = true }
-                        ActionRow(Icons.Filled.Delete, "Delete", Color(0xFFFF6B6B)) { confirmDelete = true }
+                        ActionRow(Icons.Filled.Delete, "Delete", C.Error) { confirmDelete = true }
                     }
                 }
 
@@ -358,7 +358,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; val erase = eraseHistory; scope.launch { repo.delete(i.id, erase); onBack() } }) { Text("Delete", color = Color(0xFFFF6B6B)) } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; val erase = eraseHistory; scope.launch { repo.delete(i.id, erase); onBack() } }) { Text("Delete", color = C.Error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false; eraseHistory = false }) { Text("Keep") } },
         containerColor = C.Surface2,
     )
@@ -368,7 +368,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
             onDismissRequest = { confirmAbandon = null },
             title = { Text("Abandon ${i.title}?") },
             text = { Text("${c.name} will fall and rest in the memorial for good. If you ever pick ${i.title} up again, ${c.name} comes back. Your progress, history and rewards stay.") },
-            confirmButton = { TextButton(onClick = { confirmAbandon = null; state.abandonWithFall(i, token) }) { Text("Abandon", color = Color(0xFFFF6B6B)) } },
+            confirmButton = { TextButton(onClick = { confirmAbandon = null; state.abandonWithFall(i, token) }) { Text("Abandon", color = C.Error) } },
             dismissButton = { TextButton(onClick = { confirmAbandon = null }) { Text("Cancel") } },
             containerColor = C.Surface2,
         )
@@ -421,7 +421,7 @@ private fun StatusPill(i: Item) {
             Place.ARCHIVED -> "Archived (${i.moment.label} off)" to C.Faint
             else -> "Paused" to C.Amber
         }
-        Status.FINISHED -> "Finished" to Color(0xFF7BE495)
+        Status.FINISHED -> "Finished" to C.Done
     }
     Box(Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
         Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

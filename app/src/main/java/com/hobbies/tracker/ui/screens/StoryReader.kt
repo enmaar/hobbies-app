@@ -318,7 +318,7 @@ private fun ReaderBar(b: Reader.Book, ch: Reader.Chapter, mode: StoryReader.Mode
     val v = StoryArt.version
     val canWatch = remember(ch.id, v) { Reader.script(ch, StoryArt.ready) != null }
     Row(
-        Modifier.fillMaxWidth().background(Color(0xE610131C)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 2.dp),
+        Modifier.fillMaxWidth().background(C.Overlay.copy(alpha = 0xE6 / 255f)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextButton(onClick = { StoryReader.close() }) { Text("Close", color = C.Violet) }

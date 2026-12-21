@@ -178,8 +178,8 @@ private fun Chip(label: String, on: Boolean, enabled: Boolean, onClick: () -> Un
     val shape = RoundedCornerShape(50)
     Box(
         Modifier.heightIn(min = 48.dp).clip(shape)
-            .background(if (on) Color(0xFF9BE38B).copy(alpha = 0.18f) else C.Surface2)
-            .border(1.dp, if (on) Color(0xFF9BE38B) else C.Line, shape)
+            .background(if (on) C.Success.copy(alpha = 0.18f) else C.Surface2)
+            .border(1.dp, if (on) C.Success else C.Line, shape)
             .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)
             .semantics { stateDescription = if (on) "marked" else "not marked" }
             .padding(horizontal = Space.m),
@@ -198,7 +198,7 @@ private fun StatsCard(today: LocalDate) {
         Text("This week ${st.week} · this month ${st.month} · all time ${st.all}", color = C.Text, fontSize = 14.sp)
         if (st.completeDaysThisMonth > 0) Text("Full days this month: ${st.completeDaysThisMonth}", color = C.Muted, fontSize = 13.sp)
         // A calm month view: a soft dot on days with a mark, nothing on the others (P7-09d: ring + one spoken summary).
-        com.hobbies.tracker.ui.components.MonthDots(today, st.markedDates, Color(0xFF9BE38B), "prayer marks")
+        com.hobbies.tracker.ui.components.MonthDots(today, st.markedDates, C.Success, "prayer marks")
     }
 }
 

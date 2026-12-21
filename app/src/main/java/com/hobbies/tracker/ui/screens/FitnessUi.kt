@@ -64,7 +64,7 @@ import java.time.format.DateTimeFormatter
  * and stays on this phone: never on widgets, notifications, recaps, What now or the share sheet. Calm wording, no red,
  * no list of missed weeks.
  */
-private val SOFT = Color(0xFF9BE38B)
+private val SOFT: Color get() = C.Success
 
 /** The gym cards on the Habits hub (only while fitness is on). */
 @OptIn(ExperimentalLayoutApi::class)

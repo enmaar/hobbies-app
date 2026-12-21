@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
  */
 object HomeWindow {
     /** The deep surround of the arch (the brief's #0D0A12, used only for deep shadow). */
-    val Deep = Color(0xFF0D0A12)
+    val Deep: Color get() = C.Deep
 
     /**
      * The height of the view below the status bar, in dp, or 0 for no window. About a fifth of the portrait height at

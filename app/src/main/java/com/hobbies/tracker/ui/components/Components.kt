@@ -71,7 +71,7 @@ fun Modifier.glow(color: Color, radius: Dp, alpha: () -> Float): Modifier = draw
 
 /** Progress bar with a glowing fill. Null means unknown total: shows a gentle shimmer stub. */
 @Composable
-fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp, announce: Boolean = true, track: Color = Color(0x1FFFFFFF)) {
+fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp, announce: Boolean = true, track: Color = C.Track) {
     // B16: the bar fills smoothly; shorter when calm, instant with Motion Off (in-app or Android's Remove animations).
     val ms = com.hobbies.tracker.ui.fx.HeroMotion.barFillMs(com.hobbies.tracker.ui.fx.LocalMotion.current)
     val anim = animateFloatAsState(fraction ?: 0f, if (ms == 0) snap() else tween(ms), label = "bar")
@@ -183,7 +183,7 @@ fun Confetti(modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { progress.animateTo(1f, tween(2600, easing = LinearEasing)) }
     val pieces = remember {
         val rnd = kotlin.random.Random(7)
-        val colors = listOf(C.Amber, C.Rose, C.Violet, Color(0xFF5EEAD4), Color(0xFF9BE38B), Color(0xFF8EA2FF))
+        val colors = listOf(C.Amber, C.Rose, C.Violet, Color(0xFF5EEAD4), C.Success, Color(0xFF8EA2FF))
         List(70) {
             floatArrayOf(rnd.nextFloat(), rnd.nextFloat() * 0.5f, 0.6f + rnd.nextFloat() * 0.9f, rnd.nextFloat() * 360f, (rnd.nextFloat() - 0.5f) * 0.4f, colors.indices.random(rnd).toFloat())
         }.map { it to colors[it[5].toInt()] }

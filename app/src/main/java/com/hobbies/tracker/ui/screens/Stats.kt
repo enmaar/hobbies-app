@@ -134,7 +134,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BigStat("🔥", "${s.currentStreak}", "day streak" + com.hobbies.tracker.rpg.DayWins.tierOf(s.currentStreak).let { if (it.emoji.isEmpty()) "" else " ${it.emoji}" }, C.Amber, Modifier.weight(1f))
                 BigStat("🏅", "${s.bestStreak}", "best streak", C.Rose, Modifier.weight(1f))
-                BigStat("🏁", "${s.finished()}", "finished", Color(0xFF7BE495), Modifier.weight(1f))
+                BigStat("🏁", "${s.finished()}", "finished", C.Done, Modifier.weight(1f))
             }
         }
         item {
@@ -269,7 +269,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { a ->
                         val done = a.unlocked(s)
-                        Surface(shape = RoundedCornerShape(20.dp), color = if (done) Color(0xFF2A2036) else C.Surface, modifier = Modifier.weight(1f).then(if (done) Modifier.glow(C.Amber, 6.dp, 0.25f) else Modifier)) {
+                        Surface(shape = RoundedCornerShape(20.dp), color = if (done) C.DoneCard else C.Surface, modifier = Modifier.weight(1f).then(if (done) Modifier.glow(C.Amber, 6.dp, 0.25f) else Modifier)) {
                             Column(Modifier.padding(14.dp)) {
                                 Text(a.emoji, fontSize = 28.sp, modifier = Modifier.alpha(if (done) 1f else 0.35f))
                                 Spacer(Modifier.height(6.dp))

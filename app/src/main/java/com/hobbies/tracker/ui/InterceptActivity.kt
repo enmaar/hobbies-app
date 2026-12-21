@@ -105,7 +105,7 @@ class InterceptActivity : ComponentActivity() {
                 val moment = p?.moment ?: Moment.QUICK
                 val accent = if (night) Moment.QUICK.accent else moment.accent
                 Box(
-                    Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xEE10131C), Color(0xFA10131C)))).padding(28.dp),
+                    Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Overlay.copy(alpha = 0xEE / 255f), C.Overlay.copy(alpha = 0xFA / 255f)))).padding(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (p != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

@@ -71,6 +71,8 @@ fun LazyListScope.appearanceItems() {
     item { LookPreview() }
     item { LookCards() }
     item { LookMotion() }
+    // Phase 8 F1 (D816): the three skins, Hobbies Test only until the owner's P1 gate.
+    if (com.hobbies.tracker.ui.theme.Skins.canSwitch) item { LookSkin() }
     item { LookColorAndStart() }
     item { LookReset() }
 }
@@ -160,6 +162,24 @@ private fun LookMotion() {
     }
 }
 
+/**
+ * F1 (D812, D816): which skin this phone shows. Hobbies Test only; kept on this phone only (never synced or backed up).
+ * Switching redraws the screens in place: timers, Undo and where you are stay, and nothing else is saved.
+ */
+@Composable
+private fun LookSkin() {
+    val ctx = LocalContext.current
+    val skins = listOf(com.hobbies.tracker.ui.theme.Skin.ARENA, com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO,
+        com.hobbies.tracker.ui.theme.Skin.ORBIT, com.hobbies.tracker.ui.theme.Skin.CLASSIC)
+    HCard {
+        CardTitle("Skin (Hobbies Test)")
+        ChoiceRow(
+            "Skin", "Colors, letters and corners of the three new looks. Only on this phone; the new layouts come later.",
+            skins.map { it.label }, skins.indexOf(com.hobbies.tracker.ui.theme.Skins.current),
+        ) { i -> com.hobbies.tracker.ui.theme.Skins.set(ctx, skins[i]) }
+    }
+}
+
 @Composable
 private fun LookColorAndStart() {
     val ui = LocalUi.current
@@ -182,6 +202,8 @@ private fun LookColorAndStart() {
             }
         }
         Text(ui.accentChoice.label, style = MaterialTheme.typography.bodySmall, color = C.Muted, modifier = Modifier.padding(top = Space.xxs))
+        // F1: a new skin keeps its own main color (no mixing of skin identities); the choice applies to the current look.
+        if (com.hobbies.tracker.ui.theme.Skins.current != com.hobbies.tracker.ui.theme.Skin.CLASSIC) Note("The ${com.hobbies.tracker.ui.theme.Skins.current.label} skin uses its own main color; your accent returns with the current look.")
         CardDivider()
         ChoiceRow("Open the app on", "The tab you see first when Hobbies starts.", StartTab.entries.map { it.label }, ui.start.ordinal) { i ->
             change { it.copy(startTab = StartTab.entries[i].name) }

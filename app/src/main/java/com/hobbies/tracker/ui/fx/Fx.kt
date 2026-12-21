@@ -332,7 +332,7 @@ fun HitBar(key: String, hp: Int, maxHp: Int, color: Color, modifier: Modifier = 
     }
     LaunchedEffect(key, hp) { if (float.value < 1f) { delay(250); float.animateTo(1f, tween(900)) } }
     Box(modifier.fillMaxWidth().shake(shakes)) {
-        Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))) {
+        Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(C.Track)) {
             Box(Modifier.fillMaxWidth(ghost.value.coerceAtLeast(0.001f)).fillMaxSize().clip(RoundedCornerShape(50)).background(Color(0xCCFFFFFF)))
             Box(
                 Modifier.fillMaxWidth(front.value.coerceAtLeast(0.02f)).fillMaxSize().clip(RoundedCornerShape(50))
@@ -362,7 +362,7 @@ fun FillBar(key: String, value: Int, max: Int, color: Color, modifier: Modifier 
     val start = if (before == null || motion == MotionLevel.OFF) target else (before.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f).let { if (it > target) 0f else it }
     val anim = remember(key) { Animatable(start) }
     LaunchedEffect(key, target) { if (anim.value != target) { delay(200); anim.animateTo(target, tween(900, easing = FastOutSlowInEasing)) } }
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF))) {
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(C.Track)) {
         Box(
             Modifier.fillMaxWidth(anim.value.coerceAtLeast(0.02f)).fillMaxSize().clip(RoundedCornerShape(50))
                 .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color)))
