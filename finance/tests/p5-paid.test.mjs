@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import * as heroes from "../lab-p5-04b.mjs";
-import { RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
+import { RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -431,6 +431,60 @@ test("D800 title-fitted art: 6 original bosses x 4 stages + 6 companions x 5 in 
     ok(spent > 0 && spent <= 1500, "D800 spend stays within EUR 15: " + spent);
     const f4 = fakeOpenAI();
     await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "D800 never pays for the old boss run");
+    eq(f4.calls.length, 0, "nothing sent");
+  } finally { await j.close(); }
+});
+
+test("D817 three-skin art pilot: 18 generic pictures, only tier 2 draws on tier 1, figures on a key colour, hard cap EUR 5 incl. retries", async () => {
+  const P = loadJobs(".", undefined, { variant: "p8-sp-1" });
+  eq(P.length, 18, "18 pictures"); eq(new Set(P.map((x) => x.key)).size, 18, "every key once");
+  eq(`${RUNS.skinPilot.amountCents}/${RUNS.skinPilot.requests}`, "500/25", "EUR 5 hard cap on 25 requests (18 + 7 retries)");
+  ok(P.every((x) => x.prompt.includes(SKIN_NO_TEXT) && /not a copy of any existing/.test(x.prompt)), "no lettering, original art");
+  ok(P.filter((x) => SKIN_PILOT_FIGURE.test(x.key)).every((x) => /#(C8C8C8|00B140)/.test(x.prompt)), "figures on a flat key colour (D318)");
+  ok(P.filter((x) => !SKIN_PILOT_FIGURE.test(x.key)).every((x) => !/Background: one flat/.test(x.prompt)), "plates are full scenes");
+  ok(P.every((x) => x.key === "sp-kn-t2" ? x.refs.length === 1 && x.refs[0] === "@output:sp-kn-t1" : x.refs.length === 0), "only tier 2 draws on tier 1");
+  const raw = JSON.parse(readFileSync("lab/p8-sp/jobs.json", "utf8")).jobs;
+  const at = (k, f) => raw.map((x) => x.key === k ? f(x) : x);
+  for (const [why, bad] of [
+    ["a plate with a reference", at("sp-ar-stage", (x) => ({ ...x, refs: ["@output:sp-kn-t1"] }))],
+    ["an outside reference", at("sp-kn-t2", (x) => ({ ...x, refs: ["app/src/main/assets/hero/body_a.webp"] }))],
+    ["tier 2 before tier 1", [...raw.filter((x) => x.key !== "sp-kn-t1"), raw.find((x) => x.key === "sp-kn-t1")]],
+    ["a figure without key colour", at("sp-or-ring", (x) => ({ ...x, prompt: x.prompt.replace("#00B140", "#FFFFFF") }))],
+    ["a plate on a key colour", at("sp-or-smoke", (x) => ({ ...x, prompt: x.prompt + " Background: one flat, plain, even green colour (#00B140) everywhere." }))],
+    ["a landscape plate", at("sp-ap-map", (x) => ({ ...x, size: "1536x1024" }))],
+    ["lettering allowed", at("sp-ar-m-car", (x) => ({ ...x, prompt: x.prompt.replace(SKIN_NO_TEXT, "") }))],
+    ["a 19th picture", [...raw, { ...raw[3], key: "sp-ar-m-tv" }]],
+    ["a key outside the plan", at("sp-ar-m-bed", (x) => ({ ...x, key: "sp-ar-m-tv" }))],
+    ["a non-square thumbnail", at("sp-ar-m-deck", (x) => ({ ...x, size: "1024x1536" }))],
+    ["a landscape knight tier 2", at("sp-kn-t2", (x) => ({ ...x, size: "1536x1024" }))],
+    ["high quality", at("sp-ap-hero", (x) => ({ ...x, quality: "high" }))]]) {
+    let threw = false; try { checkJobs(bad, "p8-sp-1"); } catch { threw = true; }
+    ok(threw, "accepted " + why);
+  }
+  const { j, gw } = await labJournal();
+  try {
+    await approveEnvelope(j.admin, { ownerWords: WORDS.titleArt, source: "test", variant: "p8-ta-1" });
+    const none = fakeOpenAI();
+    await rejects(generate(gw, { jobs: P, variant: "p8-sp-1", apiKey: KEY, fetchImpl: none, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_skin_pilot/, "no pilot envelope yet");
+    eq(none.calls.length, 0, "the D800 envelope never pays for the pilot");
+    await rejects(approveEnvelope(j.admin, { ownerWords: "Up to EUR 45, 230 pictures", source: "test", variant: "p8-sp-1" }), /D817 words/, "the wider card is not the pilot's yes");
+    await approveEnvelope(j.admin, { ownerWords: WORDS.skinPilot, source: "test", variant: "p8-sp-1" });
+    await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.skinPilot, source: "again", variant: "p8-sp-1" }), /already written/, "written once ever");
+    // Stop after the first 17; a fresh runner resumes from the encrypted cache and pays nothing twice; tier 2 gets tier 1.
+    const d1 = out(), cache = out();
+    const r1 = await generate(gw, { jobs: P.slice(0, 17), variant: "p8-sp-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
+    eq(r1.filter((r) => r.status === "settled").length, 17, "17 settled before the stop");
+    eq(cacheOut(d1, cache, KEY), 17, "kept in the cache");
+    const d2 = out(); eq(cacheIn(cache, d2, KEY), 17, "back on the new runner");
+    const f = fakeOpenAI();
+    const r2 = await generate(gw, { jobs: P, variant: "p8-sp-1", apiKey: KEY, fetchImpl: f, fx: FX, outDir: d2, env: LAB_ENV });
+    eq(r2.filter((r) => r.status === "already_done").length, 17, "nothing paid twice");
+    eq(r2.filter((r) => r.status === "settled").length, 1, "tier 2 made");
+    ok(f.calls.length === 1 && f.calls[0].form && f.calls[0].form.getAll("image[]").length === 1, "tier 2 sent with tier 1 attached");
+    const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_skin_pilot' = any(a.categories)")).rows[0].s;
+    ok(spent > 0 && spent <= 500, "pilot spend stays within EUR 5: " + spent);
+    const f4 = fakeOpenAI();
+    await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "the pilot envelope never pays for another run");
     eq(f4.calls.length, 0, "nothing sent");
   } finally { await j.close(); }
 });
