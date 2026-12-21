@@ -1336,3 +1336,4 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-B1b review (B F5) | "Make it one line" at the top of Home: the one-line bar is redundant with the focus panel and hides, so the bar looks gone (the panel has +1 and timer) | Art Director B1b (taste) | Open |
 | P8-B1b review (B F8) | In "Your order" the Home dock always carries the focus title; the What-now pick's "Continue in <app>" stays on Hero, What now? and the card's app button | none (owner-approved design) | Open (info) |
 | P8-B1b | Compact rows: 48 dp Up next targets keep a row near 107 dp (about -14%, not the -25-35% asked); further height needs the queue line beside the position or smaller targets | Art Director B1b | Open |
+| P8-B1b (smoke c7aec3a) | W1-B1A "Up next opens the moment's queue" failed once on the 320x640 dp smoke emulator (411 dp captures open the queue from the panel and a row) | Full run after the Wave 1 redesigns (D790) | Open |

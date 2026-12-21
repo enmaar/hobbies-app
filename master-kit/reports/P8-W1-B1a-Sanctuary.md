@@ -53,6 +53,18 @@ Code 2c73a24 = Hobbies Test 1295. LOW-RISK, presentation only (no save, sync, ID
 - Reviews (1 round, LOW-RISK): 8.0 / 8.6 on the first diff; all findings that could give false evidence or leave state behind were fixed (car-queue check needed a queue-only marker, car mode was not cleared after a restart, +1 +1 Undo Undo left a net +1, empty fingerprints counted as equal) plus TalkBack full words; the rest is in DEFERRED.
 - Registered only: F16 (What now), F17 (Undo lane, B2a).
 
+## B1b Home visual fidelity pass (owner card "Approve B1b look" 2026-12-21 04:06 UTC = D789)
+Final code 1bd0d12 = Hobbies Test 1302. LOW-RISK, presentation only: no saved data, preference, rule, sync, IDs, reward or progression change. Light check per D790 (build + unit tests + capture of the changed screen).
+- Tokens: warm Sanctuary planes and ink app-wide (one shared set, so tabs never flash), default accent lavender #CE9AF5 (stored by name, so no saved value moves); all text pairs AA (lowest Faint on Sheet 6.5:1; dark text on every accent 7.9:1 or more).
+- Type: bundled Lora (SIL OFL 1.1, unchanged variable font, licence in `assets/licenses/lora_ofl.txt`) for "Today" (31 sp bold) and "Other moments" (21 sp semibold); focus title 22 sp bold sans, row title 17.5, progress 15.5, meta 13, dock 19.
+- Focus panel: cover 64x88, mark + title + app button, one progress line ("Chapter 42 of 200 · Next 43"; shows keep two short lines), a track without caption (unknown length is spoken and on the title page), Up next under the title. Measured on 1299 (411 dp, same synthetic save): 241 -> 165 dp (-32%).
+- Boss in panel: no visible "Boss of this title" (TalkBack still says "of this title"); 20 sp name, gold stars, real HP; a separate strip keeps its title and moment.
+- Resting dock [Timer] [+1 unit] [More]: bound to the focus title by id (`AppState.homeFocusItemId`, `ContinueBar.restDock`); names the title once the panel scrolls away; the panel keeps its own +1 and timer whenever the dock is off, hidden for today, one line, cramped (1.3x text, landscape), under the keyboard, or Bedtime is done for tonight (moon bar kept). Running dock unchanged apart from the Save type.
+- Rows: full-width title, position, then "Up next · title ›" with +1 and ⋮ on the same 48 dp line; hairline separators; no row track.
+- Tabs on the canvas with one hairline and a softer lavender pill; a see-through shade under the status bar only once Home scrolls (D57 kept).
+- Reviews (LOW-RISK, 1 round): A 8.8, B 9.2. Fixed: bedtime moon bar (A1), timer edge Outline + TalkBack title (B1/B2), unknown length spoken once (A7/B3), named +1 label on two lines (B4), capture tap_safe (A8), smoke label (B6), new smoke section W1-B1B (A2). Others in DEFERRED (P8-B1b rows).
+- Last wider targeted run (c7aec3a, before D790): W1-B1B, W1-HOME, B12-B14, P5-07a, P5-02a, P6-05, P6-10, P7-02 green; W1-SANCT "What now beside Other moments" failed at 320 dp (heading wrapped; fixed to 21 sp in 8f396b6); W1-B1A "Up next opens Now & up next" failed once on the 320x640 emulator while the 411 dp captures open the queue from both the panel and a row: re-checked in the full run after the redesigns (DEFERRED).
+
 ## Owner phone check (short, D165)
 1. Home at a glance: window, Today, your pick, the boss with HP. Does it feel right on the S23 Ultra? (30 sec)
 2. Tap "1/2 moments" → details open; tap again → closed. (10 sec)
