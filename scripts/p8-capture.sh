@@ -365,6 +365,8 @@ if [ "$PART" = H2 ]; then
   tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (1)" || mark "MISSED: +1 (1)"; sleep 3; tap_any "Undo" && markt "tap Undo (1)" || mark "MISSED: Undo (1)"; sleep 3
   tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1 (2)" || mark "MISSED: +1 (2)"; sleep 3; tap_any "Undo" && markt "tap Undo (2)" || mark "MISSED: Undo (2)"; sleep 3
   rec_stop R3-plus-undo "Real +1 -> Undo, twice, on the boss's own title (F13: current and next change together)" "made-up manga"
+  # B2a: the strip's own log of each confirmed hit (Hobbies Test only): what it saw and whether it played.
+  adb logcat -d -s P8Hit:I | grep -o 'hit=.*' | tail -4 | sed 's/^/B2a,strip_log,/' | tr -d '\r' >> "$MEAS"
   F1=$(fp); same_fp R3-plus-undo "$F0" "$F1"
   # Round 3 (F12): a boss whose title has no known length (an RPG): truthful words, no bar. Undone afterwards.
   home; F0=$(fp); if tap_safe "Add 1 hour to Test RPG: Crystal Saga"; then sleep 3

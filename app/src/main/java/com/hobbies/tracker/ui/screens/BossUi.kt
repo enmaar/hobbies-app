@@ -374,18 +374,19 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
     // Undo (HP back up), another boss taking the strip and the first look never play; nothing here is saved.
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     val fightKey = BossHit.key(b)
-    var seen by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var ghostHp by remember { androidx.compose.runtime.mutableIntStateOf(b.hp) }
     val clock = remember { androidx.compose.animation.core.Animatable(BossHit.TOTAL_MS.toFloat()) }
-    LaunchedEffect(fightKey, b.hp) {
-        val prev = seen
-        seen = fightKey to b.hp
-        if (BossHit.plays(prev?.first, prev?.second, fightKey, b.hp, motion, BossHit.savedJustNow(b.item.id), bedtime = b.item.moment == com.hobbies.tracker.data.Moment.BEDTIME)) {
-            ghostHp = prev!!.second
+    val hit by BossHit.hits.collectAsState()
+    var played by remember { mutableStateOf<BossHit.Hit?>(null) }
+    LaunchedEffect(hit, fightKey, b.hp) {
+        val h = hit
+        val go = h != played && BossHit.plays(h, fightKey, b.hp, motion, b.item.moment == com.hobbies.tracker.data.Moment.BEDTIME, System.currentTimeMillis(), BossHit.homeShownAt)
+        if (com.hobbies.tracker.BuildConfig.IS_TEST && h != null && h.key == fightKey) android.util.Log.i("P8Hit", "hit=$h hp=${b.hp} motion=$motion shownAt=${BossHit.homeShownAt} play=$go")
+        if (go) {
+            played = h
+            ghostHp = h!!.from
             clock.snapTo(0f)
             clock.animateTo(BossHit.TOTAL_MS.toFloat(), androidx.compose.animation.core.tween(BossHit.TOTAL_MS, easing = androidx.compose.animation.core.LinearEasing))
-        } else {
-            clock.snapTo(BossHit.TOTAL_MS.toFloat())
         }
         ghostHp = b.hp
     }

@@ -29,27 +29,21 @@ class P8B2aHitTest {
         assertNull(BossHit.damage(boss(3840), null))
     }
 
-    @Test fun theStripPlaysOnlyAFreshHitOnTheFightItShowedWithFullMotion() {
+    @Test fun theStripPlaysOnlyTheConfirmedHitOfTheFightItShows() {
         val k = BossHit.key(boss(3840))
-        assertTrue(BossHit.plays(k, 3840, k, 3780, MotionLevel.FULL, savedJustNow = true))
-        assertFalse(BossHit.plays(k, 3840, k, 3780, MotionLevel.CALM, true))   // night, car, Reduced: still
-        assertFalse(BossHit.plays(k, 3840, k, 3780, MotionLevel.OFF, true))    // Motion off / Remove animations
-        assertFalse(BossHit.plays(null, null, k, 3780, MotionLevel.FULL, true)) // first look
-        assertFalse(BossHit.plays("8:1:1", 3840, k, 3780, MotionLevel.FULL, true)) // another boss took the strip
-        assertFalse(BossHit.plays(k, 3780, k, 3840, MotionLevel.FULL, true))    // Undo: no reverse hit
-        assertFalse(BossHit.plays(k, 3840, k, 3780, MotionLevel.FULL, false))   // a +1 elsewhere, seen on return
-        assertFalse(BossHit.plays(k, 3840, k, 3780, MotionLevel.FULL, true, bedtime = true)) // a Bedtime title: calm, as its lane
-    }
-
-    @Test fun savedJustNowIsThatTitleWithinAFewSecondsWhileHomeShows() {
-        BossHit.reset()
-        assertFalse(BossHit.savedJustNow(7, now = 2_000, since = 0))
-        BossHit.saved(7, at = 1_000)
-        assertTrue(BossHit.savedJustNow(7, now = 2_000, since = 500))
-        assertFalse(BossHit.savedJustNow(8, now = 2_000, since = 500))
-        assertFalse(BossHit.savedJustNow(7, now = 9_000, since = 500))
-        assertFalse(BossHit.savedJustNow(7, now = 2_000, since = 1_500))  // saved on Hero, Home opened afterwards
-        BossHit.reset()
+        val h = BossHit.Hit(k, 3840, 3780, at = 10_000)
+        fun play(hit: BossHit.Hit? = h, key: String = k, hp: Int = 3780, level: MotionLevel = MotionLevel.FULL, bedtime: Boolean = false, now: Long = 11_000, since: Long = 5_000) =
+            BossHit.plays(hit, key, hp, level, bedtime, now, since)
+        assertTrue(play())
+        assertFalse(play(level = MotionLevel.CALM))       // night, car, Reduced: still
+        assertFalse(play(level = MotionLevel.OFF))        // Motion off / Remove animations
+        assertFalse(play(bedtime = true))                 // a Bedtime title: calm, as its lane
+        assertFalse(play(hit = null))                     // no confirmed hit (Undo, sync, first look)
+        assertFalse(play(key = "8:1:1"))                  // another boss on the strip
+        assertFalse(play(hp = 3840))                      // the strip doesn't show the new HP yet
+        assertFalse(play(now = 14_000))                   // too late (a return to Home much later)
+        assertFalse(play(since = 12_000))                 // saved before Home came on screen (on Hero, say)
+        assertFalse(play(hit = BossHit.Hit(k, 3780, 3840, 10_000), hp = 3840)) // HP up is never a hit
     }
 
     @Test fun onlyAPlusOneGetsTheHpLineAndUndo() {

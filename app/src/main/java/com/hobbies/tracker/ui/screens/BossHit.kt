@@ -47,26 +47,26 @@ object BossHit {
         return (before.hp - after.hp).takeIf { it > 0 }
     }
 
-    /**
-     * Whether the strip plays the hit: Full motion only, the very fight it showed a moment ago, and its HP went down.
-     * The first look (nothing seen yet), another boss taking the strip, and Undo (HP back up) never play.
-     */
-    fun plays(prevKey: String?, prevHp: Int?, key: String, hp: Int, level: MotionLevel, savedJustNow: Boolean, bedtime: Boolean = false): Boolean =
-        level == MotionLevel.FULL && !bedtime && savedJustNow && prevKey == key && prevHp != null && hp < prevHp
+    /** A confirmed hit, worked out where the +1 was saved: the fight, its HP before and after, and when. Memory only. */
+    data class Hit(val key: String, val from: Int, val to: Int, val at: Long)
+
+    /** The last confirmed hit (null = none yet). The Home strip plays it once; nothing reads it after a restart. */
+    val hits = kotlinx.coroutines.flow.MutableStateFlow<Hit?>(null)
+
+    /** Review B F5: when Home last came on screen; a hit saved before that (on Hero, say) is never replayed on Home. */
+    @Volatile var homeShownAt: Long = 0L
 
     /**
-     * The title of the last progress saved on this phone in this run of the app, and when. The strip plays only for a
-     * save made a moment ago (so coming back to Home after a +1 elsewhere, or a sync, shows the new HP without a hit).
-     * Memory only.
+     * Whether the strip plays [h]: Full motion only, not a Bedtime title, the very fight it shows (title, run, segment),
+     * the strip already showing the new HP, saved while Home was on screen and only a moment ago (3 s). Undo (HP back
+     * up), another title's +1, a sync or a return to Home never produce a [Hit] for this fight, so they never play.
      */
-    @Volatile private var lastSave: Pair<Long, Long>? = null
-    /** Review B F5: when Home last came on screen; a save made before that (on Hero, say) is never a hit on Home. */
-    @Volatile var homeShownAt: Long = 0L
-    fun saved(itemId: Long, at: Long = System.currentTimeMillis()) { lastSave = itemId to at }
-    fun savedJustNow(itemId: Long, now: Long = System.currentTimeMillis(), windowMs: Long = 3_000, since: Long = homeShownAt): Boolean =
-        lastSave?.let { (id, at) -> id == itemId && at >= since && now - at in 0..windowMs } ?: false
-    /** Tests only: forget the remembered save. */
-    internal fun reset() { lastSave = null; homeShownAt = 0L }
+    fun plays(h: Hit?, key: String, hp: Int, level: MotionLevel, bedtime: Boolean, now: Long, since: Long, windowMs: Long = 3_000): Boolean =
+        h != null && level == MotionLevel.FULL && !bedtime && h.key == key && h.to == hp && h.from > hp &&
+            h.at >= since && now - h.at in 0..windowMs
+
+    /** Tests only. */
+    internal fun reset() { hits.value = null; homeShownAt = 0L }
 
     /**
      * The lane's first line: what was saved and where it now stands ("+1 ch · Title → Ch 37/120"). At bedtime or night

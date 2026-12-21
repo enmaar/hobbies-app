@@ -93,7 +93,6 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         }
         res ?: return@launch
         val firstToday = before?.today?.isEmpty() ?: false
-        com.hobbies.tracker.ui.screens.BossHit.saved(item.id)
         if (firstToday) runCatching {
             // The first moment of the day keeps the streak going: a little flame banner.
             val streak = repo.snapshotNow().currentStreak
@@ -114,7 +113,12 @@ class AppState(val context: Context, val scope: CoroutineScope) {
                     val b0 = async { com.hobbies.tracker.rpg.Rpg.hero(before, rpgBefore, settings.unlocked, settings.streakFreeze).bosses.firstOrNull { it.item.id == item.id && it.fighting } }
                     val h1 = com.hobbies.tracker.rpg.Rpg.hero(after, rpgAfter, settings.unlocked, settings.streakFreeze)
                     val b1 = h1.bosses.firstOrNull { it.item.id == item.id }
-                    com.hobbies.tracker.ui.screens.BossHit.damage(b0.await(), b1)?.let { d -> com.hobbies.tracker.ui.screens.bossWords(context, b1!!, rpgAfter, h1.asOf) to d }
+                    val before0 = b0.await()
+                    com.hobbies.tracker.ui.screens.BossHit.damage(before0, b1)?.let { d ->
+                        // The Home strip plays exactly this hit (this fight, this HP change), once.
+                        com.hobbies.tracker.ui.screens.BossHit.hits.value = com.hobbies.tracker.ui.screens.BossHit.Hit(com.hobbies.tracker.ui.screens.BossHit.key(b1!!), before0!!.hp, b1.hp, System.currentTimeMillis())
+                        com.hobbies.tracker.ui.screens.bossWords(context, b1, rpgAfter, h1.asOf) to d
+                    }
                 }
             }
         }.getOrNull()
