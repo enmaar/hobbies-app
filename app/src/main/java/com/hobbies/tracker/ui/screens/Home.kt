@@ -161,11 +161,6 @@ fun HomeScreen(
     LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
     // Review A4: readable again on entry and on exit (the title's own dispose may run after Home's).
     androidx.compose.runtime.DisposableEffect(Unit) { state.focusTitleReadable = true; BossHit.homeShownAt = System.currentTimeMillis(); onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
-    // Phase 8 B2a (AD closeout item 3): on the way back to Home (from Library or a queue) the list is laid out again while
-    // the snapshot, the boss and the window arrive; sliding rows then crossed the focus panel for a moment. The rows only
-    // slide for an order change made while Home is already settled on screen. Nothing is saved.
-    var settled by remember { androidx.compose.runtime.mutableStateOf(false) }
-    LaunchedEffect(snap != null) { if (snap != null) { delay(700); settled = true } }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,
@@ -199,7 +194,7 @@ fun HomeScreen(
         @Composable
         fun androidx.compose.foundation.lazy.LazyItemScope.moment(m: Moment, focus: Boolean, divider: Boolean = false) {
             // B16: when the order changes (pinned order, a moment hidden) the cards slide softly to their place.
-            androidx.compose.foundation.layout.Column(motionItem(settled)) {
+            androidx.compose.foundation.layout.Column(motionItem()) {
                 if (divider) androidx.compose.material3.HorizontalDivider(color = C.Line.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
                 val active = items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }
                 val next = items.filter { it.moment == m && it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder }

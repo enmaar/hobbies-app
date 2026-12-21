@@ -77,4 +77,12 @@ class P8B2aHitTest {
         assertEquals(0f, BossHit.drain(100f), 0f); assertEquals(1f, BossHit.drain(380f), 0f)
         assertEquals(0f, BossHit.delta(99f), 0f); assertEquals(1f, BossHit.delta(300f), 0f); assertEquals(0f, BossHit.delta(650f), 0f)
     }
+
+    @Test fun screenChangesFadeThroughNeverOverlap() {
+        for (ms in listOf(150, 200, 280)) {
+            val out = com.hobbies.tracker.ui.fx.NavMotion.outMs(ms)
+            assertEquals(out, com.hobbies.tracker.ui.fx.NavMotion.inDelayMs(ms))  // the new screen starts once the old is gone
+            assertTrue(out in 1 until ms)
+        }
+    }
 }
