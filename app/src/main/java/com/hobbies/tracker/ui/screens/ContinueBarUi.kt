@@ -324,6 +324,9 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     var taps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val step = item.type.plusLabel
     val label = if (named) dockPlus(step) + " · " + item.title else step
+    // Review B2 (Hobbies Test only): the label is hidden from accessibility (no repeated TalkBack), so the capture script
+    // reads which one shows from this log line instead of guessing from the picture.
+    androidx.compose.runtime.LaunchedEffect(named, item.id) { if (com.hobbies.tracker.BuildConfig.IS_TEST) android.util.Log.i("P8Dock", "named=$named item=${item.id}") }
     // B1b round 2 (Art Director B1b-F04): one very soft shared plane behind the three controls, drawn into the dock's
     // existing 6 dp margin (no extra height); Timer and More get the same rounded box, outline and outlined icon, so the
     // lavender +1 stays the one strong shape.

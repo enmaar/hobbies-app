@@ -405,7 +405,8 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
                     val v = ProgressView.of(item)
                     Text(
                         tonightText(info)?.let { homeTonight(it) } ?: homeShort(v), style = W1.secondary, color = if (info.tonight != null) accent else C.Muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        // Review B1: the buttons take width beside it, so big text may wrap to a second line (never cut).
+                        maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 2 else 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { contentDescription = tonightText(info) ?: (listOfNotNull(v.main, v.next) + listOfNotNull("length unknown".takeIf { homeShort(v) != v.short })).joinToString(". ") },
                     )
                 }

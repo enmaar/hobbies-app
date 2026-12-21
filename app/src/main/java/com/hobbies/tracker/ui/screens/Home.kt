@@ -159,7 +159,8 @@ fun HomeScreen(
         f?.let { m -> items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }?.id } ?: -1L
     }
     LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
+    // Review A4: readable again on entry and on exit (the title's own dispose may run after Home's).
+    androidx.compose.runtime.DisposableEffect(Unit) { state.focusTitleReadable = true; onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,

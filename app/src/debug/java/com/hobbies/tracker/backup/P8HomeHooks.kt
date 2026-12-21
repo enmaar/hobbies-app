@@ -69,11 +69,11 @@ object P8HomeHooks {
                 back?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) }
                 oldPick = null
                 val bed = oldBed?.let { repo.get(it) }
-                    ?: repo.allItemsOnce().takeIf { l -> n > 0 && l.none { it.moment == Moment.BEDTIME && it.status == Status.ACTIVE } }
+                    ?: repo.allItemsOnce().takeIf { l -> all.any { it.id == LONG_NOW || it.id == LONG_NEXT } && l.none { it.moment == Moment.BEDTIME && it.status == Status.ACTIVE } }
                         ?.filter { it.moment == Moment.BEDTIME && it.status == Status.UP_NEXT }?.minByOrNull { it.queueOrder }
                 bed?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) }
                 oldBed = null
-                store.updateForTest { st -> st.copy(stable = st.stable.copy(encounters = st.stable.encounters - ID.toString() - ONI.toString())) }
+                store.updateForTest { st -> st.copy(stable = st.stable.copy(encounters = st.stable.encounters - ID.toString() - ONI.toString() - LONG_NOW.toString() - LONG_NEXT.toString())) }
                 line("CLEAN_ITEMS", n)
                 line("PICK_BACK", if (back != null) "yes" else "no")
             }

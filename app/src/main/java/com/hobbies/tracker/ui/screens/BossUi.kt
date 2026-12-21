@@ -311,7 +311,7 @@ internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean): String {
  * some, else the title's cover with the stage's damage tint), the creature's name, where it comes from, the real HP
  * numbers with its tier, a labelled HP bar, and the stage line. [inPanel] = drawn inside the top pick's panel (the boss
  * of that same title); otherwise its own strip names the real source title and moment. Unknown length = the honest
- * words and no bar. Values come only from the Home boss snapshot ([rememberHomeBoss]); tap opens the same boss view.
+ * words plus (B1b round 2, D791) the same HP bar as the boss view, never a % of the title. Values come only from the Home boss snapshot ([rememberHomeBoss]); tap opens the same boss view.
  *
  * Round 2 (Art Director F02, F03, F09): no separate "Boss ·" line; the name, then the source title (secondary, more
  * prominent than the tier), then HP with the tier beside it (wraps when it can't fit). With big text (over 1.3x) the
