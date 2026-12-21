@@ -6,6 +6,7 @@
 // Words (hobbies-privacy-guard, D223): generic and public. Wardrobe = the app's own Monk art + gear names; bosses = the
 // app's own creature kinds (Encounters.CREATURES); companions = original creatures by genre, never a title, a note, a
 // rating, a date or a habit. Which companion slot belongs to which title is kept outside this public repository.
+// D800 (title art): original bosses and companions in the mood of a story's world, still never a title or a real character.
 // Pictures never public: the workflow encrypts every output to the lab viewing key; no artifact.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { createHash, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
@@ -166,6 +167,21 @@ export const RUNS = Object.freeze({
       "p5-08b-2": { file: "lab/p5-08b/jobs-2.json", count: 15, key: /^c[4-6]-(look|form[1-4])$/, cache: true },
     }),
   }),
+  // D800 (owner card 2026-12-21 06:13 UTC, "Yes, as described (max €15)"): title-fitted art. Six ORIGINAL bosses, each in the
+  // mood of one story's world (owner 06:13 UTC: "must feel like they are straight from that world", never a real character),
+  // in the 4 Home damage stages (stages 2-4 draw on their own stage 1), and six original companions with bold evolutions
+  // (1 evolution sheet + 4 piece sheets that draw on it, D314). Which slot belongs to which title is kept outside this public
+  // repository; the prompts name no title. 54 pictures + 16 spare; four runs share the one envelope, written once ever.
+  titleArt: Object.freeze({
+    decision: Object.freeze({ id: "D800", words: "Yes, as described (max €15)" }),
+    category: "lab_title_art", requests: 70, amountCents: 1500, lock: 508800, tag: "p8-ta",
+    variants: Object.freeze({
+      "p8-ta-1": { file: "lab/p8-ta/jobs-1.json", count: 12, key: /^tb[1-3]-st[1-4]$/, cache: true },
+      "p8-ta-2": { file: "lab/p8-ta/jobs-2.json", count: 12, key: /^tb[4-6]-st[1-4]$/, cache: true },
+      "p8-ta-3": { file: "lab/p8-ta/jobs-3.json", count: 15, key: /^tp[1-3]-(look|form[1-4])$/, cache: true },
+      "p8-ta-4": { file: "lab/p8-ta/jobs-4.json", count: 15, key: /^tp[4-6]-(look|form[1-4])$/, cache: true },
+    }),
+  }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
   // synthetic scene (the made-up Lantern Road) in 4 manga styles (the kit's 3 + the app's own HD-2D look, D151), so the
   // owner can pick style and layout (D251). Per style one character line-up on flat grey (a figure: cut out afterwards,
@@ -261,6 +277,11 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
         throw new Error("jobs: a repainted stage 2 must draw on its own stage 1, in " + j.key);
       if (name === "manga" && (panel ? !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-p[1-6]$/, "-cast")}`) : refs.length !== 0))
         throw new Error("jobs: a manga panel draws only on its own style's line-up (and a line-up on nothing), in " + j.key);
+      if (name === "titleArt" && (/-st1$/.test(j.key) || /-look$/.test(j.key) ? refs.length !== 0
+        : !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-st[2-4]$/, "-st1").replace(/-form[1-4]$/, "-look")}`)))
+        throw new Error("jobs: a later stage or piece sheet draws only on its own stage 1 or evolution sheet (and those on nothing), in " + j.key);
+      if (name === "titleArt" && j.key.startsWith("tb") && j.size !== "1024x1024")
+        throw new Error("jobs: a boss stage is square 1024x1024 (the Home slot), in " + j.key);
       if (name === "companion" && /-form[1-4]$/.test(j.key) && !(refs.length === 1 && refs[0] === `@output:${j.key.replace(/-form[1-4]$/, "-look")}`))
         throw new Error("jobs: a piece sheet must draw on its own evolution sheet, in " + j.key);
     }
@@ -376,7 +397,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6]))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-6]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6]))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {

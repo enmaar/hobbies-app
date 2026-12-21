@@ -1,0 +1,164 @@
+{
+ "note": "Title-fitted art (D800): original bosses and companions, each in the mood of a story's world; never a title, a character name, a note or a date.",
+ "jobs": [
+  {
+   "key": "tp1-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original lean dungeon battle-cat: short black fur with silver tabby stripes, a spiked bronze collar, bright green eyes, long tufted ears. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is dramatically more epic than the last, with a bold new silhouette and new features, not just bigger: (1) the kitten: small, scrappy and fearless, big ears, a tiny bronze collar, (2) the dungeon brawler: lean and quick, small leather armour straps, a bigger spiked collar, sharper claws, (3) the arena star: large and powerful, ornate silver armour plates on shoulders and back, a cape-like mane, glowing green runes on the collar, (4) the dungeon lord: a huge mythic battle-cat, swept-back horns of black iron, ornate bronze-and-silver war armour, a mane of silver fire, a long tail tipped with a burning spike. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp1-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp1-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original lean dungeon battle-cat: short black fur with silver tabby stripes, a spiked bronze collar, bright green eyes, long tufted ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the kitten: small, scrappy and fearless, big ears, a tiny bronze collar, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp1-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp1-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original lean dungeon battle-cat: short black fur with silver tabby stripes, a spiked bronze collar, bright green eyes, long tufted ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the dungeon brawler: lean and quick, small leather armour straps, a bigger spiked collar, sharper claws, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp1-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp1-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original lean dungeon battle-cat: short black fur with silver tabby stripes, a spiked bronze collar, bright green eyes, long tufted ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the arena star: large and powerful, ornate silver armour plates on shoulders and back, a cape-like mane, glowing green runes on the collar, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp1-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp1-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original lean dungeon battle-cat: short black fur with silver tabby stripes, a spiked bronze collar, bright green eyes, long tufted ears. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the dungeon lord: a huge mythic battle-cat, swept-back horns of black iron, ornate bronze-and-silver war armour, a mane of silver fire, a long tail tipped with a burning spike, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp2-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original stocky fighting dog: tan and white short fur, a red headband, white tape on its front paws, determined dark eyes, a short tail. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is dramatically more epic than the last, with a bold new silhouette and new features, not just bigger: (1) the pup: small, stocky and eager, oversized paws with a little tape, a tiny red headband, (2) the sparring hound: leaner and muscular, longer legs, taped paws, a longer red headband tail, (3) the contender: big and powerful, heavy shoulders, red-and-white fighting wraps on all four legs, a scar over one eye, a golden plate on its chest, (4) the champion beast: a huge mythic war-hound, a mane like flames, gleaming golden gauntlet armour on its front legs, a champion's sash of red silk, eyes glowing with fighting spirit. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp2-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp2-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original stocky fighting dog: tan and white short fur, a red headband, white tape on its front paws, determined dark eyes, a short tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the pup: small, stocky and eager, oversized paws with a little tape, a tiny red headband, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp2-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp2-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original stocky fighting dog: tan and white short fur, a red headband, white tape on its front paws, determined dark eyes, a short tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the sparring hound: leaner and muscular, longer legs, taped paws, a longer red headband tail, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp2-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp2-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original stocky fighting dog: tan and white short fur, a red headband, white tape on its front paws, determined dark eyes, a short tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the contender: big and powerful, heavy shoulders, red-and-white fighting wraps on all four legs, a scar over one eye, a golden plate on its chest, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp2-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp2-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original stocky fighting dog: tan and white short fur, a red headband, white tape on its front paws, determined dark eyes, a short tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the champion beast: a huge mythic war-hound, a mane like flames, gleaming golden gauntlet armour on its front legs, a champion's sash of red silk, eyes glowing with fighting spirit, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp3-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original owl-like bird of wisdom: deep navy feathers, a cream face disc, warm gold eyes, small round spectacles-like markings around its eyes, gold-edged wing feathers. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is dramatically more epic than the last, with a bold new silhouette and new features, not just bigger: (1) the owlet: small and fluffy, round body, stubby wings, soft feathers, no crest, (2) the scholar: sleeker, longer wings, a small cream feather crest, a little gold pocket-watch hanging on a chain, (3) the mentor: large and dignified, long sweeping wings with glowing gold edges, a tall crest, a flowing tail of long plumes, a small lantern hanging from one talon, (4) the grand counsellor: a majestic mythic bird, a crown of light-like crest feathers, wings edged with glowing gold, a calm flowing train of tail feathers, a halo of soft warm light. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp3-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp3-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original owl-like bird of wisdom: deep navy feathers, a cream face disc, warm gold eyes, small round spectacles-like markings around its eyes, gold-edged wing feathers. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the owlet: small and fluffy, round body, stubby wings, soft feathers, no crest, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp3-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp3-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original owl-like bird of wisdom: deep navy feathers, a cream face disc, warm gold eyes, small round spectacles-like markings around its eyes, gold-edged wing feathers. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the scholar: sleeker, longer wings, a small cream feather crest, a little gold pocket-watch hanging on a chain, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp3-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp3-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original owl-like bird of wisdom: deep navy feathers, a cream face disc, warm gold eyes, small round spectacles-like markings around its eyes, gold-edged wing feathers. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the mentor: large and dignified, long sweeping wings with glowing gold edges, a tall crest, a flowing tail of long plumes, a small lantern hanging from one talon, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp3-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp3-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original owl-like bird of wisdom: deep navy feathers, a cream face disc, warm gold eyes, small round spectacles-like markings around its eyes, gold-edged wing feathers. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the grand counsellor: a majestic mythic bird, a crown of light-like crest feathers, wings edged with glowing gold, a calm flowing train of tail feathers, a halo of soft warm light, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  }
+ ]
+}

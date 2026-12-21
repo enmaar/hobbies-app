@@ -1,0 +1,164 @@
+{
+ "note": "Title-fitted art (D800): original bosses and companions, each in the mood of a story's world; never a title, a character name, a note or a date.",
+ "jobs": [
+  {
+   "key": "tp4-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original crystal-shelled turtle: deep teal skin, a shell grown from glowing blue crystals, silver eyes, small crystal spikes on its tail. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is dramatically more epic than the last, with a bold new silhouette and new features, not just bigger: (1) the hatchling: small and round, a shell with a few tiny crystal buds, stubby legs, (2) the crystal walker: bigger, longer legs, a shell of clear blue crystal shards that hum with light, (3) the resonance guardian: large and armoured, tall crystal spires on its shell, silver filigree plates on its legs, a glowing crystal on its forehead, (4) the ancient crystal fortress: a huge mythic tortoise, a towering crown of radiant crystal spires on its shell, rings of light and sound spreading from it, ornate silver armour, a long crystal-spiked tail. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp4-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original crystal-shelled turtle: deep teal skin, a shell grown from glowing blue crystals, silver eyes, small crystal spikes on its tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the hatchling: small and round, a shell with a few tiny crystal buds, stubby legs, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the SHELL with the body inside it (no head, no legs, no tail), the HEAD (with its neck and crystal crest, facing right), the TAIL (with its crystal spikes). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole scaly leg with its clawed foot). Where a piece joins the body its end fades into soft scales and crystal, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp4-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original crystal-shelled turtle: deep teal skin, a shell grown from glowing blue crystals, silver eyes, small crystal spikes on its tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the crystal walker: bigger, longer legs, a shell of clear blue crystal shards that hum with light, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the SHELL with the body inside it (no head, no legs, no tail), the HEAD (with its neck and crystal crest, facing right), the TAIL (with its crystal spikes). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole scaly leg with its clawed foot). Where a piece joins the body its end fades into soft scales and crystal, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp4-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original crystal-shelled turtle: deep teal skin, a shell grown from glowing blue crystals, silver eyes, small crystal spikes on its tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the resonance guardian: large and armoured, tall crystal spires on its shell, silver filigree plates on its legs, a glowing crystal on its forehead, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the SHELL with the body inside it (no head, no legs, no tail), the HEAD (with its neck and crystal crest, facing right), the TAIL (with its crystal spikes). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole scaly leg with its clawed foot). Where a piece joins the body its end fades into soft scales and crystal, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp4-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp4-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original crystal-shelled turtle: deep teal skin, a shell grown from glowing blue crystals, silver eyes, small crystal spikes on its tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the ancient crystal fortress: a huge mythic tortoise, a towering crown of radiant crystal spires on its shell, rings of light and sound spreading from it, ornate silver armour, a long crystal-spiked tail, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the SHELL with the body inside it (no head, no legs, no tail), the HEAD (with its neck and crystal crest, facing right), the TAIL (with its crystal spikes). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole scaly leg with its clawed foot). Where a piece joins the body its end fades into soft scales and crystal, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp5-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original street coyote: sleek dark fur with glowing neon pink and teal stripes, gold eyes, a gold chain collar, a bushy tail. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is dramatically more epic than the last, with a bold new silhouette and new features, not just bigger: (1) the stray pup: small, scrappy and curious, big ears, faint neon stripes, a thin chain collar, (2) the street runner: lean and fast, longer legs, brighter neon stripes, a thicker gold chain, (3) the boss of the block: big and muscular, a short leather jacket collar, glowing neon stripes like city lights, gold rings on its ears, (4) the neon legend: a huge mythic coyote, a mane of glowing neon light like a sunset skyline, gold-and-chrome armour plates, a tail trailing neon light. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp5-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original street coyote: sleek dark fur with glowing neon pink and teal stripes, gold eyes, a gold chain collar, a bushy tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the stray pup: small, scrappy and curious, big ears, faint neon stripes, a thin chain collar, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp5-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original street coyote: sleek dark fur with glowing neon pink and teal stripes, gold eyes, a gold chain collar, a bushy tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the street runner: lean and fast, longer legs, brighter neon stripes, a thicker gold chain, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp5-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original street coyote: sleek dark fur with glowing neon pink and teal stripes, gold eyes, a gold chain collar, a bushy tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the boss of the block: big and muscular, a short leather jacket collar, glowing neon stripes like city lights, gold rings on its ears, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp5-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp5-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original street coyote: sleek dark fur with glowing neon pink and teal stripes, gold eyes, a gold chain collar, a bushy tail. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the neon legend: a huge mythic coyote, a mane of glowing neon light like a sunset skyline, gold-and-chrome armour plates, a tail trailing neon light, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no legs, no head, no tail), the HEAD (with ears, horns and mane, facing right), the TAIL (all its tails as one piece). Bottom row from left to right: one FRONT LEG and one BACK LEG (each a whole leg with its paw). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp6-look",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Character evolution sheet of an original raven: glossy blue-black feathers, glowing red eyes, a small navy and gold cloth band on one leg, sharp silver beak. Show the same creature in its four evolution forms side by side from left to right, side view facing right, whole body visible. Each evolution is dramatically more epic than the last, with a bold new silhouette and new features, not just bigger: (1) the fledgling: small and scruffy, round body, stubby wings, dull soft feathers, (2) the watcher: sleeker, longer wings, eyes glowing faint red, a tiny torn red cape on its back, (3) the enforcer: large and menacing, long sharp wings with metallic gold edges, a crest of jagged feathers, eyes burning red, (4) the storm raven: a huge mythic raven, a flowing torn red cape, wings crackling with red lightning, gold-plated feathers, eyes like burning stars. Colours, eye colour and signature markings stay recognisably the same creature. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp6-form1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven: glossy blue-black feathers, glowing red eyes, a small navy and gold cloth band on one leg, sharp silver beak. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 1, the fledgling: small and scruffy, round body, stubby wings, dull soft feathers, exactly as shown in the reference. Keep it as young as in the reference sheet's first form. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp6-form2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven: glossy blue-black feathers, glowing red eyes, a small navy and gold cloth band on one leg, sharp silver beak. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 2, the watcher: sleeker, longer wings, eyes glowing faint red, a tiny torn red cape on its back, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp6-form3",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven: glossy blue-black feathers, glowing red eyes, a small navy and gold cloth band on one leg, sharp silver beak. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 3, the enforcer: large and menacing, long sharp wings with metallic gold edges, a crest of jagged feathers, eyes burning red, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  },
+  {
+   "key": "tp6-form4",
+   "model": "gpt-image-2.5-flare",
+   "size": "1536x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:tp6-look"
+   ],
+   "prompt": "The creature from the reference evolution sheet: an original raven: glossy blue-black feathers, glowing red eyes, a small navy and gold cloth band on one leg, sharp silver beak. Keep its colours, markings, eyes and style exactly as in the reference. This is its form 4, the storm raven: a huge mythic raven, a flowing torn red cape, wings crackling with red lightning, gold-plated feathers, eyes like burning stars, exactly as shown in the reference. Lay out its separate puppet pieces, side view facing right, each piece clearly apart from the others with wide empty space between them, never touching or overlapping, all at the same scale: top row from left to right: the BODY (torso only, no wings, no head, no tail, no legs), the HEAD (with crest and beak, facing right), the TAIL (all tail feathers as one piece). Bottom row from left to right: one WING (spread, seen from the side) and one LEG (with its talons). Where a piece joins the body its end fades into soft fur or feathers, with no flat cut face and no grey disc. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even light grey colour (#C8C8C8) everywhere, no shadows on the ground, no scenery, no gradient, and no light grey on the figure itself. Style: premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, warm side light from the upper left, rich colours, mature and majestic tone (like a serious creature-evolution design, not cute), no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character."
+  }
+ ]
+}
