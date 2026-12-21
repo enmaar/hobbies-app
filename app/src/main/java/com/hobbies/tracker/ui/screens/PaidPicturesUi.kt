@@ -76,7 +76,9 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
         }
     }
     Section("🎨 Painted pictures") {
-        val w = counts["wardrobe"] ?: 0; val b = counts["boss"] ?: 0; val c = counts["companion"] ?: 0
+        val w = counts["wardrobe"] ?: 0
+        // D801: a title's own boss and pet count with the bosses and companions.
+        val b = (counts["boss"] ?: 0) + (counts["titleboss"] ?: 0); val c = (counts["companion"] ?: 0) + (counts["titlepet"] ?: 0)
         Text(
             if (w + b + c == 0) "Import the picture packs you approved: hero looks, boss stages and companions. Nothing is paid here."
             else "Kept on this phone: $w hero looks, $b boss pictures, $c companion pictures. Each shows once it's reached." +
@@ -116,8 +118,10 @@ internal fun PaidPicturesPass(st: RpgState, shown: List<CompanionRec>, calm: Boo
         if (!HeroCreator.enabled || calm || readOnly) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching { PaidImport.refresh(ctx, ctx.rpgStore.identityToken()) }.onFailure { CrashLog.error(ctx, "paid refresh", it) }
+            // D801: a title's own pet is drawn on the rig it was painted for.
+            runCatching { CompanionArt.ownPlans = PaidImport.ownPetPlans(ctx) }.onFailure { CrashLog.error(ctx, "pet rigs", it) }
             for (comp in shown) {
-                val plan = Companions.plan(comp)
+                val plan = CompanionArt.drawPlan(comp)
                 // The shown form and the one before it (the evolution clip cross-fades from it).
                 for (form in listOf(comp.form, comp.form - 1).filter { it >= 0 }.distinct()) {
                     val f = CompanionArt.painted(form, comp.forms)

@@ -157,7 +157,7 @@ fun LazyListScope.paidPreviewItems() {
             if (uri != null) scope.launch { PaidPreview.showFile(ctx, uri) }
         }
         HCard {
-            CardTitle("Paid pictures preview", "Hobbies Test only. Shows a checked picture pack: bosses (both stages), companions (look and piece sheets), wardrobe looks. Nothing is saved, kept, synced or paid.")
+            CardTitle("Paid pictures preview", "Hobbies Test only. Shows a checked picture pack: bosses (their stages), companions (look and piece sheets), wardrobe looks. Nothing is saved, kept, synced or paid.")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 PrimaryButton("Show the sample", { scope.launch { PaidPreview.showSample(ctx) } }, Modifier.weight(1f), enabled = !PaidPreview.busy)
                 SecondaryButton("Open a pack file", { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, Modifier.weight(1f), enabled = !PaidPreview.busy)
@@ -182,6 +182,17 @@ fun LazyListScope.paidPreviewItems() {
                 CardTitle(kind.split('-').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }, "Stage 1, then stage 2 (battle-worn)")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     slots.forEach { s -> PackPicture(s, Modifier.weight(1f), 2f / 3f) }
+                }
+            }
+        }
+    }
+    // D801: a title's own boss, all four Home damage stages.
+    PaidPack.titleBosses(m).forEach { (id, slots) ->
+        item(key = "titleboss-$id") {
+            HCard {
+                CardTitle(m.titleBosses[id]?.name ?: "Boss $id", "Stages 1 to 4 (fresh, then more battered)")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    slots.forEach { s -> PackPicture(s, Modifier.weight(1f), 1f) }
                 }
             }
         }

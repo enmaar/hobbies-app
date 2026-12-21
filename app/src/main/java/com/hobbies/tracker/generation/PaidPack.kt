@@ -24,7 +24,11 @@ object PaidPack {
     const val ROUTE = "lab-p5-paid"
     /** The tiny made-up pack of the Hobbies Test preview and the unit tests (`scripts/paid-pack.py --fixture`). */
     const val SYNTHETIC = "synthetic"
-    val SETS = listOf("wardrobe", "boss", "companion")
+    /**
+     * D801: "titleboss" = a title's own made-up boss in the 4 Home damage stages, "titlepet" = a title's own companion
+     * (look + 4 piece sheets); which title each is for stays in the private pack ([Manifest.titleBosses], [Manifest.companions]).
+     */
+    val SETS = listOf("wardrobe", "boss", "companion", "titleboss", "titlepet")
     const val MAX_FILES = 40
     const val MAX_PICTURE = 12L * 1024 * 1024
     const val MAX_TOTAL = 160L * 1024 * 1024
@@ -33,6 +37,9 @@ object PaidPack {
     private val WARDROBE = Regex("^wardrobe-(base|w[1-9]|a[1-3])$")
     private val BOSS = Regex("^boss-([a-z0-9]+(?:-[a-z0-9]+){0,4})-([12])$")
     private val COMPANION = Regex("^companion-(c[1-9])-(look|form[1-4])$")
+    private val TITLEBOSS = Regex("^titleboss-(t[1-9])-([1-4])$")
+    private val TITLEPET = Regex("^titlepet-(p[1-9])-(look|form[1-4])$")
+    private val BOSS_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9 '\\-]{1,39}$")
     private val json = Json { ignoreUnknownKeys = true }
 
     @Serializable
@@ -48,6 +55,10 @@ object PaidPack {
     @Serializable
     data class PackCompanion(val item: Long, val plan: String)
 
+    /** D801: which title a title boss slot (`t1`..) was painted for, and its made-up name (private, like the companion map). */
+    @Serializable
+    data class PackTitleBoss(val item: Long, val name: String)
+
     @Serializable
     data class Manifest(
         val format: Int, val kind: String, val route: String, val set: String, val tool: Int = 1, val pictures: List<Picture>,
@@ -60,6 +71,8 @@ object PaidPack {
         val companions: Map<String, PackCompanion> = emptyMap(),
         /** ChatGPT F01: a random 64-hex value inside the pinned digest ([canonical]), so the private parts can't be guessed from the pin. */
         val nonce: String = "",
+        /** D801 title boss packs: slot (`t1`..) -> the title and the boss's name. */
+        val titleBosses: Map<String, PackTitleBoss> = emptyMap(),
     )
 
     /**
@@ -75,6 +88,8 @@ object PaidPack {
         append("set=").append(m.set).append('\n')
         append("hero=").append(m.hero).append('\n')
         for ((cid, c) in m.companions.toSortedMap()) append("cmp=").append(cid).append('|').append(c.item).append('|').append(c.plan).append('\n')
+        // D801: only title boss packs carry these lines, so every earlier pack's seal is unchanged.
+        for ((tid, t) in m.titleBosses.toSortedMap()) append("tbs=").append(tid).append('|').append(t.item).append('|').append(t.name).append('\n')
         for (p in m.pictures.sortedBy { it.slot }) {
             append("pic=").append(p.slot).append('|').append(p.sha256).append('|').append(p.source.sha256).append('|').append(p.bytes)
                 .append('|').append(p.width).append('|').append(p.height).append('|').append(p.mime).append('|')
@@ -95,6 +110,8 @@ object PaidPack {
         "wardrobe" to "d12be83af3c31ed672d6d19522ce7c584c42c60392ec71c4853e366dc0c6906f",
         "boss" to "54b0f903cc637e9f971be6d7d57bd6b80efd9a12813e6aad9d8edee78e0c43d3",
         "companion" to "bd788a1af8b64a1db2a5c3174323a279dd480c3d3111ba0bb197408b78dee1ad",
+        "titleboss" to "f96412b53003d926d1666f80bbb2d28b58966f5fe7d05a2419ff31fd66993a63",
+        "titlepet" to "d15f38d47bf096bb2ea49347665ba81415d4e4671647e64b7304627d855f2cc9",
     )
 
     /**
@@ -147,7 +164,63 @@ object PaidPack {
         "companion-c6-form1" to "840fdc12fa9bdfbdd83b3857d364c7522060b137129f95757ad718ca68012e64",
         "companion-c6-form2" to "f107ab67a75b44c4eafb2856ef395eaec99216a2429517c1eeb40d05ae8abc43",
         "companion-c6-form3" to "f55447dec56d45bada763ed254dabd8027e18b9fad815082ba393a5434e63c32",
-        "companion-c6-form4" to "6c05f97c47ba47c1c4020ef7a0c72c2ba1835de5fc2f89ce053a62c9a84d011f"
+        "companion-c6-form4" to "6c05f97c47ba47c1c4020ef7a0c72c2ba1835de5fc2f89ce053a62c9a84d011f",
+        // D801 (D800 lab run): title bosses, 6 x 4 stages, v2 cut-outs at 640 px (owner: the 1024 px pack was too big to download).
+        "titleboss-t1-1" to "8b63b6b6bd2baab6ea119fd5564f8caa702c60e1dcdb8585881dd821074d7c35",
+        "titleboss-t1-2" to "ae3a4de531eb714959268faee8c5bf220214d4d5cd424491c3f82fecabeaa092",
+        "titleboss-t1-3" to "0abcb52dab373bbfe5b10a86ad9def272936fa95b1324e89cdb80720a593f050",
+        "titleboss-t1-4" to "39e5b423b830a60f78c7d6cb7c311b68f6facbf36afb46375f9ad90ee0730ebd",
+        "titleboss-t2-1" to "6fc3e9c9a00c8dc51d6f83c37a7444d95216f5e80c7992b5faf39aa6d3c8175c",
+        "titleboss-t2-2" to "3882683f5975e9874b39ce1480b413d074a4021a4db53ee82c1ff1f687c1b0a5",
+        "titleboss-t2-3" to "224cbd2bd50a91889286f34339fa09d32f745b0a9910fadd68a42cd742bf0453",
+        "titleboss-t2-4" to "bc318c85396b41ad4e358c0e806bd96db4e7dfebf549f99288f1ae8b976b52f1",
+        "titleboss-t3-1" to "95b2e65c6a40197ee951bc7f64a5919fc809a04cc0703432d1a3dbad7f13d3b1",
+        "titleboss-t3-2" to "1c2b459331cdf1e255c65a807f4d17f7a88530f6c46be9db65e356a0ca9a270e",
+        "titleboss-t3-3" to "a1b064fb7520eb2124f3ecf21ad4f970685161354b23ffc601fee7f5fea8a0c0",
+        "titleboss-t3-4" to "4353d1579b6495606e05a907e787dbf5f153722277ebcff56580d3e6e7527539",
+        "titleboss-t4-1" to "092b8db5083896dcb2cbb1982898342a80c83a6c45e3cdde9dc51351a5927134",
+        "titleboss-t4-2" to "7ac36047b8ffa312471c13ae0c70ac7bf645b8e0df3f58f71e25faf2c06fdfe6",
+        "titleboss-t4-3" to "c52da3deddf8fcc2ef15cdb51c5e79588fd702f3519952febfa110c89de32c08",
+        "titleboss-t4-4" to "51d6186ec3bc4b16e9b5e24a119d0ba2b0c357f8b21f68313933827bc0735a9a",
+        "titleboss-t5-1" to "8df971bbafaf049af46e1e751d9b0bb3de0ae6c7b875cac569cd1ddf4accbd8e",
+        "titleboss-t5-2" to "16005d0f08c36b1a1556a1480446beee9d322e0a88f714336ae2afc926ff098a",
+        "titleboss-t5-3" to "98d7ca5e6cd53b4c097c0c3fb81eb63dfcbf42f40ffb41bf4f7374b0d0e669fb",
+        "titleboss-t5-4" to "758f81f1a2b60adfc34f7c9f4fd8c56040a0e2590de51fa0210bf3b0bd6ee88d",
+        "titleboss-t6-1" to "3cb0c658171c3d91af69a3da82efd0221024248d4a133a968592b15da7f29926",
+        "titleboss-t6-2" to "bdfaefe7ca158894074ab0fab74a956e5b50446e750e07abf8dcd550ed545101",
+        "titleboss-t6-3" to "87b0444d18ef1b8c3848d204ddbdbf094e88853882670f48e2b94019e23af998",
+        "titleboss-t6-4" to "44fd89db949951502f508d6c894c6a016b64efa9503e7f6090a5857d95eab368",
+        // D801: title pets (look + 4 piece sheets), v2 cut-outs at 960 px.
+        "titlepet-p1-look" to "c821efbd8a0536c6e8ed13f4a4359aa65b185ccc93d812c100b49a47c496ff51",
+        "titlepet-p1-form1" to "570fd589834cbb21fe2856ce0593d7f3359c506697c566a6d0c603b6848239d1",
+        "titlepet-p1-form2" to "8c5852dc68194e74b8a0822078670f46dd907fe8bff13dbf73c43e834fae5c5d",
+        "titlepet-p1-form3" to "27fe329c427dc40bd44b8b934eba083fd37973cd29b9844d27d660f97a7e5dc2",
+        "titlepet-p1-form4" to "b38ab2794e2f339ab6d2a119b0751deeab3c7b485120cbeb3981d80df17b1535",
+        "titlepet-p2-look" to "5ecb2cec61d901619d9b799e8cac7ad8adcd0e317fc6fc71776d128539c325aa",
+        "titlepet-p2-form1" to "f2c56f15d5862241c06105d63ea53e2bb0e56ab336903a4fe9dd10d292e5d0d5",
+        "titlepet-p2-form2" to "83e4e3c0806df8f391e9d72998bfdb40b8a45fb948b613a2314eb7a4a0182741",
+        "titlepet-p2-form3" to "301034ee2fb41e91656b6655a1d9dcd720bcca65785743b84a6616b389399ffa",
+        "titlepet-p2-form4" to "bd3583bada82d12e7f3bd7a22bec1194801560b0a35f71b54e956efef7ce29f3",
+        "titlepet-p3-look" to "eb85f5cbdf797774b32f40efab76bb680c88e89d834c270d0312127f0c9d69d8",
+        "titlepet-p3-form1" to "e24a1c4b11e8b04b2b024d3a72ccf67b518d37f27a24788505eea2d136341808",
+        "titlepet-p3-form2" to "bf1a368ebfe1f23fe5dfeec75f11881554b34f5f394789772d94698cbfa2921c",
+        "titlepet-p3-form3" to "34832787c8689be3102200a7f800b8ce7d2a5b72f80396f00bfe1ebeaa90c776",
+        "titlepet-p3-form4" to "f89ade4d2eef7b83d25674244f9ae81f40881d68d8e8430bcaa23dacec8a1466",
+        "titlepet-p4-look" to "83dc3584570903261c78a2855fc839fd37788e8a7d06d8c6d990150cb805bb3a",
+        "titlepet-p4-form1" to "bbe01fdb72ce7fd44ab0211eb543b56fbd50de92e2ad05d134b4767a06605c0e",
+        "titlepet-p4-form2" to "5eb780d6dd5cf24604c8a2b14ae0fb7669f3cafdf21df62f996e70119bc311c3",
+        "titlepet-p4-form3" to "0c7533f5453625be8e9e598a9301f4f3ba8a68521bc19137a292d2a62633e3d5",
+        "titlepet-p4-form4" to "ea662aa2b8a8c57deb2d99aff2392062f0500c8b18cfec66c328f8ddd17d63c0",
+        "titlepet-p5-look" to "cbb9829a45bb46c1f782281c77712f6599a6c76157f359b40e5fb72ab9382ee6",
+        "titlepet-p5-form1" to "bbfa8a0ac405a815d383386b53498d8c75c9fcb242b5f18898bfabc97b7f1025",
+        "titlepet-p5-form2" to "481d528dfcdf0faa72f85ddb1fc1bbceca2536f705fa47eeaea04f3bc4e4a910",
+        "titlepet-p5-form3" to "cb341430781871432542835b9a0b954a2ad518fa4509561804194315b7e69ce1",
+        "titlepet-p5-form4" to "b175728099c47ea5e3c230f948812198a216185125e875767ce88f28d4864005",
+        "titlepet-p6-look" to "28fd68c16fa9c4f1516c194ff2b0ae980516c83c9ae2b3c664e37fe9d76a03af",
+        "titlepet-p6-form1" to "141ded54eb583cdd8f7ea79543240ecd7514e1faa6bf633caa65f1fa68fc863c",
+        "titlepet-p6-form2" to "d218baa15cccdcbedaa97ce406dd93a6c3f78b4c9fe39cb28e3a8fd9679b0d4e",
+        "titlepet-p6-form3" to "3cc6f479b896f90fe1e91bf395fe41a379cc8ecb4d26f31c31096c3328df29bc",
+        "titlepet-p6-form4" to "fda6a6414410430981dffdd440c5547ded1e3751d530692af798da581f4d0ce9",
     )
 
     /** The rig templates a companion picture may be painted for (`BodyPlan` names). */
@@ -205,6 +278,62 @@ object PaidPack {
         "companion-c6-form2" to "095eb4f17d114def136f23505802bb7106ca38cc86dcbf24a877b6a5f5020a86",
         "companion-c6-form3" to "49ebfaf6a2065c2d74a3fc2363fb51709aff1888c8ddd463e965b77d53557d14",
         "companion-c6-form4" to "176129f0803aab2bab0d1191262fb30b13814f908044920c10a2d5d406a0ca0a",
+        // D800 lab run p8-ta-1/2: title bosses (which title each is for stays in the private pack).
+        "titleboss-t1-1" to "9d6e1bb1ca48a4d22fe30b4c0776f7e0485feab02d90c567b4d0e0d0cc40e904",
+        "titleboss-t1-2" to "750713a73388401bde67fe232f9bf336b443435da27beb8a40df04b7209451a3",
+        "titleboss-t1-3" to "d598f4df994c8a4452825d9b8e88fa10b89ae102065f41b991c38ffc29234555",
+        "titleboss-t1-4" to "8cd91da5d65a05f140df91da219dfdc96e6cf58c73067d5874284887997e609e",
+        "titleboss-t2-1" to "4bd7c404f0967c62f4c717cd8a1ff64380471e90a3d09343e51de4fc3c2dd47c",
+        "titleboss-t2-2" to "c5a78fcd9094a8b76185e87cbac45874f05d7ef9231fb9f1473c07979fc9c9ef",
+        "titleboss-t2-3" to "4f9b00ece6d11a0b2db8629a7259090630d71de3bf6479e41176d4fa9b481cd6",
+        "titleboss-t2-4" to "dbebc4fa0d45c027ccbd341007a05bd332699cb3cd566eb4e48a994700a592db",
+        "titleboss-t3-1" to "103986b9588544d64c87ef3f764d5e6dba2d1c95207b8cb0b5ca43d54f2f547b",
+        "titleboss-t3-2" to "ebf62ddf05d76662373f7cc1398456700891c0fb8ac6eac2a32101928b9aba4b",
+        "titleboss-t3-3" to "e017daf007b83e94eaba864d50df1e72d5c4a3a085477b5adbc58e7cd4ada8ea",
+        "titleboss-t3-4" to "7c1e5ab767d308fc756a6a3264121cca512d49d6a14beb92af0a806e10866162",
+        "titleboss-t4-1" to "bf3f956402e56974f38ed1258eea8a58a3a322fa209e66bf0db9b86b3066bafb",
+        "titleboss-t4-2" to "4eaf77162052b5966421e385a15be54e82bed29a9f932e25ef05ddf0b049023c",
+        "titleboss-t4-3" to "b75759695d398f6e5880734503f593968fc719eaec84dbc0500bbc6cdc1276f2",
+        "titleboss-t4-4" to "8428264ba337c6b06b402aede51c146dea46c5487838fcabea313ebd5e7b682e",
+        "titleboss-t5-1" to "9632d39ec5a6d260ff7ab595bd8062c448af92884f26f6153b950a1e88c1ed3f",
+        "titleboss-t5-2" to "68bcee844c78d527fecf28d7c710997458b7f840a392469e41379762c368c751",
+        "titleboss-t5-3" to "28eabbbc63423cd52d5914468ada81dfed88f52bc01e304254ee7441c34ef976",
+        "titleboss-t5-4" to "653504cfdbcc5ccc34e244417bd87f3b8791c683537f9fa5c6c0758109e8f500",
+        "titleboss-t6-1" to "1258d4973f4e43b57a7fe31bd92e9c45ad4663dccc19c8cbcc4a9d902e3ef1bb",
+        "titleboss-t6-2" to "1b01a02ac71e3774609a3954a81ece49f512a5980b3919fa236ccdf4c510110a",
+        "titleboss-t6-3" to "9be660f517067d951dccc18b0c5a7c8b4d67733ff1e9405ece826bb300f2595d",
+        "titleboss-t6-4" to "44951aec335b778876e795c7ec26d5936a1c1e7dcc01e63b964252bf16d00c14",
+        // D800 lab run p8-ta-3/5: title pets (p4 = tp7; tp4 was refused for lack of provider credit).
+        "titlepet-p1-look" to "4bc94cae438fa8aa3b9848346c82a26f3f318eab286e4056e9fad73777048af4",
+        "titlepet-p1-form1" to "6c056fc0652cbf8d2c9c4cd61e600c79a1dacd7251e7f20708221feacf615177",
+        "titlepet-p1-form2" to "c2e5d63f7ff1a60bb1c096ae7c128c42ea8cf411dd6b94f21143e19eaecaa3b2",
+        "titlepet-p1-form3" to "a71ab88fcad1a251b5fecf34a8bcce0e4790dc6563e951bd1efc9fbebd18ec1e",
+        "titlepet-p1-form4" to "232659783cdbf0a5c5c14252b6d80d8715f02142258e9741d76a8144df0ede73",
+        "titlepet-p2-look" to "0df1a9e0ebbb7ded00ed8f35eb68a8f136613e72e1ab7e0ca5d73a5bf5261055",
+        "titlepet-p2-form1" to "641b21bcc7408ad242363411ee957c4ed6b6018461c10c82a052fe810482a8cf",
+        "titlepet-p2-form2" to "e86f2c45482eba78804b4aa37331fd83fbb4ded69b2f5bccc6939aee881ff523",
+        "titlepet-p2-form3" to "fd30d4fd45f1b6808f751f86441a8a318f809cb51f3ad56a1619c4c8b60049c4",
+        "titlepet-p2-form4" to "1382e80ce731a487036ea1fa4478a53b84b9916ddb50377f80a02558af7d79ae",
+        "titlepet-p3-look" to "da3898364af72465b1bdc05287e04fefecde6d6385b58404f0de7fda184691fc",
+        "titlepet-p3-form1" to "d7718152901613c04f92bafbb6cb2fe6de0cbc693ad21dda18003bf1642f03ed",
+        "titlepet-p3-form2" to "be78e42ac4aa15c6fbcf8b8198aa270568c897a0e7fce8ad21552aa3d2558790",
+        "titlepet-p3-form3" to "62e1f81a378888e9a4114461729d6a2337bd4907b8c63cd315c23e5a8b30c7ed",
+        "titlepet-p3-form4" to "feb61e1e6e629523a139661161d693baae9ddfb1eae3a52013145f65525db3d0",
+        "titlepet-p4-look" to "13a4e62d65654f243de717a38daf55c017327b3803782001ebdbb55cb33d90a1",
+        "titlepet-p4-form1" to "ecec72b5f5286f0b1c2811a3ce7d294ee303f1e8599889728e41132aa9ee986d",
+        "titlepet-p4-form2" to "3666d9300687f45d48ebdc3c8c9f209cc7d3c4082f753a59eba4dc018abde994",
+        "titlepet-p4-form3" to "8e14d9b31354a077644970ecb0b750ac77ede66fdfc777f38b69bfa0b1b95e69",
+        "titlepet-p4-form4" to "49be3b19480f08ab6f1b14ced0eb8d61e9fa4123e6c03c5799819df865c9bcb6",
+        "titlepet-p5-look" to "1d86c97d8362b422c6021454398d3c9fac41fce5a3006e6316e3f9e041bc0e6d",
+        "titlepet-p5-form1" to "34e635cdf313b440cf241384e80c17a4c9a3019333eb2d4d5eda68fc575a5f66",
+        "titlepet-p5-form2" to "2d0c6c176e679f6842513cb44a57667caaf8ce8c48fbbb6077207a7f54416872",
+        "titlepet-p5-form3" to "ecbb2d3f38f9ba20d67a5f869666680ef3f9e6cb0ac7dbcc6040d6295f71a5a3",
+        "titlepet-p5-form4" to "cb2ae5fe10648e89296c21253cb98a982eb258f387430ca166baaf01386f2a2d",
+        "titlepet-p6-look" to "7e549cbcd6e37f81f741d079d9851f040cba8c39d86d23c194800a2974011bbf",
+        "titlepet-p6-form1" to "529d4f87e51e1b840fc27f420b32e5680b5b1c41e06bff8ad18d61119eae37c5",
+        "titlepet-p6-form2" to "2ce841e8d7d8c2b90cefbd5432be4125c15e7db5ba6d392bea2e8abeb5211dc2",
+        "titlepet-p6-form3" to "b549ad788468979c8ef308753e21711cb18112997404f5e7cbce5fca47e952cd",
+        "titlepet-p6-form4" to "ed7a088be528e4dc85c442f8c6c4cf747ce4d00592837fa523d1dffe789be416",
     )
 
     /** Which set a slot belongs to, or null for an unknown slot. */
@@ -212,6 +341,8 @@ object PaidPack {
         WARDROBE.matches(slot) -> "wardrobe"
         BOSS.matches(slot) -> "boss"
         COMPANION.matches(slot) -> "companion"
+        TITLEBOSS.matches(slot) -> "titleboss"
+        TITLEPET.matches(slot) -> "titlepet"
         else -> null
     }
 
@@ -219,7 +350,14 @@ object PaidPack {
     fun boss(slot: String): Pair<String, Int>? = BOSS.matchEntire(slot)?.let { it.groupValues[1] to it.groupValues[2].toInt() }
 
     /** A companion slot's id (c1..c9) and picture ("look" or "form1".."form4"), or null. */
-    fun companion(slot: String): Pair<String, String>? = COMPANION.matchEntire(slot)?.let { it.groupValues[1] to it.groupValues[2] }
+    fun companion(slot: String): Pair<String, String>? = (COMPANION.matchEntire(slot) ?: TITLEPET.matchEntire(slot))?.let { it.groupValues[1] to it.groupValues[2] }
+
+    /** D801: a title boss slot's id (t1..t9) and stage picture (1..4), or null. */
+    fun titleBoss(slot: String): Pair<String, Int>? = TITLEBOSS.matchEntire(slot)?.let { it.groupValues[1] to it.groupValues[2].toInt() }
+
+    /** D801: the pack's title bosses (id -> its four stage slots in order). */
+    fun titleBosses(m: Manifest): Map<String, List<String>> = m.pictures.mapNotNull { p -> titleBoss(p.slot)?.let { it.first to p.slot } }
+        .groupBy({ it.first }, { it.second }).toSortedMap().mapValues { (_, v) -> v.sortedBy { titleBoss(it)!!.second } }
 
     /** The pack's bosses (creature slug -> both stage slots), companions (id -> look then forms), in a stable order. */
     fun bosses(m: Manifest): Map<String, List<String>> = m.pictures.mapNotNull { p -> boss(p.slot)?.let { it.first to p.slot } }
@@ -245,7 +383,7 @@ object PaidPack {
             m.pictures.any { p ->
                 p.file != "${p.slot}.png" || !FILE.matches(p.file) || !HEX.matches(p.sha256) || p.bytes <= 0 || p.bytes > MAX_PICTURE ||
                     p.width !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || p.height !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE ||
-                    p.mime != "image/png" || !HEX.matches(p.source.sha256) || p.source.profile !in setOf("grey", "green") || p.source.key.isBlank() || p.source.variant.isBlank()
+                    p.mime != "image/png" || !HEX.matches(p.source.sha256) || p.source.profile !in (if (m.set.startsWith("title")) setOf("grey-v2", "green-v2") else setOf("grey", "green")) || p.source.key.isBlank() || p.source.variant.isBlank()
             } -> "This picture pack is damaged (a picture's details are wrong)."
             m.pictures.any { p ->
                 val sheet = companion(p.slot)?.second?.startsWith("form") == true
@@ -253,6 +391,7 @@ object PaidPack {
                     p.pieces.any { b -> b.size != 4 || b[0] < 0 || b[1] < 0 || b[2] <= 0 || b[3] <= 0 || b[0] + b[2] > p.width || b[1] + b[3] > p.height }
             } -> "This picture pack is damaged (a piece sheet's pieces are wrong)."
             bosses(m).values.any { it.size != 2 } -> "This picture pack is missing a boss stage."
+            titleBosses(m).values.any { it.size != 4 } -> "This picture pack is missing a boss stage."
             real && companions(m).values.any { it.size != 5 } -> "This picture pack is missing a companion picture."
             // D385: a real pack is exactly its set's approved pictures, each cut from exactly the paid file.
             real && slots.toSet() != APPROVED.keys.filter { setOf(it) == m.set }.toSet() -> "This picture pack doesn't hold the approved pictures."
@@ -263,6 +402,10 @@ object PaidPack {
             m.companions.keys != companions(m).keys && (real || m.companions.isNotEmpty()) -> "This picture pack doesn't say which title each companion is for."
             m.companions.values.any { it.item <= 0 || it.plan !in PLANS } || m.companions.values.map { it.item }.distinct().size != m.companions.size ->
                 "This picture pack is damaged (a companion's title is wrong)."
+            // D801: every title boss names its title (once) and a plain made-up name; no other pack carries any.
+            m.titleBosses.keys != titleBosses(m).keys && (real || m.titleBosses.isNotEmpty()) -> "This picture pack doesn't say which title each boss is for."
+            m.titleBosses.values.any { it.item <= 0 || !BOSS_NAME.matches(it.name) } || m.titleBosses.values.map { it.item }.distinct().size != m.titleBosses.size ->
+                "This picture pack is damaged (a boss's title is wrong)."
             real && !HEX.matches(m.nonce) -> "This picture pack is damaged (no approval seal)."
             real && approvedDigest(m) != approvedPacks[m.set] -> "This picture pack isn't the approved one (its details were changed)."
             else -> null

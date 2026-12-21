@@ -102,8 +102,11 @@ private object PaidBossArt {
         val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val f = runCatching { com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull() ?: run { none += key; return@withContext null }
-            runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
+            // D801: own bosses come at 640 px already (full size); kind art is sampled down as before.
+            val own = ownBossId(kind)
+            val f = runCatching { if (own != null) com.hobbies.tracker.generation.PaidImport.titleBossFile(ctx, own, n) else com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull()
+                ?: run { none += key; return@withContext null }
+            runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = if (own != null) 1 else 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
         }
     }
 }
@@ -160,9 +163,12 @@ internal object BundledBossArt {
 private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null, full: Boolean = false, open: Boolean = false) {
     val ctx = LocalContext.current
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
-    val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
+    val pn0 = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
     val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
-    val k = kind?.takeIf { it.isNotEmpty() }
+    // D801: a title with its own imported boss shows that boss in all four stage pictures instead of its creature kind.
+    val own = ownBossKey(b)
+    val k = own ?: kind?.takeIf { it.isNotEmpty() }
+    val pn = if (own != null) n else pn0
     val pic = remember(b.item.id, k, n, pn, full, imported) {
         mutableStateOf(startPic(k, n, pn, full))
     }
@@ -195,6 +201,30 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
         }
     }
 }
+
+/**
+ * D801: a title's own made-up boss (imported from the owner's private picture pack): its picture key ("own:<title id>"),
+ * which [PaidBossArt] reads as the title's own stage pictures, and its name. Null when the title has none (kind art then).
+ */
+private const val OWN = "own:"
+private fun ownBossId(key: String): Long? = key.takeIf { it.startsWith(OWN) }?.removePrefix(OWN)?.toLongOrNull()
+
+/** The title's own boss once its four pictures are READY: read off the main thread, the remembered answer on the first frame. */
+@Composable
+private fun ownBoss(b: Boss): com.hobbies.tracker.generation.PaidPack.PackTitleBoss? {
+    val ctx = LocalContext.current
+    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
+    val own by produceState(com.hobbies.tracker.generation.PaidImport.titleBossCached(b.item.id), b.item.id, imported) {
+        value = withContext(Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.PaidImport.titleBossReady(ctx, b.item.id) }.getOrNull() }
+    }
+    return own
+}
+
+@Composable
+private fun ownBossKey(b: Boss): String? = ownBoss(b)?.let { OWN + b.item.id }
+
+@Composable
+internal fun ownBossName(b: Boss): String? = ownBoss(b)?.name
 
 /** What [BossPicture] draws: a matching painted picture, a quiet tile while one may still load, or the honest cover. */
 /**
@@ -285,7 +315,7 @@ internal fun homeBossTierWords(b: Boss): String = "${b.tierName} · ${b.item.typ
 internal val BOSS_GOLD = Color(0xFFF6C36C)
 
 /** The creature's name without the title (the strip already says which title): "Ink Wyrm"; "Boss" before a fight exists. */
-internal fun homeBossName(hb: HomeBoss): String = hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "${hb.boss.tierName} boss"
+internal fun homeBossName(hb: HomeBoss, own: String? = null): String = own ?: hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "${hb.boss.tierName} boss"
 
 /** "★★ Elite · Manga": the real tier stars and name and the kind of title. */
 internal fun homeBossTier(b: Boss): String = "${"★".repeat(b.tier.coerceIn(1, 5))} ${b.tierName} · ${b.item.type.label}"
@@ -297,12 +327,12 @@ internal fun homeBossHp(b: Boss): String {
 }
 
 /** What TalkBack hears for the strip, once: source, name, HP, stage or "Length unknown". Starts with "Boss" (smoke checks). */
-internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean): String {
+internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean, own: String? = null): String {
     val b = hb.boss
     val v = hb.view
     val stage = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
     val src = if (inPanel) "of this title" else "of ${b.item.title}, ${b.item.moment.label}"
-    val name = if (hb.fight == null) "" else homeBossName(hb) + " "
+    val name = if (hb.fight == null && own == null) "" else homeBossName(hb, own) + " "
     return "Boss $name$src, ${b.tierName}, HP ${b.hp} of ${b.maxHp}, $stage"
 }
 
@@ -326,11 +356,12 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
     val known = v.stages > 0
     val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
     val type = com.hobbies.tracker.ui.theme.W1
+    val own = ownBossName(b)
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(if (inPanel) 12.dp else 16.dp))
             .let { if (inPanel) it else it.background(C.Surface2) }
             .clickable(onClickLabel = "Open the boss", role = Role.Button, onClick = onOpen)
-            .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, inPanel) }
+            .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, inPanel, own) }
             .padding(horizontal = if (inPanel) 0.dp else 12.dp, vertical = if (inPanel) 8.dp else 10.dp),
         verticalAlignment = if (big) Alignment.Top else Alignment.CenterVertically,
     ) {
@@ -339,7 +370,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             // B1b: a strong name (20 sp) with the gold rarity stars; the tier words stay beside the HP.
-            Text(homeBossName(hb), color = C.Text, style = type.section.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 25.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(homeBossName(hb, own), color = C.Text, style = type.section.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 25.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             val source: @Composable () -> Unit = {
                 homeBossSource(hb, inPanel)?.let { Text(it, color = C.Muted, style = type.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
@@ -404,7 +435,7 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                    Text(ownBossName(b) ?: fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
                     Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).semantics { role = Role.Button }.padding(8.dp))
                 }
                 BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).then(breathing())
