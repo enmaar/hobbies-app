@@ -159,7 +159,7 @@ fun HomeScreen(
         f?.let { m -> items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }?.id } ?: -1L
     }
     LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.homeFocusItemId = -1L } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,
@@ -210,6 +210,8 @@ fun HomeScreen(
                         dockSession = running && state.dockTimerId == active?.id,
                         dockPlus = running && state.dockTimerId == active?.id && state.dockTimerPlus,
                         dockRest = focus && active != null && state.dockRestId == active.id,
+                        // B1b round 2 (F01): the focus title reports whether it can be read; the dock names it when not.
+                        onTitleSeen = if (focus) { r -> if (state.focusTitleReadable != r) state.focusTitleReadable = r } else null,
                     ),
                     actions = actions,
                     onOpen = { active?.let { onOpenItem(it.id) } ?: onAdd(m) },

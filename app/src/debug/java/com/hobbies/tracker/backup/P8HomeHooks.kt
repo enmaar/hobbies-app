@@ -17,6 +17,8 @@ import com.hobbies.tracker.rpgStore
  *          round: KIND, HP, MAX
  *   oni    round 2 (F07/F11): the same with a second made-up manga whose fight is a Paper Oni (no bundled art yet), so
  *          the strip switches between two real boss identities and shows the truthful cover fallback: KIND
+ *   long   B1b round 2 (F02): a made-up Bedtime series with a long title becomes the Bedtime pick and a second one with a
+ *          longer title heads its Up next (the old pick steps to Up next, remembered once): LONG
  *   clean  removes the made-up titles and their logs and gives the quick pick back: CLEAN_ITEMS
  */
 object P8HomeHooks {
@@ -26,6 +28,10 @@ object P8HomeHooks {
     /** enc:8800000003:s1 is a Paper Oni (same rule); round 2 only. */
     private const val ONI = 8_800_000_003L
     private var oldPick: Long? = null
+    /** B1b round 2: the made-up long-title Bedtime pick and its Up next head (same far band). */
+    private const val LONG_NOW = 8_800_000_010L
+    private const val LONG_NEXT = 8_800_000_011L
+    private var oldBed: Long? = null
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
@@ -35,9 +41,24 @@ object P8HomeHooks {
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "wyrm" -> made(c, ID, PREFIX, ::line)
             "oni" -> made(c, ONI, "$PREFIX (oni)", ::line)
+            "long" -> {
+                val all = repo.allItemsOnce()
+                if (all.none { it.id == LONG_NOW }) {
+                    all.firstOrNull { it.moment == Moment.BEDTIME && it.status == Status.ACTIVE }?.let { if (oldBed == null) oldBed = it.id }
+                    val head = (all.filter { it.moment == Moment.BEDTIME && it.status == Status.UP_NEXT }.minOfOrNull { it.queueOrder } ?: 1) - 2
+                    val keep = all.map { if (it.moment == Moment.BEDTIME && it.status == Status.ACTIVE) it.copy(status = Status.UP_NEXT, queueOrder = head + 1) else it }
+                    val now = System.currentTimeMillis() - 86_400_000L
+                    val a = Item(id = LONG_NOW, title = "The Quiet Detectives of Holloway Lane", type = MediaType.SERIES, moment = Moment.BEDTIME,
+                        status = Status.ACTIVE, season = 2, episode = 3, seasonEpisodes = "8,8", addedAt = now)
+                    val b = Item(id = LONG_NEXT, title = "Holloway's Holistic Investigation Bureau", type = MediaType.SERIES, moment = Moment.BEDTIME,
+                        status = Status.UP_NEXT, queueOrder = head, seasonEpisodes = "8", addedAt = now)
+                    repo.withProgressPaused { repo.replaceAll(keep + a + b, repo.allLogsOnce(), repo.allOpsOnce()) }
+                }
+                line("LONG", "ok")
+            }
             "clean" -> {
                 val all = repo.allItemsOnce()
-                val ids = setOf(ID, ONI)
+                val ids = setOf(ID, ONI, LONG_NOW, LONG_NEXT)
                 val n = all.count { it.id in ids }
                 if (n > 0) repo.withProgressPaused { repo.replaceAll(all.filter { it.id !in ids }, repo.allLogsOnce().filter { it.itemId !in ids }, repo.allOpsOnce()) }
                 // Review A1/B3: the smoke run restarts the app between wyrm and clean (the kept id is gone then), so the head
@@ -47,6 +68,11 @@ object P8HomeHooks {
                         ?.filter { it.moment == Moment.QUICK && it.status == Status.UP_NEXT }?.minByOrNull { it.queueOrder }
                 back?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) }
                 oldPick = null
+                val bed = oldBed?.let { repo.get(it) }
+                    ?: repo.allItemsOnce().takeIf { l -> n > 0 && l.none { it.moment == Moment.BEDTIME && it.status == Status.ACTIVE } }
+                        ?.filter { it.moment == Moment.BEDTIME && it.status == Status.UP_NEXT }?.minByOrNull { it.queueOrder }
+                bed?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) }
+                oldBed = null
                 store.updateForTest { st -> st.copy(stable = st.stable.copy(encounters = st.stable.encounters - ID.toString() - ONI.toString())) }
                 line("CLEAN_ITEMS", n)
                 line("PICK_BACK", if (back != null) "yes" else "no")

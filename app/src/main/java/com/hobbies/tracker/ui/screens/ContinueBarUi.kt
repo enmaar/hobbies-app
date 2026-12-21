@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
@@ -153,7 +156,8 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
         Box(modifier) {
             when {
                 timed != null -> TimerBar(state, timed, settings, small, menu)
-                rest -> RestDock(state, focus!!, settings, menu, named = state.homeTopMoment != focus.moment)
+                // B1b round 2 (F01): named as soon as the focus title can't be fully read (shade, list edge, scrolled away).
+                rest -> RestDock(state, focus!!, settings, menu, named = state.homeTopMoment != focus.moment || !state.focusTitleReadable)
                 item != null -> PickBar(state, item, settings, small, menu, snap?.bedtimeEpisodesTonight ?: 0)
             }
         }
@@ -164,6 +168,9 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
 private class BarMenu(val small: Boolean, val canHide: Boolean, val onSize: () -> Unit, val onHide: () -> Unit, val onSettings: () -> Unit)
 
 private val Shape = RoundedCornerShape(20.dp)
+
+/** B1b round 2 (F04): the resting dock's matching Timer and More boxes. */
+private val DockBox = RoundedCornerShape(18.dp)
 
 /**
  * One solid surface for every state of the bar: no see-through gradient and no glow. Wave 1 (D786): the raised
@@ -186,14 +193,24 @@ private fun BarSurface(accent: Color, small: Boolean, clickLabel: String?, onCli
 }
 
 @Composable
-private fun MoreButton(menu: BarMenu) {
+private fun MoreButton(menu: BarMenu, boxed: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
+        if (boxed) {
+            // B1b round 2 (F04): the resting dock's More matches the Timer box (56 dp, same outline and outlined icon).
+            Box(
+                Modifier.size(56.dp).clip(DockBox).background(C.Surface2).border(1.dp, C.Outline, DockBox)
+                    .clickable(onClickLabel = "Continue bar options", role = androidx.compose.ui.semantics.Role.Button) { open = true }
+                    .semantics { contentDescription = "Continue bar options" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.MoreVert, null, tint = C.Text, modifier = Modifier.size(24.dp)) }
+        } else IconButton(onClick = { open = true }, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(Icons.Filled.MoreVert, "Continue bar options", tint = C.Muted)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.Sheet) {
-            DropdownMenuItem(text = { Text(if (menu.small) "Make it bigger" else "Make it one line") }, onClick = { open = false; menu.onSize() })
+            // B1b round 2 (F06): on the resting Home dock, one line hands +1 and the timer back to the top card; say so.
+            val one = if (boxed) "Make it one line (+1 goes back to the card)" else "Make it one line"
+            DropdownMenuItem(text = { Text(if (menu.small) "Make it bigger" else one) }, onClick = { open = false; menu.onSize() })
             if (menu.canHide) DropdownMenuItem(text = { Text("Hide for today") }, onClick = { open = false; menu.onHide() })
             DropdownMenuItem(text = { Text("Continue bar settings") }, onClick = { open = false; menu.onSettings() })
         }
@@ -307,15 +324,30 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     var taps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val step = item.type.plusLabel
     val label = if (named) dockPlus(step) + " · " + item.title else step
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+    // B1b round 2 (Art Director B1b-F04): one very soft shared plane behind the three controls, drawn into the dock's
+    // existing 6 dp margin (no extra height); Timer and More get the same rounded box, outline and outlined icon, so the
+    // lavender +1 stays the one strong shape.
+    val plane = C.Surface.copy(alpha = 0.92f)
+    val planeEdge = C.Line.copy(alpha = 0.55f)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).drawBehind {
+            val m = 6.dp.toPx()
+            val r = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx())
+            val tl = androidx.compose.ui.geometry.Offset(-m, -m)
+            val sz = androidx.compose.ui.geometry.Size(size.width + 2 * m, size.height + 2 * m)
+            drawRoundRect(plane, tl, sz, r)
+            drawRoundRect(planeEdge, tl, sz, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
-            Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface2).border(1.dp, C.Outline, RoundedCornerShape(16.dp))
+            Modifier.size(56.dp).clip(DockBox).background(C.Surface2).border(1.dp, C.Outline, DockBox)
                 .semantics { contentDescription = "Start a session timer for ${item.title}" }
                 .clickable(onClickLabel = "Start a session timer for ${item.title}", role = androidx.compose.ui.semantics.Role.Button) {
                     homeActions(state, settings).toggleTimer(item, false)
                 },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Timer, null, tint = C.Text, modifier = Modifier.size(26.dp)) }
+        ) { Icon(Icons.Outlined.Timer, null, tint = C.Text, modifier = Modifier.size(26.dp)) }
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Box(
@@ -336,8 +368,8 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
             }
             com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())
         }
-        Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(width = 48.dp, height = 56.dp), contentAlignment = Alignment.Center) { MoreButton(menu) }
+        Spacer(Modifier.width(10.dp))
+        MoreButton(menu, boxed = true)
     }
 }
 

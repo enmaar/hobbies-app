@@ -54,6 +54,12 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * out its own +1 and timer button (one of each on screen, never zero). Not saved anywhere.
      */
     var dockRestId by mutableStateOf(-1L)
+    /**
+     * B1b round 2 (F01): whether the focus panel's title is fully readable on screen right now (not under the status-bar
+     * shade, not cut by the list's edge, laid out at all). While it isn't, the resting dock names the title on its +1.
+     * Not saved anywhere.
+     */
+    var focusTitleReadable by mutableStateOf(true)
     /** Which dock (Home/Hero bar or the village's) last set the values above; only that one clears them. */
     var dockOwner: Any? = null
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */

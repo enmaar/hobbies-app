@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -100,7 +103,30 @@ class CardInfo(
      * so the panel leaves its own out. False whenever the dock is off, hidden, one line, cramped or under the keyboard.
      */
     val dockRest: Boolean = false,
+    /**
+     * B1b round 2 (F01): Home's focus title reports here whether it is fully readable on screen (true) or under the
+     * status-bar shade, cut by the list edge or gone (false). Null = not the focus title (nothing reported).
+     */
+    val onTitleSeen: ((Boolean) -> Unit)? = null,
 )
+
+/**
+ * B1b round 2 (F01): watches where the focus title really is. Readable = laid out, its top below the status bar and its
+ * 12 dp shade (D57 scrim), and not cut by the list's edge (bounds in the window are clipped by the list). Reports only
+ * changes; leaving the screen (scrolled out of the list) reports "not readable".
+ */
+@Composable
+private fun Modifier.titleWatch(info: CardInfo): Modifier {
+    val report = info.onTitleSeen ?: return this
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val shade = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.toPx() }
+    val latest = androidx.compose.runtime.rememberUpdatedState(report)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { latest.value(false) } }
+    return this.then(Modifier.onGloballyPositioned { c ->
+        val b = c.boundsInWindow()
+        latest.value(c.isAttached && b.height >= c.size.height - 1f && b.top >= shade - 1f)
+    })
+}
 
 /**
  * One moment on Home (Phase 8 Wave 1, D786; owner card 1 "Home with a running timer").
@@ -354,9 +380,9 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = raised); return }
     val accent = moment.accent
     var menu by remember { mutableStateOf(false) }
-    // B1b (owner card 2026-12-21): a compact row: [cover] the moment, the title, one position line and, right under it and
-    // aligned with the title, "Up next · <title> ›" (its own 48 dp target) with +1 and ⋮ at its right. Tap the row = the
-    // title's page. No progress track here any more (the position line says it; the focus panel keeps its track).
+    // B1b (owner card 2026-12-21; round 2 F02): a compact row: [cover] the moment, the title and one position line with
+    // +1 and ⋮ at their right, then "Up next · <title> ›" (its own 48 dp target) at full width under them. Tap the row =
+    // the title's page. No progress track here (the position line says it; the focus panel keeps its track).
     Column(Modifier.fillMaxWidth().clip(if (raised) PanelShape else RowShape).background(if (raised) C.Surface2 else Color.Transparent)) {
     Row(
         Modifier.fillMaxWidth().clip(if (raised) PanelShape else RowShape)
@@ -369,18 +395,20 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            // B1b round 2 (measured on 1299): the title gets the full width (one line where it fits) and +1 / ⋮ share the
-            // Up next line, so a row loses the old second title line instead of the 48 dp targets.
-            MomentMark(moment, info, topPick)
-            Text(item.title, style = W1.rowTitle, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
-            val v = ProgressView.of(item)
-            Text(
-                tonightText(info)?.let { homeTonight(it) } ?: v.short, style = W1.secondary, color = if (info.tonight != null) accent else C.Muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = tonightText(info) ?: listOfNotNull(v.main, v.next).joinToString(". ") },
-            )
+            // B1b round 2 (Art Director B1b-F02): +1 and ⋮ sit beside the CURRENT title (moment, title, progress), so they
+            // never look like they act on the queued title; Up next / Add next runs underneath at full width (also below
+            // the buttons). Long titles wrap (2 lines) and big text grows the row; nothing shrinks or hides.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                UpNextLink(moment, info.next, onQueue, onAdd, Modifier.weight(1f), start = true)
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    MomentMark(moment, info, topPick)
+                    Text(item.title, style = W1.rowTitle, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = if (raised) Modifier.titleWatch(info) else Modifier)
+                    val v = ProgressView.of(item)
+                    Text(
+                        tonightText(info)?.let { homeTonight(it) } ?: homeShort(v), style = W1.secondary, color = if (info.tonight != null) accent else C.Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { contentDescription = tonightText(info) ?: (listOfNotNull(v.main, v.next) + listOfNotNull("length unknown".takeIf { homeShort(v) != v.short })).joinToString(". ") },
+                    )
+                }
                 // The raised first row in Compact is the leading action (filled) unless another title's session runs or
                 // the dock carries it (B1b).
                 if (!info.dockPlus && !info.dockRest) Plus(item, actions, short = true, quiet = !raised || topPick)
@@ -399,6 +427,7 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
                     }
                 }
             }
+            UpNextLink(moment, info.next, onQueue, onAdd, Modifier.fillMaxWidth(), start = true)
         }
     }
     if (boss != null) Column(Modifier.padding(horizontal = if (raised) 12.dp else 0.dp)) { PanelBoss(boss) }
@@ -432,7 +461,7 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
                     Column(Modifier.weight(1f).padding(top = 2.dp)) {
                         MomentMark(moment, info, topPick)
                         Spacer(Modifier.height(2.dp))
-                        Text(item.title, style = W1.focusTitle, color = C.Text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(item.title, style = W1.focusTitle, color = C.Text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.titleWatch(info))
                     }
                     AppButton(item, actions)
                 }
@@ -504,7 +533,7 @@ private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: Card
             }
             Text(
                 item.title, style = W1.title, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 8.dp).titleWatch(info),
             )
         }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp, top = 4.dp)) {
@@ -540,6 +569,12 @@ internal fun homeMain(main: String): String = Regex("^Season (\\d+) · ").replac
 
 /** Home only: "Next episode: S2 E4" reads "Next · S2 E4" (same facts, incl. "(new season)"); other units unchanged. */
 internal fun homeNext(next: String): String = if (next.startsWith("Next episode: ")) "Next · " + next.removePrefix("Next episode: ") else next
+
+/**
+ * B1b round 2 (F05): a Home row's short position line without the redundant "· % unknown" when real played time is
+ * there ("13h 30m played"). The title page and TalkBack keep the full words.
+ */
+internal fun homeShort(v: ProgressView): String = v.short.removeSuffix(" · % unknown")
 
 /** Home only: the whole-series line lives on the title page; every other extra fact (time left, playtime) stays. */
 internal fun homeExtra(v: ProgressView): String? = v.extra?.takeUnless { it.startsWith("Whole series") }

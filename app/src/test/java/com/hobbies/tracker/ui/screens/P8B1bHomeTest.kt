@@ -57,4 +57,16 @@ class P8B1bHomeTest {
         assertEquals("Total chapters unknown", manga(709).barLabel)
         assertEquals(null, homeCaption(manga(33, 100)))
     }
+
+    /** B1b round 2 (F05): a Home row drops only the redundant "· % unknown" when real played time is there. */
+    @Test fun homeRowsDropTheRedundantUnknownPercent() {
+        val g = Item(id = 1, title = "G", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE, hoursPlayed = 13.5)
+        val v = ProgressView.of(g)
+        assertEquals("13h 30m played", homeShort(v))
+        assertTrue(v.short.endsWith("% unknown"))                     // the full words stay for details
+        val known = ProgressView.of(g.copy(percent = 40))
+        assertEquals(known.short, homeShort(known))                   // a known % is never touched
+        val m = ProgressView.of(Item(id = 2, title = "M", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE, chapter = 4, totalChapters = 30))
+        assertEquals(m.short, homeShort(m))
+    }
 }

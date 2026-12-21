@@ -51,13 +51,26 @@ sys_anr_clear() {
   sleep 3
   return 0
 }
+# B1b round 2: the launcher's "isn't responding" window is not always in the app's layout dump (R3-empty-home on 1302
+# showed it only in the picture). Ask the window manager instead; when it lists that dialog, close system dialogs
+# (shell may) and, if it stays, press Back once (cancel = Wait on that dialog). Only when the window is really there.
+anr_window() { adb shell dumpsys window windows 2>/dev/null | grep -q "Application Not Responding\|isn't responding"; }
+anr_window_clear() {
+  anr_window || return 0
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 2
+  anr_window && { adb shell input keyevent KEYCODE_BACK; sleep 2; }
+  log "closed a system \"isn't responding\" window before a picture"
+  anr_window && return 1 || return 0
+}
 # shot <id> <how>: screenshot + layout dump + one index row.
 alive() { [ "$(timeout 10 adb get-state 2>/dev/null)" = device ]; }
 shot() {
   alive || { miss "emulator lost before $1: part $PART stops here"; finish; exit 0; }
   dump > /dev/null   # clears a system "isn't responding" dialog before the picture is taken
+  anr_window_clear
   adb exec-out screencap -p > "$S/$1.png"
   dump > "$S/$1-ui.xml"
+  anr_window && { anr_window_clear; adb exec-out screencap -p > "$S/$1.png"; dump > "$S/$1-ui.xml"; anr_window && miss "$1: a system dialog was on screen"; }
   # Round 3 (F12): a system dialog that appeared during the picture is cleared and the picture taken once more.
   if grep -q "isn't responding\|isn&apos;t responding" "$S/$1-ui.xml"; then
     dump > /dev/null; sleep 2; adb exec-out screencap -p > "$S/$1.png"; dump > "$S/$1-ui.xml"
@@ -177,6 +190,22 @@ tap_safe() {
   done
   return 1
 }
+# B1b round 2: scroll Home slowly until the focus title (the first "P8 Sanctuary manga" text) ends just under the
+# status bar; 1 = found and scrolled. Slow swipe = no fling; the touch slop (8 dp) is added to the distance.
+title_under_shade() {
+  local b top bot dpi sb slop dist y0
+  b=$(dump | grep -oE 'text="P8 Sanctuary manga"[^>]*bounds="[^"]*"' | head -1 | grep -o '[0-9]\+' | tail -4 | tr '\n' ' ')
+  [ -z "$b" ] && return 1
+  set -- $b; bot=$4
+  dpi=$(adb shell wm density | grep -o '[0-9]\+' | tail -1); sb=$(( 24 * dpi / 160 )); slop=$(( 8 * dpi / 160 ))
+  dist=$(( bot - sb + slop + 4 )); y0=$(( $(H) * 85 / 100 ))
+  [ "$dist" -le 0 ] && return 1
+  adb shell input swipe $(( $(W) * 97 / 100 )) $y0 $(( $(W) * 97 / 100 )) $(( y0 - dist )) 2500; sleep 3
+  return 0
+}
+# Scroll Home until a text is on screen (at most 6 swipes); 1 = never seen.
+to_text() { local i; for i in 1 2 3 4 5 6 7; do dump | grep -qF "text=\"$1\"" && { swipe_small_if_low "$1"; return 0; }; swipe_up_small; done; return 1; }
+swipe_small_if_low() { local b; b=$(dump | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '[0-9]\+' | tail -1); [ -n "$b" ] && [ "$b" -gt $(( $(H) * 62 / 100 )) ] && swipe_up_small; return 0; }
 swipe_up_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 6 / 10)) $((w * 97 / 100)) $((h * 4 / 10)) 500; sleep 2; }
 swipe_down_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 4 / 10)) $((w * 97 / 100)) $((h * 6 / 10)) 500; sleep 2; }
 fp() { hook --es test_fingerprint 1 | tr -d '\r' | grep -E '^FINGERPRINT=' | head -1; }
@@ -375,7 +404,15 @@ if [ "$PART" = H2 ]; then
   log "wyrm for B1b: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
   home; shot B1b-home "B1b: resting dock [Timer] [+1 chapter] [More] bound to the focus title"
   home; swipe_up_small; swipe_up_small; shot B1b-scrolled "B1b: scrolled a little: shade under the status bar"
-  home; swipe_up; shot B1b-dock-named "B1b: focus panel scrolled away: the dock names its title"
+  # Round 2 (B1b-F01): scroll slowly until the focus title's bottom sits just under the status bar (title not readable,
+  # boss still on screen): the dock must name the title. Then fully scrolled, then back to the top (plain label).
+  home; title_under_shade && shot B1b-r2-part "B1b-F01: focus title under the status shade, boss still visible: the dock names the title" || miss "B1b-r2: focus title for the partial scroll"
+  home; swipe_up; swipe_up; shot B1b-dock-named "B1b-F01: focus panel scrolled away: the dock names its title"
+  home; rec_begin B1b-r2-dock-name; mark "Home at the top: plain +1 chapter"
+  title_under_shade && markt "slow scroll: title under the shade (dock named)" || mark "MISSED: partial scroll"; sleep 3
+  swipe_up; markt "scrolled further (still named)"; sleep 3
+  swipe_down; swipe_down; swipe_down; markt "back to the top (plain label again)"; sleep 3
+  rec_stop B1b-r2-dock-name "B1b-F01: the dock names the focus title while it cannot be read, and goes back to the plain label at the top" "made-up manga with the Ink Wyrm fight"
   home; F0=$(fp); rec_begin B1b-dock-plus-undo; mark "Home, resting dock"
   tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap dock +1" || mark "MISSED: dock +1"; sleep 3; tap_any "Undo" && markt "tap Undo" || mark "MISSED: Undo"; sleep 3
   rec_stop B1b-dock-plus-undo "Dock +1 on the focus title -> Undo" "made-up manga with the Ink Wyrm fight"
@@ -386,6 +423,24 @@ if [ "$PART" = H2 ]; then
   hook --es test_bar "set:onHome=false" > /dev/null; home; shot B1b-dock-off "Continue bar off on Home: the panel keeps +1 and timer"; hook --es test_bar "set:onHome=true" > /dev/null
   display w360 360 1.0; home; shot B1b-360 "B1b 360 dp"; display t130 411 1.3; home; shot B1b-t130 "B1b text 1.3 (one-line bar, panel keeps its row)"
   display normal 411 1.0
+  # Round 2 (B1b-F02): long current and queued titles in a row (made-up Bedtime series), +1 / More beside the current
+  # title, Up next under it; the row's Up next opens the queue and its +1 logs the CURRENT title (then Undo).
+  log "long: $(hook --es test_p8home long | tr '\n' ' ' | head -c 60)"
+  home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long "B1b-F02: long current and queued titles (made-up), +1 and More beside the current title" || miss "B1b-r2: long-title row"
+  display w360 360 1.0; home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long-360 "B1b-F02: long titles at 360 dp"
+  display t130 411 1.3; home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long-t130 "B1b-F02: long titles at text 1.3"
+  display normal 411 1.0
+  home; to_text "The Quiet Detectives of Holloway Lane"; F0=$(fp); rec_begin B1b-r2-row; mark "Home, the long-title Bedtime row"
+  tap_safe "Up next · Holloway&apos;s Holistic Investigation Bureau" && markt "tap the row's Up next" || mark "MISSED: row Up next"; sleep 3
+  shot B1b-r2-row-queue "B1b-F02: the row's Up next opened the Bedtime queue"; adb shell input keyevent BACK; sleep 2; markt "Back"
+  tap_safe "Add 1 episode to The Quiet Detectives of Holloway Lane" && markt "tap the row's +1 (current title)" || mark "MISSED: row +1"; sleep 2
+  shot B1b-r2-row-plus "B1b-F02: right after the row's +1 on the current title (episode moved on, Undo offered)"; tap_any "Undo" && markt "tap Undo" || mark "MISSED: Undo"; sleep 3
+  rec_stop B1b-r2-row "B1b-F02: row Up next opens the queue; row +1 logs the current title, then Undo" "made-up long-title Bedtime series"
+  F1=$(fp); same_fp B1b-r2-row "$F0" "$F1"
+  # Shared palette spot check on unchanged tabs (no layout change in this pass).
+  home; tap_any "Hero" && { sleep 3; shot B1b-r2-tab-hero "palette spot check: Hero (unchanged layout)"; }
+  home; tap_any "Stats" && { sleep 3; shot B1b-r2-tab-stats "palette spot check: Stats (unchanged layout)"; }
+  home; tap_any "Settings" && { sleep 3; shot B1b-r2-tab-settings "palette spot check: Settings (unchanged layout)"; }
   log "clean: $(hook --es test_p8home clean | tr '\n' ' ' | head -c 80)"
   home; shot R2-no-made-up-boss "after clean: Home with the save's own boss (or none)"
 fi

@@ -157,7 +157,7 @@ internal object BundledBossArt {
  * like the portrait of a differently named boss (the lab screens keep their own pictures).
  */
 @Composable
-private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null, full: Boolean = false) {
+private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null, full: Boolean = false, open: Boolean = false) {
     val ctx = LocalContext.current
     val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
     val pn = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
@@ -173,11 +173,21 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     }
     when (val p = pic.value) {
         // A painted cut-out stands on a lifted plane with a soft warm glow behind it, so dark ink still separates.
-        is BossPic.Art -> Box(modifier.background(Brush.radialGradient(listOf(Color(0xFF4A3F55), C.Sheet)))) {
+        is BossPic.Art -> if (open) {
+            // B1b round 2 (Art Director B1b-F03, Home only): the cut-out stands free in the panel, no tile, with one soft
+            // still violet light behind it; scaled 6% so its painted edges (measured ~82% x 94% of the 1024 canvas for
+            // the bundled art) fill the slot instead of transparent margin. Never animated.
+            Box(modifier.background(Brush.radialGradient(listOf(Color(0x557A4FB0), Color.Transparent)))) {
+                Image(
+                    p.img, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.06f; scaleY = 1.06f },
+                )
+            }
+        } else Box(modifier.background(Brush.radialGradient(listOf(Color(0xFF4A3F55), C.Sheet)))) {
             Image(p.img, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
         }
-        BossPic.Pending -> Box(modifier.background(C.Sheet))
-        BossPic.Fallback -> Box(modifier.background(C.Line)) {
+        BossPic.Pending -> Box(modifier.let { if (open) it.clip(RoundedCornerShape(10.dp)) else it }.background(C.Sheet))
+        BossPic.Fallback -> Box(modifier.let { if (open) it.clip(RoundedCornerShape(10.dp)) else it }.background(C.Line)) {
             Cover(b.item, Modifier.fillMaxSize(), emojiSize = 40, alignment = crop)
             // Missing art: the title's cover gets the stage's damage (a red tint that deepens per stage); never a spinner.
             val tint = BossStages.damageTint(stage, v.stages)
@@ -324,7 +334,8 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
             .padding(horizontal = if (inPanel) 0.dp else 12.dp, vertical = if (inPanel) 8.dp else 10.dp),
         verticalAlignment = if (big) Alignment.Top else Alignment.CenterVertically,
     ) {
-        BossPicture(b, v, Modifier.size(if (big) 56.dp else 72.dp).clip(RoundedCornerShape(10.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
+        // B1b round 2 (F03): 84 dp (was 72), the painted figure free-standing (see [BossPicture] open); 64 dp at big text.
+        BossPicture(b, v, Modifier.size(if (big) 64.dp else 84.dp), crop = Alignment.Center, kind = hb.fight?.boss?.kind, open = true)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             // B1b: a strong name (20 sp) with the gold rarity stars; the tier words stay beside the HP.
@@ -342,12 +353,12 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
                 }
             }
             // Big text: name and HP first (they must stay on the first view); the source follows.
-            // A bar only for a known length (its HP falls as the title progresses); unknown = words only, never a fake amount.
+            // B1b round 2 (F03): the bar draws exactly the HP numbers printed beside it (the boss snapshot's hp / maxHp,
+            // the same bar the boss view always shows), also for an unknown length. It is never a % of the title: no percent
+            // text is added and the stage line still says "Length unknown · won on the finish".
             val bar: @Composable () -> Unit = {
-                if (known) {
-                    Spacer(Modifier.height(4.dp))
-                    GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF))
-                }
+                Spacer(Modifier.height(4.dp))
+                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF))
             }
             // Big text: name, HP and its bar first (they must stay on the first view); the source follows.
             if (big) { hp(); bar(); Spacer(Modifier.height(2.dp)); source() } else { source(); if (!inPanel) Spacer(Modifier.height(2.dp)); hp(); bar() }
