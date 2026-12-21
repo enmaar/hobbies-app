@@ -102,10 +102,11 @@ private object PaidBossArt {
         val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
+            // D801: own bosses come at 640 px already (full size); kind art is sampled down as before.
             val own = ownBossId(kind)
             val f = runCatching { if (own != null) com.hobbies.tracker.generation.PaidImport.titleBossFile(ctx, own, n) else com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull()
                 ?: run { none += key; return@withContext null }
-            runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
+            runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = if (own != null) 1 else 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
         }
     }
 }

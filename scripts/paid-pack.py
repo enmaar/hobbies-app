@@ -33,6 +33,9 @@ SETS = ["wardrobe", "boss", "companion", "titleboss", "titlepet"]
 # companion (look + 4 piece sheets), both from the D800 lab run (variants p8-ta-1/2/3/5). Which title each slot is for lives
 # only in the private --title-map and inside the pack, never in this repository.
 CUT_V2 = {"titleboss", "titlepet"}
+# Owner 2026-12-21: the 1024 px title boss pack (43 MB) was too big to download on the phone, so these sets are scaled
+# down after the cut (longest side, premultiplied so the soft edges stay clean). Home and the boss view never show more.
+MAX_SIDE = {"titleboss": 640, "titlepet": 960}
 
 BOSSES = ["chorus-gryphon", "brushstroke-kitsune", "page-revenant", "save-point-warden", "pixel-behemoth", "season-basilisk"]
 COMPANIONS = ["c1", "c2", "c3", "c4", "c5", "c6"]
@@ -249,6 +252,20 @@ def cutout2(png_bytes, profile):
     return out.getvalue()
 
 
+def shrink(png_bytes, side):
+    """The cut-out with its longest side at most [side] px (Lanczos on premultiplied colour; deterministic)."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+    w, h = im.size
+    if max(w, h) <= side:
+        return png_bytes
+    k = side / max(w, h)
+    im = im.convert("RGBa").resize((max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS).convert("RGBA")
+    out = io.BytesIO()
+    im.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
 def check_cut(b, slot):
     """The cut-out is clean: transparent corners and border ring, the figure (mostly) kept, no key colour left on edges."""
     import numpy as np
@@ -414,7 +431,7 @@ def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=Non
             prof = profile_of(slot)
             if found != prof:
                 raise ValueError(f"{slot}: background is {found or 'neither key colour'}, the set table says {prof}")
-            cut = cutout2(raw, prof) if s in CUT_V2 else cutout(raw, prof)
+            cut = shrink(cutout2(raw, prof), MAX_SIDE[s]) if s in CUT_V2 else cutout(raw, prof)
             kept = check_cut(cut, slot)
             w, h = png_size(cut)
             if max(w, h) > 4096:
@@ -560,6 +577,9 @@ def self_test():
     for edit in (lambda m: m["titleBosses"]["t2"].update(item=99), lambda m: m["titleBosses"]["t2"].update(name="Other")):
         m2 = json.loads(json.dumps(tb)); edit(m2)
         assert approved_digest(m2) != approved_digest(tb), "a title boss fact is outside the digest"
+    assert max(png_size(zipfile.ZipFile(w["titleboss"][0]).read("titleboss-t1-1.png"))) <= MAX_SIDE["titleboss"]
+    small = shrink(zipfile.ZipFile(w["titleboss"][0]).read("titleboss-t1-1.png"), 100)
+    assert png_size(small) == (67, 100) and Image.open(io.BytesIO(small)).getpixel((0, 0))[3] == 0, png_size(small)
     # Earlier packs keep their exact seal text (no tbs lines without title bosses).
     assert "tbs=" not in canonical(w["companion"][1])
     with zipfile.ZipFile(w["boss"][0]) as z:
