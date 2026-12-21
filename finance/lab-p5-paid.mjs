@@ -411,7 +411,14 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       const status = r.status === "settled" && !att?.output_sha256 ? "settled_without_image" : r.status;
       results.push({ key: job.key, status, ms, why: r.why ?? r.reason ?? null, sha256: att?.output_sha256 ?? null,
         file: status === "settled" ? safeName(job.key) + ".png" : null });
-      log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
+      // D817: the real cost of each answer in the log (journal cents), so the owner sees actual spending; read-only and
+      // never fatal (a role without read access just logs "n/a").
+      let spent = "n/a";
+      if (r.attempt) {
+        try { spent = String((await gwDb.query("select spent_cents from fin.v_money where attempt = $1", [r.attempt])).rows[0]?.spent_cents ?? "n/a"); }
+        catch { spent = "n/a"; }
+      }
+      log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s; spent ${spent} cents`);
       // Anything but settled (held, refused by the gateway, timeout) stops the run; a re-run retries it (at most 2 tries)
       // and resumes from the encrypted cache.
       // Review B1 (D511): sticker cards don't depend on each other, so a refused or unclear card is left held (the journal

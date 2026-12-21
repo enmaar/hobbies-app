@@ -472,7 +472,9 @@ test("D817 three-skin art pilot: 18 generic pictures, only tier 2 draws on tier 
     await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.skinPilot, source: "again", variant: "p8-sp-1" }), /already written/, "written once ever");
     // Stop after the first 17; a fresh runner resumes from the encrypted cache and pays nothing twice; tier 2 gets tier 1.
     const d1 = out(), cache = out();
-    const r1 = await generate(gw, { jobs: P.slice(0, 17), variant: "p8-sp-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV });
+    const lines = [];
+    const r1 = await generate(gw, { jobs: P.slice(0, 17), variant: "p8-sp-1", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: d1, env: LAB_ENV, log: (m) => lines.push(m) });
+    ok(lines.filter((m) => /settled .* spent \d+ cents$/.test(m)).length === 17, "each settled picture logs its real cost: " + lines[0]);
     eq(r1.filter((r) => r.status === "settled").length, 17, "17 settled before the stop");
     eq(cacheOut(d1, cache, KEY), 17, "kept in the cache");
     const d2 = out(); eq(cacheIn(cache, d2, KEY), 17, "back on the new runner");
