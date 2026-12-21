@@ -22,7 +22,7 @@ class UiPrefsTest {
         assertEquals(HoloPref.FULL, d.holoPref)
         assertEquals(AccentChoice.VIOLET, d.accentChoice)
         assertEquals(StartTab.HOME, d.start)
-        assertEquals(0xFFA78BFA, d.accentChoice.argb)
+        assertEquals(0xFFCE9AF5, d.accentChoice.argb)
         assertTrue(d.isDefaultLook)
         assertEquals("{}", UiPrefs.encode(d))
         assertEquals(1f, d.text.scale)

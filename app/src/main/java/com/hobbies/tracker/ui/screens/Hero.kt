@@ -803,7 +803,7 @@ private fun BossCard(b: Boss, fight: com.hobbies.tracker.rpg.Encounter?, st: Rpg
                     val v = com.hobbies.tracker.rpg.BossStages.view(b, e)
                     val where = if (v.stages > 0) " · stage ${v.stage} of ${v.stages}" else ""
                     val won = if (e.state != com.hobbies.tracker.rpg.Encounters.ACTIVE) " · won" else ""
-                    Text("Fight ${e.ord}: ${e.boss.name.ifEmpty { b.item.title }}$where$won", color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("Fight ${e.ord}: ${ownBossName(b) ?: e.boss.name.ifEmpty { b.item.title }}$where$won", color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(6.dp))
                 if (b.dead) Text("💀 Defeated", color = C.Faint, fontSize = 13.sp)

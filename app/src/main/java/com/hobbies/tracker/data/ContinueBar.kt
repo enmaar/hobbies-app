@@ -71,6 +71,17 @@ object ContinueBar {
         return size
     }
 
+    /**
+     * B1b (Sanctuary Home): the resting action dock, [Timer] [+1 <unit>] [More], bound to Home's focus title. Only on
+     * Home, with no session running (the running dock wins), a focus title present, and only where the normal bar would
+     * show anyway: never when the bar is switched off for Home, hidden for today, one line, cramped (big text,
+     * landscape) or under the keyboard. In every other case Home's focus panel keeps its own +1 and timer.
+     * [bedtimeDone]: the focus title is Bedtime and tonight's episodes are done: the calm moon bar stays (no big +1).
+     */
+    fun restDock(screen: BarScreen, prefs: BarPrefs, today: String, timerRunning: Boolean, hasFocus: Boolean, keyboardOpen: Boolean, cramped: Boolean, bedtimeDone: Boolean = false): Boolean =
+        screen == BarScreen.HOME && !timerRunning && hasFocus && !bedtimeDone &&
+            mode(screen, prefs, today, timerRunning = false, hasPick = true, redundant = false, keyboardOpen = keyboardOpen, cramped = cramped) == BarMode.FULL
+
     /** Text size (Android's and the app's together) from which the bar is always one line. */
     const val CRAMPED_FONT_SCALE = 1.3f
 

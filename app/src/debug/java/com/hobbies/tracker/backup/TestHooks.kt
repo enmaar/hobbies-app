@@ -482,6 +482,8 @@ object TestHooks {
         "test_picb2" to { app, arg, out -> PicB2Hooks.step(app, arg, out) },
         // P7-09 proper (D772): speed measurements on a large made-up library (see P709mHooks).
         "test_p709m" to { app, arg, out -> P709mHooks.step(app, arg, out) },
+        // Phase 8 B1a Sanctuary (D788): a made-up manga with a real Ink Wyrm fight for the Home boss pictures (see P8HomeHooks).
+        "test_p8home" to { app, arg, out -> P8HomeHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

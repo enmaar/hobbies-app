@@ -25,7 +25,15 @@ w1_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $A
 w1_home
 dump_ui w1-home > /dev/null
 w1 "Home says Today" "$(grep -c 'text="Today"' smoke/w1-home-ui.xml)" "1"
-w1 "Home has the quiet What now? row" "$(grep -c 'text="What now?"' smoke/w1-home-ui.xml)" "1"
+# B1a Sanctuary (D788): What now? sits on the "Other moments" row now, which may be just below the first view.
+if ! grep -q 'text="What now?"' smoke/w1-home-ui.xml; then
+  wsz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); wsw=${wsz%x*}; wsh=${wsz#*x}
+  adb shell input swipe $((wsw / 2)) $((wsh * 7 / 10)) $((wsw / 2)) $((wsh * 3 / 10)) 400; sleep 2; dump_ui w1-home-what > /dev/null
+  w1 "Home has the quiet What now? row" "$(grep -c 'text="What now?"' smoke/w1-home-what-ui.xml)" "1"
+  w1_home; dump_ui w1-home > /dev/null
+else
+  w1 "Home has the quiet What now? row" "$(grep -c 'text="What now?"' smoke/w1-home-ui.xml)" "1"
+fi
 w1 "Home has a +1 on screen" "$([ "$(plus_count w1-home)" -ge 1 ] && echo yes || echo no)" "yes"
 adb exec-out screencap -p > smoke/w1-home.png
 if w1_tap_desc "Start a session timer"; then
@@ -67,7 +75,7 @@ if w1_tap_desc "Start a session timer"; then
     sleep 4
     dump_ui w1-saved > /dev/null
     w1 "after Save no session runs" "$(grep -c 'content-desc="Session running: ' smoke/w1-saved-ui.xml)" "0"
-    w1 "after Save the card offers the timer again" "$([ "$(grep -c 'content-desc="Start a session timer"' smoke/w1-saved-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
+    w1 "after Save the dock or card offers the timer again" "$([ "$(grep -c 'content-desc="Start a session timer' smoke/w1-saved-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
   else
     w1 "Save tapped" "no" "yes"
     w1_tap_desc "Stop the session timer" || true  # never leave a running timer for later sections

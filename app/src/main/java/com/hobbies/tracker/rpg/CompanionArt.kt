@@ -57,6 +57,14 @@ object CompanionArt {
     @Volatile var paid: Map<String, PaidEntry> = emptyMap(); private set
     @Volatile var paidGen: Long = 0; private set
     fun paidKey(item: Long, f: Int) = "$item:$f"
+
+    /**
+     * D801: the rig a title's own imported pet was painted for (an owl is a bird whatever the companion's seed said), by
+     * title id. Filled off the main thread by the Hero page's picture pass; display only (the saved companion is unchanged).
+     */
+    @Volatile var ownPlans: Map<Long, BodyPlan> = emptyMap()
+    /** The rig a companion is drawn with: its title's own pet's rig when one is imported, else its own. */
+    fun drawPlan(c: com.hobbies.tracker.rpg.CompanionRec): BodyPlan = ownPlans[c.item] ?: com.hobbies.tracker.rpg.Companions.plan(c)
     fun paidFor(item: Long, form: Int, forms: Int, plan: BodyPlan): List<Piece>? =
         paid[paidKey(item, painted(form, forms))]?.takeIf { it.plan == plan && it.gen == paidGen }?.pieces
     /** Whether [key] holds exactly picture [sha] for [plan] in this generation (nothing to load). */

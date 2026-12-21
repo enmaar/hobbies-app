@@ -30,14 +30,22 @@ fi
 p502a "Hero shows the bar" "$(grep -c 'Next reward' smoke/p502a-hero-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 dump_ui p502a-home-off > /dev/null
-p502a "a fresh start opens on Home (What now is there, the Hero tiles are not)" "$(grep -c 'What now' smoke/p502a-home-off-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-off-ui.xml)" "yes/0"
+# B1a Sanctuary (D788): "Today" (always on the first view) proves Home; What now? may sit just below it now.
+p502a "a fresh start opens on Home (Today is there, the Hero tiles are not)" "$(grep -c 'text="Today"' smoke/p502a-home-off-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-off-ui.xml)" "yes/0"
 p502a "Home has no bar while the switch is off" "$(grep -c 'Next reward' smoke/p502a-home-off-ui.xml)" "0"
 r=$(hook --es test_p502a "home:on,pin:level")
 p502a "switch on and pin the level: the bar shows it" "$(val "$r" HOME_ON)/$(val "$r" PIN)/$(val "$r" SHOWN)" "true/level/level"
 p502a "pinning never changes the saved hero" "$(val "$r" HERO_HASH)" "$(val "$r" HERO_HASH_BEFORE)"
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 8
 dump_ui p502a-home-on > /dev/null
-p502a "again on Home" "$(grep -c 'What now' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-on-ui.xml)" "yes/0"
+cp smoke/p502a-home-on-ui.xml smoke/p502a-home-on0-ui.xml   # the unscrolled view proves Home below
+# B1a: the bar sits after every moment (round 2, F10), a few scrolls down; swipes follow the screen size.
+psz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); psw=${psz%x*}; psh=${psz#*x}
+for ps in 1 2 3 4 5 6; do
+  grep -q 'Next reward' smoke/p502a-home-on-ui.xml && break
+  adb shell input swipe $((psw / 2)) $((psh * 7 / 10)) $((psw / 2)) $((psh * 3 / 10)) 400; sleep 2; dump_ui p502a-home-on > /dev/null
+done
+p502a "again on Home" "$(grep -c -e 'text="Today"' -e 'What now' smoke/p502a-home-on0-ui.xml | awk '{print ($1>0)?"yes":"no"}')/$(grep -c 'content-desc="Sticker book, ' smoke/p502a-home-on-ui.xml)" "yes/0"
 p502a "Home shows the bar after the switch" "$(grep -c 'Next reward' smoke/p502a-home-on-ui.xml | awk '{print ($1>0)?"yes":"no"}')" "yes"
 rb=$(hook --es test_backup_now 1); echo "$rb" | head -2
 p502anewest=$(adb shell "run-as $PKG sh -c 'ls files/backups/'" | tr -d '\r' | grep '^hobbies-.*\.json$' | sort | tail -1)

@@ -30,8 +30,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -60,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hobbies.tracker.ui.fx.pop
 import com.hobbies.tracker.data.BarMode
 import com.hobbies.tracker.data.BarScreen
 import com.hobbies.tracker.data.ContinueBar
@@ -104,12 +109,19 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
     val item = pick?.let { p -> items.firstOrNull { it.moment == p.moment && it.status == Status.ACTIVE } }
     val today = LocalDate.now().toString()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val mode = ContinueBar.mode(
+    val keyboard = WindowInsets.isImeVisible
+    val cramped = ContinueBar.cramped(LocalDensity.current.fontScale, landscape)
+    // B1b: on Home the resting dock carries the focus title's timer and +1 (bound by id, never the suggestion).
+    val focus = if (screen == BarScreen.HOME) items.firstOrNull { it.id == state.homeFocusItemId && it.status == Status.ACTIVE } else null
+    // Review A1: after tonight's episodes the Bedtime pick keeps the calm moon bar (never a big +1 at bedtime).
+    val bedtimeDone = focus?.moment == Moment.BEDTIME && WindDown.isNight() && (snap?.bedtimeEpisodesTonight ?: 0) >= settings.bedtimeEpisodes
+    val rest = focus != null && ContinueBar.restDock(screen, settings.bar, today, timed != null, hasFocus = true, keyboardOpen = keyboard, cramped = cramped, bedtimeDone = bedtimeDone)
+    val mode = if (rest) BarMode.FULL else ContinueBar.mode(
         screen = screen, prefs = settings.bar, today = today,
         timerRunning = timed != null, hasPick = item != null,
         redundant = item != null && state.homeTopMoment == item.moment,
-        keyboardOpen = WindowInsets.isImeVisible,
-        cramped = ContinueBar.cramped(LocalDensity.current.fontScale, landscape),
+        keyboardOpen = keyboard,
+        cramped = cramped,
     )
     // Wave 1 (D786): tell Home which running session the dock shows, so its card doesn't repeat Stop and +1.
     val dockTimer = if (mode != BarMode.HIDDEN && timed != null) timed.id else -1L
@@ -117,8 +129,9 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
     // Two docks can be on screen for a moment (the village's and the tab bar's during a screen change): each one owns
     // what it wrote, and a dock that leaves clears the values only if it was the last to write them.
     val me = remember { Any() }
-    LaunchedEffect(dockTimer, dockPlusShown) { state.dockOwner = me; state.dockTimerId = dockTimer; state.dockTimerPlus = dockPlusShown }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (state.dockOwner === me) { state.dockOwner = null; state.dockTimerId = -1L; state.dockTimerPlus = false } } }
+    val restId = if (rest) focus!!.id else -1L
+    LaunchedEffect(dockTimer, dockPlusShown, restId) { state.dockOwner = me; state.dockTimerId = dockTimer; state.dockTimerPlus = dockPlusShown; state.dockRestId = restId }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (state.dockOwner === me) { state.dockOwner = null; state.dockTimerId = -1L; state.dockTimerPlus = false; state.dockRestId = -1L } } }
     val still = LocalMotion.current == MotionLevel.OFF
     // Keep the last thing shown while the bar slides away, so it doesn't go blank mid-animation.
     val last = remember { arrayOf(mode) }
@@ -143,6 +156,8 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
         Box(modifier) {
             when {
                 timed != null -> TimerBar(state, timed, settings, small, menu)
+                // B1b round 2 (F01): named as soon as the focus title can't be fully read (shade, list edge, scrolled away).
+                rest -> RestDock(state, focus!!, settings, menu, named = state.homeTopMoment != focus.moment || !state.focusTitleReadable)
                 item != null -> PickBar(state, item, settings, small, menu, snap?.bedtimeEpisodesTonight ?: 0)
             }
         }
@@ -153,6 +168,9 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
 private class BarMenu(val small: Boolean, val canHide: Boolean, val onSize: () -> Unit, val onHide: () -> Unit, val onSettings: () -> Unit)
 
 private val Shape = RoundedCornerShape(20.dp)
+
+/** B1b round 2 (F04): the resting dock's matching Timer and More boxes. */
+private val DockBox = RoundedCornerShape(18.dp)
 
 /**
  * One solid surface for every state of the bar: no see-through gradient and no glow. Wave 1 (D786): the raised
@@ -175,14 +193,24 @@ private fun BarSurface(accent: Color, small: Boolean, clickLabel: String?, onCli
 }
 
 @Composable
-private fun MoreButton(menu: BarMenu) {
+private fun MoreButton(menu: BarMenu, boxed: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
+        if (boxed) {
+            // B1b round 2 (F04): the resting dock's More matches the Timer box (56 dp, same outline and outlined icon).
+            Box(
+                Modifier.size(56.dp).clip(DockBox).background(C.Surface2).border(1.dp, C.Outline, DockBox)
+                    .clickable(onClickLabel = "Continue bar options", role = androidx.compose.ui.semantics.Role.Button) { open = true }
+                    .semantics { contentDescription = "Continue bar options" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.MoreVert, null, tint = C.Text, modifier = Modifier.size(24.dp)) }
+        } else IconButton(onClick = { open = true }, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(Icons.Filled.MoreVert, "Continue bar options", tint = C.Muted)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.Sheet) {
-            DropdownMenuItem(text = { Text(if (menu.small) "Make it bigger" else "Make it one line") }, onClick = { open = false; menu.onSize() })
+            // B1b round 2 (F06): on the resting Home dock, one line hands +1 and the timer back to the top card; say so.
+            val one = if (boxed) "Make it one line (+1 goes back to the card)" else "Make it one line"
+            DropdownMenuItem(text = { Text(if (menu.small) "Make it bigger" else one) }, onClick = { open = false; menu.onSize() })
             if (menu.canHide) DropdownMenuItem(text = { Text("Hide for today") }, onClick = { open = false; menu.onHide() })
             DropdownMenuItem(text = { Text("Continue bar settings") }, onClick = { open = false; menu.onSettings() })
         }
@@ -249,7 +277,9 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(accent))
                 Spacer(Modifier.width(6.dp))
-                Text(timed.title, color = C.Text, style = W1.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // B1a round 2 (F09): the running title gets two lines, so a timer on another title than the top pick is
+                // recognisable by its real name (never shortened by us); compact docks keep one line.
+                Text(timed.title, color = C.Text, style = W1.secondary, maxLines = if (small) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
             Text(time, color = C.Text, style = if (small) W1.action.copy(fontFeatureSettings = "tnum") else W1.timer, maxLines = 1)
         }
@@ -274,7 +304,75 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
                 .clickable(onClickLabel = "Stop and save the session") { state.stopTimer(timed.title) }
                 .padding(horizontal = 22.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("Save", color = C.Bg, style = W1.action.copy(fontSize = 17.sp)) }
+        ) { Text("Save", color = C.Bg, style = W1.dock) }
+    }
+}
+
+/**
+ * B1b (Sanctuary Home, owner card 2026-12-21 "Approve B1b look"): the resting dock right above the tabs, the
+ * reference's [Timer] [+1 chapter] [More]. Bound to Home's focus title by id (never a guess): the timer starts a session
+ * for it, the big +1 adds one step (hold for an amount, the same sheet as the card), More is the Continue bar menu.
+ * While Home's panel for that title is scrolled away, the +1 also names the title ("+1 ch · Title"), so its target is
+ * never ambiguous. The panel leaves out its own +1 and timer meanwhile (one of each on screen).
+ * B2a's confirm/Undo lane will sit just above this row (not built here).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarMenu, named: Boolean) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val popper = com.hobbies.tracker.ui.fx.rememberPop()
+    var taps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val step = item.type.plusLabel
+    val label = if (named) dockPlus(step) + " · " + item.title else step
+    // Review B2 (Hobbies Test only): the label is hidden from accessibility (no repeated TalkBack), so the capture script
+    // reads which one shows from this log line instead of guessing from the picture.
+    androidx.compose.runtime.LaunchedEffect(named, item.id) { if (com.hobbies.tracker.BuildConfig.IS_TEST) android.util.Log.i("P8Dock", "named=$named item=${item.id}") }
+    // B1b round 2 (Art Director B1b-F04): one very soft shared plane behind the three controls, drawn into the dock's
+    // existing 6 dp margin (no extra height); Timer and More get the same rounded box, outline and outlined icon, so the
+    // lavender +1 stays the one strong shape.
+    val plane = C.Surface.copy(alpha = 0.92f)
+    val planeEdge = C.Line.copy(alpha = 0.55f)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).drawBehind {
+            val m = 6.dp.toPx()
+            val r = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx())
+            val tl = androidx.compose.ui.geometry.Offset(-m, -m)
+            val sz = androidx.compose.ui.geometry.Size(size.width + 2 * m, size.height + 2 * m)
+            drawRoundRect(plane, tl, sz, r)
+            drawRoundRect(planeEdge, tl, sz, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(DockBox).background(C.Surface2).border(1.dp, C.Outline, DockBox)
+                .semantics { contentDescription = "Start a session timer for ${item.title}" }
+                .clickable(onClickLabel = "Start a session timer for ${item.title}", role = androidx.compose.ui.semantics.Role.Button) {
+                    homeActions(state, settings).toggleTimer(item, false)
+                },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Outlined.Timer, null, tint = C.Text, modifier = Modifier.size(26.dp)) }
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).pop(popper).clip(RoundedCornerShape(18.dp)).background(C.Violet)
+                    .semantics { contentDescription = plusSpoken(step, item.title) }
+                    .combinedClickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onLongClickLabel = "add a different amount",
+                        onClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); popper.pop(); taps++; state.plusOne(item) },
+                        onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = item },
+                    )
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Review B4: once the title is named, a smaller two-line label so similar titles stay distinguishable.
+                Text(label, color = C.Bg, style = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else W1.dock, maxLines = if (named) 2 else 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
+            }
+            com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())
+        }
+        Spacer(Modifier.width(10.dp))
+        MoreButton(menu, boxed = true)
     }
 }
 

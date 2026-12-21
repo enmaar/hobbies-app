@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,6 +70,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -116,7 +120,12 @@ fun HomeScreen(
     val ctx = LocalContext.current
     val repo = ctx.repo
     val snap by repo.snapshot.collectAsState(initial = null)
-    val settings by repo.prefs.flow.collectAsState(initial = Settings())
+    // Phase 8 B2a (AD closeout item 3): Home starts from the settings it last showed (memory only) and draws no moment
+    // until the real ones are read, so the cards are never laid out in the default order first and then slid across the
+    // focus panel (seen returning from Library).
+    val loaded by repo.prefs.flow.collectAsState(initial = HomeSettingsCache.last)
+    val settings = loaded ?: Settings()
+    LaunchedEffect(loaded) { loaded?.let { HomeSettingsCache.last = it } }
     val items = snap?.items ?: emptyList()
     val rpg by ctx.rpgStore.state.collectAsState()
     val showHabits = habitsOnHome()
@@ -140,14 +149,37 @@ fun HomeScreen(
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.homeTopMoment = null } }
     // Wave 1 (D786): 20 dp side margins at 411 dp, 16 dp on narrow phones.
-    val side = com.hobbies.tracker.ui.theme.W1.margin(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
+    val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    val side = com.hobbies.tracker.ui.theme.W1.margin(conf.screenWidthDp)
+    // Phase 8 B1a Sanctuary (D788): the window to your world on top (portrait only; it shrinks for big text and narrow
+    // phones and is the first thing to go). It runs behind the status bar (D57), so the list starts at the very top then.
+    val viewH = HomeWindow.viewHeightDp(conf.screenWidthDp, conf.screenHeightDp, androidx.compose.ui.platform.LocalDensity.current.fontScale, settings.ui.cardDensity)
+    val topPad = padding.calculateTopPadding()
+    // Round 2 (F08): today's details (opened from the fraction) fold the window away while they show; nothing is saved.
+    var todayOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // B1b: tell the dock which title the focus panel shows (the top moment's current title), so its resting
+    // [Timer] [+1] [More] act on exactly that title. Nothing is saved.
+    val focusId = run {
+        val f = com.hobbies.tracker.data.HomeOrder.visible(settings.ui, nowPick(snap, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment).firstOrNull()
+        if (loaded == null) -1L else f?.let { m -> items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }?.id } ?: -1L
+    }
+    LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
+    // Review A4: readable again on entry and on exit (the title's own dispose may run after Home's).
+    androidx.compose.runtime.DisposableEffect(Unit) { state.focusTitleReadable = true; BossHit.homeShownAt = System.currentTimeMillis(); onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = side, end = side, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = side, end = side, top = if (viewH > 0) 0.dp else topPad + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { Header(snap, settings) }
+        item(key = "today") {
+            // Round 3 (Art Director F01/F08): on narrow phones (<= 360 dp) a running timer folds the window too, so the dock
+            // and the boss strip both fit; it comes back when the timer is saved. Nothing is saved by this.
+            val timerFold = settings.timerItemId > 0 && HomeWindow.foldForTimer(conf.screenWidthDp)
+            if (viewH > 0) SanctuaryWindow(viewH.dp, topPad, side, folded = todayOpen || timerFold) { Header(snap, settings, todayOpen) { todayOpen = !todayOpen } }
+            else Header(snap, settings, todayOpen) { todayOpen = !todayOpen }
+        }
         // B13: the order of Settings › Home & moments. Smart: the moment that fits right now first, then your order;
         // Your order: exactly as set. Hidden moments are left out here (their titles stay in Library and search).
         val ui = settings.ui
@@ -158,16 +190,17 @@ fun HomeScreen(
             if (rpg.stable.golden[com.hobbies.tracker.rpg.Stable.weekKey(today)] != null) com.hobbies.tracker.rpg.Stable.goldenOn(rpg.stable, today)
             else com.hobbies.tracker.rpg.Surprises.goldenToday(rpg.seed, today, items.filter { it.status == Status.ACTIVE }.map { it.moment }.toSet())
         }
-        val order = com.hobbies.tracker.data.HomeOrder.visible(ui, now)
+        val order = if (loaded == null) emptyList() else com.hobbies.tracker.data.HomeOrder.visible(ui, now)
         val actions = homeActions(state, settings)
         // Wave 1: first use (no current title anywhere yet) gets one plain line; no flag is saved.
         if (snap != null && items.none { it.status == Status.ACTIVE }) item(key = "starter") {
             Text("Each moment has a pick and a queue.", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary)
         }
         @Composable
-        fun androidx.compose.foundation.lazy.LazyItemScope.moment(m: Moment, focus: Boolean) {
+        fun androidx.compose.foundation.lazy.LazyItemScope.moment(m: Moment, focus: Boolean, divider: Boolean = false) {
             // B16: when the order changes (pinned order, a moment hidden) the cards slide softly to their place.
-            androidx.compose.foundation.layout.Box(motionItem()) {
+            androidx.compose.foundation.layout.Column(motionItem()) {
+                if (divider) androidx.compose.material3.HorizontalDivider(color = C.Line.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
                 val active = items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }
                 val next = items.filter { it.moment == m && it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder }
                 val running = active != null && settings.timerItemId == active.id
@@ -182,6 +215,9 @@ fun HomeScreen(
                         finish = active?.let { a -> snap?.logs?.let { l -> com.hobbies.tracker.data.LengthText.home(a, l, System.currentTimeMillis()) } },
                         dockSession = running && state.dockTimerId == active?.id,
                         dockPlus = running && state.dockTimerId == active?.id && state.dockTimerPlus,
+                        dockRest = focus && active != null && state.dockRestId == active.id,
+                        // B1b round 2 (F01): the focus title reports whether it can be read; the dock names it when not.
+                        onTitleSeen = if (focus) { r -> if (state.focusTitleReadable != r) state.focusTitleReadable = r } else null,
                     ),
                     actions = actions,
                     onOpen = { active?.let { onOpenItem(it.id) } ?: onAdd(m) },
@@ -189,37 +225,37 @@ fun HomeScreen(
                     onQueue = { onQueue(m) },
                     focus = focus,
                     topPick = focus && settings.timerItemId > 0 && !running,
+                    // B1a Sanctuary (D788): the boss sits inside the top pick's panel only when it is that very title's boss.
+                    boss = homeBoss?.takeIf { focus && active != null && it.boss.item.id == active.id }
+                        ?.let { hb -> { HomeBossStrip(hb, inPanel = true, onOpen = { bossOpen = hb }) } },
                 )
             }
         }
         // Wave 1 (D786): the first moment of your order (the top pick) is the focus panel. The order is never changed
         // for a running timer: if it runs for another title, the panel says "top pick", the dock names the running
         // title and its row says "Session running".
-        order.firstOrNull()?.let { first -> item(key = first.name) { moment(first, focus = true) } }
-        // One quiet What now? row (same sheet as before). P7-02 (AC8): a ritual's in-app card sits under it, only when
-        // notifications are off and a ritual you made is due now (B1a: in the same item, so no empty gap when there's none).
+        val first = order.firstOrNull()
+        first?.let { f -> item(key = f.name) { moment(f, focus = true) } }
+        // B1a Sanctuary (D788): the Home boss stays on the first view. When it belongs to another title than the top pick
+        // (ids compared), it gets its own strip right under the panel that names its real title and moment; no boss = no slot.
+        val topId = first?.let { f -> items.firstOrNull { it.moment == f && it.status == Status.ACTIVE }?.id }
+        homeBoss?.takeIf { loaded != null && it.boss.item.id != topId }?.let { hb ->
+            item(key = "home-boss") { HomeBossStrip(hb, inPanel = false, onOpen = { bossOpen = hb }) }
+        }
+        val rest = order.drop(1)
+        // B1a Sanctuary (D788): "Other moments" with a quiet What now? beside it (the same sheet). With only one moment on
+        // Home, What now? stands alone. P7-02 (AC8): a ritual's in-app card sits just above, only when notifications are
+        // off and a ritual you made is due now (in the same item, so no empty gap when there's none).
         item(key = "what-now") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                WhatNowRow { state.showWhatNow = true }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RitualHomeCard(onOpenItem)
+                OtherMomentsHeader(showLabel = rest.isNotEmpty()) { state.showWhatNow = true }
             }
         }
-        // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
-        welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
-        // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
-        if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
-        // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
-        if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
-        // P6-05 (D257, I12): the optional small village (off by default; Hobbies Test only while G06/G22 are open).
-        if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
-        val rest = order.drop(1)
-        if (rest.isNotEmpty()) item(key = "other-moments") {
-            Text("Other moments", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.section, modifier = Modifier.padding(top = 4.dp))
+        // B1b: a restrained hairline between the compact rows (not above the first).
+        itemsIndexed(rest, key = { _, m -> m.name }) { i, m ->
+            moment(m, focus = false, divider = i > 0)
         }
-        items(rest, key = { it.name }) { m -> moment(m, focus = false) }
-        // P5-07a (D214), Wave 1, B1a: the active boss as one slim row after your moments ("Boss · <title>  Stage 4 of 7 ›",
-        // only when there is one); every boss detail stays one tap away in the boss view.
-        homeBoss?.let { hb -> item(key = "home-boss") { HomeBossRow(hb, settings) { bossOpen = hb } } }
         // B13: hidden moments are one tap away, never lost.
         val hidden = ui.hiddenMoments - ui.offMoments // P4-03: a switched-off moment is not "hidden" (its switch is in Settings)
         if (hidden.isNotEmpty()) item(key = "hidden") {
@@ -235,6 +271,24 @@ fun HomeScreen(
                 Text("Change", color = C.Violet, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
             }
         }
+        // B1a round 2 (F10): optional cards come after every moment, so the moments and their Up next stay on the first view.
+        // P6-10 (design §3): the optional Welcome back card (off by default; never at night or in the car).
+        welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
+        // P5-02a (D178): the next reward bar, only when switched on in Settings (off by default).
+        if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
+        // P4-15: the optional private Habits card (off by default; the choice is kept in the private box). Draws nothing when off.
+        if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
+        // P6-05 (D257, I12): the optional small village (off by default; Hobbies Test only while G06/G22 are open).
+        if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
+    }
+    // B1b: once the list scrolls, a soft see-through shade under the status bar keeps the clock readable over the cards.
+    // Never an opaque bar (D57: Home still scrolls edge to edge behind it); none at the very top over the window.
+    val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 24 } }
+    val statusH = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    if (scrolled && statusH > 0.dp) Box(
+        Modifier.fillMaxWidth().height(statusH + 12.dp)
+            .background(Brush.verticalGradient(0f to C.Bg.copy(alpha = 0.88f), 0.7f to C.Bg.copy(alpha = 0.6f), 1f to Color.Transparent)),
+    )
     }
 }
 
@@ -252,54 +306,44 @@ fun homeActions(state: AppState, settings: Settings) = CardActions(
 )
 
 /**
- * Wave 1 (D786): "Today", your real goal fraction in one line, then hobby time and streak as quieter text. The
- * safe-until detail opens on a tap (nothing is saved); the scrolling comparison stays visible when it is measured.
+ * Phase 8 B1a Sanctuary (D788): "Today" and one fraction ("1/2 moments ›"). The fraction counts different moments in
+ * the game day (the same number as before) and is the one tap target for the details: hobby time (all time, said so),
+ * streak and tier, freeze, and when the day resets (nothing is saved). The scrolling comparison stays visible when measured.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Header(snap: Snapshot?, s: Settings) {
+private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -> Unit) {
     val ctx = LocalContext.current
     val scrollMin = remember(snap?.calendarToday?.size, s.scrollApps) { ScrollTime.todayMinutes(ctx, s.scrollApps) }
-    var detail by remember { androidx.compose.runtime.mutableStateOf(false) }
     val done = snap?.momentsToday ?: 0
     val streak = snap?.currentStreak ?: 0
     val saved = snap?.today?.isNotEmpty() == true
     val total = snap?.totalMinutes ?: 0
     Column {
-        // B1a: today's fraction is said once: in the ring ("0/2 moments"), read once by TalkBack. Under "Today" one quiet
-        // line (hobby time, streak, freeze) that opens the small details (nothing is saved); also at zero streak.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Today", style = com.hobbies.tracker.ui.theme.W1.page, color = C.Text)
-                val parts = buildList {
-                    if (total > 0) add("${Progress.duration(total)} of hobbies in total")
-                    if (streak > 0) add("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}")
-                    if (snap?.freezeUsedThisWeek == true) add("freeze used")
-                }
-                val line = parts.joinToString(" · ").ifEmpty { if (saved) "Today is saved. Nice." else "Swap a scroll for a story today." }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                        .semantics { stateDescription = if (detail) "details shown" else "details hidden" }
-                        .clickable(onClickLabel = if (detail) "Hide today's details" else "Show today's details") { detail = !detail },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(line, color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary, modifier = Modifier.weight(1f, fill = false))
-                    Icon(
-                        if (detail) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null,
-                        tint = C.Faint, modifier = Modifier.padding(start = 2.dp).size(18.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            GoalRing(done = done, goal = s.dailyGoal, size = 64, quiet = true)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("Today", style = com.hobbies.tracker.ui.theme.W1.page, color = C.Text, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp))
+            TodayFraction(done, s.dailyGoal, detail, Modifier.align(Alignment.CenterVertically), onToggle)
         }
-        if (detail) Text(
-            when {
-                streak > 0 && saved -> "Streak safe until ${resetTime(ctx)}."
-                streak > 0 -> "One small step today keeps it going (the day resets at ${resetTime(ctx)})."
-                else -> "One small step today starts a streak (the day resets at ${resetTime(ctx)})."
-            },
-            color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta,
-        )
+        if (detail) Column(
+            Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (streak > 0) Text("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary)
+            Text(
+                when {
+                    streak > 0 && saved -> "Streak safe until ${resetTime(ctx)}."
+                    streak > 0 -> "One small step today keeps it going (the day resets at ${resetTime(ctx)})."
+                    else -> "One small step today starts a streak (the day resets at ${resetTime(ctx)})."
+                },
+                color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary,
+            )
+            if (snap?.freezeUsedThisWeek == true) Text("Streak freeze used this week", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+            if (total > 0) Text("${Progress.duration(total)} of hobbies in total (all time)", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta)
+        }
         // Scrolling time counts from midnight, so hobby time is compared over the same calendar day (B03b).
         if (scrollMin != null) {
             val todayHobby = snap?.calendarToday?.sumOf { it.minutes } ?: 0
@@ -307,6 +351,35 @@ private fun Header(snap: Snapshot?, s: Settings) {
                 "Today: ${Progress.duration(todayHobby)} hobbies · ${Progress.duration(scrollMin)} scrolling",
                 color = if (todayHobby >= scrollMin) Color(0xFF85DEB5) else C.Rose, style = com.hobbies.tracker.ui.theme.W1.meta,
             )
+        }
+    }
+}
+
+/**
+ * "1/2 moments ›": the one place Home says today's fraction (TalkBack reads it once, "1 of 2 moments done today"), on a
+ * quiet raised chip so it reads on the window's sill too; a 48 dp tap target that shows or hides today's details.
+ */
+@Composable
+private fun TodayFraction(done: Int, goal: Int, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val reached = done >= goal
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$done of $goal moments done today" + if (reached) ", goal reached" else ""
+                stateDescription = if (open) "details shown" else "details hidden"
+            }
+            .clickable(onClickLabel = if (open) "Hide today's details" else "Show today's details", role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.clip(RoundedCornerShape(16.dp)).background(C.Surface.copy(alpha = 0.92f)).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                .clearAndSetSemantics { },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (reached) Text("✓ ", color = Color(0xFF85DEB5), style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold))
+            Text("$done/$goal", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
+            Text(" moments", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = C.Muted, modifier = Modifier.padding(start = 2.dp).size(18.dp))
         }
     }
 }
@@ -339,20 +412,31 @@ fun GoalRing(done: Int, goal: Int, size: Int = 58, quiet: Boolean = false) {
     }
 }
 
-/** Wave 1 (D786): What now? as one quiet row (the same sheet opens; no pulse, no gradient). */
+/**
+ * B1a Sanctuary (D788): the "Other moments" heading with a quiet "What now?" beside it (the same sheet as before; a
+ * 48 dp text button, no pulse). With big text it wraps under the heading instead of squeezing it.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun WhatNowRow(onClick: () -> Unit) {
-    Column {
-        androidx.compose.material3.HorizontalDivider(color = C.Line)
+private fun OtherMomentsHeader(showLabel: Boolean, onWhatNow: () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (showLabel) Text(
+            "Other moments", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.heading,
+            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp).semantics { heading() },
+        ) else Spacer(Modifier.width(0.dp))
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = "Pick something for now", onClick = onClick),
+            Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = "Pick something for now", role = Role.Button, onClick = onWhatNow)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.AutoAwesome, null, tint = C.Violet, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(16.dp))
-            Text("What now?", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.section, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = C.Faint)
+            Icon(Icons.Filled.AutoAwesome, null, tint = C.Violet, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("What now?", color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.action)
         }
     }
 }
@@ -403,3 +487,6 @@ fun nowPick(snap: Snapshot?, ui: com.hobbies.tracker.data.UiPrefs = com.hobbies.
     if (snap == null) return null
     return com.hobbies.tracker.data.WhatNow.quickPick(snap.items, snap.logs, ui.smartWhatNow, ui.outMoments, bedtimeMinutes)
 }
+
+/** B2a: the settings Home last showed, in memory only (never saved): its first frame after a return uses them. */
+internal object HomeSettingsCache { @Volatile var last: Settings? = null }

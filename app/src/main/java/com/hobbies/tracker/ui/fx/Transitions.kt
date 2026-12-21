@@ -43,22 +43,30 @@ object NavMotion {
     const val MAX_MS = 300
     const val GROW_FROM = 0.94f
 
+    /**
+     * Phase 8 B2a (AD closeout item 3): a "fade through", never a cross-fade. The old screen is gone within the first
+     * [outMs] and the new one fades in after it, so two screens' rows never show on top of each other (seen returning
+     * from Library to Home). Same total time as before.
+     */
+    fun outMs(ms: Int): Int = ms * 2 / 5
+    fun inDelayMs(ms: Int): Int = outMs(ms)
+
     fun enter(level: MotionLevel, s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition {
         val detail = isDetail(s.targetState.destination.route)
         val ms = durationMs(level, detail)
         if (ms == 0) return EnterTransition.None
-        val fade = fadeIn(tween(ms, easing = FastOutSlowInEasing))
+        val fade = fadeIn(tween(ms - inDelayMs(ms), delayMillis = inDelayMs(ms), easing = FastOutSlowInEasing))
         return if (grows(level, detail)) fade + scaleIn(tween(ms, easing = FastOutSlowInEasing), initialScale = GROW_FROM) else fade
     }
 
     fun exit(level: MotionLevel, s: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition {
         val ms = durationMs(level, isDetail(s.targetState.destination.route))
-        return if (ms == 0) ExitTransition.None else fadeOut(tween(ms))
+        return if (ms == 0) ExitTransition.None else fadeOut(tween(outMs(ms)))
     }
 
     fun popEnter(level: MotionLevel, s: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition {
         val ms = durationMs(level, isDetail(s.initialState.destination.route))
-        return if (ms == 0) EnterTransition.None else fadeIn(tween(ms))
+        return if (ms == 0) EnterTransition.None else fadeIn(tween(ms - inDelayMs(ms), delayMillis = inDelayMs(ms)))
     }
 
     /** Going back from a title: it shrinks a little back towards the list (also follows Android's predictive back swipe). */
@@ -66,7 +74,7 @@ object NavMotion {
         val detail = isDetail(s.initialState.destination.route)
         val ms = durationMs(level, detail)
         if (ms == 0) return ExitTransition.None
-        val fade = fadeOut(tween(ms, easing = FastOutSlowInEasing))
+        val fade = fadeOut(tween(outMs(ms), easing = FastOutSlowInEasing))
         return if (grows(level, detail)) fade + scaleOut(tween(ms, easing = FastOutSlowInEasing), targetScale = GROW_FROM) else fade
     }
 }

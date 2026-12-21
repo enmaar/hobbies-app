@@ -12,9 +12,7 @@ r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p506a "reset,on,add,ep:1,round,plus"); echo "$r" | grep -E "^(ON|FIGHTS|STAGES|PLUS)="
 p507a "a fight with a locked stage plan exists" "$(val "$r" ON)/$(val "$r" STAGES)" "true/15"
 adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
-# B1a: the boss row sits after your moments now: scroll Home to its end before reading it.
-sz=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); sw=${sz%x*}; sh=${sz#*x}
-for k in 1 2 3; do adb shell input swipe $((sw / 2)) $((sh * 7 / 10)) $((sw / 2)) $((sh / 5)) 300; sleep 1; done
+# B1a Sanctuary (D788): the boss is back on the first view (in the top pick's panel or its own strip under it).
 dump_ui p507a-home
 p507a "Home shows the boss card with its stage line" "$(grep -c 'content-desc="Boss [^"]*Stage [0-9]* of 7' smoke/p507a-home-ui.xml)" "1"
 p507a "the stage line is the fight's locked plan, not the switched-off preview" "$(grep -c 'content-desc="Boss [^"]*(preview)' smoke/p507a-home-ui.xml)" "0"

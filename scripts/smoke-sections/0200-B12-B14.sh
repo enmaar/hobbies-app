@@ -20,9 +20,10 @@ b12 "the look is kept after a restart" "$(val "$r" UI)" "$LOOK"
 dump_ui b12-start-tab
 # The Hero tab's node(s), printed for the log (Compose may put the label and the selected state on different nodes).
 grep -o '<node[^>]*"Hero"[^>]*>' smoke/b12-start-tab-ui.xml | head -3
-# Opened on Hero = Home's "What now?" button is not on screen while the tab bar is.
+# Opened on Hero = Home's "Today" heading (always on Home's first view since B1a Sanctuary, D788) is not on screen
+# while the tab bar is.
 started_on_hero=no
-grep -q 'What now?' smoke/b12-start-tab-ui.xml || { grep -q '"Library' smoke/b12-start-tab-ui.xml && started_on_hero=yes; }
+grep -q 'text="Today"' smoke/b12-start-tab-ui.xml || { grep -q '"Library' smoke/b12-start-tab-ui.xml && started_on_hero=yes; }
 b12 "the app opens on the chosen start tab (Hero)" "$started_on_hero" "yes"
 adb exec-out screencap -p > smoke/b12-start-hero.png
 r=$(hook --es test_backup_now 1); echo "$r"

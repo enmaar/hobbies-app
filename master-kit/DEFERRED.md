@@ -1319,3 +1319,26 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | Audit F02 review | Android quirk copied faithfully by web: an imported finish reopened by hand (not FINISHED, `finishedAt` still at or before the import) counts as a stats finish (`Wellbeing.kt:69`); arguably against D720 | Ultimate Bug Check (decide) | Open |
 | Audit F02 review | Web `isImported` reads top-level keys only; Android also matches nested `extra` keys. Same result today because `CloudRows.kt` writes extra keys to the row's top level | — | Known limit |
 | P8-W1-B1a review (A F5 / B F6) | Back from a Home "Up next" queue tap returns to the start tab when it isn't Home (existing `library(m)` pops to the start destination) | Wave 1 Batch 10 | Open |
+| P8-B1a-SANCT review (B F6) | Large density with a banner can push the in-panel boss below the dock (reachable by scrolling) | B2a or Wave 1 Batch 10 | Open |
+| P8-B1a-SANCT review (B F10) | Status-bar legibility over the window checked on one sky only; check dawn/day on the phone | Owner phone check | Open |
+| P8-B1a-SANCT review (B F8) | Due ritual card now sits after Welcome / next reward / Habits / village (still above Other moments) | B2a | Closed in round 2 (F10: ritual before the moments, optional cards last) |
+| P8-B1a-R2 review (A F3) | At 1.5x text the window draws ~117 dp, below the 1.3x band (120-144) | Art Director round 2 | Open |
+| P8-B1a-R2 review (B F4) | Opening Today folds the window, so the fraction chip moves up under the finger | Art Director round 2 (taste) | Open |
+| P8-B1a-R2 (F03) | Global bottom-navigation labels at 2x text (e.g. Settings) are not part of this Home round | Wave 1 Batch 10 | Open |
+| P8-B1a-R3 (F16) | What now sheet: lead with the recommended title and Start; filters as a refinement | Later Phase 8 batch (registered only) | Open |
+| P8-B1a-R3 (F17) | Confirmation/Undo lane: the light snackbar covers the queue after +1 | B2a | Open |
+| P8-B1a-R3 review (B F5) | Compact rows still say "Episode 1 of 2 tonight" (focus/large cards say "1 of 2 tonight") | Art Director round 3 (taste) | Open |
+| P8-B1a-R3 review (B F6) | The narrow-timer fold is instant: on a 360 dp phone starting/saving a timer moves the focus card by the window height | Art Director round 3 (taste) | Open |
+| P8-B1a-R3 review (A F7) | Capture: test_ui "set:" resets every display setting not named (old behaviour), so motion steps end on defaults | p8-capture tooling | Open |
+| P8-B1b review (A F4) | Default accent "Twilight violet" is #CE9AF5 on the phone; web (look.js, style.css) and the connector (look.ts) still draw #A78BFA for the same synced choice | Web look batch (look.ts needs an owner-approved deploy, rule 8) | Open |
+| P8-B1b review (A F5) | Two docks (village + tabs): if the village dock wrote last and leaves, `dockRestId`/`dockTimerId` reset while the tab dock still shows; the panel can show a duplicate +1/timer until a key changes (never a missing one; existed for the timer since Wave 1) | Wave 1 Batch 10 | Open |
+| P8-B1b review (A F6) | When the dock steps aside (keyboard, Hide for today) the panel's +1/timer return one frame later (LaunchedEffect) | none (accepted) | Open (info) |
+| P8-B1b review (B F5) | "Make it one line" at the top of Home: the one-line bar is redundant with the focus panel and hides, so the bar looks gone (the panel has +1 and timer) | Art Director B1b (taste) | Open |
+| P8-B1b review (B F8) | In "Your order" the Home dock always carries the focus title; the What-now pick's "Continue in <app>" stays on Hero, What now? and the card's app button | none (owner-approved design) | Open (info) |
+| P8-B1b | Compact rows: 48 dp Up next targets keep a row near 107 dp (about -14%, not the -25-35% asked); further height needs the queue line beside the position or smaller targets | Art Director B1b | Open |
+| P8-B1b (smoke c7aec3a) | W1-B1A "Up next opens the moment's queue" failed once on the 320x640 dp smoke emulator (411 dp captures open the queue from the panel and a row) | Full run after the Wave 1 redesigns (D790) | Open |
+| P8-B2a review (B F4) | A newer +1 dismisses the older lane at once; if that newer +1 then ends in a question (caught up / looks done / refused), no lane is left (the older save stays; Undo through the title's details) | none (accepted) | Open (info) |
+| P8-B2a review (B F6) | Fade-through: a predictive Back swipe shows the destination only after the first 40 % of the transition (no early peek) | Wave 1 Batch 10 (motion pass) | Open |
+| P8-B2a review (B F7) | Lane lines are read as two TalkBack nodes; merge the text column so they are read together | Wave 1 Batch 10 (a11y pass) | Open |
+| P8-B2a (capture 1321) | The hit animation was not seen on the 1321 recording (HP changed, no light/recoil/figure); rewired to an explicit hit event in b57fc7f9 + logcat `P8Hit`; not re-captured (owner stopped screenshots 2026-12-21 15:25 UTC) | Owner phone check / full run after the redesigns (D790) | Open |
+| P8-B2a F17 | +1 then Undo restores titles and history exactly but leaves the hero's `stable.sinceChest`, `stable.surpriseDays`, `stable.xp` changed (reward round after Undo); whether they should return is a reward-rule question (rule 5) | Own decision (owner) | Open |

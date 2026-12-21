@@ -13,32 +13,33 @@ import androidx.compose.ui.unit.sp
 import com.hobbies.tracker.data.Moment
 
 /**
- * B11 design system: the colors. Phase 8 Wave 1 (D786, owner card 2026-12-20 "Approve, keep my accent"): the planes and
- * ink are now Warm Midnight (canvas #10131C, surface #181D29, raised #1D2330, sheet #252C3B; ink #FFF4E4 / #C1C9D9 /
- * #A9B4C8). The names stay, so every screen follows without changes. Every text color passes WCAG AA on every plane
- * (worst text pair: Faint on Sheet 6.7:1; see reports/P8-W1-B1.md). Your chosen accent stays the main accent (primary
- * buttons, Save); [Apricot] is only a small warm detail (the bookmark on a cover without art).
+ * B11 design system: the colors. Phase 8 Wave 1 (D786) made them Warm Midnight; B1b (owner card 2026-12-21 "Approve
+ * B1b look") warms them to the Sanctuary target: canvas #100E19, surface #151120, raised #241C32, sheet #2D233D, divider
+ * #41334F; ink #FFF6E9 / #D0C6DC / #B3A8C2; lavender accent #CE9AF5. The names stay, so every screen follows without
+ * changes (one shared set, so tabs never flash between two palettes). Every text color passes WCAG AA on every plane
+ * (worst text pair: Faint on Sheet 6.5:1; Outline 4.7:1 or more; see reports/P8-W1-B1a-Sanctuary.md, B1b). Your chosen
+ * accent stays the main accent (primary buttons, Save); [Apricot] is only a small warm detail.
  * Moment accents live on [Moment.color] (car amber, quick rose, Kobo green, Deck violet, big screen teal, bedtime blue).
  */
 object C {
-    val Bg = Color(0xFF10131C)
-    val Surface = Color(0xFF181D29)
-    val Surface2 = Color(0xFF1D2330)
+    val Bg = Color(0xFF100E19)
+    val Surface = Color(0xFF151120)
+    val Surface2 = Color(0xFF241C32)
     /** Wave 1: the solid sheet plane (bottom sheets, menus). */
-    val Sheet = Color(0xFF252C3B)
+    val Sheet = Color(0xFF2D233D)
     /** Decorative divider only (never the only edge of a control). */
-    val Line = Color(0xFF353E50)
+    val Line = Color(0xFF41334F)
     /** Wave 1: an outline that has to be seen (3:1 on every plane). */
-    val Outline = Color(0xFF8591A6)
-    val Text = Color(0xFFFFF4E4)
-    val Muted = Color(0xFFC1C9D9)
-    val Faint = Color(0xFFA9B4C8)
+    val Outline = Color(0xFF9A8CAD)
+    val Text = Color(0xFFFFF6E9)
+    val Muted = Color(0xFFD0C6DC)
+    val Faint = Color(0xFFB3A8C2)
     /** Wave 1: the small warm detail (the bookmark). Never the main button color. */
     val Apricot = Color(0xFFFFD39A)
     val Amber = Color(0xFFFFB454)
     val Rose = Color(0xFFFF7AB6)
     /** The B11 accent, the default. */
-    val DefaultAccent = Color(0xFFA78BFA)
+    val DefaultAccent = Color(0xFFCE9AF5)
     private val accentState = androidx.compose.runtime.mutableStateOf(DefaultAccent)
     /**
      * B12: the app's main accent. Twilight violet unless another cozy accent was picked in Settings › Appearance
@@ -71,14 +72,33 @@ object Space {
  * All in sp, so Android's font size and the app's text size still apply.
  */
 object W1 {
-    /** Page or reveal title only: system serif 30/36 medium. */
-    val page = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 30.sp, lineHeight = 36.sp)
+    /**
+     * B1b: the bundled Lora serif (SIL OFL 1.1, licence in assets/licenses/lora_ofl.txt; the variable font, unchanged,
+     * so no runtime download). Headings only; titles and numbers stay in the system sans.
+     */
+    @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+    val serif = FontFamily(
+        androidx.compose.ui.text.font.Font(com.hobbies.tracker.R.font.lora, FontWeight.SemiBold, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(600))),
+        androidx.compose.ui.text.font.Font(com.hobbies.tracker.R.font.lora, FontWeight.Bold, variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(700))),
+    )
+    /** Page title ("Today"): Lora bold 31/37 (B1b). */
+    val page = TextStyle(fontFamily = serif, fontWeight = FontWeight.Bold, fontSize = 31.sp, lineHeight = 37.sp)
+    /** B1b: a section heading on Home ("Other moments"): Lora semibold 21/27 (fits beside What now? at 320 dp). */
+    val heading = TextStyle(fontFamily = serif, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 27.sp)
     val title = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
+    /** B1b: the focus title, bold sans 22/27. */
+    val focusTitle = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp)
+    /** B1b: a secondary row title, semibold 17.5/22. */
+    val rowTitle = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.5.sp, lineHeight = 22.sp)
+    /** B1b: one progress line, 15.5/20. */
+    val progress = TextStyle(fontSize = 15.5.sp, lineHeight = 20.sp)
+    /** B1b: the big dock button, bold 19/24. */
+    val dock = TextStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 24.sp)
     val section = TextStyle(fontWeight = FontWeight.Normal, fontSize = 18.sp, lineHeight = 24.sp)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 23.sp)
     val action = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
     val secondary = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-    val meta = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val meta = TextStyle(fontSize = 13.sp, lineHeight = 17.sp)
     /** The running timer: tabular digits so the width never jumps. */
     val timer = TextStyle(fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp, fontFeatureSettings = "tnum")
     /** Side margin on Home (20 dp at 411 dp wide, 16 dp at 360 dp and below). */
