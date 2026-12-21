@@ -381,6 +381,11 @@ test("D800 title-fitted art: 6 original bosses x 4 stages + 6 companions x 5 in 
   ok(B.every((x) => /EPIC legendary final-boss/.test(x.prompt)), "owner 06:15 UTC: every boss epic");
   ok([...B, ...C].every((x) => /#(C8C8C8|00B140)/.test(x.prompt)), "flat key colour for the cut-out (D318)");
   eq(`${RUNS.titleArt.amountCents}/${RUNS.titleArt.requests}`, "1500/70", "EUR 15 cap, 54 + 16 spare");
+  // Run #76 retry: the same three companions, the turtle under the new slot tp7 (its held tp4 attempt is never re-sent).
+  const r5 = loadJobs(".", undefined, { variant: "p8-ta-5" }), r4 = loadJobs(".", undefined, { variant: "p8-ta-4" });
+  eq(r5.length, 15, "15 retry pictures");
+  ok(r5.every((x) => !x.key.startsWith("tp4-")), "never the held tp4 keys again");
+  ok(r4.every((x) => r5.some((y) => y.key === x.key.replace(/^tp4-/, "tp7-") && y.prompt === x.prompt && y.size === x.size)), "same pictures as p8-ta-4");
   const raw = JSON.parse(readFileSync("lab/p8-ta/jobs-1.json", "utf8")).jobs;
   const raw3 = JSON.parse(readFileSync("lab/p8-ta/jobs-3.json", "utf8")).jobs;
   for (const [why, bad, v] of [
@@ -419,7 +424,8 @@ test("D800 title-fitted art: 6 original bosses x 4 stages + 6 companions x 5 in 
     ok(f.calls.filter((c) => c.form).every((c) => c.form.getAll("image[]").length === 1), "each later stage with its stage 1 attached");
     eq(f.calls.filter((c) => c.json).length, 2, "stage 1 sent without a reference");
     const f2 = fakeOpenAI();
-    const r3 = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-ta-4" }), variant: "p8-ta-4", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: out(), env: LAB_ENV });
+    await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-ta-4" }), variant: "p8-ta-4", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV }), /retired/, "p8-ta-4 is retired after run #76");
+    const r3 = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-ta-5" }), variant: "p8-ta-5", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: out(), env: LAB_ENV });
     eq(r3.filter((r) => r.status === "settled").length, 15, "a companion run shares the same envelope");
     const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_title_art' = any(a.categories)")).rows[0].s;
     ok(spent > 0 && spent <= 1500, "D800 spend stays within EUR 15: " + spent);
