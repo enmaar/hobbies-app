@@ -25,6 +25,8 @@ class P8B1bHomeTest {
         assertFalse(rest(screen = BarScreen.HERO))               // Hero keeps its Continue bar
         assertFalse(rest(timer = true))                          // the running dock wins
         assertFalse(rest(focus = false))                         // nothing to bind to: no dock +1 at all
+        // Bedtime done tonight: the calm moon bar stays, never a big +1 (review A1).
+        assertFalse(ContinueBar.restDock(BarScreen.HOME, BarPrefs(), today, false, true, false, false, bedtimeDone = true))
     }
 
     @Test fun everyBarSettingStillWinsAndThePanelKeepsItsButtons() {

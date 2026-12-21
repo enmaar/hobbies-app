@@ -246,7 +246,7 @@ fun HomeScreen(
         }
         // B1b: a restrained hairline between the compact rows (not above the first).
         itemsIndexed(rest, key = { _, m -> m.name }) { i, m ->
-moment(m, focus = false, divider = i > 0) 
+            moment(m, focus = false, divider = i > 0)
         }
         // B13: hidden moments are one tap away, never lost.
         val hidden = ui.hiddenMoments - ui.offMoments // P4-03: a switched-off moment is not "hidden" (its switch is in Settings)

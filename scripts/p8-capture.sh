@@ -170,7 +170,7 @@ tap_safe() {
     if [ -n "$b" ]; then
       set -- "$1" $b; top=$(( $3 - 60 )); bot=$(( $5 + 60 ))
       # B1b: a target inside the dock itself (the resting +1 and timer) is always in reach: tap it as it is.
-      if [ -n "$lim" ] && [ "$3" -ge $(( lim - 40 )) ]; then LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
+      if [ -n "$lim" ] && [ "$3" -ge $(( lim - 40 )) ] && [ "$5" -gt "$lim" ]; then LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
       if [ "$top" -gt 150 ] && [ "$bot" -lt "$(( ${lim:-2000} - 100 ))" ]; then LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
       [ "$top" -le 150 ] && swipe_down_small || swipe_up_small
     else swipe_up_small; fi

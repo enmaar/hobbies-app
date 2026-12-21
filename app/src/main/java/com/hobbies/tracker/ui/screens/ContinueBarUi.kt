@@ -110,7 +110,9 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
     val cramped = ContinueBar.cramped(LocalDensity.current.fontScale, landscape)
     // B1b: on Home the resting dock carries the focus title's timer and +1 (bound by id, never the suggestion).
     val focus = if (screen == BarScreen.HOME) items.firstOrNull { it.id == state.homeFocusItemId && it.status == Status.ACTIVE } else null
-    val rest = focus != null && ContinueBar.restDock(screen, settings.bar, today, timed != null, hasFocus = true, keyboardOpen = keyboard, cramped = cramped)
+    // Review A1: after tonight's episodes the Bedtime pick keeps the calm moon bar (never a big +1 at bedtime).
+    val bedtimeDone = focus?.moment == Moment.BEDTIME && WindDown.isNight() && (snap?.bedtimeEpisodesTonight ?: 0) >= settings.bedtimeEpisodes
+    val rest = focus != null && ContinueBar.restDock(screen, settings.bar, today, timed != null, hasFocus = true, keyboardOpen = keyboard, cramped = cramped, bedtimeDone = bedtimeDone)
     val mode = if (rest) BarMode.FULL else ContinueBar.mode(
         screen = screen, prefs = settings.bar, today = today,
         timerRunning = timed != null, hasPick = item != null,
@@ -307,8 +309,8 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     val label = if (named) dockPlus(step) + " · " + item.title else step
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface2).border(1.dp, C.Line, RoundedCornerShape(16.dp))
-                .semantics { contentDescription = "Start a session timer" }
+            Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface2).border(1.dp, C.Outline, RoundedCornerShape(16.dp))
+                .semantics { contentDescription = "Start a session timer for ${item.title}" }
                 .clickable(onClickLabel = "Start a session timer for ${item.title}", role = androidx.compose.ui.semantics.Role.Button) {
                     homeActions(state, settings).toggleTimer(item, false)
                 },
@@ -327,7 +329,11 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
                     )
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = C.Bg, style = W1.dock, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { }) }
+            ) {
+                // Review B4: once the title is named, a smaller two-line label so similar titles stay distinguishable.
+                Text(label, color = C.Bg, style = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else W1.dock, maxLines = if (named) 2 else 1,
+                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
+            }
             com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())
         }
         Spacer(Modifier.width(6.dp))

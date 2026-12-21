@@ -75,7 +75,7 @@ if w1_tap_desc "Start a session timer"; then
     sleep 4
     dump_ui w1-saved > /dev/null
     w1 "after Save no session runs" "$(grep -c 'content-desc="Session running: ' smoke/w1-saved-ui.xml)" "0"
-    w1 "after Save the card offers the timer again" "$([ "$(grep -c 'content-desc="Start a session timer"' smoke/w1-saved-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
+    w1 "after Save the dock or card offers the timer again" "$([ "$(grep -c 'content-desc="Start a session timer' smoke/w1-saved-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
   else
     w1 "Save tapped" "no" "yes"
     w1_tap_desc "Stop the session timer" || true  # never leave a running timer for later sections

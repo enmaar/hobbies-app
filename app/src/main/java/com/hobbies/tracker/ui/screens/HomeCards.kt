@@ -467,7 +467,7 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
 @Composable
 private fun FocusProgress(v: ProgressView, item: Item, info: CardInfo, accent: Color) {
     val one = focusLine(v)
-    val spoken = listOfNotNull(v.main, v.next, v.barLabel.takeIf { v.completion != Completion.KNOWN }).joinToString(". ")
+    val spoken = listOfNotNull(v.main, v.next, v.barLabel.takeIf { v.completion == Completion.UNKNOWN }).joinToString(". ")
     if (one != null) Text(one, color = C.Muted, style = W1.progress, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { contentDescription = spoken })
     else {
         Text(homeMain(v.main), color = C.Muted, style = W1.progress, modifier = Modifier.semantics { contentDescription = spoken })
