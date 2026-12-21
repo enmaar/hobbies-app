@@ -372,7 +372,7 @@ if [ "$PART" = H2 ]; then
   # Recording R4: +1 on an unrelated title (the strip must not change or claim the hit).
   home; rec_begin R4-plus-other; mark "Home"
   tap_not "Add 1" "P8 Sanctuary" && markt "tap +1 on another title"; sleep 3; tap_any "Undo" && markt "tap Undo"; sleep 3
-  rec_stop R4-plus-other "+1 on an unrelated title: the boss strip does not change" ""
+  rec_stop R4-plus-other "+1 on another title (audiobook) then Undo: the eligible-boss rule may switch the Home boss (seen: Minotaur -> Gryphon -> Minotaur); no damage is shown on the previous boss" "boss switching is the existing rule; B2a must attribute damage only to the affected fight"
   # Round 3 (F14): the boss view under each motion setting, one recording each. Android's three animation scales are
   # saved first and put back afterwards; app Motion is set with the Settings preference (test_ui), never inferred.
   A0=$(adb shell settings get global animator_duration_scale | tr -d '\r'); T0=$(adb shell settings get global transition_animation_scale | tr -d '\r'); W0=$(adb shell settings get global window_animation_scale | tr -d '\r')

@@ -416,6 +416,7 @@ private fun mediaLine(b: Boss): String {
 @Composable
 fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>, onClose: () -> Unit) {
     val v = BossStages.view(b, fight)
+    val own = ownBossName(b)
     var artOnly by remember { mutableStateOf(false) }
     val still = com.hobbies.tracker.ui.fx.LocalMotion.current == com.hobbies.tracker.ui.fx.MotionLevel.OFF
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -435,29 +436,32 @@ fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(ownBossName(b) ?: fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                    Text(own ?: fight?.boss?.name?.ifEmpty { null } ?: "Boss of ${Rpg.shortTitle(b.item.title)}", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
                     Text("Close", color = C.Violet, modifier = Modifier.clickable(onClick = onClose).semantics { role = Role.Button }.padding(8.dp))
                 }
                 BossPicture(b, v, Modifier.fillMaxWidth().aspectRatio(0.67f).clip(RoundedCornerShape(18.dp)).then(breathing())
                     .clickable(onClickLabel = "Show the picture only") { artOnly = true }, crop = Alignment.Center, kind = fight?.boss?.kind, full = true)
                 Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, fontSize = 14.sp)
-                fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(loreArticle(it), color = C.Faint, fontSize = 13.sp) }
+                // AD B1b closeout item 2: a title's own boss (D801) has its own name and picture but no lore of its own, so the
+                // creature kind's lore (e.g. "a brushstroke kitsune") would contradict it: shown only without an own boss.
+                if (own == null) fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(loreArticle(it), color = C.Faint, fontSize = 13.sp) }
                 GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HP_RED, height = 10.dp)
                 Text("HP ${b.hp} / ${b.maxHp} · ${"★".repeat(b.tier)} ${b.tierName}", color = C.Text, fontSize = 13.sp)
                 Text(mediaLine(b), color = C.Muted, fontSize = 13.sp)
                 Text(BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview until fights start)" else "", color = C.Muted, fontSize = 13.sp)
                 Text(if (b.dead) "Defeated · loot ${b.drops}/9" else "Loot ${b.drops}/${b.dropCap} · a drop every 10% · finishing is a kill with a big loot drop", color = C.Faint, fontSize = 12.sp)
-                history(rpg, b).takeIf { it.isNotEmpty() }?.let { h -> Text("Fights", color = C.Text, fontWeight = FontWeight.Bold); h.forEach { Text(it, color = C.Muted, fontSize = 12.sp) } }
+                history(rpg, b, own).takeIf { it.isNotEmpty() }?.let { h -> Text("Fights", color = C.Text, fontWeight = FontWeight.Bold); h.forEach { Text(it, color = C.Muted, fontSize = 12.sp) } }
                 StageGallery(b, v, fight?.boss?.kind)
             }
         }
     }
 }
 
-private fun history(rpg: RpgState, b: Boss): List<String> =
+private fun history(rpg: RpgState, b: Boss, own: String? = null): List<String> =
     rpg.stable.encounters[b.item.id.toString()].orEmpty().filter { it.run == b.run }.sortedBy { it.ord }.map { e ->
         val st = when (e.state) { Encounters.ACTIVE -> "in progress"; else -> if (e.legacy) "earlier" else "won" }
-        "Fight ${e.ord}: ${e.boss.name.ifEmpty { "boss" }} · $st"
+        // D801 + AD closeout item 2: the title's own boss names every fight of that title (display only; ids unchanged).
+        "Fight ${e.ord}: ${own ?: e.boss.name.ifEmpty { "boss" }} · $st"
     }
 
 /** Reached stages with their picture and where they start; locked ones only as a plain cover (B30-T03: no art, name or hint). */
