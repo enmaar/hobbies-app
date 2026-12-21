@@ -204,13 +204,14 @@ title_under_shade() {   # [dp below the status bar the title's bottom should end
   [ -z "$b" ] && return 1
   set -- $b; bot=$4
   dpi=$(adb shell wm density | grep -o '[0-9]\+' | tail -1); sb=$(( 24 * dpi / 160 )); slop=$(( 8 * dpi / 160 ))
-  dist=$(( bot - sb - off * dpi / 160 + slop )); y0=$(( $(H) * 85 / 100 ))
+  # Start inside the list (72% of the height), never on the dock or the tabs (capture run 31 started on the dock).
+  dist=$(( bot - sb - off * dpi / 160 + slop )); y0=$(( $(H) * 72 / 100 ))
   [ "$dist" -le 0 ] && return 1
   adb shell input swipe $(( $(W) * 97 / 100 )) $y0 $(( $(W) * 97 / 100 )) $(( y0 - dist )) 2500; sleep 3
   return 0
 }
-# Scroll Home until a text is on screen (at most 7 swipes); 1 = never seen.
-to_text() { local i; for i in 1 2 3 4 5 6 7; do dump | grep -qF "text=\"$1\"" && { swipe_small_if_low "$1"; return 0; }; swipe_up_small; done; return 1; }
+# Scroll Home until a text is on screen (at most 10 swipes; 2.0 text needs more); 1 = never seen.
+to_text() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do dump | grep -qF "text=\"$1\"" && { swipe_small_if_low "$1"; return 0; }; swipe_up_small; done; return 1; }
 swipe_small_if_low() { local b; b=$(dump | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '[0-9]\+' | tail -1); [ -n "$b" ] && [ "$b" -gt $(( $(H) * 62 / 100 )) ] && swipe_up_small; return 0; }
 swipe_up_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 6 / 10)) $((w * 97 / 100)) $((h * 4 / 10)) 500; sleep 2; }
 swipe_down_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 4 / 10)) $((w * 97 / 100)) $((h * 6 / 10)) 500; sleep 2; }
@@ -439,11 +440,11 @@ if [ "$PART" = H2 ]; then
   home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long "B1b-F02: long current and queued titles (made-up), +1 and More beside the current title" || miss "B1b-r2: long-title row"
   display w360 360 1.0; home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long-360 "B1b-F02: long titles at 360 dp"
   display t130 411 1.3; home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long-t130 "B1b-F02: long titles at text 1.3"
-  display w360t200 360 2.0; home; to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long-360t200 "B1b-F02: long titles at 360 dp, text 2.0 (progress may wrap, never cut)"
+  display w360t200 360 2.0; home; { to_text "The Quiet Detectives of Holloway Lane" && shot B1b-r2-long-360t200 "B1b-F02: long titles at 360 dp, text 2.0 (progress may wrap, never cut)" || miss "B1b-r2-long-360t200: long-title row not found"; }
   display normal 411 1.0
   home; to_text "The Quiet Detectives of Holloway Lane"; F0=$(fp); rec_begin B1b-r2-row; mark "Home, the long-title Bedtime row"
-  tap_safe "Up next · Holloway&apos;s Holistic Investigation Bureau" && markt "tap the row's Up next" || mark "MISSED: row Up next"; sleep 3
-  shot B1b-r2-row-queue "B1b-F02: the row's Up next opened the Bedtime queue"; adb shell input keyevent BACK; sleep 2; markt "Back"
+  tap_safe "Up next · Holloway's Holistic Investigation Bureau" && markt "tap the row's Up next" || mark "MISSED: row Up next"; sleep 3
+  shot B1b-r2-row-queue "B1b-F02: the row's Up next opened the Bedtime queue"; adb shell input keyevent BACK; sleep 2; mark "Back"
   tap_safe "Add 1 episode to The Quiet Detectives of Holloway Lane" && markt "tap the row's +1 (current title)" || mark "MISSED: row +1"; sleep 2
   shot B1b-r2-row-plus "B1b-F02: right after the row's +1 on the current title (episode moved on, Undo offered)"; tap_any "Undo" && markt "tap Undo" || mark "MISSED: Undo"; sleep 3
   rec_stop B1b-r2-row "B1b-F02: row Up next opens the queue; row +1 logs the current title, then Undo" "made-up long-title Bedtime series"
