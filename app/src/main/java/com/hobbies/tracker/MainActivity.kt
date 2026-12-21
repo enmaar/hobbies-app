@@ -359,7 +359,10 @@ class MainActivity : ComponentActivity() {
                     onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
                     modifier = androidx.compose.ui.Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                 )
-                NavigationBar(containerColor = C.Surface) {
+                // B1b (Sanctuary Home): the tabs sit on the canvas itself (no separate slab), under one quiet hairline,
+                // with a softer lavender pill for the selected tab. Labels, icon sizes, insets and targets unchanged.
+                androidx.compose.material3.HorizontalDivider(color = C.Line.copy(alpha = 0.6f))
+                NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
                     tabs.forEach { t ->
                         NavigationBarItem(
                             selected = route == t.route,
@@ -376,7 +379,7 @@ class MainActivity : ComponentActivity() {
                                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                                 Text(t.label, maxLines = 1, softWrap = false, fontSize = com.hobbies.tracker.ui.screens.NavBarRules.labelSp(scale).sp)
                             },
-                            colors = NavigationBarItemDefaults.colors(selectedIconColor = C.Violet, selectedTextColor = C.Violet, indicatorColor = C.Violet.copy(alpha = 0.15f), unselectedIconColor = C.Muted, unselectedTextColor = C.Muted),
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = C.Violet, selectedTextColor = C.Violet, indicatorColor = C.Violet.copy(alpha = 0.14f), unselectedIconColor = C.Muted, unselectedTextColor = C.Muted),
                         )
                     }
                 }

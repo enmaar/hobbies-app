@@ -74,7 +74,7 @@ class P8SanctuaryHomeTest {
     }
 
     @Test fun stripNamesItsSourceInsideThePanelAndOnItsOwn() {
-        assertEquals("Boss of this title", homeBossSource(hb(2400, 6000, 7), inPanel = true))
+        assertEquals(null, homeBossSource(hb(2400, 6000, 7), inPanel = true))
         assertEquals("Paper Fists · Quick moments", homeBossSource(hb(2400, 6000, 7), inPanel = false))
     }
 

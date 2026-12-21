@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -149,6 +152,15 @@ fun HomeScreen(
     val topPad = padding.calculateTopPadding()
     // Round 2 (F08): today's details (opened from the fraction) fold the window away while they show; nothing is saved.
     var todayOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // B1b: tell the dock which title the focus panel shows (the top moment's current title), so its resting
+    // [Timer] [+1] [More] act on exactly that title. Nothing is saved.
+    val focusId = run {
+        val f = com.hobbies.tracker.data.HomeOrder.visible(settings.ui, nowPick(snap, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment).firstOrNull()
+        f?.let { m -> items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }?.id } ?: -1L
+    }
+    LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.homeFocusItemId = -1L } }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
@@ -179,9 +191,10 @@ fun HomeScreen(
             Text("Each moment has a pick and a queue.", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary)
         }
         @Composable
-        fun androidx.compose.foundation.lazy.LazyItemScope.moment(m: Moment, focus: Boolean) {
+        fun androidx.compose.foundation.lazy.LazyItemScope.moment(m: Moment, focus: Boolean, divider: Boolean = false) {
             // B16: when the order changes (pinned order, a moment hidden) the cards slide softly to their place.
-            androidx.compose.foundation.layout.Box(motionItem()) {
+            androidx.compose.foundation.layout.Column(motionItem()) {
+                if (divider) androidx.compose.material3.HorizontalDivider(color = C.Line.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
                 val active = items.firstOrNull { it.moment == m && it.status == Status.ACTIVE }
                 val next = items.filter { it.moment == m && it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder }
                 val running = active != null && settings.timerItemId == active.id
@@ -196,6 +209,7 @@ fun HomeScreen(
                         finish = active?.let { a -> snap?.logs?.let { l -> com.hobbies.tracker.data.LengthText.home(a, l, System.currentTimeMillis()) } },
                         dockSession = running && state.dockTimerId == active?.id,
                         dockPlus = running && state.dockTimerId == active?.id && state.dockTimerPlus,
+                        dockRest = focus && active != null && state.dockRestId == active.id,
                     ),
                     actions = actions,
                     onOpen = { active?.let { onOpenItem(it.id) } ?: onAdd(m) },
@@ -230,7 +244,10 @@ fun HomeScreen(
                 OtherMomentsHeader(showLabel = rest.isNotEmpty()) { state.showWhatNow = true }
             }
         }
-        items(rest, key = { it.name }) { m -> moment(m, focus = false) }
+        // B1b: a restrained hairline between the compact rows (not above the first).
+        itemsIndexed(rest, key = { _, m -> m.name }) { i, m ->
+moment(m, focus = false, divider = i > 0) 
+        }
         // B13: hidden moments are one tap away, never lost.
         val hidden = ui.hiddenMoments - ui.offMoments // P4-03: a switched-off moment is not "hidden" (its switch is in Settings)
         if (hidden.isNotEmpty()) item(key = "hidden") {
@@ -255,6 +272,15 @@ fun HomeScreen(
         if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
         // P6-05 (D257, I12): the optional small village (off by default; Hobbies Test only while G06/G22 are open).
         if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
+    }
+    // B1b: once the list scrolls, a soft see-through shade under the status bar keeps the clock readable over the cards.
+    // Never an opaque bar (D57: Home still scrolls edge to edge behind it); none at the very top over the window.
+    val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 24 } }
+    val statusH = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    if (scrolled && statusH > 0.dp) Box(
+        Modifier.fillMaxWidth().height(statusH + 12.dp)
+            .background(Brush.verticalGradient(0f to C.Bg.copy(alpha = 0.88f), 0.7f to C.Bg.copy(alpha = 0.6f), 1f to Color.Transparent)),
+    )
     }
 }
 
@@ -391,7 +417,7 @@ private fun OtherMomentsHeader(showLabel: Boolean, onWhatNow: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         if (showLabel) Text(
-            "Other moments", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.section,
+            "Other moments", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.heading,
             modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp).semantics { heading() },
         ) else Spacer(Modifier.width(0.dp))
         Row(

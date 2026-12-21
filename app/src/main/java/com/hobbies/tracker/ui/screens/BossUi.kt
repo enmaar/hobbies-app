@@ -255,14 +255,24 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
     if (Encounters.on(rpg.stable, now)) rpg.stable.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
 
 /** Phase 8 B1a Sanctuary (D788): boss HP on Home, the brief's muted coral, always with its "HP" words beside it. */
-internal val HOME_HP = Color(0xFFFF989B)
+internal val HOME_HP = Color(0xFFFF8589)
 
 /**
  * The source line of a Home boss strip. Round 2 (F09): its own strip names the real title first ("Test Series: Night
  * Shift · Bedtime", a readable secondary line right under the boss's name); inside the top pick's panel it is short.
  */
-internal fun homeBossSource(hb: HomeBoss, inPanel: Boolean): String =
-    if (inPanel) "Boss of this title" else "${hb.boss.item.title} · ${hb.boss.item.moment.label}"
+internal fun homeBossSource(hb: HomeBoss, inPanel: Boolean): String? =
+    // B1b: inside the title's own panel the separator already says whose boss it is; TalkBack still hears "of this title".
+    if (inPanel) null else "${hb.boss.item.title} · ${hb.boss.item.moment.label}"
+
+/** B1b: the gold rarity stars of a boss ("★★★"), drawn apart from its tier name. */
+internal fun homeBossStars(b: Boss): String = "★".repeat(b.tier.coerceIn(1, 5))
+
+/** B1b: the words after the stars: "Elite · Manga". */
+internal fun homeBossTierWords(b: Boss): String = "${b.tierName} · ${b.item.type.label}"
+
+/** B1b: the warm gold of the boss's rarity stars (11:1 on the canvas). */
+internal val BOSS_GOLD = Color(0xFFF6C36C)
 
 /** The creature's name without the title (the strip already says which title): "Ink Wyrm"; "Boss" before a fight exists. */
 internal fun homeBossName(hb: HomeBoss): String = hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "${hb.boss.tierName} boss"
@@ -314,17 +324,21 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
             .padding(horizontal = if (inPanel) 0.dp else 12.dp, vertical = if (inPanel) 8.dp else 10.dp),
         verticalAlignment = if (big) Alignment.Top else Alignment.CenterVertically,
     ) {
-        BossPicture(b, v, Modifier.size(if (big) 56.dp else 76.dp).clip(RoundedCornerShape(8.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
+        BossPicture(b, v, Modifier.size(if (big) 56.dp else 72.dp).clip(RoundedCornerShape(10.dp)), crop = Alignment.Center, kind = hb.fight?.boss?.kind)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(homeBossName(hb), color = C.Text, style = type.section.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // B1b: a strong name (20 sp) with the gold rarity stars; the tier words stay beside the HP.
+            Text(homeBossName(hb), color = C.Text, style = type.section.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 25.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             val source: @Composable () -> Unit = {
-                Text(homeBossSource(hb, inPanel), color = C.Muted, style = if (inPanel) type.meta else type.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                homeBossSource(hb, inPanel)?.let { Text(it, color = C.Muted, style = type.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             val hp: @Composable () -> Unit = {
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
                     Text(homeBossHp(b), color = C.Text, style = type.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), modifier = Modifier.align(Alignment.CenterVertically))
-                    Text(homeBossTier(b), color = C.Muted, style = type.meta, modifier = Modifier.align(Alignment.CenterVertically))
+                    Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                        Text(homeBossStars(b), color = BOSS_GOLD, style = type.meta)
+                        Text(" " + homeBossTierWords(b), color = C.Muted, style = type.meta)
+                    }
                 }
             }
             // Big text: name and HP first (they must stay on the first view); the source follows.
@@ -336,7 +350,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
                 }
             }
             // Big text: name, HP and its bar first (they must stay on the first view); the source follows.
-            if (big) { hp(); bar(); Spacer(Modifier.height(2.dp)); source() } else { source(); Spacer(Modifier.height(2.dp)); hp(); bar() }
+            if (big) { hp(); bar(); Spacer(Modifier.height(2.dp)); source() } else { source(); if (!inPanel) Spacer(Modifier.height(2.dp)); hp(); bar() }
             Spacer(Modifier.height(4.dp))
             Text(
                 BossStages.label(v) + if (known && !v.locked) " (preview)" else "", color = C.Faint,

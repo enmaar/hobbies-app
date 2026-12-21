@@ -43,7 +43,7 @@ enum class HoloPref(val label: String, val hint: String) {
 
 /** B12: the app's main accent (buttons, the selected tab, What now?). The six moment colors never change. */
 enum class AccentChoice(val argb: Long, val label: String) {
-    VIOLET(0xFFA78BFA, "Twilight violet"),
+    VIOLET(0xFFCE9AF5, "Twilight violet"),
     ROSE(0xFFFF7AB6, "Rose"),
     AMBER(0xFFFFB454, "Ember"),
     TEAL(0xFF5EEAD4, "Sea glass"),

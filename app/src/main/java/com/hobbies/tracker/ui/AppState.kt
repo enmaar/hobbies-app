@@ -44,7 +44,17 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var dockTimerId by mutableStateOf(-1L)
     /** Wave 1: the dock also shows that session's +1 (not in its one-line size). */
     var dockTimerPlus by mutableStateOf(false)
-    /** Which dock (Home/Hero bar or the village's) last set the two values above; only that one clears them. */
+    /**
+     * B1b (Sanctuary Home): the current title of Home's top moment (the focus panel), or -1. The Home dock binds its
+     * resting [Timer] [+1] [More] to exactly this title. Not saved anywhere.
+     */
+    var homeFocusItemId by mutableStateOf(-1L)
+    /**
+     * B1b: the title whose resting +1 and timer the dock carries right now (-1 = none). Home's focus panel then leaves
+     * out its own +1 and timer button (one of each on screen, never zero). Not saved anywhere.
+     */
+    var dockRestId by mutableStateOf(-1L)
+    /** Which dock (Home/Hero bar or the village's) last set the values above; only that one clears them. */
     var dockOwner: Any? = null
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)

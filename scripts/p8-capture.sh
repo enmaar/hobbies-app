@@ -169,6 +169,8 @@ tap_safe() {
     lim=$(echo "$x" | grep -oE '(content-desc="Continue bar options"|content-desc="Session running[^"]*"|text="Home")[^>]*bounds="[^"]*"' | grep -o 'bounds="\[[0-9]*,[0-9]*\]' | grep -o '[0-9]*\]$' | tr -d ']' | sort -n | head -1)
     if [ -n "$b" ]; then
       set -- "$1" $b; top=$(( $3 - 60 )); bot=$(( $5 + 60 ))
+      # B1b: a target inside the dock itself (the resting +1 and timer) is always in reach: tap it as it is.
+      if [ -n "$lim" ] && [ "$3" -ge $(( lim - 40 )) ]; then LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
       if [ "$top" -gt 150 ] && [ "$bot" -lt "$(( ${lim:-2000} - 100 ))" ]; then LAST_TAP_MS=$(date +%s%3N); adb shell input tap $(( ($2 + $4) / 2 )) $(( ($3 + $5) / 2 )); sleep 2; return 0; fi
       [ "$top" -le 150 ] && swipe_down_small || swipe_up_small
     else swipe_up_small; fi
@@ -367,6 +369,23 @@ if [ "$PART" = H2 ]; then
   end_of_home; shot R2-optional-end "optional cards on: after every moment"
   hook --es test_p502a home:off > /dev/null; hook --es test_p605 set:preview=0 > /dev/null; hook --es test_p610 set:welcome=0,breakdays=0 > /dev/null
   home; stop_timer
+  # ---- B1b (Home visual fidelity pass, owner card 2026-12-21): the resting dock, its named target once the panel is
+  # scrolled away, the shade under the status bar, the dock's +1 -> Undo (no write) and long-press amount sheet.
+  STATE=b1b
+  log "wyrm for B1b: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
+  home; shot B1b-home "B1b: resting dock [Timer] [+1 chapter] [More] bound to the focus title"
+  home; swipe_up_small; swipe_up_small; shot B1b-scrolled "B1b: scrolled a little: shade under the status bar"
+  home; swipe_up; shot B1b-dock-named "B1b: focus panel scrolled away: the dock names its title"
+  home; F0=$(fp); rec_begin B1b-dock-plus-undo; mark "Home, resting dock"
+  tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap dock +1" || mark "MISSED: dock +1"; sleep 3; tap_any "Undo" && markt "tap Undo" || mark "MISSED: Undo"; sleep 3
+  rec_stop B1b-dock-plus-undo "Dock +1 on the focus title -> Undo" "made-up manga with the Ink Wyrm fight"
+  F1=$(fp); same_fp B1b-dock-plus-undo "$F0" "$F1"
+  home; b=$(dump | grep -oE 'content-desc="Add 1 chapter to P8 Sanctuary manga"[^>]*bounds="[^"]*"' | head -1 | grep -o '[0-9]\+' | tail -4 | tr '\n' ' ')
+  if [ -n "$b" ]; then set -- $b; adb shell input swipe $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )) $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )) 900; sleep 2; shot B1b-dock-amount "dock +1 held: the amount sheet (nothing saved)"; adb shell input keyevent BACK; sleep 2; else miss "B1b: dock +1 for the long press"; fi
+  home; if tap_any "Continue bar options"; then shot B1b-dock-more "dock More menu"; adb shell input keyevent BACK; sleep 1; else miss "B1b: dock More"; fi
+  hook --es test_bar "set:onHome=false" > /dev/null; home; shot B1b-dock-off "Continue bar off on Home: the panel keeps +1 and timer"; hook --es test_bar "set:onHome=true" > /dev/null
+  display w360 360 1.0; home; shot B1b-360 "B1b 360 dp"; display t130 411 1.3; home; shot B1b-t130 "B1b text 1.3 (one-line bar, panel keeps its row)"
+  display normal 411 1.0
   log "clean: $(hook --es test_p8home clean | tr '\n' ' ' | head -c 80)"
   home; shot R2-no-made-up-boss "after clean: Home with the save's own boss (or none)"
 fi

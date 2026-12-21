@@ -95,6 +95,11 @@ class CardInfo(
     val dockSession: Boolean = false,
     /** ...and the dock shows its +1 too (the one-line dock has Save only, so the card keeps its +1 then). */
     val dockPlus: Boolean = false,
+    /**
+     * B1b: the resting dock carries this very title's +1 and timer right now ([com.hobbies.tracker.ui.AppState.dockRestId]),
+     * so the panel leaves its own out. False whenever the dock is off, hidden, one line, cramped or under the keyboard.
+     */
+    val dockRest: Boolean = false,
 )
 
 /**
@@ -238,13 +243,14 @@ private fun AppButton(item: Item, actions: CardActions) {
  * own 48 dp target, apart from the title's tap. With big text the title may wrap to a second line.
  */
 @Composable
-private fun UpNextLink(moment: Moment, next: Item?, onQueue: () -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier) {
+private fun UpNextLink(moment: Moment, next: Item?, onQueue: () -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier, start: Boolean = false) {
     val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    // B1b: [start] = under the title, left-aligned with it (the reference); the 48 dp target stays.
+    Row(modifier.fillMaxWidth(), horizontalArrangement = if (start) Arrangement.Start else Arrangement.End) {
         Row(
             Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                 .clickable(onClickLabel = if (next != null) "Open the ${moment.label} queue" else "Add a title to Up next", role = androidx.compose.ui.semantics.Role.Button, onClick = if (next != null) onQueue else onAdd)
-                .padding(start = 8.dp),
+                .padding(start = if (start) 0.dp else 8.dp, end = if (start) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (next != null) Text(
@@ -348,45 +354,54 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = raised); return }
     val accent = moment.accent
     var menu by remember { mutableStateOf(false) }
-    // B1a: the row (tap = the title's page) and, under it, its own Up next line (tap = the queue).
+    // B1b (owner card 2026-12-21): a compact row: [cover] the moment, the title, one position line and, right under it and
+    // aligned with the title, "Up next · <title> ›" (its own 48 dp target); +1 and ⋮ on the right. Tap the row = the
+    // title's page. No progress track here any more (the position line says it; the focus panel keeps its track).
     Column(Modifier.fillMaxWidth().clip(if (raised) PanelShape else RowShape).background(if (raised) C.Surface2 else Color.Transparent)) {
     Row(
         Modifier.fillMaxWidth().clip(if (raised) PanelShape else RowShape)
             .clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)
-            .heightIn(min = 72.dp).padding(start = if (raised) 12.dp else 0.dp, end = 0.dp, top = 8.dp, bottom = 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = if (raised) 12.dp else 0.dp, top = 8.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         if (covers) {
-            HomeCover(item, Modifier.width(48.dp).height(68.dp), initialsSize = 16)
+            HomeCover(item, Modifier.padding(top = 2.dp).width(52.dp).height(72.dp), initialsSize = 16)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            MomentMark(moment, info, topPick)
-            Text(item.title, style = W1.action, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val v = ProgressView.of(item)
-            Text(tonightText(info) ?: v.short, style = W1.meta, color = if (info.tonight != null) accent else C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            ProgressBarLine(v, accent, 3.dp, caption = false, home = true)
-        }
-        Spacer(Modifier.width(8.dp))
-        // The raised first row in Compact is the leading action (filled) unless another title's session runs.
-        if (!info.dockPlus) Plus(item, actions, short = true, quiet = !raised || topPick)
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More for ${item.title}", tint = C.Muted) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = C.Sheet) {
-                item.moment.externalAppName()?.let { app ->
-                    DropdownMenuItem(text = { Text("Open $app") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menu = false; actions.openApp(item) })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    MomentMark(moment, info, topPick)
+                    Text(item.title, style = W1.rowTitle, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val v = ProgressView.of(item)
+                    Text(
+                        tonightText(info)?.let { homeTonight(it) } ?: v.short, style = W1.secondary, color = if (info.tonight != null) accent else C.Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { contentDescription = tonightText(info) ?: listOfNotNull(v.main, v.next).joinToString(". ") },
+                    )
                 }
-                DropdownMenuItem(
-                    text = { Text(if (info.timerRunning) "Stop the session timer" else "Start a session timer") },
-                    leadingIcon = { Icon(if (info.timerRunning) Icons.Filled.Stop else Icons.Filled.Timer, null) },
-                    onClick = { menu = false; actions.toggleTimer(item, info.timerRunning) },
-                )
-                DropdownMenuItem(text = { Text("Details and Up next") }, onClick = { menu = false; onOpen() })
+                Spacer(Modifier.width(8.dp))
+                // The raised first row in Compact is the leading action (filled) unless another title's session runs or
+                // the dock carries it (B1b).
+                if (!info.dockPlus && !info.dockRest) Plus(item, actions, short = true, quiet = !raised || topPick)
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More for ${item.title}", tint = C.Muted) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = C.Sheet) {
+                        item.moment.externalAppName()?.let { app ->
+                            DropdownMenuItem(text = { Text("Open $app") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menu = false; actions.openApp(item) })
+                        }
+                        DropdownMenuItem(
+                            text = { Text(if (info.timerRunning) "Stop the session timer" else "Start a session timer") },
+                            leadingIcon = { Icon(if (info.timerRunning) Icons.Filled.Stop else Icons.Filled.Timer, null) },
+                            onClick = { menu = false; actions.toggleTimer(item, info.timerRunning) },
+                        )
+                        DropdownMenuItem(text = { Text("Details and Up next") }, onClick = { menu = false; onOpen() })
+                    }
+                }
             }
+            UpNextLink(moment, info.next, onQueue, onAdd, Modifier.padding(end = 4.dp), start = true)
         }
     }
-    UpNextLink(moment, info.next, onQueue, onAdd, Modifier.padding(start = if (covers) 60.dp else 0.dp, end = 4.dp))
     if (boss != null) Column(Modifier.padding(horizontal = if (raised) 12.dp else 0.dp)) { PanelBoss(boss) }
     }
 }
@@ -399,46 +414,76 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
     if (item == null) { EmptyMoment(moment, onOpen, onAdd, panel = true); return }
     val accent = moment.accent
     val v = ProgressView.of(item)
+    // B1b (owner card 2026-12-21): one raised panel, about a quarter shorter: cover left; the moment, the bold title, one
+    // progress line, a thin track and Up next under it, aligned with the title; the moment's app at the top right. The
+    // +1 and the timer live in the dock right above the tabs while it carries this title ([CardInfo.dockRest]); in every
+    // other case (dock off, hidden, one line, big text, landscape, keyboard) they stay here, one tap each.
     Column(
         Modifier.fillMaxWidth().clip(PanelShape).background(C.Surface2)
             .clickable(onClickLabel = "Open ${item.title}", onClick = onOpen)
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+            .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 2.dp),
     ) {
-        // Round 2 (Art Director F02): tighter space between the title block and its actions (the Compact rhythm as the
-        // reference), so the first other moment and its Up next fit on the first view; touch targets stay 48 dp.
-        MomentMark(moment, info, topPick)
-        Spacer(Modifier.height(8.dp))
         Row {
             if (covers) {
-                HomeCover(item, Modifier.width(76.dp).height(104.dp), initialsSize = 26, shared = true)
-                Spacer(Modifier.width(16.dp))
+                HomeCover(item, Modifier.padding(top = 2.dp).width(64.dp).height(88.dp), initialsSize = 22, shared = true)
+                Spacer(Modifier.width(14.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = W1.title, color = C.Text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                ProgressText(v, item, info, accent, W1.secondary)
-                Spacer(Modifier.height(8.dp))
-                ProgressBarLine(v, accent, 4.dp, caption = true, home = true)
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                        MomentMark(moment, info, topPick)
+                        Spacer(Modifier.height(2.dp))
+                        Text(item.title, style = W1.focusTitle, color = C.Text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    AppButton(item, actions)
+                }
+                Spacer(Modifier.height(2.dp))
+                Column(Modifier.padding(end = 10.dp)) {
+                    FocusProgress(v, item, info, accent)
+                    Spacer(Modifier.height(6.dp))
+                    ProgressBarLine(v, accent, 4.dp, caption = false, home = true)
+                }
+                UpNextLink(moment, info.next, onQueue, onAdd, start = true)
             }
         }
-        // +1, the app and the timer. While the dock shows this same session, its Save and +1 are the ones on screen.
-        androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            // While another title's session runs, the dock's Save is the one filled button (this +1 goes quiet).
-            if (!info.dockPlus) Box(Modifier.align(Alignment.CenterVertically)) { Plus(item, actions, short = false, quiet = topPick) }
+        // +1 and the timer, only while the dock doesn't carry them. While the dock shows this same session, its Save and
+        // +1 are the ones on screen; while another title's session runs, the dock's Save is the one filled button.
+        val showPlus = !info.dockPlus && !info.dockRest
+        val showTimer = !(info.timerRunning && info.dockSession) && !info.dockRest
+        if (showPlus || showTimer) Row(Modifier.fillMaxWidth().padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showPlus) Plus(item, actions, short = false, quiet = topPick)
             Spacer(Modifier.weight(1f))
-            Row(Modifier.align(Alignment.CenterVertically)) {
-                AppButton(item, actions)
-                if (!(info.timerRunning && info.dockSession)) TimerButton(item, info, actions)
-            }
+            if (showTimer) TimerButton(item, info, actions)
         }
-        androidx.compose.material3.HorizontalDivider(color = C.Line)
-        UpNextLink(moment, info.next, onQueue, onAdd)
-        PanelBoss(boss)
+        if (boss != null) Column(Modifier.padding(end = 10.dp)) { PanelBoss(boss) }
     }
+}
+
+/**
+ * B1b: the focus panel's progress: one concise line where it reads as one ("Chapter 709 · Next 710"), the usual short
+ * lines otherwise (shows keep "S2 · Episode 3 of 8" and "Next · S2 E4"). An unknown length is said in TalkBack's words
+ * and on the title page, not as a permanent line here. Tonight's episodes and the measured finish stay.
+ */
+@Composable
+private fun FocusProgress(v: ProgressView, item: Item, info: CardInfo, accent: Color) {
+    val one = focusLine(v)
+    val spoken = listOfNotNull(v.main, v.next, v.barLabel.takeIf { v.completion != Completion.KNOWN }).joinToString(". ")
+    if (one != null) Text(one, color = C.Muted, style = W1.progress, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { contentDescription = spoken })
+    else {
+        Text(homeMain(v.main), color = C.Muted, style = W1.progress, modifier = Modifier.semantics { contentDescription = spoken })
+        v.next?.let { Text(homeNext(it), color = C.Faint, style = W1.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { }) }
+    }
+    homeExtra(v)?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    item.achievementPct?.let { Text("🏆 $it% trophies", color = C.Faint, style = W1.meta) }
+    tonightText(info)?.let { Text(homeTonight(it), color = accent, style = W1.meta, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = it }) }
+    if (info.tonight == null) info.finish?.let { Text(it, color = C.Faint, style = W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/** B1b: "Chapter 709 · Next 710" when the next step is a plain chapter number, else null (two short lines). */
+internal fun focusLine(v: ProgressView): String? {
+    val n = v.next ?: return null
+    if (!n.startsWith("Next chapter: ")) return null
+    return homeMain(v.main) + " · Next " + n.removePrefix("Next chapter: ")
 }
 
 // ------------------------------------------------------------------------------------------ Large
@@ -471,10 +516,10 @@ private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: Card
             ProgressBarLine(ProgressView.of(item), accent, 6.dp, caption = true, home = true)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!info.dockPlus) Plus(item, actions, short = false, quiet = topPick)
+                if (!info.dockPlus && !info.dockRest) Plus(item, actions, short = false, quiet = topPick)
                 Spacer(Modifier.weight(1f))
                 AppButton(item, actions)
-                if (!(info.timerRunning && info.dockSession)) TimerButton(item, info, actions)
+                if (!(info.timerRunning && info.dockSession) && !info.dockRest) TimerButton(item, info, actions)
             }
             androidx.compose.material3.HorizontalDivider(color = C.Line)
             UpNextLink(moment, info.next, onQueue, onAdd)
