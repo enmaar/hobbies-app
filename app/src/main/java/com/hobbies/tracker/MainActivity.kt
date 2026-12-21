@@ -347,7 +347,8 @@ class MainActivity : ComponentActivity() {
 
         Scaffold(
             containerColor = C.Bg,
-            snackbarHost = { SnackbarHost(state.snackbar) },
+            // Phase 8 B2a (D792): every message (a +1 with its Undo, a timer Save, What now) reads as the one feedback lane above the dock.
+            snackbarHost = { SnackbarHost(state.snackbar) { com.hobbies.tracker.ui.screens.FeedbackLane(it) } },
             bottomBar = {
                 // B14: a solid backing, so nothing scrolls visibly behind the Continue bar or the tabs. The screen's
                 // content ends above this whole column (Scaffold reserves its height), so the bar never covers it.

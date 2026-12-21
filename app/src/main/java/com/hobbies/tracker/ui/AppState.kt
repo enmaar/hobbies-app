@@ -71,10 +71,17 @@ class AppState(val context: Context, val scope: CoroutineScope) {
 
     fun plusOne(item: Item) = addAmount(item, null)
 
-    /** Adds progress and offers an Undo in the snackbar. */
+    /**
+     * Adds progress and offers an Undo in the feedback lane. Phase 8 B2a (D792): the lane says what was saved and, when
+     * this +1 hit the title's own fight, the boss and the HP it lost (both worked out by the existing engine from the
+     * history before and after; display only, nothing new is saved).
+     */
     fun addAmount(item: Item, amount: Double?) = scope.launch {
-        val firstToday = runCatching { repo.snapshotNow().today.isEmpty() }.getOrDefault(false)
+        val before = runCatching { repo.snapshotNow() }.getOrNull()
+        val firstToday = before?.today?.isEmpty() ?: false
+        val rpgBefore = context.rpgStore.state.value
         val res = repo.addProgress(item.id, amount) ?: return@launch
+        com.hobbies.tracker.ui.screens.BossHit.saved(item.id)
         if (firstToday) runCatching {
             // The first moment of the day keeps the streak going: a little flame banner.
             val streak = repo.snapshotNow().currentStreak
@@ -82,8 +89,23 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         }
         if (res.caughtUp) { prompt = Prompt.CaughtUp(res.item, res.item.lastActivityAt ?: System.currentTimeMillis()); return@launch }
         if (res.reachedEnd) { prompt = Prompt.LooksDone(res.item, res.item.lastActivityAt ?: System.currentTimeMillis()); return@launch }
+        val settings = runCatching { repo.prefs.get() }.getOrNull()
+        val quiet = item.moment == Moment.BEDTIME || com.hobbies.tracker.system.QuietHours.isQuiet()
+        val driving = settings?.let { com.hobbies.tracker.ui.fx.Motion.driving(it) } ?: false
+        val hit = if (quiet || driving || before == null || settings == null || rpgBefore.cls == null) null else runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val after = repo.snapshotNow()
+                val rpgAfter = context.rpgStore.state.value
+                val b0 = com.hobbies.tracker.rpg.Rpg.hero(before, rpgBefore, settings.unlocked, settings.streakFreeze).bosses.firstOrNull { it.item.id == item.id && it.fighting }
+                val h1 = com.hobbies.tracker.rpg.Rpg.hero(after, rpgAfter, settings.unlocked, settings.streakFreeze)
+                val b1 = h1.bosses.firstOrNull { it.item.id == item.id }
+                com.hobbies.tracker.ui.screens.BossHit.damage(b0, b1)?.let { d -> com.hobbies.tracker.ui.screens.bossWords(context, b1!!, rpgAfter, h1.asOf) to d }
+            }
+        }.getOrNull()
+        val l1 = com.hobbies.tracker.ui.screens.BossHit.line1(res.item, amount, quiet, driving)
+        val l2 = com.hobbies.tracker.ui.screens.BossHit.line2(hit?.first, hit?.second, quiet, driving)
         snackbar.currentSnackbarData?.dismiss()
-        val r = snackbar.showSnackbar("${item.moment.emoji} ${Progress.short(res.item)}", actionLabel = "Undo", duration = SnackbarDuration.Long)
+        val r = snackbar.showSnackbar(com.hobbies.tracker.ui.screens.BossHit.message(l1, l2), actionLabel = "Undo", duration = SnackbarDuration.Long)
         if (r == SnackbarResult.ActionPerformed) repo.undoLast()
     }
 

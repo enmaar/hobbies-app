@@ -85,8 +85,8 @@ object NavGuard {
  * hidden). FULL only; CALM and OFF change in place.
  */
 @Composable
-fun LazyItemScope.motionItem(): Modifier =
-    if (LocalMotion.current == MotionLevel.FULL) Modifier.animateItem(
+fun LazyItemScope.motionItem(settled: Boolean = true): Modifier =
+    if (settled && LocalMotion.current == MotionLevel.FULL) Modifier.animateItem(
         fadeInSpec = tween(220),
         placementSpec = spring<IntOffset>(stiffness = 600f, dampingRatio = 0.9f),
         fadeOutSpec = tween(180),

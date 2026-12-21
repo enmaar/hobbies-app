@@ -45,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -317,6 +319,16 @@ internal val BOSS_GOLD = Color(0xFFF6C36C)
 /** The creature's name without the title (the strip already says which title): "Ink Wyrm"; "Boss" before a fight exists. */
 internal fun homeBossName(hb: HomeBoss, own: String? = null): String = own ?: hb.fight?.boss?.kind?.ifEmpty { null } ?: hb.fight?.boss?.name?.ifEmpty { null } ?: "${hb.boss.tierName} boss"
 
+/**
+ * Phase 8 B2a (D792): the name the feedback lane gives a fight, the same words as the Home strip: the title's own boss
+ * (D801) when its pictures are ready, else the fight's kind or name, else "<tier> boss". Off the main thread.
+ */
+internal suspend fun bossWords(c: android.content.Context, b: Boss, rpg: RpgState, now: Long): String {
+    val own = withContext(Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.PaidImport.titleBossReady(c, b.item.id) }.getOrNull() }?.name
+    val f = fightOf(rpg, b, now)
+    return homeBossName(HomeBoss(b, f, BossStages.view(b, f)), own)
+}
+
 /** "★★ Elite · Manga": the real tier stars and name and the kind of title. */
 internal fun homeBossTier(b: Boss): String = "${"★".repeat(b.tier.coerceIn(1, 5))} ${b.tierName} · ${b.item.type.label}"
 
@@ -357,6 +369,27 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
     val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
     val type = com.hobbies.tracker.ui.theme.W1
     val own = ownBossName(b)
+    // Phase 8 B2a (D792): a confirmed hit on this very fight (its HP went down while the strip showed it) plays once,
+    // Full motion only: local light and a soft recoil on the portrait, the ghost HP draining, the "−60 HP" figure.
+    // Undo (HP back up), another boss taking the strip and the first look never play; nothing here is saved.
+    val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
+    val fightKey = BossHit.key(b)
+    var seen by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var ghostHp by remember { androidx.compose.runtime.mutableIntStateOf(b.hp) }
+    val clock = remember { androidx.compose.animation.core.Animatable(BossHit.TOTAL_MS.toFloat()) }
+    LaunchedEffect(fightKey, b.hp) {
+        val prev = seen
+        seen = fightKey to b.hp
+        if (BossHit.plays(prev?.first, prev?.second, fightKey, b.hp, motion, BossHit.savedJustNow(b.item.id))) {
+            ghostHp = prev!!.second
+            clock.snapTo(0f)
+            clock.animateTo(BossHit.TOTAL_MS.toFloat(), androidx.compose.animation.core.tween(BossHit.TOTAL_MS, easing = androidx.compose.animation.core.LinearEasing))
+        } else {
+            clock.snapTo(BossHit.TOTAL_MS.toFloat())
+        }
+        ghostHp = b.hp
+    }
+    val playing = clock.value < BossHit.TOTAL_MS
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(if (inPanel) 12.dp else 16.dp))
             .let { if (inPanel) it else it.background(C.Surface2) }
@@ -366,7 +399,31 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
         verticalAlignment = if (big) Alignment.Top else Alignment.CenterVertically,
     ) {
         // B1b round 2 (F03): 84 dp (was 72), the painted figure free-standing (see [BossPicture] open); 64 dp at big text.
-        BossPicture(b, v, Modifier.size(if (big) 64.dp else 84.dp), crop = Alignment.Center, kind = hb.fight?.boss?.kind, open = true)
+        Box(Modifier.size(if (big) 64.dp else 84.dp)) {
+            BossPicture(
+                b, v,
+                Modifier.fillMaxSize().graphicsLayer {
+                    val r = BossHit.recoil(clock.value)
+                    translationX = 4.dp.toPx() * r
+                    rotationZ = 1.5f * r
+                }.drawWithContent {
+                    drawContent()
+                    val l = BossHit.light(clock.value)
+                    if (l > 0f) drawRect(Brush.radialGradient(listOf(Color(0xFFFFE2B8).copy(alpha = 0.55f * l), Color.Transparent), center = center, radius = size.minDimension * 0.6f))
+                },
+                crop = Alignment.Center, kind = hb.fight?.boss?.kind, open = true,
+            )
+            if (playing && ghostHp > b.hp) {
+                val a = BossHit.delta(clock.value)
+                Text(
+                    "−${java.text.NumberFormat.getIntegerInstance().format(ghostHp - b.hp)} HP", color = HOME_HP,
+                    style = type.meta.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                    modifier = Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = a; translationY = -6.dp.toPx() * (clock.value / BossHit.TOTAL_MS) }
+                        .clip(RoundedCornerShape(6.dp)).background(Color(0xCC100E19)).padding(horizontal = 4.dp, vertical = 1.dp)
+                        .clearAndSetSemantics { },
+                )
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             // B1b: a strong name (20 sp) with the gold rarity stars; the tier words stay beside the HP.
@@ -389,7 +446,27 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
             // text is added and the stage line still says "Length unknown · won on the finish".
             val bar: @Composable () -> Unit = {
                 Spacer(Modifier.height(4.dp))
-                GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF))
+                val max = b.maxHp.coerceAtLeast(1).toFloat()
+                GlowBar(
+                    b.hp / max, HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF),
+                    // B2a: the ghost of the HP just lost, draining 100-380 ms after a confirmed hit (Full motion only).
+                    modifier = Modifier.drawWithContent {
+                        drawContent()
+                        if (ghostHp > b.hp && clock.value < BossHit.TOTAL_MS) {
+                            val d = BossHit.drain(clock.value)
+                            val from = b.hp / max
+                            val to = from + (ghostHp - b.hp) / max * (1f - d)
+                            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                            val x0 = size.width * from; val x1 = size.width * to.coerceAtMost(1f)
+                            drawRoundRect(
+                                Color(0xFFFFD2C8).copy(alpha = 0.8f),
+                                topLeft = androidx.compose.ui.geometry.Offset(if (rtl) size.width - x1 else x0, 0f),
+                                size = androidx.compose.ui.geometry.Size((x1 - x0).coerceAtLeast(0f), size.height),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                            )
+                        }
+                    },
+                )
             }
             // Big text: name, HP and its bar first (they must stay on the first view); the source follows.
             if (big) { hp(); bar(); Spacer(Modifier.height(2.dp)); source() } else { source(); if (!inPanel) Spacer(Modifier.height(2.dp)); hp(); bar() }
