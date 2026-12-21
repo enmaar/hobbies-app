@@ -78,3 +78,13 @@ Final code 1bd0d12 = Hobbies Test 1302. LOW-RISK, presentation only: no saved da
 1. Home at a glance: window, Today, your pick, the boss with HP. Does it feel right on the S23 Ultra? (30 sec)
 2. Tap "1/2 moments" → details open; tap again → closed. (10 sec)
 3. Tap the boss → the boss view; Back. (10 sec)
+
+## B2a: hit reaction and feedback lane (D792, LOW-RISK, look only)
+
+Owner card "Approve B2a look" 2026-12-21 12:37 UTC (look card 6). Hobbies Test 1319 (code e76fd948).
+
+- **Hit** (Home boss strip, Full motion only): local light 0-120 ms, recoil 80-250 ms, ghost HP draining 100-380 ms, "−N HP" figure 100-650 ms. Plays only for a +1 saved on this phone a moment ago while Home shows, on the very fight the strip shows (title, run, segment) and only when its HP went down. Never on Undo, the first look, another boss, a Bedtime title, night, car, Motion Reduced/Off or Android's Remove animations. `BossHit.plays`, `P8B2aHitTest`.
+- **Lane** (the app's snackbar, above the dock): line 1 what was saved ("+1 ch · title → Ch 37/120"; "Saved. Goodnight." at bedtime/night; "Saved." while driving), line 2 "−N HP · boss" only when the existing engine shows a real drop of that fight (worked out before/after, at most 400 ms, else line 1 only). Undo ≥ 48 dp, Long duration. Other messages keep their text and colour in the same lane. A newer +1 replaces the older lane at once.
+- **Rows over the focus panel on return from Library** (AD closeout item 3): Home rows slide for order changes only once Home has settled (700 ms after its data). To confirm on the capture recording R3-car-queue.
+- **F17** (+1 then Undo leaves saved differences): reported, not changed. Code reading: Undo restores the title's changed fields and deletes the log; the sync outbox gets an UNDO operation (or the queued +1 is taken out); the reward round keeps its roll for a redo; a milestone note from the +1 is not taken back. The capture run writes the exact parts and hero fields that differ (`F17,...` lines in the measurements).
+- **Reviews** (one round, LOW-RISK): A 8.9, B 8.7 before fixes; all findings fixed except the 700 ms settle heuristic (A7/B6: kept, checked on the recording). Unit tests 2,908 / 0 failures.
