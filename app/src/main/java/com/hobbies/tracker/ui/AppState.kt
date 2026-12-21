@@ -1,7 +1,6 @@
 package com.hobbies.tracker.ui
 
 import android.content.Context
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.getValue
@@ -15,7 +14,9 @@ import com.hobbies.tracker.data.Settings
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.system.AppLinks
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 sealed interface Prompt {
     /** The +1 reached the end at [at]: ask whether it's finished (B17: "Yes" finishes it at that time). */
@@ -66,6 +67,10 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 
     private val repo get() = context.repo
+    /** B2a: one +1 at a time takes its "before" picture and saves (memory only), and which +1 is the newest. */
+    private val plusLock = kotlinx.coroutines.sync.Mutex()
+    private var plusSeq = 0
+    private companion object { const val HIT_WAIT_MS = 400L }
 
     fun toast(msg: String) = scope.launch { snackbar.showSnackbar(msg) }
 
@@ -77,10 +82,17 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * history before and after; display only, nothing new is saved).
      */
     fun addAmount(item: Item, amount: Double?) = scope.launch {
-        val before = runCatching { repo.snapshotNow() }.getOrNull()
+        val seq = ++plusSeq
+        // Review B F1: an older lane's Undo goes at once (it would otherwise undo this newer +1 while its lane is made).
+        snackbar.currentSnackbarData?.takeIf { it.visuals is com.hobbies.tracker.ui.screens.LaneVisuals }?.dismiss()
+        // The "before" picture and the save go together, so a quick second +1 never counts the first one's HP.
+        val (before, rpgBefore, res) = plusLock.withLock {
+            val snap = runCatching { repo.snapshotNow() }.getOrNull()
+            val st = context.rpgStore.state.value
+            Triple(snap, st, repo.addProgress(item.id, amount))
+        }
+        res ?: return@launch
         val firstToday = before?.today?.isEmpty() ?: false
-        val rpgBefore = context.rpgStore.state.value
-        val res = repo.addProgress(item.id, amount) ?: return@launch
         com.hobbies.tracker.ui.screens.BossHit.saved(item.id)
         if (firstToday) runCatching {
             // The first moment of the day keeps the streak going: a little flame banner.
@@ -92,20 +104,26 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         val settings = runCatching { repo.prefs.get() }.getOrNull()
         val quiet = item.moment == Moment.BEDTIME || com.hobbies.tracker.system.QuietHours.isQuiet()
         val driving = settings?.let { com.hobbies.tracker.ui.fx.Motion.driving(it) } ?: false
+        // The HP line is worked out off the main thread and may take at most a moment (review A2/B4): if it is slower,
+        // the lane comes with line 1 only, so Undo is never held back.
         val hit = if (quiet || driving || before == null || settings == null || rpgBefore.cls == null) null else runCatching {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val after = repo.snapshotNow()
-                val rpgAfter = context.rpgStore.state.value
-                val b0 = com.hobbies.tracker.rpg.Rpg.hero(before, rpgBefore, settings.unlocked, settings.streakFreeze).bosses.firstOrNull { it.item.id == item.id && it.fighting }
-                val h1 = com.hobbies.tracker.rpg.Rpg.hero(after, rpgAfter, settings.unlocked, settings.streakFreeze)
-                val b1 = h1.bosses.firstOrNull { it.item.id == item.id }
-                com.hobbies.tracker.ui.screens.BossHit.damage(b0, b1)?.let { d -> com.hobbies.tracker.ui.screens.bossWords(context, b1!!, rpgAfter, h1.asOf) to d }
+            kotlinx.coroutines.withTimeoutOrNull(HIT_WAIT_MS) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val after = repo.snapshotNow()
+                    val rpgAfter = context.rpgStore.state.value
+                    val b0 = async { com.hobbies.tracker.rpg.Rpg.hero(before, rpgBefore, settings.unlocked, settings.streakFreeze).bosses.firstOrNull { it.item.id == item.id && it.fighting } }
+                    val h1 = com.hobbies.tracker.rpg.Rpg.hero(after, rpgAfter, settings.unlocked, settings.streakFreeze)
+                    val b1 = h1.bosses.firstOrNull { it.item.id == item.id }
+                    com.hobbies.tracker.ui.screens.BossHit.damage(b0.await(), b1)?.let { d -> com.hobbies.tracker.ui.screens.bossWords(context, b1!!, rpgAfter, h1.asOf) to d }
+                }
             }
         }.getOrNull()
+        // A newer +1 started meanwhile: its own lane (and Undo) follows; this older one is not shown.
+        if (seq != plusSeq) return@launch
         val l1 = com.hobbies.tracker.ui.screens.BossHit.line1(res.item, amount, quiet, driving)
         val l2 = com.hobbies.tracker.ui.screens.BossHit.line2(hit?.first, hit?.second, quiet, driving)
         snackbar.currentSnackbarData?.dismiss()
-        val r = snackbar.showSnackbar(com.hobbies.tracker.ui.screens.BossHit.message(l1, l2), actionLabel = "Undo", duration = SnackbarDuration.Long)
+        val r = snackbar.showSnackbar(com.hobbies.tracker.ui.screens.LaneVisuals(l1, l2))
         if (r == SnackbarResult.ActionPerformed) repo.undoLast()
     }
 

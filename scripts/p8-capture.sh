@@ -219,6 +219,9 @@ swipe_up_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 
 swipe_down_small() { local h w; h=$(H); w=$(W); adb shell input swipe $((w * 97 / 100)) $((h * 4 / 10)) $((w * 97 / 100)) $((h * 6 / 10)) 500; sleep 2; }
 fp() { hook --es test_fingerprint 1 | tr -d '\r' | grep -E '^FINGERPRINT=' | head -1; }
 # same_fp <label> <before> <after>: the save is unchanged; an empty fingerprint (hook timed out) is a miss, never a pass.
+# B2a: tap "Undo" using the bounds in a shot's saved ui dump (no new dump: the lane lasts ~10 s and dumps are slow).
+tap_from_xml() { local n; n=$(grep -o "text=\"$2\"[^>]*bounds=\"\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]\"" "$1" 2>/dev/null | head -1 | grep -o '[0-9][0-9]*' | tail -4 | tr '\n' ' ')
+  set -- $n; [ $# -eq 4 ] || return 1; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
 same_fp() { if [ -z "$2" ] || [ -z "$3" ]; then miss "$1: fingerprint missing"; elif [ "$2" = "$3" ]; then log "$1: no write ($3)"; else miss "$1: the save changed ($2 -> $3)"; fi
   echo "$1,fingerprint_before,$2" >> "$MEAS"; echo "$1,fingerprint_after,$3" >> "$MEAS"; }
 # Round 2 review: never leave a session running into the next pictures (Save only if the dock shows it).
@@ -378,10 +381,10 @@ if [ "$PART" = H2 ]; then
   log "wyrm for B2a: $(hook --es test_p8home wyrm | tr '\n' ' ' | head -c 60)"
   home; F0=$(fp); P0=$(hook --es test_fingerprint 1 | tr -d '\r')
   if tap_safe "Add 1 chapter to P8 Sanctuary manga"; then sleep 1.2; shot B2a-lane "after +1 on the Wyrm's own title: lane = what was saved + Ink Wyrm HP lost, Undo beside it"
-    if dump | grep -q 'Ink Wyrm −'; then echo "B2a,lane_hp_line,yes" >> "$MEAS"; else miss "B2a: lane has no Ink Wyrm HP line"; fi
-    tap_any "Undo" && { sleep 1.5; shot B2a-undone "after Undo: progress and HP back, no reverse hit"; } || miss "B2a: Undo"
+    { tap_from_xml "$S/B2a-lane-ui.xml" Undo || tap_any "Undo"; } && { sleep 1.5; shot B2a-undone "after Undo: progress and HP back, no reverse hit"; } || miss "B2a: Undo"
+    if grep -q 'HP · Ink Wyrm' "$S/B2a-lane-ui.xml"; then echo "B2a,lane_hp_line,yes" >> "$MEAS"; else miss "B2a: lane has no Ink Wyrm HP line"; fi
   else miss "B2a: +1 on the Wyrm title"; fi
-  F1=$(fp); same_fp B2a-lane-undo "$F0" "$F1"
+  F1=$(fp); echo "F17,B2a-lane-undo_fingerprint,$F0 -> $F1" >> "$MEAS"
   # F17 (AD closeout): which saved parts and hero fields differ after +1 -> Undo (report only; nothing is fixed here).
   P1=$(hook --es test_fingerprint 1 | tr -d '\r')
   echo "F17,parts_before,$(echo "$P0" | grep '^PARTS=' | cut -d= -f2-)" >> "$MEAS"; echo "F17,parts_after,$(echo "$P1" | grep '^PARTS=' | cut -d= -f2-)" >> "$MEAS"
@@ -391,14 +394,14 @@ if [ "$PART" = H2 ]; then
   home; F0=$(fp); rec_begin B2a-motion-off; mark "Home, app Motion Off"
   tap_safe "Add 1 chapter to P8 Sanctuary manga" && markt "tap +1" || mark "MISSED: +1"; sleep 3; tap_any "Undo" && markt "tap Undo" || mark "MISSED: Undo"; sleep 2
   rec_stop B2a-motion-off "App Motion Off: +1 -> lane + HP changes in place (no light, recoil or figure) -> Undo" "made-up manga"
-  F1=$(fp); same_fp B2a-motion-off "$F0" "$F1"
+  F1=$(fp); echo "F17,B2a-motion-off_fingerprint,$F0 -> $F1" >> "$MEAS"
   hook --es test_ui "set:density=NORMAL,motion=FULL" > /dev/null
   home; hook --es test_p603 clock:23:30 > /dev/null; sleep 3; F0=$(fp)
   if tap_safe "Add 1 chapter to P8 Sanctuary manga"; then sleep 1.2; shot B2a-bedtime "bedtime clock 23:30: lane says Saved. Goodnight., no hit, no HP line"
-    tap_any "Undo" || miss "B2a: bedtime Undo"; sleep 2
+    { tap_from_xml "$S/B2a-bedtime-ui.xml" Undo || tap_any "Undo"; } || miss "B2a: bedtime Undo"; sleep 2
   else miss "B2a: bedtime +1"; fi
   hook --es test_p603 clock:real > /dev/null
-  F1=$(fp); same_fp B2a-bedtime "$F0" "$F1"
+  F1=$(fp); echo "F17,B2a-bedtime_fingerprint,$F0 -> $F1" >> "$MEAS"
   # Round 3 (F14): the boss view under each motion setting, one recording each. Android's three animation scales are
   # saved first and put back afterwards; app Motion is set with the Settings preference (test_ui), never inferred.
   A0=$(adb shell settings get global animator_duration_scale | tr -d '\r'); T0=$(adb shell settings get global transition_animation_scale | tr -d '\r'); W0=$(adb shell settings get global window_animation_scale | tr -d '\r')

@@ -38,13 +38,25 @@ class P8B2aHitTest {
         assertFalse(BossHit.plays("8:1:1", 3840, k, 3780, MotionLevel.FULL, true)) // another boss took the strip
         assertFalse(BossHit.plays(k, 3780, k, 3840, MotionLevel.FULL, true))    // Undo: no reverse hit
         assertFalse(BossHit.plays(k, 3840, k, 3780, MotionLevel.FULL, false))   // a +1 elsewhere, seen on return
+        assertFalse(BossHit.plays(k, 3840, k, 3780, MotionLevel.FULL, true, bedtime = true)) // a Bedtime title: calm, as its lane
     }
 
-    @Test fun savedJustNowIsThatTitleWithinAFewSeconds() {
+    @Test fun savedJustNowIsThatTitleWithinAFewSecondsWhileHomeShows() {
+        BossHit.reset()
+        assertFalse(BossHit.savedJustNow(7, now = 2_000, since = 0))
         BossHit.saved(7, at = 1_000)
-        assertTrue(BossHit.savedJustNow(7, now = 2_000))
-        assertFalse(BossHit.savedJustNow(8, now = 2_000))
-        assertFalse(BossHit.savedJustNow(7, now = 9_000))
+        assertTrue(BossHit.savedJustNow(7, now = 2_000, since = 500))
+        assertFalse(BossHit.savedJustNow(8, now = 2_000, since = 500))
+        assertFalse(BossHit.savedJustNow(7, now = 9_000, since = 500))
+        assertFalse(BossHit.savedJustNow(7, now = 2_000, since = 1_500))  // saved on Hero, Home opened afterwards
+        BossHit.reset()
+    }
+
+    @Test fun onlyAPlusOneGetsTheHpLineAndUndo() {
+        val v = LaneVisuals("+1 ch · M → Ch 2", "−60 HP · Ink Wyrm")
+        assertEquals("Undo", v.actionLabel)
+        assertEquals(androidx.compose.material3.SnackbarDuration.Long, v.duration)
+        assertEquals("−60 HP · Ink Wyrm", v.hp)
     }
 
     @Test fun laneLinesSayWhatWasSavedAndOnlyARealHpChange() {
@@ -52,13 +64,11 @@ class P8B2aHitTest {
         assertEquals("Saved. Goodnight. · Ch 37/120", BossHit.line1(manga, null, quiet = true, driving = false))
         assertEquals("Saved. · Ch 37/120", BossHit.line1(manga, null, quiet = false, driving = true))
         assertTrue(BossHit.line1(manga, 3.0, false, false).startsWith("Saved · "))
-        assertEquals("Ink Wyrm −60 HP", BossHit.line2("Ink Wyrm", 60, false, false))
+        assertEquals("−60 HP · Ink Wyrm", BossHit.line2("Ink Wyrm", 60, false, false))
         assertNull(BossHit.line2("Ink Wyrm", null, false, false))
         assertNull(BossHit.line2("Ink Wyrm", 60, quiet = true, driving = false))
         assertNull(BossHit.line2("Ink Wyrm", 60, quiet = false, driving = true))
         assertNull(BossHit.line2(null, 60, false, false))
-        assertEquals("a\nb", BossHit.message("a", "b"))
-        assertEquals("a", BossHit.message("a", null))
     }
 
     @Test fun timelineFollowsTheCard() {

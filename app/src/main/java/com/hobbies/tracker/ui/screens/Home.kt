@@ -160,7 +160,7 @@ fun HomeScreen(
     }
     LaunchedEffect(focusId) { state.homeFocusItemId = focusId }
     // Review A4: readable again on entry and on exit (the title's own dispose may run after Home's).
-    androidx.compose.runtime.DisposableEffect(Unit) { state.focusTitleReadable = true; onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
+    androidx.compose.runtime.DisposableEffect(Unit) { state.focusTitleReadable = true; BossHit.homeShownAt = System.currentTimeMillis(); onDispose { state.homeFocusItemId = -1L; state.focusTitleReadable = true } }
     // Phase 8 B2a (AD closeout item 3): on the way back to Home (from Library or a queue) the list is laid out again while
     // the snapshot, the boss and the window arrive; sliding rows then crossed the focus panel for a moment. The rows only
     // slide for an order change made while Home is already settled on screen. Nothing is saved.

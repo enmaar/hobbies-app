@@ -380,7 +380,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
     LaunchedEffect(fightKey, b.hp) {
         val prev = seen
         seen = fightKey to b.hp
-        if (BossHit.plays(prev?.first, prev?.second, fightKey, b.hp, motion, BossHit.savedJustNow(b.item.id))) {
+        if (BossHit.plays(prev?.first, prev?.second, fightKey, b.hp, motion, BossHit.savedJustNow(b.item.id), bedtime = b.item.moment == com.hobbies.tracker.data.Moment.BEDTIME)) {
             ghostHp = prev!!.second
             clock.snapTo(0f)
             clock.animateTo(BossHit.TOTAL_MS.toFloat(), androidx.compose.animation.core.tween(BossHit.TOTAL_MS, easing = androidx.compose.animation.core.LinearEasing))
@@ -389,7 +389,8 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
         }
         ghostHp = b.hp
     }
-    val playing = clock.value < BossHit.TOTAL_MS
+    // Review F3/F6: read through derivedStateOf, so the strip recomposes twice per hit, not every frame.
+    val playing by remember { androidx.compose.runtime.derivedStateOf { clock.value < BossHit.TOTAL_MS } }
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(if (inPanel) 12.dp else 16.dp))
             .let { if (inPanel) it else it.background(C.Surface2) }

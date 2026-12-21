@@ -18,10 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,8 +51,8 @@ object BossHit {
      * Whether the strip plays the hit: Full motion only, the very fight it showed a moment ago, and its HP went down.
      * The first look (nothing seen yet), another boss taking the strip, and Undo (HP back up) never play.
      */
-    fun plays(prevKey: String?, prevHp: Int?, key: String, hp: Int, level: MotionLevel, savedJustNow: Boolean): Boolean =
-        level == MotionLevel.FULL && savedJustNow && prevKey == key && prevHp != null && hp < prevHp
+    fun plays(prevKey: String?, prevHp: Int?, key: String, hp: Int, level: MotionLevel, savedJustNow: Boolean, bedtime: Boolean = false): Boolean =
+        level == MotionLevel.FULL && !bedtime && savedJustNow && prevKey == key && prevHp != null && hp < prevHp
 
     /**
      * The title of the last progress saved on this phone in this run of the app, and when. The strip plays only for a
@@ -63,9 +60,13 @@ object BossHit {
      * Memory only.
      */
     @Volatile private var lastSave: Pair<Long, Long>? = null
+    /** Review B F5: when Home last came on screen; a save made before that (on Hero, say) is never a hit on Home. */
+    @Volatile var homeShownAt: Long = 0L
     fun saved(itemId: Long, at: Long = System.currentTimeMillis()) { lastSave = itemId to at }
-    fun savedJustNow(itemId: Long, now: Long = System.currentTimeMillis(), windowMs: Long = 3_000): Boolean =
-        lastSave?.let { (id, at) -> id == itemId && now - at in 0..windowMs } ?: false
+    fun savedJustNow(itemId: Long, now: Long = System.currentTimeMillis(), windowMs: Long = 3_000, since: Long = homeShownAt): Boolean =
+        lastSave?.let { (id, at) -> id == itemId && at >= since && now - at in 0..windowMs } ?: false
+    /** Tests only: forget the remembered save. */
+    internal fun reset() { lastSave = null; homeShownAt = 0L }
 
     /**
      * The lane's first line: what was saved and where it now stands ("+1 ch · Title → Ch 37/120"). At bedtime or night
@@ -83,11 +84,9 @@ object BossHit {
     /** The second line: the boss and the HP it lost ("Ink Wyrm −60 HP"); none when the +1 hit no fight, at night or driving. */
     fun line2(name: String?, damage: Int?, quiet: Boolean, driving: Boolean): String? {
         if (quiet || driving || name.isNullOrBlank() || damage == null || damage <= 0) return null
-        return "$name −${java.text.NumberFormat.getIntegerInstance().format(damage)} HP"
+        // Review B F2: the number first, so big text never cuts it ("−60 HP · Ink Wyrm").
+        return "−${java.text.NumberFormat.getIntegerInstance().format(damage)} HP · $name"
     }
-
-    /** One message carries both lines through the snackbar queue (its order, timing and TalkBack stay Android's). */
-    fun message(l1: String, l2: String?): String = if (l2 == null) l1 else "$l1\n$l2"
 
     // --- the hit's timeline (ms from the confirmed save; the card's timing strip) ---
     const val TOTAL_MS = 650
@@ -115,26 +114,41 @@ object BossHit {
 }
 
 /**
+ * B2a: what a +1 hands the lane: [message] = line 1, [hp] = the boss line (review F1/F9: a field of its own, never a
+ * split of the text, so every other message keeps its own lines and colour).
+ */
+class LaneVisuals(override val message: String, val hp: String?) : androidx.compose.material3.SnackbarVisuals {
+    override val actionLabel: String = "Undo"
+    override val withDismissAction: Boolean = false
+    override val duration: androidx.compose.material3.SnackbarDuration = androidx.compose.material3.SnackbarDuration.Long
+}
+
+/**
  * B2a: the feedback lane, drawn by the app's one snackbar host just above the dock (the screen's content never sits
  * under it). Two short lines (what was saved; the boss's HP change) and an Undo of at least 48 dp. Every other app
  * message uses the same lane, so a timer Save or a What now choice reads the same way.
  */
 @Composable
 fun FeedbackLane(data: SnackbarData) {
-    val lines = data.visuals.message.split('\n', limit = 2)
+    val lane = data.visuals as? LaneVisuals
     val type = com.hobbies.tracker.ui.theme.W1
+    val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
     Row(
         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth()
             .clip(RoundedCornerShape(16.dp)).background(C.Sheet)
             .border(BorderStroke(1.dp, C.Line), RoundedCornerShape(16.dp))
-            .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite }
             .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
             .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(lines[0], color = C.Text, style = type.secondary.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            lines.getOrNull(1)?.let { Text(it, color = HOME_HP, style = type.meta.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (lane == null) {
+                // Every other message: its whole text, its own line breaks, the plain colour (as the old snackbar).
+                Text(data.visuals.message, color = C.Text, style = type.secondary)
+            } else {
+                Text(lane.message, color = C.Text, style = type.secondary.copy(fontWeight = FontWeight.SemiBold), maxLines = if (big) 4 else 2, overflow = TextOverflow.Ellipsis)
+                lane.hp?.let { Text(it, color = HOME_HP, style = type.meta.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
         }
         data.visuals.actionLabel?.let { label ->
             androidx.compose.foundation.layout.Box(
