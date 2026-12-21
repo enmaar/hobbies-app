@@ -46,24 +46,61 @@ class PaidImportTest {
         PaidPack.Picture(slot, "$slot.png", PaidPack.APPROVED_PICTURES[slot] ?: hex(slot.hashCode() and 0xffff), 100, 64, 64, "image/png", PaidPack.Source("v", "1", "k", "", src, "grey"), pieces)
 
     private fun real(set: String, edit: (List<PaidPack.Picture>) -> List<PaidPack.Picture> = { it }, hero: String = if (set == "wardrobe") PaidPack.APPROVED_HERO else "",
-                     companions: Map<String, PaidPack.PackCompanion>? = null): PaidPack.Manifest {
+                     companions: Map<String, PaidPack.PackCompanion>? = null, titleBosses: Map<String, PaidPack.PackTitleBoss>? = null): PaidPack.Manifest {
         val pics = PaidPack.APPROVED.keys.filter { PaidPack.setOf(it) == set }.map { pic(it) }
-        val comps = companions ?: if (set == "companion") (1..6).associate { "c$it" to PaidPack.PackCompanion(it + 10L, if (it == 3 || it == 6) "BIRD" else "QUAD") } else emptyMap()
-        return PaidPack.Manifest(PaidPack.FORMAT, PaidPack.KIND, PaidPack.ROUTE, set, 1, edit(pics), hero, comps, nonce = hex(31337))
+        val comps = companions ?: when (set) {
+            "companion" -> (1..6).associate { "c$it" to PaidPack.PackCompanion(it + 10L, if (it == 3 || it == 6) "BIRD" else "QUAD") }
+            "titlepet" -> (1..6).associate { "p$it" to PaidPack.PackCompanion(it + 20L, if (it == 3 || it == 6) "BIRD" else "QUAD") }
+            else -> emptyMap()
+        }
+        val tbs = titleBosses ?: if (set == "titleboss") (1..6).associate { "t$it" to PaidPack.PackTitleBoss(it + 20L, "Made-up Boss $it") } else emptyMap()
+        return PaidPack.Manifest(PaidPack.FORMAT, PaidPack.KIND, PaidPack.ROUTE, set, 1, edit(pics), hero, comps, nonce = hex(31337), titleBosses = tbs)
     }
+
+    /** D801: the sets whose approved pictures are pinned so far (the title pets join once their last pictures are painted). */
+    private val pinnedSets = PaidPack.SETS.filter { it in PaidPack.APPROVED_PACKS }
 
     /** ChatGPT F01: the made-up packs above sealed as if approved (the real seal is checked with the owner's packs below). */
     private val sealed = PaidPack.SETS.associateWith { PaidPack.approvedDigest(real(it)) }
     private fun problem(m: PaidPack.Manifest) = PaidPack.problem(m, approvedPacks = sealed)
 
-    @Test fun theApprovedSetIsPinned_45Pictures() {
-        assertEquals(45, PaidPack.APPROVED.size)
-        assertEquals(mapOf("wardrobe" to 3, "boss" to 12, "companion" to 30), PaidPack.APPROVED.keys.groupingBy { PaidPack.setOf(it)!! }.eachCount())
+    @Test fun theApprovedSetIsPinned() {
+        val n = PaidPack.APPROVED.size
+        assertEquals(mapOf("wardrobe" to 3, "boss" to 12, "companion" to 30, "titleboss" to 24), PaidPack.APPROVED.keys.groupingBy { PaidPack.setOf(it)!! }.eachCount().filterKeys { it != "titlepet" })
+        assertTrue("D801 title pets: none or all 30", PaidPack.APPROVED.keys.count { PaidPack.setOf(it) == "titlepet" } in setOf(0, 30))
         assertTrue(PaidPack.APPROVED.values.all { Regex("^[0-9a-f]{64}$").matches(it) })
-        assertEquals("every paid file is different", 45, PaidPack.APPROVED.values.toSet().size)
+        assertEquals("every paid file is different", n, PaidPack.APPROVED.values.toSet().size)
         assertEquals("the cut-outs are pinned for the same slots", PaidPack.APPROVED.keys, PaidPack.APPROVED_PICTURES.keys)
-        assertEquals(45, PaidPack.APPROVED_PICTURES.values.filter { Regex("^[0-9a-f]{64}$").matches(it) }.toSet().size)
-        for (s in PaidPack.SETS) assertNull(s, problem(real(s)))
+        assertEquals(n, PaidPack.APPROVED_PICTURES.values.filter { Regex("^[0-9a-f]{64}$").matches(it) }.toSet().size)
+        assertEquals("a seal per pinned set", PaidPack.APPROVED.keys.map { PaidPack.setOf(it) }.toSet(), PaidPack.APPROVED_PACKS.keys)
+        for (s in pinnedSets) assertNull(s, problem(real(s)))
+    }
+
+    /** D801: a title boss pack names each boss's title once, with a plain name, and all four stages. */
+    @Test fun titleBossPacks_needTheirTitles() {
+        assertEquals("This picture pack doesn't say which title each boss is for.", problem(real("titleboss", titleBosses = emptyMap())))
+        assertEquals("This picture pack doesn't say which title each boss is for.",
+            problem(real("titleboss", titleBosses = (1..5).associate { "t$it" to PaidPack.PackTitleBoss(it.toLong(), "Boss $it") })))
+        assertEquals("This picture pack is damaged (a boss's title is wrong).",
+            problem(real("titleboss", titleBosses = (1..6).associate { "t$it" to PaidPack.PackTitleBoss(1L, "Boss $it") })))
+        assertEquals("This picture pack is damaged (a boss's title is wrong).",
+            problem(real("titleboss", titleBosses = (1..6).associate { "t$it" to PaidPack.PackTitleBoss(it.toLong(), "<b>Boss</b>") })))
+        assertEquals("This picture pack is missing a boss stage.", problem(real("titleboss", { l -> l.filterNot { it.slot == "titleboss-t2-3" } })))
+        // The title and name are inside the seal; another pack set may not carry title bosses.
+        val t = real("titleboss")
+        assertEquals("This picture pack isn't the approved one (its details were changed).",
+            problem(t.copy(titleBosses = t.titleBosses + ("t1" to PaidPack.PackTitleBoss(999, "Made-up Boss 1")))))
+        assertEquals("This picture pack isn't the approved one (its details were changed).",
+            problem(t.copy(titleBosses = t.titleBosses + ("t1" to PaidPack.PackTitleBoss(21, "Other Name")))))
+        assertNotNull(problem(real("boss").copy(titleBosses = mapOf("t1" to PaidPack.PackTitleBoss(1, "Stray Boss")))))
+        // Slots: a title boss is its own set; a title pet reads as a companion (look + piece sheets).
+        assertEquals("t3" to 4, PaidPack.titleBoss("titleboss-t3-4"))
+        assertNull(PaidPack.titleBoss("titleboss-t3-5")); assertNull(PaidPack.boss("titleboss-t3-1"))
+        assertEquals("p2" to "form3", PaidPack.companion("titlepet-p2-form3"))
+        assertEquals(listOf("titleboss-t1-1", "titleboss-t1-2", "titleboss-t1-3", "titleboss-t1-4"), PaidPack.titleBosses(t).getValue("t1"))
+        // Earlier packs keep their exact seal text: no tbs line without title bosses.
+        assertFalse(PaidPack.canonical(real("boss")).contains("tbs="))
+        assertTrue(PaidPack.canonical(t).contains("tbs=t1|21|Made-up Boss 1\n"))
     }
 
     @Test fun aRealPackOutsideTheApprovedSetIsRefused() {
@@ -88,7 +125,7 @@ class PaidImportTest {
     @Test fun theApprovedSealCoversEveryBindingFact_metadataTamperingRefused() {
         // ChatGPT F01: genuine pictures (the pinned hashes) with any binding fact changed: refused as not the approved pack.
         val why = "This picture pack isn't the approved one (its details were changed)."
-        for (s in PaidPack.SETS) assertNull(problem(real(s)))
+        for (s in pinnedSets) assertNull(problem(real(s)))
         val c = real("companion")
         assertEquals(why, problem(c.copy(companions = c.companions + ("c2" to PaidPack.PackCompanion(999, "QUAD")))))
         assertEquals(why, problem(c.copy(companions = c.companions + ("c1" to PaidPack.PackCompanion(11, "BIRD")))))
@@ -109,8 +146,10 @@ class PaidImportTest {
     @Test fun theOwnersRealPacksAreAccepted() {
         val dir = System.getenv("PAID_PACKS_DIR")?.let(::File)
         assumeTrue(dir != null && dir.isDirectory)
-        for (s in PaidPack.SETS) {
-            val p = PaidPack.read(File(dir, "paid-$s.zip"))
+        for (s in pinnedSets) {
+            val f = File(dir, "paid-$s.zip")
+            if (s.startsWith("title") && !f.isFile) continue  // D801 packs: checked when present
+            val p = PaidPack.read(f)
             assertEquals(s, p.manifest.set)
             assertEquals("the real pack carries the pinned seal", PaidPack.APPROVED_PACKS[s], PaidPack.approvedDigest(p.manifest))
             // ChatGPT F01: the genuine pictures with only a binding fact changed are refused.
@@ -118,10 +157,12 @@ class PaidImportTest {
             val tampered = when (s) {
                 "wardrobe" -> m.copy(hero = hex(5))
                 "boss" -> m.copy(nonce = hex(6))
+                "titleboss" -> m.copy(titleBosses = m.titleBosses.mapValues { (k, v) -> if (k == "t1") v.copy(item = v.item + 1000) else v })
+                "titlepet" -> m.copy(companions = m.companions.mapValues { (k, v) -> if (k == "p1") v.copy(item = v.item + 1000) else v })
                 else -> m.copy(companions = m.companions.mapValues { (k, v) -> if (k == "c1") v.copy(item = v.item + 1000) else v })
             }
             assertNotNull("$s: tampered binding", PaidPack.problem(tampered))
-            if (s == "companion") assertNotNull(PaidPack.problem(m.copy(pictures = m.pictures.map { if (it.pieces.isNotEmpty()) it.copy(pieces = it.pieces.reversed()) else it })))
+            if (s == "companion" || s == "titlepet") assertNotNull(PaidPack.problem(m.copy(pictures = m.pictures.map { if (it.pieces.isNotEmpty()) it.copy(pieces = it.pieces.reversed()) else it })))
             assertEquals(PaidPack.APPROVED.keys.filter { PaidPack.setOf(it) == s }.toSet(), p.manifest.pictures.map { it.slot }.toSet())
             p.manifest.pictures.filter { it.pieces.isNotEmpty() }.forEach { sh ->
                 val plan = BodyPlan.valueOf(p.manifest.companions.getValue(PaidPack.companion(sh.slot)!!.first).plan)

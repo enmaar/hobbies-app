@@ -71,6 +71,8 @@ object PaidImport {
          * rewound by a restore, so the look comes back under exactly the same name, or not at all (fail closed).
          */
         val looks: Map<String, String> = emptyMap(),
+        /** D801: title boss slot (`t1`..) -> its title and name (from the private pack, kept outside the save like [companions]). */
+        val titleBosses: Map<String, PaidPack.PackTitleBoss> = emptyMap(),
     ) {
         fun kept(slot: String) = pictures.firstOrNull { it.slot == slot }
     }
@@ -89,6 +91,9 @@ object PaidImport {
     fun bossRef(slug: String, stage: Int) = "paid:boss:$slug:$stage"
     fun companionAsset(item: Long, form: Int) = "cmp.paid.$item.f$form"
     fun companionRef(item: Long, form: Int) = "paid:cmp:$item:$form"
+    /** D801: a title's own boss picture (stage picture 1..4), by the title's id; a new id family, nothing existing is re-keyed. */
+    fun titleBossAsset(item: Long, n: Int) = "boss.paid.item$item.s$n"
+    fun titleBossRef(item: Long, n: Int) = "paid:tboss:$item:$n"
 
     /** Which of the two boss pictures a stage shows: the first one up to half the stages, the battered one after (and dead). */
     fun bossStage(stage: Int, stages: Int, dead: Boolean): Int = if (dead || (stages > 0 && stage * 2 > stages)) 2 else 1
@@ -118,6 +123,7 @@ object PaidImport {
             pictures = (old.pictures.filter { it.slot !in slots } + add).sortedBy { it.slot },
             hero = if (m.hero.isNotEmpty()) m.hero else old.hero,
             companions = old.companions + m.companions,
+            titleBosses = old.titleBosses + m.titleBosses,
         )
     }
 
@@ -314,6 +320,11 @@ object PaidImport {
                 val r = ensure(c, lib, all, bossAsset(s, n), "boss", k, bossRef(s, n), now, g0) { true }
                 if (r != null) { bosses++; changed = changed || r.second } else pending++
             }
+            PaidPack.titleBoss(slot)?.let { (tid, n) ->
+                val item = stash.titleBosses[tid]?.item ?: return@let
+                val r = ensure(c, lib, all, titleBossAsset(item, n), "boss", k, titleBossRef(item, n), now, g0) { true }
+                if (r != null) { bosses++; changed = changed || r.second } else pending++
+            }
             PaidPack.companion(slot)?.let { (cid, pic) ->
                 val item = stash.companions[cid]?.item ?: return@let
                 val f = pic.removePrefix("form").toIntOrNull() ?: return@let
@@ -412,10 +423,32 @@ object PaidImport {
     /** The READY painted piece sheet of [item]'s painted form [f] (1..4) with its piece boxes, or null (free creature). */
     suspend fun companionSheet(c: Context, item: Long, plan: String, f: Int): Sheet? {
         val stash = readStash(c.applicationContext.filesDir)
-        val cid = stash.companions.entries.firstOrNull { it.value.item == item }?.takeIf { it.value.plan == plan }?.key ?: return null
-        val k = stash.kept("companion-$cid-form$f") ?: return null
+        // D801: a title's own pet (`p..`, newer) wins over the first painted companion (`c..`) of the same title.
+        val cid = stash.companions.entries.sortedBy { if (it.key.startsWith("p")) 0 else 1 }.firstOrNull { it.value.item == item }?.takeIf { it.value.plan == plan }?.key ?: return null
+        val k = stash.kept(if (cid.startsWith("p")) "titlepet-$cid-form$f" else "companion-$cid-form$f") ?: return null
         val file = readyFile(c, companionAsset(item, f), k.sha256) ?: return null
         return Sheet(file, k.pieces, k.sha256)
+    }
+
+    /** D801: the READY library file of [item]'s own boss at stage picture [n] (1..4), exactly the kept picture, or null. */
+    suspend fun titleBossFile(c: Context, item: Long, n: Int): File? {
+        val stash = readStash(c.applicationContext.filesDir)
+        val tid = stash.titleBosses.entries.firstOrNull { it.value.item == item }?.key ?: return null
+        val k = stash.kept("titleboss-$tid-$n") ?: return null
+        return readyFile(c, titleBossAsset(item, n), k.sha256)
+    }
+
+    @Volatile private var titleBossCache: Pair<Int, Map<Long, PaidPack.PackTitleBoss>>? = null
+
+    /**
+     * D801: the title's own boss (name) when its pictures were imported, else null. Read from the small kept list once per
+     * import [revision] (the screens ask while drawing; a new import starts afresh).
+     */
+    fun titleBoss(c: Context, item: Long): PaidPack.PackTitleBoss? {
+        val r = rev.value
+        val m = titleBossCache?.takeIf { it.first == r }?.second
+            ?: readStash(c.applicationContext.filesDir).titleBosses.values.associateBy { it.item }.also { titleBossCache = r to it }
+        return m[item]
     }
 
     /** A painted piece sheet ready to load: its file, piece boxes and the checked picture's SHA-256 (the cache's identity, F04). */

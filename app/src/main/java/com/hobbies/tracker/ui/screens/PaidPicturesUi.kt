@@ -76,7 +76,9 @@ internal fun PaidPicturesCard(st: RpgState, state: AppState, prefs: Settings, re
         }
     }
     Section("🎨 Painted pictures") {
-        val w = counts["wardrobe"] ?: 0; val b = counts["boss"] ?: 0; val c = counts["companion"] ?: 0
+        val w = counts["wardrobe"] ?: 0
+        // D801: a title's own boss and pet count with the bosses and companions.
+        val b = (counts["boss"] ?: 0) + (counts["titleboss"] ?: 0); val c = (counts["companion"] ?: 0) + (counts["titlepet"] ?: 0)
         Text(
             if (w + b + c == 0) "Import the picture packs you approved: hero looks, boss stages and companions. Nothing is paid here."
             else "Kept on this phone: $w hero looks, $b boss pictures, $c companion pictures. Each shows once it's reached." +

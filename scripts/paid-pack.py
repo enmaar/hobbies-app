@@ -28,13 +28,25 @@ FORMAT = 1
 KIND = "hobbies-paid-pack"
 ROUTE = "lab-p5-paid"
 TOOL_VERSION = 1
-SETS = ["wardrobe", "boss", "companion"]
+SETS = ["wardrobe", "boss", "companion", "titleboss", "titlepet"]
+# D801: "titleboss" = each current title's own made-up boss in the 4 Home damage stages, "titlepet" = each title's own
+# companion (look + 4 piece sheets), both from the D800 lab run (variants p8-ta-1/2/3/5). Which title each slot is for lives
+# only in the private --title-map and inside the pack, never in this repository.
+CUT_V2 = {"titleboss", "titlepet"}
 
 BOSSES = ["chorus-gryphon", "brushstroke-kitsune", "page-revenant", "save-point-warden", "pixel-behemoth", "season-basilisk"]
 COMPANIONS = ["c1", "c2", "c3", "c4", "c5", "c6"]
 WARDROBE = ["base", "w4", "a2"]
 # D386: the rig template each companion was painted for (the lab prompts: c3 owl and c6 raven are birds).
 COMPANION_PLAN = {"c1": "QUAD", "c2": "QUAD", "c3": "BIRD", "c4": "QUAD", "c5": "QUAD", "c6": "BIRD"}
+TITLEBOSSES = ["t1", "t2", "t3", "t4", "t5", "t6"]
+TITLEPETS = ["p1", "p2", "p3", "p4", "p5", "p6"]
+# D801: the lab key of each title pet (tp4 was refused for lack of provider credit, so the turtle is tp7 in p8-ta-5)
+# and the rig template it was painted for (p3 owl and p6 raven are birds).
+TITLEPET_LAB = {"p1": ("p8-ta-3", "tp1"), "p2": ("p8-ta-3", "tp2"), "p3": ("p8-ta-3", "tp3"),
+                "p4": ("p8-ta-5", "tp7"), "p5": ("p8-ta-5", "tp5"), "p6": ("p8-ta-5", "tp6")}
+TITLEPET_PLAN = {"p1": "QUAD", "p2": "QUAD", "p3": "BIRD", "p4": "QUAD", "p5": "QUAD", "p6": "BIRD"}
+BOSS_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 '\-]{1,39}")
 
 
 def approved():
@@ -52,6 +64,15 @@ def approved():
         a[f"companion-{c}-look"] = ("companion", v, f"{c}-look")
         for f in range(1, 5):
             a[f"companion-{c}-form{f}"] = ("companion", v, f"{c}-form{f}")
+    for i, t in enumerate(TITLEBOSSES):
+        v = "p8-ta-1" if i < 3 else "p8-ta-2"
+        for n in range(1, 5):
+            a[f"titleboss-{t}-{n}"] = ("titleboss", v, f"tb{i + 1}-st{n}")
+    for pid in TITLEPETS:
+        v, k = TITLEPET_LAB[pid]
+        a[f"titlepet-{pid}-look"] = ("titlepet", v, f"{k}-look")
+        for f in range(1, 5):
+            a[f"titlepet-{pid}-form{f}"] = ("titlepet", v, f"{k}-form{f}")
     return a
 
 
@@ -60,7 +81,8 @@ WARDROBE_VARIANTS = {v for (st, v, k) in APPROVED.values() if st == "wardrobe"}
 # The lab asked for a green key (#00B140) where the figure itself is grey, silver or pale (the D332 stage-2 basilisk repaint
 # too, checked on the decrypted picture); every other job asked for #C8C8C8. A picture whose background is the other key
 # colour is refused (never guessed).
-GREEN_KEYED = {"boss-save-point-warden-1", "boss-save-point-warden-2", "boss-season-basilisk-2"} | {s for s in APPROVED if s.startswith(("companion-c3-", "companion-c4-"))}
+GREEN_KEYED = {"boss-save-point-warden-1", "boss-save-point-warden-2", "boss-season-basilisk-2"} | {s for s in APPROVED if s.startswith(("companion-c3-", "companion-c4-"))} \
+    | {s for s in APPROVED if s.startswith(("titleboss-t3-", "titleboss-t4-", "titlepet-p3-", "titlepet-p4-"))}
 
 
 def profile_of(slot):
@@ -176,6 +198,57 @@ def cutout(png_bytes, profile):
     return out.getvalue()
 
 
+def cutout2(png_bytes, profile):
+    """D801 cut-out (title bosses and pets): the same key-colour route as [cutout], tuned on the D800 pictures.
+
+    grey: the border-connected key region, plus enclosed pockets that are clearly background (median distance < 12,
+    30 px or more); then a band of pale, low-saturation painted haze within 28 px of the background fades out on a wider
+    ramp (distance 26..70), so no pale halo box stays around a glow. green: the green key is nowhere on these figures, so
+    every near-green pixel fades (lo 30 / hi 80), enclosed or not, with a despill. Both: thin smoke or sparks that reach the
+    frame fade out over the outer 32 px (alpha only ever goes down there)."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    a = np.asarray(Image.open(io.BytesIO(png_bytes)).convert("RGB")).astype(np.float32)
+    key = background(a)
+    d = np.sqrt(((a - key) ** 2).sum(-1))
+    h, w = d.shape
+    if profile == "green":
+        alpha = np.clip((d - 30.0) / 50.0, 0, 1)
+    else:
+        lo, hi, glow = 12.0, 26.0, 70.0
+        cand = Image.fromarray(((d < hi) * 255).astype(np.uint8)).copy()
+        for x, y in [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] + [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]:
+            if cand.getpixel((x, y)) == 255:
+                ImageDraw.floodfill(cand, (x, y), 128)
+        region = np.asarray(cand) == 128
+        pockets = (d < hi) & ~region
+        if pockets.any():
+            labels, n = _components(pockets)
+            for i in range(1, n + 1):
+                r = labels == i
+                if r.sum() >= 30 and float(np.median(d[r])) < 12.0:
+                    region |= r
+        near = np.asarray(Image.fromarray((region * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(57))) > 0
+        sat = a.max(-1) - a.min(-1)
+        haze = near & (d < glow) & (sat < 60) & ~region
+        alpha = np.ones(d.shape, np.float32)
+        alpha[region] = np.clip((d[region] - lo) / (hi - lo), 0, 1)
+        alpha[haze] = np.clip((d[haze] - hi) / (glow - hi), 0, 1)
+    alpha = np.asarray(Image.fromarray((alpha * 255).round().astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))).astype(np.float32) / 255
+    yy = np.minimum(np.arange(h), np.arange(h)[::-1])[:, None]
+    xx = np.minimum(np.arange(w), np.arange(w)[::-1])[None, :]
+    alpha = alpha * np.clip((np.minimum(yy, xx) - 4) / 28.0, 0, 1)
+    k = alpha[..., None]
+    col = np.clip(np.where(k > 0.02, (a - (1 - k) * key) / np.maximum(k, 0.02), a), 0, 255)
+    if profile == "green":
+        g = col[..., 1]
+        cap = np.maximum(col[..., 0], col[..., 2])
+        col[..., 1] = np.where((alpha < 0.999) | (g > cap + 40), np.minimum(g, cap), g)
+    out = io.BytesIO()
+    Image.fromarray(np.dstack([col, alpha * 255]).round().astype(np.uint8), "RGBA").save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
 def check_cut(b, slot):
     """The cut-out is clean: transparent corners and border ring, the figure (mostly) kept, no key colour left on edges."""
     import numpy as np
@@ -273,6 +346,10 @@ def canonical(m):
     for cid in sorted(m.get("companions", {})):
         c = m["companions"][cid]
         lines.append(f"cmp={cid}|{c['item']}|{c['plan']}")
+    # D801: only title boss packs carry these lines, so every earlier pack's seal is unchanged.
+    for tid in sorted(m.get("titleBosses", {})):
+        t = m["titleBosses"][tid]
+        lines.append(f"tbs={tid}|{t['item']}|{t['name']}")
     for p in sorted(m["pictures"], key=lambda p: p["slot"]):
         boxes = ";".join(",".join(str(int(v)) for v in b) for b in p.get("pieces", []))
         lines.append(f"pic={p['slot']}|{p['sha256']}|{p['source']['sha256']}|{p['bytes']}|{p['width']}|{p['height']}|{p['mime']}|{boxes}")
@@ -291,13 +368,30 @@ def companion_map(path):
     return {c: {"item": raw[c], "plan": COMPANION_PLAN[c]} for c in COMPANIONS}
 
 
-def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=None):
+def title_map(path):
+    """D801: the PRIVATE title map, kept out of this repository:
+    {"bosses": {"t1": {"item": 12, "name": "Made-up Name"}, ...}, "pets": {"p1": 12, ...}} (the app's item ids)."""
+    raw = json.load(open(path))
+    b, p = raw.get("bosses") or {}, raw.get("pets") or {}
+    if set(b) != set(TITLEBOSSES) or any(not isinstance(v, dict) or not isinstance(v.get("item"), int) or v["item"] <= 0
+                                         or not BOSS_NAME.fullmatch(str(v.get("name", ""))) for v in b.values()) \
+            or len({v["item"] for v in b.values()}) != len(b):
+        raise ValueError("--title-map bosses must give each of t1..t6 a different positive item id and a plain name (2-40 letters)")
+    if set(p) != set(TITLEPETS) or any(not isinstance(v, int) or v <= 0 for v in p.values()) or len(set(p.values())) != len(p):
+        raise ValueError("--title-map pets must give each of p1..p6 a different positive item id")
+    return ({t: {"item": b[t]["item"], "name": b[t]["name"]} for t in TITLEBOSSES},
+            {q: {"item": p[q], "plan": TITLEPET_PLAN[q]} for q in TITLEPETS})
+
+
+def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=None, titles=None):
     """nonces: set -> 64 hex (a fixed one only for byte-identical test rebuilds); by default a fresh random one per pack."""
     made = load_provenance(provs)
     if "wardrobe" in sets and not (hero and HEX.fullmatch(hero)):
         raise ValueError("the wardrobe pack needs --hero-pack (the hero the looks were painted from)")
     if "companion" in sets and not companions:
         raise ValueError("the companion pack needs --companion-map (which title each companion is for)")
+    if CUT_V2 & set(sets) and not titles:
+        raise ValueError("the title boss and title pet packs need --title-map (which title each is for)")
     os.makedirs(out_dir, exist_ok=True)
     written = {}
     for s in sets:
@@ -320,7 +414,7 @@ def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=Non
             prof = profile_of(slot)
             if found != prof:
                 raise ValueError(f"{slot}: background is {found or 'neither key colour'}, the set table says {prof}")
-            cut = cutout(raw, prof)
+            cut = cutout2(raw, prof) if s in CUT_V2 else cutout(raw, prof)
             kept = check_cut(cut, slot)
             w, h = png_size(cut)
             if max(w, h) > 4096:
@@ -328,7 +422,7 @@ def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=Non
             name = f"{slot}.png"
             pic = {"slot": slot, "file": name, "sha256": sha(cut), "bytes": len(cut), "width": w, "height": h, "mime": "image/png",
                    "source": {"variant": variant, "run": str(rec.get("run") or ""), "key": key, "logicalKey": rec.get("logicalKey", ""),
-                              "sha256": want, "profile": prof}}
+                              "sha256": want, "profile": prof + ("-v2" if s in CUT_V2 else "")}}
             if "-form" in slot:
                 bx = pieces(cut)
                 if not 3 <= len(bx) <= 12:
@@ -345,6 +439,10 @@ def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=Non
             manifest["hero"] = hero
         if s == "companion":
             manifest["companions"] = companions
+        if s == "titleboss":
+            manifest["titleBosses"] = titles[0]
+        if s == "titlepet":
+            manifest["companions"] = titles[1]
         path = os.path.join(out_dir, f"paid-{s}.zip")
         write_zip(path, manifest, files)
         written[s] = (path, manifest)
@@ -394,6 +492,8 @@ def self_test():
     for slot, (st, variant, key) in APPROVED.items():
         kc = PROFILES[profile_of(slot)]["key"]
         size = (96, 64) if st == "companion" else (64, 96)
+        if st in CUT_V2:  # the v2 cut fades the outer 32 px, so its pictures need room (the real ones are 1024+)
+            size = (384, 256) if st == "titlepet" else (256, 384)
         figure(kc, size, slot).save(os.path.join(raw, f"{key}.png"), "PNG")
         h = sha(open(os.path.join(raw, f"{key}.png"), "rb").read())
         provs.setdefault(variant, {"kind": "p5-paid-provenance", "format": 1, "run": "1", "variant": variant, "pickSha256": None, "outputs": []})
@@ -407,6 +507,17 @@ def self_test():
     out = os.path.join(d, "out")
     HERO = "5" * 64
     CMAP = {c: {"item": 10 + i, "plan": COMPANION_PLAN[c]} for i, c in enumerate(COMPANIONS)}
+    tm = os.path.join(d, "titles.json")
+    json.dump({"bosses": {t: {"item": 20 + i, "name": f"Test Boss {i}"} for i, t in enumerate(TITLEBOSSES)},
+               "pets": {q: 30 + i for i, q in enumerate(TITLEPETS)}}, open(tm, "w"))
+    TM = title_map(tm)
+    for bad in ({"bosses": {}, "pets": {}}, {"bosses": {t: {"item": 1, "name": "Same"} for t in TITLEBOSSES}, "pets": {q: 30 + i for i, q in enumerate(TITLEPETS)}},
+                {"bosses": {t: {"item": 20 + i, "name": "<b>x</b>"} for i, t in enumerate(TITLEBOSSES)}, "pets": {q: 30 + i for i, q in enumerate(TITLEPETS)}}):
+        json.dump(bad, open(tm, "w"))
+        try:
+            title_map(tm); raise AssertionError("accepted a bad title map")
+        except ValueError:
+            pass
     refuses_pre = []
     try:
         build([raw], pl, ["wardrobe"], out)
@@ -418,13 +529,39 @@ def self_test():
         refuses_pre.append("companion without map")
     except ValueError:
         pass
+    try:
+        build([raw], pl, ["titleboss"], out, HERO, CMAP)
+        refuses_pre.append("title boss without title map")
+    except ValueError:
+        pass
     assert not refuses_pre, refuses_pre
     NONCES = {st: format(i + 7, "x") * 64 for i, st in enumerate(SETS)}
-    w = build([raw], pl, SETS, out, HERO, CMAP, NONCES)
+    w = build([raw], pl, SETS, out, HERO, CMAP, NONCES, TM)
     assert json.loads(zipfile.ZipFile(w["wardrobe"][0]).read("manifest.json"))["hero"] == HERO
     assert json.loads(zipfile.ZipFile(w["companion"][0]).read("manifest.json"))["companions"]["c6"] == {"item": 15, "plan": "BIRD"}
     counts = {s: len(m["pictures"]) for s, (p, m) in w.items()}
-    assert counts == {"wardrobe": 3, "boss": 12, "companion": 30}, counts
+    assert counts == {"wardrobe": 3, "boss": 12, "companion": 30, "titleboss": 24, "titlepet": 30}, counts
+    # D801: title bosses carry their private title + name; title pets their title + rig; both cut with v2.
+    with zipfile.ZipFile(w["titleboss"][0]) as z:
+        m = json.loads(z.read("manifest.json"))
+        assert m["titleBosses"]["t6"] == {"item": 25, "name": "Test Boss 5"} and "companions" not in m
+        assert {p["source"]["variant"] for p in m["pictures"]} == {"p8-ta-1", "p8-ta-2"}
+        assert {p["source"]["profile"] for p in m["pictures"] if p["slot"].startswith("titleboss-t4-")} == {"green-v2"}
+        assert "tbs=t1|20|Test Boss 0" in canonical(m)
+        im = Image.open(io.BytesIO(z.read("titleboss-t1-3.png")))
+        assert im.getpixel((0, 0))[3] == 0 and im.getpixel((128, 192))[3] < 10 and im.getpixel((70, 290))[3] == 255, "v2 cut"
+    with zipfile.ZipFile(w["titlepet"][0]) as z:
+        m = json.loads(z.read("manifest.json"))
+        assert m["companions"]["p4"] == {"item": 33, "plan": "QUAD"} and m["companions"]["p6"]["plan"] == "BIRD"
+        assert {p["source"]["key"] for p in m["pictures"] if p["slot"].startswith("titlepet-p4-")} == {"tp7-look"} | {f"tp7-form{f}" for f in range(1, 5)}
+        assert all(len(p["pieces"]) == 5 for p in m["pictures"] if "-form" in p["slot"])
+    # The title map is part of the seal (a changed title or name is another pack).
+    tb = w["titleboss"][1]
+    for edit in (lambda m: m["titleBosses"]["t2"].update(item=99), lambda m: m["titleBosses"]["t2"].update(name="Other")):
+        m2 = json.loads(json.dumps(tb)); edit(m2)
+        assert approved_digest(m2) != approved_digest(tb), "a title boss fact is outside the digest"
+    # Earlier packs keep their exact seal text (no tbs lines without title bosses).
+    assert "tbs=" not in canonical(w["companion"][1])
     with zipfile.ZipFile(w["boss"][0]) as z:
         names = z.namelist()
         assert names[0] == "manifest.json" and not any("st2.png" in n or n.endswith("-st2") for n in names), names
@@ -540,7 +677,8 @@ def self_test():
     assert "proper SHA-256" in refuses("no hashes", lambda: build([raw], [nohash], ["wardrobe"], out, HERO, CMAP))
     refuses("other provenance kind", lambda: build([raw], [dict(provs["p5-05b-r1"], kind="p5-04b-provenance")], ["wardrobe"], out, HERO, CMAP))
     # 6. Only approved slots exist: 3 wardrobe, 12 bosses (6 x 2 stages), 6 companions x (look + 4 forms).
-    assert len(APPROVED) == 45 and len(GREEN_KEYED) == 13
+    # D801: plus 6 title bosses x 4 stages and 6 title pets x (look + 4 forms).
+    assert len(APPROVED) == 99 and len(GREEN_KEYED) == 31
     print("paid-pack self-test: ok")
     return w
 
@@ -589,8 +727,9 @@ if __name__ == "__main__":
     a.add_argument("--set", default="all", choices=SETS + ["all"])
     a.add_argument("--hero-pack", help="the hero pack the wardrobe looks were painted from (only its look picture's hash is used)")
     a.add_argument("--companion-map", help="PRIVATE json {c1: item id, ...}: which title each companion is for")
+    a.add_argument("--title-map", help="PRIVATE json {bosses: {t1: {item, name}}, pets: {p1: item}}: which title each title boss/pet is for")
     a.add_argument("--out")
-    a.add_argument("--cut"); a.add_argument("--profile", choices=list(PROFILES))
+    a.add_argument("--cut"); a.add_argument("--profile", choices=list(PROFILES)); a.add_argument("--v2", action="store_true", help="the D801 cut-out")
     a.add_argument("--self-test", action="store_true")
     a.add_argument("--fixture", help="write the synthetic sample pack (app tests + Hobbies Test preview) to this path")
     x = a.parse_args()
@@ -603,12 +742,13 @@ if __name__ == "__main__":
     if x.self_test or x.fixture:
         sys.exit(0)
     if x.cut:
-        b = cutout(open(x.cut, "rb").read(), x.profile or "grey"); check_cut(b, x.cut)
+        b = (cutout2 if x.v2 else cutout)(open(x.cut, "rb").read(), x.profile or "grey"); check_cut(b, x.cut)
         open(x.out, "wb").write(b); print("cut-out written:", x.out); sys.exit(0)
     if not x.raw or not x.provenance or not x.out:
         sys.exit("--raw, --provenance and --out are required (see --help)")
     sets = SETS if x.set == "all" else [x.set]
     w = build(x.raw, [json.load(open(f)) for f in x.provenance], sets, x.out,
-              hero_of(x.hero_pack, [json.load(open(f)) for f in x.provenance]) if x.hero_pack else None, companion_map(x.companion_map) if x.companion_map else None)
+              hero_of(x.hero_pack, [json.load(open(f)) for f in x.provenance]) if x.hero_pack else None, companion_map(x.companion_map) if x.companion_map else None,
+              titles=title_map(x.title_map) if x.title_map else None)
     for s, (p, m) in w.items():
         print(f"pack written: {p} ({len(m['pictures'])} pictures)")
