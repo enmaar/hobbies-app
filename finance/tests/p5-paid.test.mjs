@@ -421,8 +421,8 @@ test("D800 title-fitted art: 6 original bosses x 4 stages + 6 companions x 5 in 
     const f2 = fakeOpenAI();
     const r3 = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-ta-4" }), variant: "p8-ta-4", apiKey: KEY, fetchImpl: f2, fx: FX, outDir: out(), env: LAB_ENV });
     eq(r3.filter((r) => r.status === "settled").length, 15, "a companion run shares the same envelope");
-    const spent = (await gw.query("select coalesce(sum(spent_cents),0)::int s from fin.v_money")).rows[0].s;
-    ok(spent > 0 && spent <= 1500 + 1200, "spent stays within the envelopes: " + spent);
+    const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_title_art' = any(a.categories)")).rows[0].s;
+    ok(spent > 0 && spent <= 1500, "D800 spend stays within EUR 15: " + spent);
     const f4 = fakeOpenAI();
     await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "D800 never pays for the old boss run");
     eq(f4.calls.length, 0, "nothing sent");

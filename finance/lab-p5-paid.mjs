@@ -6,6 +6,7 @@
 // Words (hobbies-privacy-guard, D223): generic and public. Wardrobe = the app's own Monk art + gear names; bosses = the
 // app's own creature kinds (Encounters.CREATURES); companions = original creatures by genre, never a title, a note, a
 // rating, a date or a habit. Which companion slot belongs to which title is kept outside this public repository.
+// D800 (title art): original bosses and companions in the mood of a story's world, still never a title or a real character.
 // Pictures never public: the workflow encrypts every output to the lab viewing key; no artifact.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { createHash, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
