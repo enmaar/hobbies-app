@@ -179,7 +179,11 @@ export const RUNS = Object.freeze({
       "p8-ta-1": { file: "lab/p8-ta/jobs-1.json", count: 12, key: /^tb[1-3]-st[1-4]$/, cache: true },
       "p8-ta-2": { file: "lab/p8-ta/jobs-2.json", count: 12, key: /^tb[4-6]-st[1-4]$/, cache: true },
       "p8-ta-3": { file: "lab/p8-ta/jobs-3.json", count: 15, key: /^tp[1-3]-(look|form[1-4])$/, cache: true },
-      "p8-ta-4": { file: "lab/p8-ta/jobs-4.json", count: 15, key: /^tp[4-6]-(look|form[1-4])$/, cache: true },
+      // Run #76: the provider answered tp4-look with 429 credit_balance_exhausted; that attempt stays held at its worst
+      // case (never re-sent), so p8-ta-4 is retired and its 3 companions run again as p8-ta-5 with the turtle under the
+      // new slot tp7 (tp5/tp6 never sent anything: their intents don't exist yet, same keys).
+      "p8-ta-4": { file: "lab/p8-ta/jobs-4.json", count: 15, key: /^tp[4-6]-(look|form[1-4])$/, cache: true, retired: true },
+      "p8-ta-5": { file: "lab/p8-ta/jobs-5.json", count: 15, key: /^tp[5-7]-(look|form[1-4])$/, cache: true },
     }),
   }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
@@ -397,7 +401,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-6]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6]))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6]))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
