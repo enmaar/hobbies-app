@@ -355,7 +355,7 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
     val accent = moment.accent
     var menu by remember { mutableStateOf(false) }
     // B1b (owner card 2026-12-21): a compact row: [cover] the moment, the title, one position line and, right under it and
-    // aligned with the title, "Up next · <title> ›" (its own 48 dp target); +1 and ⋮ on the right. Tap the row = the
+    // aligned with the title, "Up next · <title> ›" (its own 48 dp target) with +1 and ⋮ at its right. Tap the row = the
     // title's page. No progress track here any more (the position line says it; the focus panel keeps its track).
     Column(Modifier.fillMaxWidth().clip(if (raised) PanelShape else RowShape).background(if (raised) C.Surface2 else Color.Transparent)) {
     Row(
@@ -369,18 +369,18 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
+            // B1b round 2 (measured on 1299): the title gets the full width (one line where it fits) and +1 / ⋮ share the
+            // Up next line, so a row loses the old second title line instead of the 48 dp targets.
+            MomentMark(moment, info, topPick)
+            Text(item.title, style = W1.rowTitle, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
+            val v = ProgressView.of(item)
+            Text(
+                tonightText(info)?.let { homeTonight(it) } ?: v.short, style = W1.secondary, color = if (info.tonight != null) accent else C.Muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = tonightText(info) ?: listOfNotNull(v.main, v.next).joinToString(". ") },
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    MomentMark(moment, info, topPick)
-                    Text(item.title, style = W1.rowTitle, color = C.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val v = ProgressView.of(item)
-                    Text(
-                        tonightText(info)?.let { homeTonight(it) } ?: v.short, style = W1.secondary, color = if (info.tonight != null) accent else C.Muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { contentDescription = tonightText(info) ?: listOfNotNull(v.main, v.next).joinToString(". ") },
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
+                UpNextLink(moment, info.next, onQueue, onAdd, Modifier.weight(1f), start = true)
                 // The raised first row in Compact is the leading action (filled) unless another title's session runs or
                 // the dock carries it (B1b).
                 if (!info.dockPlus && !info.dockRest) Plus(item, actions, short = true, quiet = !raised || topPick)
@@ -399,7 +399,6 @@ private fun FlatRow(moment: Moment, item: Item?, info: CardInfo, actions: CardAc
                     }
                 }
             }
-            UpNextLink(moment, info.next, onQueue, onAdd, Modifier.padding(end = 4.dp), start = true)
         }
     }
     if (boss != null) Column(Modifier.padding(horizontal = if (raised) 12.dp else 0.dp)) { PanelBoss(boss) }
