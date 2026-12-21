@@ -65,6 +65,15 @@ Final code 1bd0d12 = Hobbies Test 1302. LOW-RISK, presentation only: no saved da
 - Reviews (LOW-RISK, 1 round): A 8.8, B 9.2. Fixed: bedtime moon bar (A1), timer edge Outline + TalkBack title (B1/B2), unknown length spoken once (A7/B3), named +1 label on two lines (B4), capture tap_safe (A8), smoke label (B6), new smoke section W1-B1B (A2). Others in DEFERRED (P8-B1b rows).
 - Last wider targeted run (c7aec3a, before D790): W1-B1B, W1-HOME, B12-B14, P5-07a, P5-02a, P6-05, P6-10, P7-02 green; W1-SANCT "What now beside Other moments" failed at 320 dp (heading wrapped; fixed to 21 sp in 8f396b6); W1-B1A "Up next opens Now & up next" failed once on the 320x640 emulator while the 411 dp captures open the queue from both the panel and a row: re-checked in the full run after the redesigns (DEFERRED).
 
+## B1b Round 2 (Art Director B1b = ADJUST 8.1; owner card "Approve Round 2 look" 2026-12-21 09:53 UTC = D791)
+
+- F01 the resting dock names the focus title as soon as its real on-screen bounds are under the status bar + 12 dp shade, cut by the list edge or gone (`CardInfo.onTitleSeen`, `AppState.focusTitleReadable`); TalkBack text unchanged. F02 rows: +1 and ⋮ beside the current title and progress, Up next / Add next at full width under them. F03 portrait 84 dp free-standing, art scaled to its painted edges, static light; unknown-length HP bar on Home (amends D788). F04 matching Timer / More boxes, outlined icons, soft plane in the existing margin. F05 "· % unknown" dropped from Home rows. F06 one-line menu text.
+- Measured on 1310: one-line rows unchanged (129 dp pitch), wrapping titles 151 dp; boss block 88 -> 100 dp.
+- Reviewers 9.0 / 8.8 (LOW-RISK, one round); all findings fixed (readable reset on entry, progress wraps at big text, capture verifies the dock label from a Hobbies Test log line, ANR guard on the focused system window only, daytime clock for row shots, fixture cleanup).
+- Evidence (D790 light check): unit tests; W1-SANCT + W1-B1B green on 642ac76 and on the merge 19f76ef; capture run 37 on Hobbies Test 1310 (F01 label verified on 4 shots). Missing: the long-title row taps (last row vs the capture's dock margin; fixed in the script), covered by R3-car-queue and R4-plus-other. Undo fingerprint (F17) unchanged, deferred to B2a.
+- Merged D801 (PR 281, title-own bosses and pets) on the owner's ask 2026-12-21 11:11 UTC: final build Hobbies Test 1316 (19f76ef).
+- AD package: /mnt/project-files/phase8/sanctuary/b1b_r2/ (3 ZIPs + PASTE).
+
 ## Owner phone check (short, D165)
 1. Home at a glance: window, Today, your pick, the boss with HP. Does it feel right on the S23 Ultra? (30 sec)
 2. Tap "1/2 moments" → details open; tap again → closed. (10 sec)
