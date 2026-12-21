@@ -90,7 +90,7 @@ object CompanionScene {
         val drawn = StringBuilder()
         for ((slot, k) in range.withIndex()) {
             val comp = list[k]
-            val plan = Companions.plan(comp)
+            val plan = com.hobbies.tracker.rpg.CompanionArt.drawPlan(comp)
             val u = if (plan == com.hobbies.tracker.rpg.BodyPlan.BIRD) unit * 0.85f else unit
             val x = CompanionRig.place(st.feetX, st.heroH, OFFSETS[slot % OFFSETS.size], st.w, u)
             val base = if (slot % 2 == 0) CompanionAction.IDLE else CompanionAction.WALK
@@ -416,7 +416,7 @@ internal fun CompanionView(c: CompanionRec, speed: Float, sleep: Boolean, signat
         clipDone = true
         done.value()
     }
-    val plan = Companions.plan(c)
+    val plan = com.hobbies.tracker.rpg.CompanionArt.drawPlan(c)
     val look = remember(c.seed) { CompanionRig.look(c.seed) }
     val skip = Modifier.semantics { contentDescription = "${c.name}, form ${c.form + 1} of ${c.forms}" }
         .then(if (playing) Modifier.clickable(onClickLabel = "Skip") { clipDone = true; done.value() } else Modifier)

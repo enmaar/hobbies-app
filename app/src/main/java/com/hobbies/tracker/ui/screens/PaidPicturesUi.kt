@@ -118,8 +118,10 @@ internal fun PaidPicturesPass(st: RpgState, shown: List<CompanionRec>, calm: Boo
         if (!HeroCreator.enabled || calm || readOnly) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching { PaidImport.refresh(ctx, ctx.rpgStore.identityToken()) }.onFailure { CrashLog.error(ctx, "paid refresh", it) }
+            // D801: a title's own pet is drawn on the rig it was painted for.
+            runCatching { CompanionArt.ownPlans = PaidImport.ownPetPlans(ctx) }.onFailure { CrashLog.error(ctx, "pet rigs", it) }
             for (comp in shown) {
-                val plan = Companions.plan(comp)
+                val plan = CompanionArt.drawPlan(comp)
                 // The shown form and the one before it (the evolution clip cross-fades from it).
                 for (form in listOf(comp.form, comp.form - 1).filter { it >= 0 }.distinct()) {
                     val f = CompanionArt.painted(form, comp.forms)

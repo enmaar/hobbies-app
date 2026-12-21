@@ -431,6 +431,11 @@ object PaidImport {
         return Sheet(file, k.pieces, k.sha256)
     }
 
+    /** D801: title id -> the rig its own imported pet (`p..`) was painted for. */
+    fun ownPetPlans(c: Context): Map<Long, com.hobbies.tracker.rpg.BodyPlan> =
+        readStash(c.applicationContext.filesDir).companions.filterKeys { it.startsWith("p") }.values
+            .mapNotNull { v -> com.hobbies.tracker.rpg.BodyPlan.entries.firstOrNull { it.name == v.plan }?.let { v.item to it } }.toMap()
+
     /** D801: the READY library file of [item]'s own boss at stage picture [n] (1..4), exactly the kept picture, or null. */
     suspend fun titleBossFile(c: Context, item: Long, n: Int): File? {
         val stash = readStash(c.applicationContext.filesDir)
