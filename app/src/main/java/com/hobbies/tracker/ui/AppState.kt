@@ -92,7 +92,9 @@ class AppState(val context: Context, val scope: CoroutineScope) {
             val snap = runCatching { repo.snapshotNow() }.getOrNull()
             val st = context.rpgStore.state.value
             val r = repo.addProgress(item.id, amount)
-            Saved(snap, st, r, if (r == null) null else runCatching { repo.snapshotNow() }.getOrNull(), context.rpgStore.state.value)
+            // The "after" picture only when the lane could show an HP line (not at night, bedtime or driving, a hero exists).
+            val wantHp = r != null && !r.caughtUp && !r.reachedEnd && st.cls != null && item.moment != Moment.BEDTIME && !com.hobbies.tracker.system.QuietHours.isQuiet()
+            Saved(snap, st, r, if (wantHp) runCatching { repo.snapshotNow() }.getOrNull() else null, context.rpgStore.state.value)
         }
         val before = sv.before; val rpgBefore = sv.rpgBefore; val after = sv.after; val rpgAfter = sv.rpgAfter
         val res = sv.res ?: return@launch
@@ -112,7 +114,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         // only and the strip plays nothing, so Undo is never held back. Display only.
         val job = if (quiet || driving || before == null || after == null || settings == null || rpgBefore.cls == null) null
         else scope.async(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching {
+            // Final check F1: coroutineScope keeps a failing engine pass inside this runCatching (never cancels the app's scope).
+            runCatching { kotlinx.coroutines.coroutineScope {
                 val b0 = async { com.hobbies.tracker.rpg.Rpg.hero(before, rpgBefore, settings.unlocked, settings.streakFreeze).bosses.firstOrNull { it.item.id == item.id && it.fighting } }
                 val h1 = com.hobbies.tracker.rpg.Rpg.hero(after, rpgAfter, settings.unlocked, settings.streakFreeze)
                 val b1 = h1.bosses.firstOrNull { it.item.id == item.id }
@@ -121,7 +124,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
                     Triple(com.hobbies.tracker.ui.screens.BossHit.Hit(com.hobbies.tracker.ui.screens.BossHit.key(b1!!), b0v!!.hp, b1.hp, System.currentTimeMillis()),
                         com.hobbies.tracker.ui.screens.bossWords(context, b1, rpgAfter, h1.asOf), d)
                 }
-            }.getOrNull()
+            } }.getOrNull()
         }
         val hit = job?.let { j -> kotlinx.coroutines.withTimeoutOrNull(HIT_WAIT_MS) { j.await() }.also { if (it == null) j.cancel() } }
         // A newer +1 started meanwhile: its own lane (and Undo) and hit follow; this older one shows neither.
