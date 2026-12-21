@@ -102,7 +102,8 @@ private object PaidBossArt {
         val key = "${com.hobbies.tracker.generation.PaidImport.revision.value}:$kind:$n"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val f = runCatching { ownBossId(kind)?.let { com.hobbies.tracker.generation.PaidImport.titleBossFile(ctx, it, n) } ?: com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull()
+            val own = ownBossId(kind)
+            val f = runCatching { if (own != null) com.hobbies.tracker.generation.PaidImport.titleBossFile(ctx, own, n) else com.hobbies.tracker.generation.PaidImport.bossFile(ctx, kind, n) }.getOrNull()
                 ?: run { none += key; return@withContext null }
             runCatching { BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()?.asImageBitmap()?.also { cache.put(key, it) }
         }
@@ -164,7 +165,7 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
     val pn0 = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
     val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
     // D801: a title with its own imported boss shows that boss in all four stage pictures instead of its creature kind.
-    val own = ownBossKey(b, imported)
+    val own = ownBossKey(b)
     val k = own ?: kind?.takeIf { it.isNotEmpty() }
     val pn = if (own != null) n else pn0
     val pic = remember(b.item.id, k, n, pn, full, imported) {
@@ -197,18 +198,22 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
 private const val OWN = "own:"
 private fun ownBossId(key: String): Long? = key.takeIf { it.startsWith(OWN) }?.removePrefix(OWN)?.toLongOrNull()
 
+/** The title's own boss once its four pictures are READY: read off the main thread, the remembered answer on the first frame. */
 @Composable
-private fun ownBossKey(b: Boss, imported: Int): String? {
+private fun ownBoss(b: Boss): com.hobbies.tracker.generation.PaidPack.PackTitleBoss? {
     val ctx = LocalContext.current
-    return remember(b.item.id, imported) { com.hobbies.tracker.generation.PaidImport.titleBoss(ctx, b.item.id)?.let { OWN + b.item.id } }
+    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
+    val own by produceState(com.hobbies.tracker.generation.PaidImport.titleBossCached(b.item.id), b.item.id, imported) {
+        value = withContext(Dispatchers.IO) { runCatching { com.hobbies.tracker.generation.PaidImport.titleBossReady(ctx, b.item.id) }.getOrNull() }
+    }
+    return own
 }
 
 @Composable
-internal fun ownBossName(b: Boss): String? {
-    val ctx = LocalContext.current
-    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
-    return remember(b.item.id, imported) { com.hobbies.tracker.generation.PaidImport.titleBoss(ctx, b.item.id)?.name }
-}
+private fun ownBossKey(b: Boss): String? = ownBoss(b)?.let { OWN + b.item.id }
+
+@Composable
+internal fun ownBossName(b: Boss): String? = ownBoss(b)?.name
 
 /** What [BossPicture] draws: a matching painted picture, a quiet tile while one may still load, or the honest cover. */
 /**
@@ -316,7 +321,7 @@ internal fun homeBossSpoken(hb: HomeBoss, inPanel: Boolean, own: String? = null)
     val v = hb.view
     val stage = BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview)" else ""
     val src = if (inPanel) "of this title" else "of ${b.item.title}, ${b.item.moment.label}"
-    val name = if (hb.fight == null) "" else homeBossName(hb, own) + " "
+    val name = if (hb.fight == null && own == null) "" else homeBossName(hb, own) + " "
     return "Boss $name$src, ${b.tierName}, HP ${b.hp} of ${b.maxHp}, $stage"
 }
 

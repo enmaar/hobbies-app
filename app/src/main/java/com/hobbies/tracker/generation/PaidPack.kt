@@ -109,7 +109,8 @@ object PaidPack {
     val APPROVED_PACKS: Map<String, String> = mapOf(
         "wardrobe" to "d12be83af3c31ed672d6d19522ce7c584c42c60392ec71c4853e366dc0c6906f",
         "boss" to "54b0f903cc637e9f971be6d7d57bd6b80efd9a12813e6aad9d8edee78e0c43d3",
-        "companion" to "bd788a1af8b64a1db2a5c3174323a279dd480c3d3111ba0bb197408b78dee1ad",        "titleboss" to "d44e9653b3cd62a2fcbd68af3f4f250e316024dca6e983c10825d3f359a8babe",
+        "companion" to "bd788a1af8b64a1db2a5c3174323a279dd480c3d3111ba0bb197408b78dee1ad",
+        "titleboss" to "d44e9653b3cd62a2fcbd68af3f4f250e316024dca6e983c10825d3f359a8babe",
     )
 
     /**
@@ -319,7 +320,7 @@ object PaidPack {
             m.pictures.any { p ->
                 p.file != "${p.slot}.png" || !FILE.matches(p.file) || !HEX.matches(p.sha256) || p.bytes <= 0 || p.bytes > MAX_PICTURE ||
                     p.width !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE || p.height !in 1..com.hobbies.tracker.pictures.LibraryRules.MAX_SIDE ||
-                    p.mime != "image/png" || !HEX.matches(p.source.sha256) || p.source.profile !in setOf("grey", "green", "grey-v2", "green-v2") || p.source.key.isBlank() || p.source.variant.isBlank()
+                    p.mime != "image/png" || !HEX.matches(p.source.sha256) || p.source.profile !in (if (m.set.startsWith("title")) setOf("grey-v2", "green-v2") else setOf("grey", "green")) || p.source.key.isBlank() || p.source.variant.isBlank()
             } -> "This picture pack is damaged (a picture's details are wrong)."
             m.pictures.any { p ->
                 val sheet = companion(p.slot)?.second?.startsWith("form") == true

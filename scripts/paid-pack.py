@@ -373,11 +373,11 @@ def title_map(path):
     {"bosses": {"t1": {"item": 12, "name": "Made-up Name"}, ...}, "pets": {"p1": 12, ...}} (the app's item ids)."""
     raw = json.load(open(path))
     b, p = raw.get("bosses") or {}, raw.get("pets") or {}
-    if set(b) != set(TITLEBOSSES) or any(not isinstance(v, dict) or not isinstance(v.get("item"), int) or v["item"] <= 0
+    if set(b) != set(TITLEBOSSES) or any(not isinstance(v, dict) or type(v.get("item")) is not int or v["item"] <= 0
                                          or not BOSS_NAME.fullmatch(str(v.get("name", ""))) for v in b.values()) \
             or len({v["item"] for v in b.values()}) != len(b):
         raise ValueError("--title-map bosses must give each of t1..t6 a different positive item id and a plain name (2-40 letters)")
-    if set(p) != set(TITLEPETS) or any(not isinstance(v, int) or v <= 0 for v in p.values()) or len(set(p.values())) != len(p):
+    if set(p) != set(TITLEPETS) or any(type(v) is not int or v <= 0 for v in p.values()) or len(set(p.values())) != len(p):
         raise ValueError("--title-map pets must give each of p1..p6 a different positive item id")
     return ({t: {"item": b[t]["item"], "name": b[t]["name"]} for t in TITLEBOSSES},
             {q: {"item": p[q], "plan": TITLEPET_PLAN[q]} for q in TITLEPETS})

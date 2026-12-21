@@ -43,7 +43,7 @@ class PaidImportTest {
     // ------------------------------------------------------------------ the approved set (D385)
 
     private fun pic(slot: String, src: String = PaidPack.APPROVED[slot] ?: hex(9), pieces: List<List<Int>> = if (slot.contains("-form")) List(5) { listOf(it * 10, 0, 8, 8) } else emptyList()) =
-        PaidPack.Picture(slot, "$slot.png", PaidPack.APPROVED_PICTURES[slot] ?: hex(slot.hashCode() and 0xffff), 100, 64, 64, "image/png", PaidPack.Source("v", "1", "k", "", src, "grey"), pieces)
+        PaidPack.Picture(slot, "$slot.png", PaidPack.APPROVED_PICTURES[slot] ?: hex(slot.hashCode() and 0xffff), 100, 64, 64, "image/png", PaidPack.Source("v", "1", "k", "", src, if (slot.startsWith("title")) "grey-v2" else "grey"), pieces)
 
     private fun real(set: String, edit: (List<PaidPack.Picture>) -> List<PaidPack.Picture> = { it }, hero: String = if (set == "wardrobe") PaidPack.APPROVED_HERO else "",
                      companions: Map<String, PaidPack.PackCompanion>? = null, titleBosses: Map<String, PaidPack.PackTitleBoss>? = null): PaidPack.Manifest {
@@ -98,6 +98,14 @@ class PaidImportTest {
         assertNull(PaidPack.titleBoss("titleboss-t3-5")); assertNull(PaidPack.boss("titleboss-t3-1"))
         assertEquals("p2" to "form3", PaidPack.companion("titlepet-p2-form3"))
         assertEquals(listOf("titleboss-t1-1", "titleboss-t1-2", "titleboss-t1-3", "titleboss-t1-4"), PaidPack.titleBosses(t).getValue("t1"))
+        // Review: the v2 cut-out belongs to the title sets only (and only it).
+        assertNotNull(problem(real("titleboss", { l -> l.map { it.copy(source = it.source.copy(profile = "grey")) } })))
+        assertNotNull(problem(real("boss", { l -> l.map { it.copy(source = it.source.copy(profile = "grey-v2")) } })))
+        // D801: the title pets aren't pinned yet, so a real title pet pack is refused (fail closed) until they are.
+        if ("titlepet" !in PaidPack.APPROVED_PACKS) {
+            val pets = (1..6).flatMap { i -> listOf("look", "form1", "form2", "form3", "form4").map { pic("titlepet-p$i-$it", src = hex(i * 10 + it.length)) } }
+            assertNotNull(PaidPack.problem(real("titlepet", { pets })))
+        }
         // Earlier packs keep their exact seal text: no tbs line without title bosses.
         assertFalse(PaidPack.canonical(real("boss")).contains("tbs="))
         assertTrue(PaidPack.canonical(t).contains("tbs=t1|21|Made-up Boss 1\n"))

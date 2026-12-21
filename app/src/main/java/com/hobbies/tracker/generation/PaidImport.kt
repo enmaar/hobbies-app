@@ -424,7 +424,8 @@ object PaidImport {
     suspend fun companionSheet(c: Context, item: Long, plan: String, f: Int): Sheet? {
         val stash = readStash(c.applicationContext.filesDir)
         // D801: a title's own pet (`p..`, newer) wins over the first painted companion (`c..`) of the same title.
-        val cid = stash.companions.entries.sortedBy { if (it.key.startsWith("p")) 0 else 1 }.firstOrNull { it.value.item == item }?.takeIf { it.value.plan == plan }?.key ?: return null
+        // Review: only pictures painted for this rig count, so a pet of another rig never hides a matching older companion.
+        val cid = stash.companions.entries.sortedBy { if (it.key.startsWith("p")) 0 else 1 }.firstOrNull { it.value.item == item && it.value.plan == plan }?.key ?: return null
         val k = stash.kept(if (cid.startsWith("p")) "titlepet-$cid-form$f" else "companion-$cid-form$f") ?: return null
         val file = readyFile(c, companionAsset(item, f), k.sha256) ?: return null
         return Sheet(file, k.pieces, k.sha256)
@@ -438,17 +439,23 @@ object PaidImport {
         return readyFile(c, titleBossAsset(item, n), k.sha256)
     }
 
-    @Volatile private var titleBossCache: Pair<Int, Map<Long, PaidPack.PackTitleBoss>>? = null
+    @Volatile private var ownCache: Pair<Int, Map<Long, PaidPack.PackTitleBoss?>> = -1 to emptyMap()
+
+    /** The last answer of [titleBossReady] for [item] in this import revision (no disk read: safe while drawing), or null. */
+    fun titleBossCached(item: Long): PaidPack.PackTitleBoss? = ownCache.takeIf { it.first == rev.value }?.second?.get(item)
 
     /**
-     * D801: the title's own boss (name) when its pictures were imported, else null. Read from the small kept list once per
-     * import [revision] (the screens ask while drawing; a new import starts afresh).
+     * D801: the title's own boss (name) once all four of its stage pictures are READY in the picture library, else null (the
+     * creature kind's art stays). Off the main thread (reads the kept list and the library); remembered per import [revision].
      */
-    fun titleBoss(c: Context, item: Long): PaidPack.PackTitleBoss? {
+    suspend fun titleBossReady(c: Context, item: Long): PaidPack.PackTitleBoss? {
         val r = rev.value
-        val m = titleBossCache?.takeIf { it.first == r }?.second
-            ?: readStash(c.applicationContext.filesDir).titleBosses.values.associateBy { it.item }.also { titleBossCache = r to it }
-        return m[item]
+        ownCache.takeIf { it.first == r }?.second?.let { if (it.containsKey(item)) return it[item] }
+        val t = readStash(c.applicationContext.filesDir).titleBosses.values.firstOrNull { it.item == item }
+            ?.takeIf { (1..4).all { n -> titleBossFile(c, item, n) != null } }
+        val cur = ownCache.takeIf { it.first == r }?.second ?: emptyMap()
+        ownCache = r to (cur + (item to t))
+        return t
     }
 
     /** A painted piece sheet ready to load: its file, piece boxes and the checked picture's SHA-256 (the cache's identity, F04). */
