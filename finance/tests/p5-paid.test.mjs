@@ -1,12 +1,12 @@
 // P5-05b / P5-07b / P5-08b lab part (D204, D330, D331): the first real paid pictures, each run in its own category and
 // envelope written once ever, against a FAKE fetch on a disposable journal. No key, no network.
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import * as heroes from "../lab-p5-04b.mjs";
-import { RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
+import { RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, SKIN_R2_FIGURE, PRIVATE_JOBS_ENV, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries", skinR2: "Yes, full round 2, max €8" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1", skinR2: "p8-r2-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -47,6 +47,7 @@ const CREATURES = ["Echo Sphinx", "Whispering Owlbear", "Murmur Leviathan", "Cho
 test("the committed jobs are the card plans: 3 + 3 wardrobe, 12 boss, 30 companion; cheap model, medium, opaque, grey for the cut-out", () => {
   const n = Object.fromEntries(Object.keys(RUNS).map((k) => [k, 0]));
   for (const v of VARIANT_NAMES) {
+    if (runOf(v).v.privateFile) continue; // D830: a private list exists only decrypted on the runner (own test below)
     const jobs = loadJobs(".", undefined, { variant: v });
     n[runOf(v).name] += jobs.length;
     ok(jobs.every((x) => x.model === MODEL && x.quality === "medium" && (x.background ?? "opaque") === "opaque"), v + " model/quality/background");
@@ -489,6 +490,73 @@ test("D817 three-skin art pilot: 18 generic pictures, only tier 2 draws on tier 
     await rejects(generate(gw, { jobs: loadJobs(".", undefined, { variant: "p5-07b" }), variant: "p5-07b", apiKey: KEY, fetchImpl: f4, fx: FX, outDir: out(), env: LAB_ENV }), /exactly one live lab_boss/, "the pilot envelope never pays for another run");
     eq(f4.calls.length, 0, "nothing sent");
   } finally { await j.close(); }
+});
+
+test("D830 round 2: 10 generic pictures in public, 18 title scenes only from a private list; piece sheets draw on the pilot knights; EUR 8, one envelope", async () => {
+  const G = loadJobs(".", undefined, { variant: "p8-r2-1" });
+  eq(G.length, 10, "10 generic pictures");
+  ok(G.every((x) => x.prompt.includes(SKIN_NO_TEXT)), "no lettering");
+  ok(G.filter((x) => /^r2-ar-m-/.test(x.key)).every((x) => /No people, no figures/.test(x.prompt)), "thumbnails show no people (pilot review)");
+  ok(G.filter((x) => SKIN_R2_FIGURE.test(x.key)).every((x) => /#(C8C8C8|00B140)/.test(x.prompt)), "figures on a key colour");
+  ok(G.every((x) => /-pieces$/.test(x.key) ? x.refs.length === 1 && x.refs[0] === `@output:sp-${x.key.slice(3, 8)}` : x.refs.length === 0), "only piece sheets draw on their own pilot knight");
+  eq(`${RUNS.skinR2.amountCents}/${RUNS.skinR2.requests}`, "800/60", "EUR 8 cap");
+  // The private list: never readable without the runner's decrypted copy; a committed plain list is impossible by design.
+  const old = process.env[PRIVATE_JOBS_ENV];
+  delete process.env[PRIVATE_JOBS_ENV];
+  await rejects(Promise.resolve().then(() => loadJobs(".", undefined, { variant: "p8-r2-2" })), /private job list isn't on this runner/, "no private list: nothing loads");
+  ok(!existsSync("lab/p8-r2/title-scenes.json"), "no plain title-scene list in the repository");
+  ok(readFileSync("lab/p8-r2/title-scenes.json.age").subarray(0, 21).toString() === "age-encryption.org/v1", "the committed list is age-encrypted");
+  const dir = out(), priv = join(dir, "private-jobs.json");
+  const mk = (n, k, sk) => ({ key: `r2-ts-t${n}-${k}`, model: MODEL, size: "1024x1024", quality: "medium", background: "opaque", refs: [],
+    prompt: `${sk === "fig" ? "An island. No people, no figures. Background: one flat, plain, even green colour (#00B140) everywhere, The whole figure stays inside the frame with a clear empty border on every side." : "A scene. No people, no figures, no animals."} ${SKIN_NO_TEXT} Original artwork, not a copy of any existing game.` });
+  const T = [1, 2, 3, 4, 5, 6].flatMap((n) => [mk(n, "ar"), mk(n, "ap", "fig"), mk(n, "or")]);
+  writeFileSync(priv, JSON.stringify({ jobs: T }));
+  process.env[PRIVATE_JOBS_ENV] = priv;
+  const pin = createHash("sha256").update(readFileSync(priv)).digest("hex");
+  try {
+    await rejects(Promise.resolve().then(() => loadJobs(".", undefined, { variant: "p8-r2-2" })), /isn't the reviewed one/, "a list other than the reviewed one is refused");
+    eq(RUNS.skinR2.variants["p8-r2-2"].sha256.length, 64, "the reviewed list is pinned by its hash");
+    eq(loadJobs(".", undefined, { variant: "p8-r2-2", privateSha256: pin }).length, 18, "the decrypted list loads");
+    writeFileSync(priv, "{ Secret words that are not JSON");
+    await rejects(Promise.resolve().then(() => loadJobs(".", undefined, { variant: "p8-r2-2", privateSha256: createHash("sha256").update(readFileSync(priv)).digest("hex") })),
+      /^this run's private job list is unreadable; nothing was sent\. Tell Claude\.$/, "a broken list never quotes itself in the public log");
+    writeFileSync(priv, JSON.stringify({ jobs: T }));
+    for (const [why, bad] of [["a 19th", [...T, mk(1, "ar")]], ["18 with a duplicate", [...T.slice(1), mk(1, "or")]],
+      ["an island with people", T.map((x, i) => i === 1 ? { ...x, prompt: x.prompt.replace("No people, no figures. ", "") } : x)], ["a ref", T.map((x, i) => i === 0 ? { ...x, refs: ["@output:sp-kn-t1"] } : x)],
+      ["people allowed", T.map((x, i) => i === 0 ? { ...x, prompt: x.prompt.replace("No people, no figures, no animals.", "") } : x)],
+      ["a figure without key", T.map((x, i) => i === 1 ? { ...x, prompt: x.prompt.replace("#00B140", "#FFFFFF") } : x)]]) {
+      let threw = false; try { checkJobs(bad, "p8-r2-2"); } catch { threw = true; }
+      ok(threw, "accepted " + why);
+    }
+    const raw = JSON.parse(readFileSync("lab/p8-r2/jobs-generic.json", "utf8")).jobs;
+    for (const [why, bad] of [["pieces on the wrong knight", raw.map((x) => x.key === "r2-kn-t1-pieces" ? { ...x, refs: ["@output:sp-kn-t2"] } : x)],
+      ["a thumbnail with a ref", raw.map((x) => x.key === "r2-ar-m-tv" ? { ...x, refs: ["@output:sp-ar-stage"] } : x)],
+      ["square pieces", raw.map((x) => x.key === "r2-kn-t2-pieces" ? { ...x, size: "1024x1024" } : x)]]) {
+      let threw = false; try { checkJobs(bad, "p8-r2-1"); } catch { threw = true; }
+      ok(threw, "accepted " + why);
+    }
+    const { j, gw } = await labJournal();
+    try {
+      await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.skinPilot, source: "test", variant: "p8-r2-1" }), /D830 words/, "the pilot's words don't open round 2");
+      await approveEnvelope(j.admin, { ownerWords: WORDS.skinR2, source: "test", variant: "p8-r2-2" });
+      await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.skinR2, source: "again", variant: "p8-r2-1" }), /already written/, "one envelope for both parts");
+      // Piece sheets without the pilot knights on the runner: skipped unsent.
+      const f0 = fakeOpenAI();
+      const r0 = await generate(gw, { jobs: G, variant: "p8-r2-1", apiKey: KEY, fetchImpl: f0, fx: FX, outDir: out(), env: LAB_ENV });
+      eq(r0.filter((r) => r.status === "skipped").length, 2, "pieces skipped without the pilot knights");
+      eq(r0.filter((r) => r.status === "settled").length, 8, "the rest made");
+      const d = out(); writeFileSync(join(d, "sp-kn-t1.png"), PNG); writeFileSync(join(d, "sp-kn-t2.png"), PNG);
+      const f1 = fakeOpenAI();
+      const r1 = await generate(gw, { jobs: G, variant: "p8-r2-1", apiKey: KEY, fetchImpl: f1, fx: FX, outDir: d, env: LAB_ENV });
+      eq(`${r1.filter((r) => r.status === "already_done").length}/${r1.filter((r) => r.status === "settled").length}`, "8/2", "nothing paid twice; pieces made with their knight");
+      ok(f1.calls.length === 2 && f1.calls.every((c) => c.form && c.form.getAll("image[]").length === 1), "each piece sheet sent with one picture (which knight: checkJobs test above)");
+      const r2 = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-r2-2", privateSha256: pin }), variant: "p8-r2-2", apiKey: KEY, fetchImpl: fakeOpenAI(), fx: FX, outDir: out(), env: LAB_ENV });
+      eq(r2.filter((r) => r.status === "settled").length, 18, "title scenes share the envelope");
+      const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_skin_r2' = any(a.categories)")).rows[0].s;
+      ok(spent > 0 && spent <= 800, "round 2 stays within EUR 8: " + spent);
+      ok(!VARIANT_NAMES.some((v) => /^p8-r2g/.test(v)) && Object.values(RUNS).filter((r) => r.decision.id === "D830").length === 1, "only the option the owner picked has an envelope");
+    } finally { await j.close(); }
+  } finally { if (old === undefined) delete process.env[PRIVATE_JOBS_ENV]; else process.env[PRIVATE_JOBS_ENV] = old; }
 });
 
 test("D511 all sticker cards: every app sticker exactly once over nine runs, one envelope of EUR 8 / 220, never another's", async () => {

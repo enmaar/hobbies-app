@@ -1,0 +1,99 @@
+{
+ "note": "Three-skin art round 2 (D830): generic, original art; no titles, no personal data.",
+ "jobs": [
+  {
+   "key": "r2-ar-m-car",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a warm vaulted stone tunnel lit by flickering wall torches, a wet road disappearing into the arch, seen straight on, empty. No people, no figures, no animals, no faces. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, fine rain in the air, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ar-m-bed",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a full moon above dark gothic rooftops and spires at night, a few warm windows, empty rooftops. No people, no figures, no animals, no faces. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, fine rain in the air, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ar-m-quick",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a single bold ink brush stroke sweeping across an open bound volume on a dark desk, ink droplets in the air. No people, no figures, no animals, no faces. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, rain streaking the dark windows, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ar-m-kobo",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: an open book under a warm reading lamp in a dark cosy room, soft pages, a cup of tea. No people, no figures, no animals, no faces. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, rain streaking the dark windows, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ar-m-tv",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a dark living room where one large glowing screen casts amber light over an empty sofa and a game controller on a low table. No people, no figures, no animals, no faces. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, rain streaking the dark windows, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ap-i-quick",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single small fantasy island seen from high above at an oblique angle, like a game map piece: a green hill island with a small wooden dojo, red banners without writing and a blossoming tree. No people, no figures, no animals, no faces. A rocky shoreline edge with no water, a readable silhouette, a quiet lower edge. Only the island itself, no sea, no sky, no haze around it. Style: premium HD-2D game illustration, rich painterly brushwork with crisp clean edges, seen from high above at an oblique angle, warm low sunlight from the upper left, rich colours, not cartoon, not toy-like. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ap-i-kobo",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single small fantasy island seen from high above at an oblique angle, like a game map piece: a tall cliff island with a stone library tower, warm lit windows and a small stair down to a rocky landing. No people, no figures, no animals, no faces. A rocky shoreline edge with no water, a readable silhouette, a quiet lower edge. Only the island itself, no sea, no sky, no haze around it. Style: premium HD-2D game illustration, rich painterly brushwork with crisp clean edges, seen from high above at an oblique angle, warm low sunlight from the upper left, rich colours, not cartoon, not toy-like. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-ap-i-tv",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single small fantasy island seen from high above at an oblique angle, like a game map piece: a coastal island with a small glowing skyline of towers and a short curved road that ends on the island. No people, no figures, no animals, no faces. A rocky shoreline edge with no water, a readable silhouette, a quiet lower edge. Only the island itself, no sea, no sky, no haze around it. Style: premium HD-2D game illustration, rich painterly brushwork with crisp clean edges, seen from high above at an oblique angle, warm low sunlight from the upper left, rich colours, not cartoon, not toy-like. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-kn-t1-pieces",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:sp-kn-t1"
+   ],
+   "prompt": "Puppet piece sheet of the same knight as in the reference picture, same tier 1 armour, colours and style exactly: the knight split into separate loose pieces laid out apart with clear gaps between them, each piece whole and not overlapping: head with hair, torso with belt, left upper arm, left forearm with shield, right upper arm, right forearm with hand and sword, left thigh, left lower leg with boot, right thigh, right lower leg with boot, the cloak. Each piece appears exactly once; no assembled knight anywhere on the sheet. Each joint end slightly extended and rounded so pieces overlap cleanly when rejoined. Same light from the upper left. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "r2-kn-t2-pieces",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:sp-kn-t2"
+   ],
+   "prompt": "Puppet piece sheet of the same knight as in the reference picture, same tier 2 armour, colours and style exactly: the knight split into separate loose pieces laid out apart with clear gaps between them, each piece whole and not overlapping: head with hair, torso with belt, left upper arm, left forearm with shield, right upper arm, right forearm with hand and sword, left thigh, left lower leg with boot, right thigh, right lower leg with boot, the cloak. Each piece appears exactly once; no assembled knight anywhere on the sheet. Each joint end slightly extended and rounded so pieces overlap cleanly when rejoined. Same light from the upper left. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  }
+ ]
+}

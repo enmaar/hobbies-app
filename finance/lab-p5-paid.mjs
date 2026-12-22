@@ -44,6 +44,12 @@ const MEDIA_KEY_MORE = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Three-skin pilot: one key per picture; plates are full scenes, the rest are figures on a key colour (D318). */
 const SKIN_PILOT_KEY = /^sp-(ar-(stage|hero|enc|m-car|m-deck|m-bed)|ap-(map|hero|enc|i-car|i-deck|i-bed)|or-(ring|smoke|hero|enc)|kn-t[12])$/;
 export const SKIN_PILOT_FIGURE = /^sp-(ap-i-[a-z]+|or-ring|kn-t[12])$/;
+/** Round 2 (D830): generic keys, and the private title-scene keys (slot t1..t6 x skin; which title is which stays private). */
+const SKIN_R2_KEY = /^r2-(ar-m-(car|bed|quick|kobo|tv)|ap-i-(quick|kobo|tv)|kn-t[12]-pieces)$/;
+const SKIN_R2_TITLE_KEY = /^r2-ts-t[1-6]-(ar|ap|or)$/;
+export const SKIN_R2_FIGURE = /^r2-(ap-i-[a-z]+|kn-t[12]-pieces|ts-t[1-6]-ap)$/;
+/** The private job list of a variant: decrypted by the workflow onto the runner only, path in LAB_PRIVATE_JOBS. */
+export const PRIVATE_JOBS_ENV = "LAB_PRIVATE_JOBS";
 /** Words every skin-pilot picture carries: no lettering or interface inside the art (the app draws all text live). */
 export const SKIN_NO_TEXT = "No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons.";
 
@@ -203,6 +209,21 @@ export const RUNS = Object.freeze({
     category: "lab_skin_pilot", requests: 25, amountCents: 500, lock: 508817, tag: "p8-sp",
     variants: Object.freeze({ "p8-sp-1": { file: "lab/p8-sp/jobs.json", count: 18, key: SKIN_PILOT_KEY, cache: true } }),
   }),
+  // Three-skin art round 2 (D830; owner card after the D817 pilot, which cost 37 cents): the other moments for Arena and
+  // Archipelago, the 2 pilot thumbnails redone without people, the Knight puppet piece sheets (drawing on the pilot's own
+  // knights, restored from the pilot's encrypted cache) and, in the full option only, title scenes. The title scenes are
+  // title-fitted, so their job list is never in this public repository in plain: it is committed age-encrypted and only
+  // the lab-send runner can read it (secret LAB_PRIVATE_AGE_KEY); without it nothing is sent, and a decrypted list whose
+  // sha256 differs from the reviewed one is refused. One envelope for both parts, written once ever (the owner picked
+  // the full option; the card's other options have no envelope here).
+  skinR2: Object.freeze({
+    decision: Object.freeze({ id: "D830", words: "Yes, full round 2, max €8" }),
+    category: "lab_skin_r2", requests: 60, amountCents: 800, lock: 508830, tag: "p8-r2",
+    variants: Object.freeze({
+      "p8-r2-1": { file: "lab/p8-r2/jobs-generic.json", count: 10, key: SKIN_R2_KEY, cache: true },
+      "p8-r2-2": { file: null, privateFile: "lab/p8-r2/title-scenes.json.age", sha256: "ea35ded7ffea466a074e5b3a4946c86901deb62754454caeab15d44eae2369f9", count: 18, key: SKIN_R2_TITLE_KEY, cache: true },
+    }),
+  }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
   // synthetic scene (the made-up Lantern Road) in 4 manga styles (the kit's 3 + the app's own HD-2D look, D151), so the
   // owner can pick style and layout (D251). Per style one character line-up on flat grey (a figure: cut out afterwards,
@@ -228,9 +249,19 @@ export function runOf(variant) {
 }
 export const usesPick = (variant) => runOf(variant).name === "wardrobe";
 
-export function loadJobs(repoRoot = ".", file, { variant } = {}) {
+export function loadJobs(repoRoot = ".", file, { variant, privateSha256 } = {}) {
   const { v } = runOf(variant);
-  const jobs = JSON.parse(readFileSync(join(repoRoot, file ?? v.file), "utf8")).jobs;
+  let jobs;
+  if (!file && v.privateFile) {
+    // D830: the private list is read only from the runner's decrypted copy, must be byte-for-byte the reviewed list,
+    // and no error ever quotes it (the run log is public).
+    const path = process.env[PRIVATE_JOBS_ENV];
+    if (!path || !existsSync(path)) throw new Error("this run's private job list isn't on this runner (secret missing?); nothing was sent. Tell Claude.");
+    const buf = readFileSync(path);
+    if (createHash("sha256").update(buf).digest("hex") !== (privateSha256 ?? v.sha256))
+      throw new Error("this run's private job list isn't the reviewed one; nothing was sent. Tell Claude.");
+    try { jobs = JSON.parse(buf.toString("utf8")).jobs; } catch { throw new Error("this run's private job list is unreadable; nothing was sent. Tell Claude."); }
+  } else jobs = JSON.parse(readFileSync(join(repoRoot, file ?? v.file), "utf8")).jobs;
   checkJobs(jobs, variant, repoRoot);
   return jobs.map((j) => ({ ...j, refs: (j.refs ?? []).map((r) => (r === "@pick" ? `@output:hero-${HERO_PICK}` : r)) }));
 }
@@ -268,6 +299,25 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
       if (refs.length !== 1 || !refs[0].startsWith(STICKER_DIR) || refs[0].includes("..") || !refs[0].endsWith(".webp") || !existsSync(join(repoRoot, refs[0])))
         throw new Error("jobs: a sample card draws on exactly one of the app's own sticker pictures, in " + j.key);
       if (j.size !== "1024x1536") throw new Error("jobs: a card is portrait 1024x1536, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
+    if (name === "skinR2") {
+      if (!j.prompt.includes(SKIN_NO_TEXT) || !/Original artwork, not a copy of any existing/.test(j.prompt))
+        throw new Error("jobs: a round-2 picture asks for no text and original art, in " + j.key);
+      const fig = SKIN_R2_FIGURE.test(j.key);
+      const kc = /Background: one flat, plain, even (?:light grey|green) colour \((#[0-9A-F]{6})\) everywhere/.exec(j.prompt)?.[1];
+      if (fig && (!Object.values(KEY_COLOURS).includes(kc) || !/inside the frame with a clear empty border/.test(j.prompt)))
+        throw new Error("jobs: a figure needs a flat key colour background inside the frame (D318) in " + j.key);
+      if (!fig && /Background: one flat/.test(j.prompt)) throw new Error("jobs: a scene is a full picture, not a key colour, in " + j.key);
+      if (!/-pieces$/.test(j.key) && !/No people, no figures/.test(j.prompt))
+        throw new Error("jobs: a thumbnail, island or medallion shows no people (pilot review), in " + j.key);
+      const shape = /-pieces$/.test(j.key) ? "1024x1536" : "1024x1024";
+      if (j.size !== shape) throw new Error(`jobs: ${j.key} must be ${shape}`);
+      // Only a piece sheet draws on a picture: its own pilot knight (restored from the pilot's encrypted cache).
+      const want = /^r2-kn-t[12]-pieces$/.test(j.key) ? [`@output:sp-kn-${j.key.slice(6, 8)}`] : [];
+      if (refs.length !== want.length || refs.some((r, i) => r !== want[i]))
+        throw new Error("jobs: only a piece sheet draws on its own pilot knight; nothing else draws on a picture, in " + j.key);
       keys.add(j.key);
       continue;
     }
@@ -443,7 +493,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+)\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+)\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
