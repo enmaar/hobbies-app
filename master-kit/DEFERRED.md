@@ -1344,3 +1344,15 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-B2a F17 | +1 then Undo restores titles and history exactly but leaves the hero's `stable.sinceChest`, `stable.surpriseDays`, `stable.xp` changed (reward round after Undo); whether they should return is a reward-rule question (rule 5) | Own decision (owner) | Open |
 | P8-F1 review (A F5) | New-skin corners reach Material shapes and `Radius` only; ~50 literal `RoundedCornerShape(20/14/12.dp)` in `ui/` keep the current look's corners | P1 / screen-family batches (D811) | Open |
 | P8-F1 review (A F4) | The switch check runs on a save without paid claims (CLAIMED 0 → 0); the "no file written" check (hero file included) is what proves no reward changes | Full run after the redesigns (D790), on a hero with claims | Open (info) |
+| P8-F1 final review (A m1/B M2) | F1-SKIN parity asserts the density override applied but not the size override, and nothing checks after the loop that both are reset | Next change to `0820-F1-SKIN.sh` | Open |
+| P8-F1 final review (A m2/B M1) | Duplicate skin-chip filter in `sk_actions` (second copy is dead code) | Next change to `0820-F1-SKIN.sh` | Open |
+| P8-F1 final review (A m3/m5, B M4) | Parity view is wide (Home takes its wide layout); a list longer than the enlarged view would be cut again; normal-size skin rendering is covered by the D790 light checks and Art Director captures, not by parity | P1 / screen-family captures | Open (info) |
+| P8-F1 final review (A m4) | `W`/`H` come from the current `wm size`; an override left by an earlier section would be doubled (reset follows) | Next change to `0820-F1-SKIN.sh` | Open (info) |
+| P8-F1 final review (B M3) | Negative control proves `diff` sees a removed line, not that `sk_actions` sees a removed element | Next change to `0820-F1-SKIN.sh` | Open (info) |
+| P8-P1 round 2 (A N2) | Arena: a no-picture stand-in can touch a two-line boss name with its fight line | Tier 1 detail pass | Open |
+| P8-P1 round 2 (B N1) | Archipelago at 320 dp: the picked island's larger label can cover part of a neighbouring island | Tier 1 detail pass | Open |
+| P8-P1 round 2 (B N2) | Moment places report focusable=false (clear-and-set semantics); TalkBack and keys still reach them | Tier 1 detail pass | Open |
+| P8-P1 round 2 (B N3) | Arena Hero rail shortcuts (Bosses/Quests/Skills) not tapped on the device | Next change to `0830-P1-SKIN.sh` | Open |
+| P8-P1 round 2 (A N4) | P1-SKIN: "fully on screen" uses a 30 px height floor; `p1_tap_top` assumes the node top is above the dock | Next change to `0830-P1-SKIN.sh` | Open (info) |
+| P8-P1 round 2 (A N5) | `SkinArt` cache holds 16 of 19 pictures; skins can evict each other's plates (stand-ins show meanwhile) | Next skins art batch | Open (info) |
+| P8-P1 round 2 (A N3) | The skin pictures (~0.8 MB) also ship in the real app's APK, unused until the gate | FQ01 release check | Open (info) |
