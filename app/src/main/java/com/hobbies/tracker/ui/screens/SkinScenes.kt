@@ -172,10 +172,13 @@ object SkinScenes {
     }
 
     /** A dotted gold path between two islands (the archipelago's routes). */
-    fun DrawScope.route(a: Offset, b: Offset, gold: Color) {
+    fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false) {
         val mid = Offset((a.x + b.x) / 2f + (b.y - a.y) * 0.18f, (a.y + b.y) / 2f - (b.x - a.x) * 0.10f)
         val p = Path().apply { moveTo(a.x, a.y); quadraticTo(mid.x, mid.y, b.x, b.y) }
-        drawPath(p, gold.copy(alpha = 0.85f), style = Stroke(width = 3f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 9f))))
+        // D825: a soft golden glow under the dotted sea route; the picked island's route shines brighter.
+        val d = density
+        drawPath(p, gold.copy(alpha = if (bright) 0.30f else 0.12f), style = Stroke(width = (if (bright) 7f else 5f) * d, cap = StrokeCap.Round))
+        drawPath(p, gold.copy(alpha = if (bright) 1f else 0.8f), style = Stroke(width = (if (bright) 2.6f else 2f) * d, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.5f * d, 6f * d))))
     }
 
     private fun DrawScope.smoke() {

@@ -56,7 +56,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_has "$s: the dock's timer for the focus title" "Start a session timer for $T" "p1-$s-home"
   for tab in Home Hero Library Stats Settings; do p1_has "$s: the $tab tab" "text=\"$tab\"" "p1-$s-home"; done
   if p1_find "p1-$s-low" 'moments done today'; then echo "OK: $s: Today's fraction"; else echo "FAILED: $s: Today's fraction"; p1_fail=$((p1_fail + 1)); fi
-  p1_has "$s: What now?" 'text="What now?"' "p1-$s-low"
+  p1_has "$s: What now? (words, or its icon on narrow screens)" 'What now?"' "p1-$s-low"
   if p1_find "p1-$s-low" 'text="Up next"\|text="Add next"'; then echo "OK: $s: Up next or Add next"; else echo "FAILED: $s: Up next or Add next"; p1_fail=$((p1_fail + 1)); fi
   # A tap on another moment only moves the focus: the dock follows it, nothing is written (logs, operations, rewards).
   r0=$(hook --es test_skin snap)
@@ -116,18 +116,53 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     dump_ui "p1-$s-$route" > /dev/null; p1_shot "p1-$s-$route"
   done
   p1_has "$s: Hero keeps its level below the frame" 'text="Level [0-9]' "p1-$s-hero"
-  p1_has "$s: Hero keeps its scene choices" 'text="Still picture"' "p1-$s-hero"
+  # D825: the scene's test choices fold into "Scene options" (one tap), so the hero's status leads the overview.
+  if p1_find "p1-$s-hero" 'text="Scene options"' && p1_tap "p1-$s-hero" 'text="Scene options"'; then
+    sleep 1; dump_ui "p1-$s-scene" > /dev/null
+    p1_has "$s: Hero keeps its scene choices (inside Scene options)" 'text="Still picture"' "p1-$s-scene"
+  else echo "FAILED: $s: no Scene options on Hero"; p1_fail=$((p1_fail + 1)); fi
   p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
+  p1_has "$s: Library's Add sits in the header (never over a title)" 'Add a title\|content-desc="Add"\|text="Add"' "p1-$s-library"
+  p1_has "$s: Library keeps Paste a list" 'Paste a list' "p1-$s-library"
 done
-# The benchmark phone's size (Samsung S26 Ultra at default text, about 411 x 891 dp, D818): each Home once more, for the
-# review pictures only (the checks above ran at the emulator's own size). The size is put back right after.
+# The benchmark phone's layout (Samsung S26 Ultra at default text: 411 x 891 dp, D818), as 720 x 1560 px at 280 dpi (the
+# emulator can't show more than 1920 px in height, so the dp size is matched, not the pixels). Per skin: the first view
+# must end with Up next and the boss above the dock; then the review pictures of every P1 state, a short recording
+# (entry, picking, +1, Undo, the encounter) and the Home at 200 % text. Sizes and text are put back right after.
+p1_top() { p1_bounds "$1" "$2" | awk '{print $2}'; }
+p1_bot() { p1_bounds "$1" "$2" | awk '{print $4}'; }
+p1_above() { # name what pattern: the pattern's bottom edge is above the dock's +1 (the first view shows it whole)
+  local b d; b=$(p1_bot "$1" "$3"); d=$(p1_top "$1" 'content-desc="Add 1 chapter to ')
+  if [ -n "$b" ] && [ -n "$d" ] && [ "$b" -le "$d" ]; then echo "OK: $s S26: $2 is fully above the dock"; else echo "FAILED: $s S26: $2 is not fully above the dock ($b vs $d)"; p1_fail=$((p1_fail + 1)); fi
+}
 for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
-  adb shell wm size 1080x2340; adb shell wm density 420; sleep 3
+  adb shell wm size 720x1560; adb shell wm density 280; sleep 3
+  adb shell screenrecord --size 360x780 --time-limit 45 --bit-rate 900000 "/sdcard/p1rec-$s.mp4" > /dev/null 2>&1 & rec_pid=$!
   p1_quick "p1-$s-s26"; p1_shot "p1-$s-s26"
-  timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6; p1_shot "p1-$s-s26hero"
+  p1_above "p1-$s-s26" "Up next" 'text="Up next"'
+  p1_above "p1-$s-s26" "the boss's name and HP" 'content-desc="Boss Ink Wyrm'
+  p1_above "p1-$s-s26" "the focus title" "text=\"$T\""
+  if p1_tap "p1-$s-s26" 'content-desc="Bedtime, '; then sleep 2; dump_ui "p1-$s-s26b" > /dev/null; p1_shot "p1-$s-s26bed"; p1_tap "p1-$s-s26b" 'content-desc="Quick moments, '; sleep 2; fi
+  dump_ui "p1-$s-s26c" > /dev/null
+  if p1_tap "p1-$s-s26c" "content-desc=\"Add 1 chapter to $T\""; then
+    sleep 1; dump_ui "p1-$s-s26u" > /dev/null; p1_shot "p1-$s-s26undo"
+    p1_tap "p1-$s-s26u" 'text="Undo"' && sleep 2
+  fi
+  dump_ui "p1-$s-s26d" > /dev/null
+  if p1_tap_top "p1-$s-s26d" 'content-desc="Boss Ink Wyrm'; then sleep 3; p1_shot "p1-$s-s26boss"; adb shell input keyevent 4; sleep 2; fi
+  wait $rec_pid 2> /dev/null
+  for route in hero library; do timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 6; p1_shot "p1-$s-s26$route"; done
+  p1_quick "p1-$s-s26e"
+  if p1_hold "p1-$s-s26e" "content-desc=\"Add 1 chapter to $T\""; then sleep 2; p1_shot "p1-$s-s26amount"; adb shell input keyevent 4; sleep 1; fi
+  hook --es test_skin timer > /dev/null; p1_quick "p1-$s-s26f"; p1_shot "p1-$s-s26timer"; hook --es test_skin untimer > /dev/null
+  adb shell settings put system font_scale 2.0; sleep 2
+  p1_quick "p1-$s-big"; p1_shot "p1-$s-s26big"
+  for tab in Home Hero Library Stats Settings; do p1_has "$s 200 %: the $tab tab" "text=\"$tab\"\|content-desc=\"$tab\"" "p1-$s-big"; done
+  adb shell settings put system font_scale 1.0; sleep 2
   adb shell wm size reset; adb shell wm density reset; sleep 3
+  if adb pull "/sdcard/p1rec-$s.mp4" "smoke/p1rec-$s.mp4" > /dev/null 2>&1; then echo "=====MP4 p1rec-$s"; base64 -w 4000 "smoke/p1rec-$s.mp4"; echo "=====END p1rec-$s"; fi
 done
 # The missing-picture case: a fight with no art shows the title's cover in the skin's frame, never a box or spinner.
 r=$(hook --es test_p8home oni); echo "$r" | head -2
@@ -139,7 +174,7 @@ p1_has "ARENA: a fight without art says so on the stage" 'text="No boss picture 
 hook --es test_skin set:CLASSIC > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -2
 for s in ARENA ARCHIPELAGO ORBIT; do
-  for n in home bed undo amount boss timer hero library s26 s26hero; do [ -f "smoke/p1-$s-$n.png" ] && show_png "p1-$s-$n"; done
+  for n in home bed undo amount boss timer hero library s26 s26bed s26undo s26boss s26hero s26library s26amount s26timer s26big; do [ -f "smoke/p1-$s-$n.png" ] && show_png "p1-$s-$n"; done
 done
 for s in ARENA ORBIT; do [ -f "smoke/p1-$s-nopic.png" ] && show_png "p1-$s-nopic"; done
 check p1-skin

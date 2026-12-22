@@ -159,6 +159,7 @@ fun LibraryScreen(
     val list = remember(all, filter) { LibraryQuery.apply(all, filter) }
     val reorderable = filter.canReorder
 
+    val skinned = com.hobbies.tracker.ui.theme.SkinType.current != null
     Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
         Column {
             // Phase 8 P1 (D820, Tier 2): in a skin the header sits on the skin's own art band (stand-in scene until the art
@@ -178,6 +179,24 @@ fun LibraryScreen(
                 IconButton(onClick = { filtersOpen = true }) {
                     Box {
                         Icon(Icons.Filled.Tune, if (filter.count > 0 || sort != Sort.SMART) "Filters and sort, ${filter.count} on" else "Filters and sort", tint = if (filter.count - tab.places.size > 0 || sort != Sort.SMART) accent else C.Muted)
+                    }
+                }
+                // Phase 8 P1 (D825): in a skin, Paste and Add live in the header (one tap, same actions), so no floating
+                // button ever covers a title in the list. The current look keeps its floating buttons.
+                if (skinned) {
+                    val narrowHead = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
+                    IconButton(onClick = { onBulk(moment ?: Moment.CAR) }) { Icon(Icons.Filled.ContentPaste, "Paste a list", tint = C.Muted) }
+                    Row(
+                        Modifier.padding(start = 2.dp, end = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(accent)
+                            .clickable(onClickLabel = "Add a title", role = Role.Button) { onAdd(moment ?: Moment.CAR) }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Add, if (narrowHead) "Add" else null, tint = C.OnPrimary, modifier = Modifier.size(20.dp))
+                        if (!narrowHead) {
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add", color = C.OnPrimary, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -254,7 +273,7 @@ fun LibraryScreen(
                 else -> QueueList(list, view == LibraryView.COMPACT, showMoment, reorderable, moment, actions) { m, ids -> scope.launch { repo.reorderQueue(m, ids) } }
             }
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalAlignment = Alignment.End) {
+        if (!skinned) Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalAlignment = Alignment.End) {
             SmallFloatingActionButton(onClick = { onBulk(moment ?: Moment.CAR) }, containerColor = C.Surface2, contentColor = accent) {
                 Icon(Icons.Filled.ContentPaste, "Paste a list")
             }

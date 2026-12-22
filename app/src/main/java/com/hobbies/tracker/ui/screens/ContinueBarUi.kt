@@ -199,7 +199,7 @@ private fun MoreButton(menu: BarMenu, boxed: Boolean = false) {
         if (boxed) {
             // B1b round 2 (F04): the resting dock's More matches the Timer box (56 dp, same outline and outlined icon).
             Box(
-                Modifier.size(56.dp).clip(DockBox).background(C.Surface2).border(1.dp, C.Outline, DockBox)
+                Modifier.size(56.dp).clip(DockBox).background(boxFill()).border(1.dp, C.Outline, DockBox)
                     .clickable(onClickLabel = "Continue bar options", role = androidx.compose.ui.semantics.Role.Button) { open = true }
                     .semantics { contentDescription = "Continue bar options" },
                 contentAlignment = Alignment.Center,
@@ -281,7 +281,9 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
                 // recognisable by its real name (never shortened by us); compact docks keep one line.
                 Text(timed.title, color = C.Text, style = W1.secondary, maxLines = if (small) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(time, color = C.Text, style = if (small) W1.action.copy(fontFeatureSettings = "tnum") else W1.timer, maxLines = 1)
+            // D825 (skins only; the current look is unchanged): the running time never clips ("0:00:"): the big timer type only where it fits.
+            val roomy = !skinOn() || (LocalConfiguration.current.screenWidthDp >= 400 && LocalDensity.current.fontScale <= 1.15f)
+            Text(time, color = C.Text, style = if (small || !roomy) W1.action.copy(fontFeatureSettings = "tnum", fontSize = 20.sp) else W1.timer, maxLines = 1, softWrap = false)
         }
         Spacer(Modifier.width(4.dp))
         if (!small) {
@@ -300,11 +302,11 @@ private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Bo
             Spacer(Modifier.width(8.dp))
         }
         Box(
-            Modifier.heightIn(min = if (small) 48.dp else 56.dp).clip(RoundedCornerShape(16.dp)).background(C.Violet)
+            Modifier.heightIn(min = if (small) 48.dp else 56.dp).clip(RoundedCornerShape(16.dp)).background(skinFill())
                 .clickable(onClickLabel = "Stop and save the session") { state.stopTimer(timed.title) }
                 .padding(horizontal = 22.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("Save", color = C.Bg, style = W1.dock) }
+        ) { Text("Save", color = if (skinOn()) C.OnPrimary else C.Bg, style = W1.dock) }
     }
 }
 
@@ -335,19 +337,22 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     // lavender +1 stays the one strong shape.
     val plane = C.Surface.copy(alpha = 0.92f)
     val planeEdge = C.Line.copy(alpha = 0.55f)
+    // Phase 8 P1 (D825): in a skin the dock is the mockups' raised metal plate (lit top, darker foot).
+    val planeTop = if (skinned) C.Surface2 else plane
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).drawBehind {
             val m = 6.dp.toPx()
             val r = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx())
             val tl = androidx.compose.ui.geometry.Offset(-m, -m)
             val sz = androidx.compose.ui.geometry.Size(size.width + 2 * m, size.height + 2 * m)
-            drawRoundRect(plane, tl, sz, r)
+            if (skinned) drawRoundRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(planeTop, plane), startY = tl.y, endY = tl.y + sz.height), tl, sz, r)
+            else drawRoundRect(plane, tl, sz, r)
             drawRoundRect(planeEdge, tl, sz, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
         },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(56.dp).clip(DockBox).background(C.Surface2).border(1.dp, C.Outline, DockBox)
+            Modifier.size(56.dp).clip(DockBox).background(boxFill()).border(1.dp, C.Outline, DockBox)
                 .semantics { contentDescription = "Start a session timer for ${item.title}" }
                 .clickable(onClickLabel = "Start a session timer for ${item.title}", role = androidx.compose.ui.semantics.Role.Button) {
                     homeActions(state, settings).toggleTimer(item, false)
@@ -357,7 +362,7 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).pop(popper).clip(RoundedCornerShape(18.dp)).background(C.Violet)
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).pop(popper).clip(RoundedCornerShape(18.dp)).background(skinFill())
                     .semantics { contentDescription = plusSpoken(step, item.title) }
                     .combinedClickable(
                         role = androidx.compose.ui.semantics.Role.Button,
@@ -403,4 +408,22 @@ private fun BarArt(item: Item) {
             Text(item.moment.emoji, fontSize = 18.sp)
         }
     }
+}
+
+/** Phase 8 P1 (D825): whether a skin is on (the real app is always CLASSIC). */
+private fun skinOn(): Boolean = com.hobbies.tracker.ui.theme.Skins.current != com.hobbies.tracker.ui.theme.Skin.CLASSIC
+
+/** The primary action's fill: flat in the current look; in a skin a lit, dimensional button (light top, deeper foot). */
+private fun skinFill(): androidx.compose.ui.graphics.Brush {
+    val c = C.Violet
+    if (!skinOn()) return androidx.compose.ui.graphics.SolidColor(c)
+    return androidx.compose.ui.graphics.Brush.verticalGradient(
+        0f to androidx.compose.ui.graphics.lerp(c, Color.White, 0.28f), 0.45f to c, 1f to androidx.compose.ui.graphics.lerp(c, Color.Black, 0.22f),
+    )
+}
+
+/** The dock's Timer and More boxes: flat in the current look; brushed metal in a skin. */
+private fun boxFill(): androidx.compose.ui.graphics.Brush {
+    if (!skinOn()) return androidx.compose.ui.graphics.SolidColor(C.Surface2)
+    return androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(C.Surface2, Color.White, 0.08f), C.Surface2, androidx.compose.ui.graphics.lerp(C.Surface2, Color.Black, 0.25f)))
 }

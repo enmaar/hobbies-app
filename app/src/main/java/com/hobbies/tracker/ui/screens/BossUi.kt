@@ -234,16 +234,85 @@ internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, 
     val v = hb.view
     Box(modifier) {
         when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop == FigureCrop.FULL)) {
-            is BossPic.Art -> if (crop == FigureCrop.FULL) Image(
-                p.img, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize(),
-            ) else Image(
-                // Head and shoulders: the figure's top ~60% fills the frame (cut-outs stand head-up in a square canvas).
-                p.img, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.55f; scaleY = 1.55f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.12f) },
-            )
+            is BossPic.Art -> FittedFigure(p.img, crop, Modifier.fillMaxSize())
             BossPic.Pending -> Unit
             BossPic.Fallback -> fallback()
         }
+    }
+}
+
+/**
+ * P1 refinement (D825): a cut-out placed by what is actually painted (its non-transparent bounds), not by its canvas:
+ * FULL = the whole figure as large as the frame allows, feet on the frame's bottom (the floor line), centred; BUST = the
+ * figure's head and shoulders, centred on the head. The same rule for all four stages, so every stage stands on the same
+ * floor at the largest size that is never clipped. Bounds are read once per picture, off the main thread.
+ */
+@Composable
+private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier) {
+    val bounds by produceState(FigureBounds.peek(img), img) {
+        if (value == null) value = withContext(Dispatchers.Default) { FigureBounds.of(img) }
+    }
+    val fb = bounds ?: return
+    androidx.compose.foundation.Canvas(modifier) {
+        val (src, dst) = FigureBounds.place(fb, size.width, size.height, crop)
+        drawImage(
+            img,
+            srcOffset = androidx.compose.ui.unit.IntOffset(src[0], src[1]), srcSize = androidx.compose.ui.unit.IntSize(src[2], src[3]),
+            dstOffset = androidx.compose.ui.unit.IntOffset(dst[0], dst[1]), dstSize = androidx.compose.ui.unit.IntSize(dst[2], dst[3]),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+        )
+    }
+}
+
+/** D825: where a cut-out's painted part is, and how it is placed in a frame (pure, unit-tested). */
+internal object FigureBounds {
+    /** Painted bounds in picture pixels (left, top, right, bottom exclusive) and the head's centre x; the picture's size. */
+    data class B(val l: Int, val t: Int, val r: Int, val b: Int, val headX: Int, val w: Int, val h: Int)
+
+    private val cache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<ImageBitmap, B>())
+    fun peek(img: ImageBitmap): B? = cache[img]
+
+    /** Scans the alpha (every 2nd pixel); a picture that can't be read counts as fully painted (the old placement). */
+    fun of(img: ImageBitmap): B {
+        cache[img]?.let { return it }
+        val w = img.width; val h = img.height
+        val px = IntArray(w * h)
+        val ok = runCatching { img.readPixels(px) }.isSuccess
+        val r = if (!ok) B(0, 0, w, h, w / 2, w, h) else scan(px, w, h)
+        cache[img] = r
+        return r
+    }
+
+    /** The painted bounds of ARGB pixels (alpha over 24 counts), with the head centre from the top fifth of the figure. */
+    fun scan(px: IntArray, w: Int, h: Int): B {
+        var l = w; var t = h; var r = -1; var b = -1
+        var y = 0
+        while (y < h) { var x = 0; while (x < w) { if ((px[y * w + x] ushr 24) > 24) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y }; x += 2 }; y += 2 }
+        if (r < 0) return B(0, 0, w, h, w / 2, w, h)
+        val headEnd = t + ((b - t) / 5).coerceAtLeast(1)
+        var hl = w; var hr = -1
+        y = t
+        while (y <= headEnd) { var x = l; while (x <= r) { if ((px[y * w + x] ushr 24) > 24) { if (x < hl) hl = x; if (x > hr) hr = x }; x += 2 }; y += 2 }
+        val headX = if (hr >= 0) (hl + hr) / 2 else (l + r) / 2
+        return B(l, t, (r + 2).coerceAtMost(w), (b + 2).coerceAtMost(h), headX, w, h)
+    }
+
+    /** Source and destination rects (x, y, width, height) for a [fw] x [fh] frame. */
+    fun place(fb: B, fw: Float, fh: Float, crop: FigureCrop): Pair<IntArray, IntArray> {
+        val bw = (fb.r - fb.l).coerceAtLeast(1); val bh = (fb.b - fb.t).coerceAtLeast(1)
+        if (crop == FigureCrop.FULL) {
+            val k = minOf(fw / bw, fh / bh)
+            val dw = (bw * k).toInt(); val dh = (bh * k).toInt()
+            return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(((fw - dw) / 2).toInt(), (fh - dh).toInt(), dw, dh)
+        }
+        // BUST: a window with the frame's shape, as wide as ~62 % of the figure's height allows, from just above the head.
+        val aspect = (fw / fh.coerceAtLeast(1f))
+        var sw = minOf(bw.toFloat(), bh * 0.62f).coerceAtLeast(8f)
+        var sh = sw / aspect
+        if (sh > bh) { sh = bh.toFloat(); sw = sh * aspect }
+        val sx = (fb.headX - sw / 2).coerceIn(0f, (fb.w - sw).coerceAtLeast(0f))
+        val sy = (fb.t - sh * 0.12f).coerceAtLeast(0f).coerceAtMost((fb.h - sh).coerceAtLeast(0f))
+        return intArrayOf(sx.toInt(), sy.toInt(), sw.toInt().coerceAtLeast(1), sh.toInt().coerceAtLeast(1)) to intArrayOf(0, 0, fw.toInt(), fh.toInt())
     }
 }
 

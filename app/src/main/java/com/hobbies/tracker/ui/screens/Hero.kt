@@ -33,6 +33,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
@@ -590,8 +592,27 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 )
             }
             }
-            HeroSceneTestPicker()
-            if (living) CompanionProofPicker()
+            // P1 refinement (D825): in a skin the scene's test choices fold into one "Scene options" row (all still one tap
+            // away), so the hero, level, HP, XP, gold, streak and next reward lead the overview. The current look is unchanged.
+            if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) {
+                HeroSceneTestPicker()
+                if (living) CompanionProofPicker()
+            } else if (HeroSceneChoice.allowed) {
+                var sceneOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = if (sceneOpen) "Hide scene options" else "Show scene options", role = androidx.compose.ui.semantics.Role.Button) { sceneOpen = !sceneOpen }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Scene options", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Icon(if (sceneOpen) androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp else androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, null, tint = C.Muted)
+                }
+                if (sceneOpen) {
+                    HeroSceneTestPicker()
+                    if (living) CompanionProofPicker()
+                }
+            }
             if (shownIdentity != null && figure == null && boxOnly) {
                 Text("Your hero's picture isn't cut out yet, so your class look is shown.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             } else if (shownIdentity != null && figure == null && com.hobbies.tracker.generation.HeroCreator.enabled) {
@@ -601,7 +622,9 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
-                        Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
+                        Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent,
+                            fontSize = if (com.hobbies.tracker.ui.theme.SkinType.current != null) 15.sp else 13.sp,
+                            fontWeight = if (com.hobbies.tracker.ui.theme.SkinType.current != null) FontWeight.SemiBold else null)
                         if (ranks != null) RankBadge(h)
                     }
                     Column(horizontalAlignment = Alignment.End) {
