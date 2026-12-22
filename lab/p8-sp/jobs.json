@@ -1,0 +1,169 @@
+{
+ "note": "Three-skin art pilot (Phase 8 Wave 1): generic, original art for the Arena, Archipelago and Orbit skins and the Knight hero class. No titles, no personal data, no reference pictures except its own earlier output.",
+ "jobs": [
+  {
+   "key": "sp-ar-stage",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate for a game home screen: an empty boxing-hall fight stage seen from ringside, no fighter, no people. Dark ring ropes run across the middle distance and fade into darkness behind the open centre; only the chain of a punching bag is visible at the very right edge; an empty, clear, open floor area from 24% to 97% of the width where a giant creature will later be placed, its feet at 94-97% of the height; the left 21% of the picture is very dark and calm (a side rail of buttons sits there); the floor under the feet line keeps its wet reflection and darkens to deep ink blue in the lowest 3%. Rain falls behind the centre, never over the edges. Style: an illustrated fight photograph, premium painterly digital art with crisp detail, low lens at rope height, cool steel-blue skylight through high factory clerestory windows, steel blue rain falling in narrow shafts, one warm amber practical lamp on the right, wet dark floor with fine water glints and soft reflections, deep ink-blue shadows, dark navy and steel palette with amber accents, cinematic and grounded, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ar-hero",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate: a quiet corner of the same rainy boxing hall at night, no people. Worn wooden bench, taped gloves hanging on a hook, the warm lamp on the right, rain on the high windows. Leave the left 20% dark and calm for a column of shortcut buttons; leave clear open floor around 38% and 68% of the width where a hero and a small companion will stand later, feet near 90% of the height. Bottom quarter fades to dark navy for text. Style: an illustrated fight photograph, premium painterly digital art with crisp detail, low lens at rope height, cool steel-blue skylight through high factory clerestory windows, steel blue rain falling in narrow shafts, one warm amber practical lamp on the right, wet dark floor with fine water glints and soft reflections, deep ink-blue shadows, dark navy and steel palette with amber accents, cinematic and grounded, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ar-enc",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate for a boss fight screen: a clear, full-width empty boxing ring seen from a low ringside angle, ropes on both sides, a single overhead spotlight cone making a bright empty centre where one opponent will stand later, headroom above, floor reflections, no people, empty seats lost in darkness. Bottom quarter fades to deep ink blue for live text. Style: an illustrated fight photograph, premium painterly digital art with crisp detail, low lens at rope height, cool steel-blue skylight through high factory clerestory windows, steel blue rain falling in narrow shafts, one warm amber practical lamp on the right, wet dark floor with fine water glints and soft reflections, deep ink-blue shadows, dark navy and steel palette with amber accents, cinematic and grounded, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ar-m-car",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a warm vaulted stone tunnel lit by flickering wall torches, a road disappearing into the arch, seen straight on. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, fine rain in the air, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ar-m-deck",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a tall ice-blue spire and a snowy fortress on a mountain under a cold blue sky, seen from below. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, fine rain in the air, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ar-m-bed",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Square moment thumbnail scene: a full moon above dark gothic rooftops and spires at night, a few warm windows. The main subject sits in the central 65% of the square so it survives a round crop; strong readable silhouette at small size. Style: rich cinematic painterly illustration, steel-blue and warm amber light, deep navy shadows, fine rain in the air, crisp detail, mature tone, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ap-map",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait top part of a game home screen: a painted fantasy archipelago map seen from high above at an oblique angle, sea and sky only with small anonymous islets, the far sky, sunset and distant coast fill the top 22%; below it open luminous jade sea with one unbroken deep channel running through the middle, rocky islets framing the left and right edges, calm empty water spaces where larger islands will be placed later at about (23%,29%), (75%,30%), (17%,55%), (85%,55%), (51%,89%) and a sixth beside the channel near (50%,47%). The bottom 10% of the picture is calm dark water. No routes, no paths drawn on water, no labels. Style: a painted fantasy travel panorama, premium HD-2D game illustration, rich painterly brushwork with crisp edges, high oblique view from above, distant low coral sunset behind indigo mountain peaks, luminous deep jade-green water, aerial haze giving depth, cozy and magical, not cartoon, not toy-like. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ap-i-car",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single small fantasy island seen from high above at an oblique angle, like a game map piece: a rocky island with a torchlit cavern mouth glowing orange inside, a stone path leading in, pine trees on top. A rocky shoreline edge with no water, a readable silhouette, a quiet lower edge. Only the island itself, no sea, no sky, no haze around it. Style: premium HD-2D game illustration, rich painterly brushwork with crisp clean edges, seen from high above at an oblique angle, warm low sunlight from the upper left, rich colours, not cartoon, not toy-like. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ap-i-deck",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single small fantasy island seen from high above at an oblique angle, like a game map piece: a snowy island crowned by a frozen ice citadel of blue crystal spires. A rocky shoreline edge with no water, a readable silhouette, a quiet lower edge. Only the island itself, no sea, no sky, no haze around it. Style: premium HD-2D game illustration, rich painterly brushwork with crisp clean edges, seen from high above at an oblique angle, warm low sunlight from the upper left, rich colours, not cartoon, not toy-like. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ap-i-bed",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single small fantasy island seen from high above at an oblique angle, like a game map piece: a dark island with a moonlit gothic manor, lit windows, a storm cloud and a faint lightning flash above it. A rocky shoreline edge with no water, a readable silhouette, a quiet lower edge. Only the island itself, no sea, no sky, no haze around it. Style: premium HD-2D game illustration, rich painterly brushwork with crisp clean edges, seen from high above at an oblique angle, warm low sunlight from the upper left, rich colours, not cartoon, not toy-like. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ap-hero",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate: a cozy harbour camp at dusk on an island shore, timber jetty, lanterns, a small campfire giving warm centre light, jade water and indigo mountains behind, no people. Leave clear open ground at about 28% and 72% of the width where a small companion and a hero will stand later. Bottom quarter fades to deep teal-green darkness for text. Style: a painted fantasy illustration, premium HD-2D game look, rich painterly brushwork with crisp edges, eye-level view, low coral sunset light, indigo mountains, deep jade-green water, warm lantern light, cozy and magical, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-ap-enc",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate for a boss fight screen: a view across dark jade water towards a dramatic hostile shore with a looming silhouette of cliffs and a faint ominous glow, sunset sky, no creatures, no people. Calm water in the lower half; bottom quarter fades to deep teal darkness for text. Style: a painted fantasy illustration, premium HD-2D game look, rich painterly brushwork with crisp edges, eye-level view, low coral sunset light, indigo mountains, deep jade-green water, warm lantern light, cozy and magical, not cartoon. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-or-ring",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1024",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "A single circular dial frame, perfectly round and centred, seen exactly straight on: a heavy ring of machined blackened steel with brushed highlights, small riveted brackets at the top, right, bottom and left, and one thin recessed amber-copper glowing line running inside the ring. The inside of the ring is empty and the same flat colour as the background. No smoke, no numbers, no ticks, no crosshairs. Style: dark premium illustration, machined blackened steel with brushed highlights, one recessed amber-copper glowing line, crisp edges, restrained colour, mature, no rainbow colours. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-or-smoke",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate: cold slate-grey smoke and vapour drifting slowly against deep charcoal black, subtle and dark, slightly brighter around the centre, very quiet and almost black in the top 15% and the bottom 30%, no objects, no light beams, no people. Style: dark premium sci-fi-fantasy illustration, straight-on view, machined blackened steel with brushed highlights, one recessed amber-copper glowing filament, cold slate smoke drifting against charcoal, sharp glass and lacquer, restrained colour, cinematic, mature, not rainbow, no crosshairs, no clock numerals. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-or-hero",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate: a dark machined steel chamber with a large round recessed dial in the centre, smoke behind it, a soft amber glow inside the dial where a hero and a companion will stand later, the vertical centre line kept clear from 15% to 83% of the height, no people. Bottom quarter fades to near black for text. Style: dark premium sci-fi-fantasy illustration, straight-on view, machined blackened steel with brushed highlights, one recessed amber-copper glowing filament, cold slate smoke drifting against charcoal, sharp glass and lacquer, restrained colour, cinematic, mature, not rainbow, no crosshairs, no clock numerals. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-or-enc",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Portrait background plate for a boss fight screen: one large clean empty steel ring centred in the frame, cold smoke behind, a stronger amber-copper glow along the ring, the inside empty and dark where an opponent's bust will be placed later, centre line clear from 15% to 83% of the height, no people. Bottom quarter fades to near black for text. Style: dark premium sci-fi-fantasy illustration, straight-on view, machined blackened steel with brushed highlights, one recessed amber-copper glowing filament, cold slate smoke drifting against charcoal, sharp glass and lacquer, restrained colour, cinematic, mature, not rainbow, no crosshairs, no clock numerals. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-kn-t1",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [],
+   "prompt": "Full-body character art of a young human knight hero, full body standing in a calm ready stance, facing three-quarter right, both feet flat on the ground, short dark hair, determined friendly face, a long sword held point-down in the right hand, a round shield on the left arm, a short travelling cloak, wearing tier 1 armour: simple steel plate over chainmail, leather straps and belts, a plain dark-blue cloak, a wooden round shield with an iron rim, a plain steel sword. Premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, light from the upper left, mature grounded tone, not chibi. Whole figure visible, nothing cropped. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  },
+  {
+   "key": "sp-kn-t2",
+   "model": "gpt-image-2.5-flare",
+   "size": "1024x1536",
+   "quality": "medium",
+   "background": "opaque",
+   "refs": [
+    "@output:sp-kn-t1"
+   ],
+   "prompt": "The same knight as in the reference picture: keep the face, hair, body proportions, pose, height, stance, sword hand and shield arm exactly the same so the two pictures line up perfectly. Only upgrade the equipment to tier 2 armour: polished engraved steel plate with gold trim, a deep-blue cloak with a gold edge, the same round shield in the same place and size, now polished steel with a gold rim and a simple gold sun emblem (no letters), a finer longsword with a gold guard. Premium painted fantasy illustration matching an HD-2D game, painterly brushwork with crisp clean edges, light from the upper left, mature grounded tone, not chibi. Whole figure visible, nothing cropped. The whole figure stays inside the frame with a clear empty border on every side, never touching the edges. Background: one flat, plain, even green colour (#00B140) everywhere, no shadows on the ground, no scenery, no gradient, and no green on the figure itself. No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons. Original artwork, not a copy of any existing game, film, character or place."
+  }
+ ]
+}

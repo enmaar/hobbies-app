@@ -41,6 +41,12 @@ const MEDIA_KEY = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*(?<!-r[0-9]+)$/;
 /** D545: a reworded refused media card keeps its key plus -r2, so the refused key is never sent again. */
 const MEDIA_KEY_MORE = /^k-ff7-[a-z0-9]+(-[a-z0-9]+)*$/;
 
+/** Three-skin pilot: one key per picture; plates are full scenes, the rest are figures on a key colour (D318). */
+const SKIN_PILOT_KEY = /^sp-(ar-(stage|hero|enc|m-car|m-deck|m-bed)|ap-(map|hero|enc|i-car|i-deck|i-bed)|or-(ring|smoke|hero|enc)|kn-t[12])$/;
+export const SKIN_PILOT_FIGURE = /^sp-(ap-i-[a-z]+|or-ring|kn-t[12])$/;
+/** Words every skin-pilot picture carries: no lettering or interface inside the art (the app draws all text live). */
+export const SKIN_NO_TEXT = "No text, no letters, no numbers, no signs, no labels, no logos, no brand names, no watermark, no frame, no user interface, no buttons.";
+
 export const RUNS = Object.freeze({
   wardrobe: Object.freeze({
     decision: Object.freeze({ id: "D204", words: "A: up to EUR 2, 8 pictures" }),
@@ -186,6 +192,17 @@ export const RUNS = Object.freeze({
       "p8-ta-5": { file: "lab/p8-ta/jobs-5.json", count: 15, key: /^tp[5-7]-(look|form[1-4])$/, cache: true },
     }),
   }),
+  // Three-skin art pilot (Phase 8 Wave 1; owner 2026-12-21 23:33 UTC, word for word: "I pre-approve the three-skin artwork
+  // pilot with a HARD TOTAL CAP of €5, including retries"). 18 generic, original pictures: environment plates for the Arena,
+  // Archipelago and Orbit skins, 3 moment thumbnails, 3 map islands, the Orbit ring and the Knight hero class in 2 armour
+  // tiers. No title, no personal data, no outside reference picture; only tier 2 draws on tier 1 (same knight). Plates are
+  // full scenes; islands, ring and knights are figures on a flat key colour for their cut-out (D318). EUR 5 hard cap on 25
+  // requests (18 + 7 retries, at most 2 tries each), one envelope written once ever.
+  skinPilot: Object.freeze({
+    decision: Object.freeze({ id: "D817", words: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries" }),
+    category: "lab_skin_pilot", requests: 25, amountCents: 500, lock: 508817, tag: "p8-sp",
+    variants: Object.freeze({ "p8-sp-1": { file: "lab/p8-sp/jobs.json", count: 18, key: SKIN_PILOT_KEY, cache: true } }),
+  }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
   // synthetic scene (the made-up Lantern Road) in 4 manga styles (the kit's 3 + the app's own HD-2D look, D151), so the
   // owner can pick style and layout (D251). Per style one character line-up on flat grey (a figure: cut out afterwards,
@@ -251,6 +268,24 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
       if (refs.length !== 1 || !refs[0].startsWith(STICKER_DIR) || refs[0].includes("..") || !refs[0].endsWith(".webp") || !existsSync(join(repoRoot, refs[0])))
         throw new Error("jobs: a sample card draws on exactly one of the app's own sticker pictures, in " + j.key);
       if (j.size !== "1024x1536") throw new Error("jobs: a card is portrait 1024x1536, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
+    if (name === "skinPilot") {
+      // Generic and public: never a reference outside this run, never lettering; figures cut out, plates full scenes.
+      if (!j.prompt.includes(SKIN_NO_TEXT) || !/Original artwork, not a copy of any existing/.test(j.prompt))
+        throw new Error("jobs: a skin-pilot picture asks for no text and original art, in " + j.key);
+      const fig = SKIN_PILOT_FIGURE.test(j.key);
+      const kc = /Background: one flat, plain, even (?:light grey|green) colour \((#[0-9A-F]{6})\) everywhere/.exec(j.prompt)?.[1];
+      if (fig && (!Object.values(KEY_COLOURS).includes(kc) || !/inside the frame with a clear empty border/.test(j.prompt)))
+        throw new Error("jobs: a figure needs a flat key colour background inside the frame (D318) in " + j.key);
+      if (!fig && /Background: one flat/.test(j.prompt)) throw new Error("jobs: a plate is a full scene, not a key colour, in " + j.key);
+      // Plates and knights are portrait; thumbnails (round crop), islands and the ring are square; tier 2 lines up with tier 1.
+      const shape = /-(stage|hero|enc|map|smoke)$|^sp-kn-t[12]$/.test(j.key) ? "1024x1536" : "1024x1024";
+      if (j.size !== shape) throw new Error(`jobs: ${j.key} must be ${shape}`);
+      const want = j.key === "sp-kn-t2" ? ["@output:sp-kn-t1"] : [];
+      if (refs.length !== want.length || refs.some((r, i) => r !== want[i] || !keys.has(r.slice(8))))
+        throw new Error("jobs: only tier 2 draws on tier 1 (already made in this run); nothing else draws on a picture, in " + j.key);
       keys.add(j.key);
       continue;
     }
@@ -376,7 +411,14 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       const status = r.status === "settled" && !att?.output_sha256 ? "settled_without_image" : r.status;
       results.push({ key: job.key, status, ms, why: r.why ?? r.reason ?? null, sha256: att?.output_sha256 ?? null,
         file: status === "settled" ? safeName(job.key) + ".png" : null });
-      log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s`);
+      // D817: the real cost of each answer in the log (journal cents), so the owner sees actual spending; read-only and
+      // never fatal (a role without read access just logs "n/a").
+      let spent = "n/a";
+      if (r.attempt) {
+        try { spent = String((await gwDb.query("select spent_cents from fin.v_money where attempt = $1", [r.attempt])).rows[0]?.spent_cents ?? "n/a"); }
+        catch { spent = "n/a"; }
+      }
+      log(`${job.key}: ${status}${r.why ? " (" + r.why + ")" : ""} in ${(ms / 1000).toFixed(1)} s; spent ${spent} cents`);
       // Anything but settled (held, refused by the gateway, timeout) stops the run; a re-run retries it (at most 2 tries)
       // and resumes from the encrypted cache.
       // Review B1 (D511): sticker cards don't depend on each other, so a refused or unclear card is left held (the journal
@@ -401,7 +443,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6]))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+)\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
