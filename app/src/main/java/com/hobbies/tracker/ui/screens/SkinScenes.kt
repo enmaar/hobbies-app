@@ -174,7 +174,9 @@ object SkinScenes {
     /** A dotted gold path between two islands (the archipelago's routes). */
     fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false) {
         // D826: a gently curved sea route (the mockup's arcs), bending away from the straight line.
-        val mid = Offset((a.x + b.x) / 2f + (b.y - a.y) * 0.32f, (a.y + b.y) / 2f - (b.x - a.x) * 0.22f)
+        // D828: the arc bows toward the map's middle (B3+), so a route never runs behind a side island.
+        val mx = (a.x + b.x) / 2f
+        val mid = Offset(mx + (size.width / 2f - mx) * 0.55f, (a.y + b.y) / 2f - kotlin.math.abs(b.x - a.x) * 0.08f)
         val p = Path().apply { moveTo(a.x, a.y); quadraticTo(mid.x, mid.y, b.x, b.y) }
         // D825: a soft golden glow under the dotted sea route; the picked island's route shines brighter.
         val d = density

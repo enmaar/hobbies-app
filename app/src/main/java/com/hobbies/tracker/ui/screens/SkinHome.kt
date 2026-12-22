@@ -360,7 +360,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
         if (hb != null) {
             // Plus: a soft contact shadow on the wet floor under the figure's feet (it stands, it doesn't float).
             Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-                val cx = (size.width - (rail * 0.45f).toPx()) / 2
+                val cx = (size.width - (rail * 0.75f).toPx()) / 2
                 val cy = size.height - feet.toPx()
                 val w = size.width * 0.36f
                 drawOval(
@@ -371,7 +371,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
             SkinBossFigure(
                 hb,
                 // The figure may stand partly behind the rail (as in the mockup); it is centred left of the rail's middle.
-                Modifier.padding(start = 0.dp, end = rail * 0.45f, top = a.statusTop + 4.dp, bottom = feet).fillMaxSize()
+                Modifier.padding(start = 0.dp, end = rail * 0.75f, top = a.statusTop + 4.dp, bottom = feet).fillMaxSize()
                     // A painted figure is silent (the name below speaks); the honest stand-in says "No boss picture yet".
                     .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) },
                 FigureCrop.FULL,
@@ -501,6 +501,8 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
         val plus = plusArt.values.any { it != null }
         val geo = if (plus) PLUS_ISLES else ISLES
         val boat = if (plus) SkinArt.remember("archipelago_sailboat") else null
+        // B3+: the sea melts into the panel below (no straight edge).
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.16f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val mapW = maxWidth; val mapH = maxHeight
             val boxOf = { i: Int -> if (plus) mapW * geo[i].third else (mapW * geo[i].third).coerceAtMost(mapH * geo[i].third * 1.0f).coerceAtLeast(56.dp) }
@@ -677,6 +679,7 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
             },
         ) {
             SkinScenes.Smoke(Modifier.matchParentSize())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.22f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
             Box(Modifier.align(Alignment.TopCenter).padding(top = a.statusTop + plate).size(span)) {
                 val hb = a.boss
                 // The boss inside the aperture (70 % of the astrolabe; slightly under its inner lip).
@@ -711,7 +714,7 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                                 .border(if (sel) 1.5.dp else 1.dp, if (sel) orange else Color(0xFF5A4A33), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 1.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else C.Text, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold), maxLines = 1)
+                            Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else C.Text, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold), maxLines = 1)
                         }
                     }
                 }

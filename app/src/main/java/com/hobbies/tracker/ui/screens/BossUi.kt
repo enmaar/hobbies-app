@@ -232,7 +232,11 @@ enum class FigureCrop { FULL, BUST }
 internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, fallback: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val b = hb.boss
     val v = hb.view
+    // D828: a supplied clean full-body figure for exactly this boss (Hobbies Test art, found by a hash of its name) shows
+    // while the fight is at its first, undamaged stage; damaged stages keep the boss's own stage pictures.
+    val own = if (v.stage <= 1) com.hobbies.tracker.ui.screens.SkinArt.remember("bossfig_" + SkinPlusRules.key(homeBossName(hb, ownBossName(b)))) else null
     Box(modifier) {
+        if (own != null) { FittedFigure(own, crop, Modifier.fillMaxSize()); return@Box }
         when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop == FigureCrop.FULL)) {
             is BossPic.Art -> FittedFigure(p.img, crop, Modifier.fillMaxSize())
             BossPic.Pending -> Unit

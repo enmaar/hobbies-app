@@ -135,8 +135,8 @@ internal fun SkinMediaCard(
             Spacer(Modifier.fillMaxWidth(0.35f))
             Column(Modifier.weight(1f).padding(end = 52.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.Center) {
                 if (item == null) { empty?.invoke(); return@Column }
-                Text(item.title, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                progress?.let { Text(it, color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(item.title, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                progress?.let { Text(it, color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 extra?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
@@ -175,7 +175,7 @@ internal fun SkinQuickRow(
     m: Moment?, next: Item?, onQueue: () -> Unit, onAddNext: () -> Unit, onWhatNow: () -> Unit,
 ) {
     val accent = C.Violet
-    val small = com.hobbies.tracker.ui.theme.W1.meta.copy(fontSize = 15.sp)
+    val small = com.hobbies.tracker.ui.theme.W1.meta.copy(fontSize = 16.sp)
     val big = LocalDensity.current.fontScale > 1.3f
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
         val cell = @Composable { label: String, spoken: String, onClick: () -> Unit, top: @Composable () -> Unit, bottom: String? ->
