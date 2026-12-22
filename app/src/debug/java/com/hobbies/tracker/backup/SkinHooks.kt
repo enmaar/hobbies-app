@@ -45,7 +45,8 @@ object SkinHooks {
                 val first = Skins.current
                 val before = files(app)
                 var fx = 0
-                val watch = kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch {
+                val watch = kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    // Review B F4: subscribed before the first switch (the flow keeps no replay).
                     com.hobbies.tracker.ui.fx.FxBus.events.collect { fx++ }
                 }
                 for (s in Skin.NEW + first) {

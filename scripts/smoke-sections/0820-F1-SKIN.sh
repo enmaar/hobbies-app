@@ -24,9 +24,41 @@ for node in root.iter("node"):
     if node.get("clickable") == "true":
         n += 1
         w = words(node)
-        if "uses its own main color" not in w: out.add(w)
+        if "uses its own main color" in w: continue
+        # The skin chips on the Appearance page mark the chosen one ("✓ Arena"): the same four chips in every skin.
+        w = w.replace("✓ ", "")
+        out.add(w)
 print("TAPPABLE %d" % n)
 for w in sorted(out): print(w)
+PY
+}
+# Review B F1 (positive control): the colour of the tab bar's empty left edge (the app's canvas, C.Bg) in a screenshot,
+# next to the "Stats" tab label of the same screen's dump: prints yes when it is the expected skin's canvas.
+sk_canvas() { python3 -I - "smoke/$1.png" "smoke/$1-ui.xml" "$2" <<'PY'
+import re, sys, struct, zlib
+png, xml, want = sys.argv[1], sys.argv[2], sys.argv[3]
+m = re.search(r'text="Stats"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', open(xml, encoding="utf-8", errors="replace").read())
+if not m: print("no-tab"); sys.exit(0)
+y = (int(m.group(2)) + int(m.group(4))) // 2
+d = open(png, "rb").read(); pos = 8; idat = b""; w = h = bpp = 0
+while pos < len(d):
+    n, t = struct.unpack(">I4s", d[pos:pos + 8]); c = d[pos + 8:pos + 8 + n]; pos += 12 + n
+    if t == b"IHDR": w, h, depth, ct = struct.unpack(">IIBB", c[:10]); bpp = {2: 3, 6: 4}.get(ct, 0)
+    elif t == b"IDAT": idat += c
+raw = zlib.decompress(idat); stride = w * bpp; prev = bytearray(stride); row = None
+for r in range(y + 1):
+    f = raw[r * (stride + 1)]; line = bytearray(raw[r * (stride + 1) + 1:(r + 1) * (stride + 1)])
+    for i in range(stride):
+        a = line[i - bpp] if i >= bpp else 0; b = prev[i]; cc = prev[i - bpp] if i >= bpp else 0
+        if f == 1: line[i] = (line[i] + a) & 255
+        elif f == 2: line[i] = (line[i] + b) & 255
+        elif f == 3: line[i] = (line[i] + (a + b) // 2) & 255
+        elif f == 4:
+            p0 = a + b - cc; pa, pb, pc = abs(p0 - a), abs(p0 - b), abs(p0 - cc)
+            line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else cc)) & 255
+    prev = line; row = line
+px = tuple(row[3 * bpp:3 * bpp + 3]); exp = tuple(int(want[i:i + 2], 16) for i in (0, 2, 4))
+print("yes" if all(abs(px[i] - exp[i]) <= 6 for i in range(3)) else "no(%02X%02X%02X)" % px)
 PY
 }
 sk_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
@@ -56,7 +88,6 @@ sleep 1
 sk_bg=$!
 sleep 3
 dump_ui sk-mid > /dev/null
-adb exec-out screencap -p > smoke/sk-mid.png
 undo_at=$(sk_bounds sk-mid-ui.xml 'text="Undo"')
 wait $sk_bg
 r=$(cat smoke/sk-cycle.txt); echo "$r"
@@ -91,6 +122,11 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
   sk_home; dump_ui "sk-$s-home" > /dev/null; sk_actions "sk-$s-home" > "smoke/sk-$s-home.txt"
   adb exec-out screencap -p > "smoke/sk-$s-home.png"
+  # Review B F1: the chosen skin is really on screen after a restart (kept on this phone), in state and in pixels.
+  r=$(hook --es test_skin snap)
+  sk "$s is on screen after an app restart" "$(val "$r" SKIN)" "$s"
+  case $s in CLASSIC) bg=100E19 ;; ARENA) bg=071629 ;; ARCHIPELAGO) bg=002228 ;; ORBIT) bg=090C10 ;; esac
+  sk "$s: the Home screenshot shows the skin's canvas" "$(sk_canvas "sk-$s-home" $bg)" "yes"
   for route in hero library stats settings settings/appearance; do
     n=$(echo "$route" | tr '/' '-')
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 5

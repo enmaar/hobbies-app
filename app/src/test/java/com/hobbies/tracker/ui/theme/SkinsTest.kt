@@ -176,11 +176,17 @@ class SkinsTest {
         // Top-level and enum colors read when drawn: a value frozen at start-up would keep the old skin after a switch.
         val ui = listOf(File("src/main/java/com/hobbies/tracker/ui"), File("app/src/main/java/com/hobbies/tracker/ui")).first { it.exists() }
         val frozen = Regex("""^(private |internal )?val [A-Za-z_]+ *(: *Color)? *= *C\.[A-Z]""", RegexOption.MULTILINE)
+        // An enum entry that passes a theme color straight to its constructor (not inside a { } that reads it later).
+        val enumArg = Regex("""^\s+[A-Z][A-Z0-9_]+\((?:(?!\{).)*\bC\.[A-Z]""", RegexOption.MULTILINE)
         ui.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
             assertNull("${f.name}: a skin color frozen at start-up", frozen.find(f.readText())?.value)
+            assertNull("${f.name}: a skin color frozen in an enum entry", enumArg.find(f.readText())?.value)
         }
         Skins.show(Skin.ORBIT)
         assertNotEquals("FF9BE38B", hex(Status.OK.color))
+        assertEquals(hex(C.Rose), hex(com.hobbies.tracker.ui.screens.SettingsPage.APPEARANCE.tint))
+        Skins.show(Skin.CLASSIC)
+        assertEquals("FFFF7AB6", hex(com.hobbies.tracker.ui.screens.SettingsPage.APPEARANCE.tint))
     }
 
     private fun res(name: String) = listOf(File("src/main/res/xml/$name"), File("app/src/main/res/xml/$name")).first { it.exists() }.readText()

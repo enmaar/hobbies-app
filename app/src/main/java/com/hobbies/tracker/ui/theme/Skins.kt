@@ -137,7 +137,8 @@ object Skins {
     /** Switches the skin (Hobbies Test only; refused, false, in the real app). Writes only [FILE]. */
     fun set(c: Context, skin: Skin): Boolean {
         if (!canSwitch) return false
-        runCatching { prefs(c).edit().putString(KEY, skin.name).apply() }
+        // Review B F1: commit, not apply: a one-key file, and the choice must survive the app being stopped right after.
+        runCatching { prefs(c).edit().putString(KEY, skin.name).commit() }
         show(skin)
         return true
     }
