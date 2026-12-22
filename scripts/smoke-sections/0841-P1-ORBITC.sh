@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Sourced by scripts/smoke.sh in file-name order (see scripts/smoke-sections/README.md).
 if smoke_want "P1-ORBITC"; then
-step "P1-ORBITC Orbit Constellation (D840): the Orbit Home stage only, at the S26 Ultra's size"
+step "P1-ORBITC Orbit Constellation (D840): the Orbit Home stage only, at the emulator's own size"
+# The emulator's own screen size: changing it (wm size) made its graphics host crash twice on this branch.
 # Hobbies Test only; made-up titles (test_p8home). Pictures: Ink Wyrm with Quick picked and with Bedtime picked, the
 # +1 feedback with Undo, 2x text, and a fight without art. Checks: the five places, the picked one, the boss's name
 # and the Up next row above the dock (the lower interface is unchanged).
@@ -15,7 +16,6 @@ oc_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $A
 T="P8 Sanctuary manga"
 r=$(hook --es test_create_hero KNIGHT); echo "$r" | head -1
 r=$(hook --es test_p8home wyrm); echo "$r" | head -2
-adb shell wm size 720x1560; adb shell wm density 280; sleep 3
 hook --es test_skin set:ORBIT > /dev/null
 oc_home oc-home; oc_shot oc-home
 for mm in "In the car" "Quick moments" "Steam Deck" "Big screen" "Bedtime"; do
@@ -35,7 +35,6 @@ oc_home oc-big; oc_shot oc-big; show_png oc-big
 timeout 20 adb shell settings put system font_scale 1.0 > /dev/null 2>&1; sleep 2
 r=$(hook --es test_p8home oni); echo "$r" | head -1
 oc_home oc-nopic; oc_shot oc-nopic; show_png oc-nopic
-adb shell wm size reset; adb shell wm density reset; sleep 3
 hook --es test_skin set:CLASSIC > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -1
 echo "P1-ORBITC device checks failed: $oc_fail"
