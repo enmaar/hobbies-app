@@ -42,19 +42,19 @@ object SkinScenes {
      * A shade keeps the floor dark behind the live name and HP.
      */
     @Composable
-    fun ArenaHall(modifier: Modifier = Modifier, floor: Float = 0.80f, plate: String? = "arena_stage", align: Alignment = Alignment.BottomCenter) {
+    fun ArenaHall(modifier: Modifier = Modifier, floor: Float = 0.80f, plate: String? = "arena_colosseum|arena_stage", align: Alignment = Alignment.BottomCenter) {
         Plate(modifier, plate, align, shadeFrom = 0.72f) { arena(floor) }
     }
 
     /** Archipelago: a twilight sea seen from above, the sun low on the horizon; islands and paths are drawn on top. */
     @Composable
-    fun Sea(modifier: Modifier = Modifier, horizon: Float = 0.16f, plate: String? = "archipelago_map", align: Alignment = Alignment.TopCenter) {
+    fun Sea(modifier: Modifier = Modifier, horizon: Float = 0.16f, plate: String? = "archipelago_sea|archipelago_map", align: Alignment = Alignment.TopCenter) {
         Plate(modifier, plate, align, shadeFrom = 0.82f) { sea(horizon) }
     }
 
     /** Orbit: drifting smoke on near-black behind the ring. */
     @Composable
-    fun Smoke(modifier: Modifier = Modifier, plate: String? = "orbit_smoke") {
+    fun Smoke(modifier: Modifier = Modifier, plate: String? = "orbit_stars|orbit_smoke") {
         Plate(modifier, plate, Alignment.Center, shadeFrom = null) { smoke() }
     }
 
@@ -201,10 +201,16 @@ object SkinScenes {
  * are read, off the main thread, and kept in a small cache; a missing file just means the stand-in stays.
  */
 object SkinArt {
-    private val cache = android.util.LruCache<String, ImageBitmap>(16)
+    // Sized by memory (D828: the Plus scenes, islands, frames and media cards all stay decoded while Home shows).
+    private val cache = object : android.util.LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
     private val missing = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    /** The picture assets/skins/<name>.webp, or null while loading or when there is none. */
+    /**
+     * The picture assets/skins/<name>.webp, or null while loading or when there is none. "a|b" = the first of these that
+     * exists (Plus art in Hobbies Test, D828, with the bundled pilot art as its fallback).
+     */
     @Composable
     fun remember(name: String): ImageBitmap? {
         val ctx = LocalContext.current
@@ -212,9 +218,14 @@ object SkinArt {
             if (value != null || name in missing) return@produceState
             // Only a file that isn't bundled is remembered as missing; a failed decode (low memory) is tried again later.
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    ctx.assets.open("skins/$name.webp").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap()
-                } catch (e: java.io.FileNotFoundException) { missing += name; null } catch (e: java.io.IOException) { null } catch (e: OutOfMemoryError) { null }
+                var failed = false
+                val img = name.split('|').firstNotNullOfOrNull { n ->
+                    try {
+                        ctx.assets.open("skins/$n.webp").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                    } catch (e: java.io.FileNotFoundException) { null } catch (e: java.io.IOException) { failed = true; null } catch (e: OutOfMemoryError) { failed = true; null }
+                }
+                if (img == null && !failed) missing += name
+                img
             }?.also { cache.put(name, it) }
         }
         return v

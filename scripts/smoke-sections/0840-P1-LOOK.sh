@@ -29,10 +29,16 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
   pl_quick "pl-$s-home"; pl_shot "pl-$s-home"
   pl "$s: the skin is on" "$(val "$(hook --es test_skin snap)" SKIN)" "$s"
-  pl_above "pl-$s-home" "Up next" 'text="Up next"'
+  pl_above "pl-$s-home" "Up next (the quiet row)" 'content-desc="Up next, '
   pl_above "pl-$s-home" "the boss's name and HP" 'content-desc="Boss Ink Wyrm'
   pl_above "pl-$s-home" "the focus title" "text=\"$T\""
   if pl_tap "pl-$s-home" 'content-desc="Bedtime, '; then sleep 2; pl_shot "pl-$s-bed"; fi
+  # Plus (D828): every place is one tap that selects it in place (the Archipelago islands' hit areas included).
+  if [ "$s" = ARCHIPELAGO ]; then for mm in "In the car" "Quick moments" "Steam Deck" "Big screen" "Bedtime"; do
+    if pl_tap "pl-$s-home" "content-desc=\"$mm, "; then sleep 1; dump_ui "pl-$s-isle" > /dev/null
+      pl "$s: a tap on the $mm island selects it" "$(grep -o "content-desc=\"$mm, [^>]*" smoke/pl-$s-isle-ui.xml | grep -o 'selected="[a-z]*"' | head -1)" 'selected="true"'
+    else pl "$s: the $mm island is on the map" "missing" "found"; fi
+  done; fi
   pl_quick "pl-$s-h2"
   if pl_tap "pl-$s-h2" "content-desc=\"Add 1 chapter to $T\""; then
     sleep 1; dump_ui "pl-$s-undo" > /dev/null; pl_shot "pl-$s-undo"
@@ -48,7 +54,11 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     dump_ui "pl-$s-$route" > /dev/null; pl_shot "pl-$s-$route"
   done
   grep -o '<node [^>]*\(Scene options\|Your hero\)[^>]*>' "smoke/pl-$s-hero-ui.xml" | head -3 | sed 's/^/HERO NODE: /'
-  for n in home bed undo boss amount timer hero library; do [ -f "smoke/pl-$s-$n.png" ] && show_png "pl-$s-$n"; done
+  # 2x text: the row and the card reflow, the first view still reaches the dock.
+  timeout 20 adb shell settings put system font_scale 2.0 > /dev/null 2>&1; sleep 2
+  pl_quick "pl-$s-big"; pl_shot "pl-$s-big"
+  timeout 20 adb shell settings put system font_scale 1.0 > /dev/null 2>&1; sleep 2
+  for n in home bed undo boss amount timer hero library big; do [ -f "smoke/pl-$s-$n.png" ] && show_png "pl-$s-$n"; done
 done
 # The missing-picture case (a fight without art: the title's cover in the skin's frame).
 r=$(hook --es test_p8home oni); echo "$r" | head -1

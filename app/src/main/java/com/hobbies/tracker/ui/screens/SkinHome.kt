@@ -44,7 +44,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,6 +74,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -226,80 +226,60 @@ internal fun SkinHome(
     val big = LocalDensity.current.fontScale > 1.3f
     val side = com.hobbies.tracker.ui.theme.W1.margin(conf.screenWidthDp)
     val stage = StageArgs(places, focus, active, select, hb, focusId, statusTop, big) { bossOpen = it }
-    val today: @Composable () -> Unit = { SkinToday(snap, settings, todayOpen, { todayOpen = !todayOpen }) { state.showWhatNow = true } }
+    // Plus (D828): one shared quiet row (Today | Up next | What now?) right above the dock, and one shared media card.
+    val upNext = focus?.let { f -> items.filter { it.moment == f && it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder } }
+    val row: @Composable () -> Unit = {
+        Column {
+            SkinQuickRow(
+                snap?.momentsToday ?: 0, settings.dailyGoal, todayOpen, { todayOpen = !todayOpen },
+                focus, upNext, { focus?.let(onQueue) }, { focus?.let(onAdd) }, { state.showWhatNow = true },
+            )
+            if (todayOpen) TodayDetails(snap)
+            ScrollLine(snap, rememberScrollMinutes(snap, settings))
+        }
+    }
+    val cardH = 115.dp
     val focusBlock: @Composable () -> Unit = {
         // First use (no current title anywhere yet) gets the current look's one plain line; no flag is saved.
         if (snap != null && items.none { it.status == Status.ACTIVE }) Text("Each moment has a pick and a queue.", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary)
         if (focus != null) SkinFocus(
-            skin, focus, focusItem, items, settings, state, onOpenItem, onAdd, onQueue,
+            skin, focus, focusItem, settings, state, onOpenItem, onAdd, cardH,
             tonight = if (focus == Moment.BEDTIME && WindDown.isNight()) snap?.bedtimeEpisodesTonight else null,
             golden = focus == golden && focusItem != null,
             finish = focusItem?.let { a -> snap?.logs?.let { l -> com.hobbies.tracker.data.LengthText.home(a, l, System.currentTimeMillis()) } },
         )
     }
-
-    // D825: the first view always ends with the focus title, its progress and Up next fully above the dock: the lower block
-    // is measured and the stage takes the rest of the screen (within the skin's share), on every phone and text size.
+    // D825: the first view always ends with the media card and the quiet row fully above the dock: the lower block is
+    // measured and the stage takes the rest of the screen (within the skin's share), on every phone and text size.
     var lowerPx by remember(skin) { mutableStateOf(0) }
     val dens = LocalDensity.current
     val measured = Modifier.onSizeChanged { if (it.height != lowerPx) lowerPx = it.height }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val view = maxHeight - padding.calculateBottomPadding() - 10.dp
-    val lowerEst = when (skin) { Skin.ARENA -> 190.dp; Skin.ARCHIPELAGO -> 300.dp; else -> 160.dp }
+    val view = maxHeight - padding.calculateBottomPadding() - 4.dp
+    val lowerEst = when (skin) { Skin.ARCHIPELAGO -> 310.dp; else -> 200.dp }
     val lower = if (lowerPx > 0) with(dens) { lowerPx.toDp() } else lowerEst
-    // The original mockups' shares of the whole screen (owner 2026-12-22: art first): Arena stage ~61 %, Archipelago map
-    // ~49 %, Orbit ring + name + HP ~63 %; less only when the lower block needs it (long titles, big text).
-    val share = when (skin) { Skin.ARENA -> 0.61f; Skin.ARCHIPELAGO -> 0.49f; else -> 0.64f }
+    // The approved Plus targets' shares of the whole screen: Arena stage through the HP ~61 %, Archipelago map ~49 %,
+    // Orbit through the HP ~61 %; less only when the lower block needs it (big text).
+    val share = when (skin) { Skin.ARENA -> 0.61f; Skin.ARCHIPELAGO -> 0.49f; else -> 0.61f }
     val stageH = SkinHomeRules.fitStage(view.value, lower.value, minH = if (skin == Skin.ORBIT) 330f else 280f, maxH = maxHeight.value * share).dp
+    val inset = conf.screenWidthDp.dp * 0.035f
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         when (skin) {
-            Skin.ARENA -> {
-                // M: the stage takes what the lower block (Today, title, Up next) leaves above the dock (about 58 %).
-                item(key = "stage") { ArenaStage(stage, stageH) }
-                item(key = "focus") {
-                    Column(measured.padding(horizontal = side).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { today(); focusBlock() }
-                }
-            }
-            Skin.ARCHIPELAGO -> {
-                // O: the map takes what the panel's first part (title, Up next, the boss portrait with name and HP) leaves;
-                // the emerald panel overlaps its foot; Today and What now follow under the boss.
-                item(key = "stage") { ArchipelagoStage(stage, stageH + 18.dp) }
-                item(key = "focus") {
-                    val panel = RoundedCornerShape(28.dp)
-                    Column(
-                        Modifier.offset(y = (-18).dp).padding(horizontal = 6.dp)
-                            .drawBehind { drawRoundRect(Color.Black.copy(alpha = 0.35f), topLeft = Offset(0f, -6f), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx())) }
-                            .clip(panel)
-                            .background(Brush.verticalGradient(listOf(C.Surface2, C.Surface, C.Bg)))
-                            .border(1.dp, Brush.verticalGradient(listOf(C.Selection.copy(alpha = 0.75f), C.Selection.copy(alpha = 0.18f))), panel)
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Column(measured.padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            focusBlock()
-                            hb?.let { ArchipelagoBossCard(it, focusId) { bossOpen = it } }
-                        }
-                        today()
-                    }
-                }
-            }
-            else -> {
-                item(key = "stage") { OrbitStage(stage, conf.screenWidthDp.dp, stageH) { listOpen = true } }
-                item(key = "focus") {
-                    // L: the title, its progress and Up next right under the boss's HP (visible before logging); Today below.
-                    Column(Modifier.padding(horizontal = side).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Column(measured, verticalArrangement = Arrangement.spacedBy(4.dp)) { focusBlock() }
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, C.Selection.copy(alpha = 0.7f), Color.Transparent))))
-                        today()
-                    }
-                }
+            Skin.ARENA -> item(key = "stage") { ArenaStage(stage, stageH) }
+            Skin.ARCHIPELAGO -> item(key = "stage") { ArchipelagoStage(stage, stageH) }
+            else -> item(key = "stage") { OrbitStage(stage, conf.screenWidthDp.dp, stageH) { listOpen = true } }
+        }
+        item(key = "focus") {
+            Column(measured.padding(horizontal = inset).padding(top = if (skin == Skin.ARCHIPELAGO) 0.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                focusBlock()
+                if (skin == Skin.ARCHIPELAGO) hb?.let { ArchipelagoBossCard(it, focusId) { bossOpen = it } }
+                row()
             }
         }
-        // The optional cards keep their order and conditions (ritual, welcome back, next reward, habits, village).
         item(key = "gap") { Spacer(Modifier.height(12.dp)) }
         val wrap: LazyListScope = this
         optional(wrap)
@@ -338,7 +318,7 @@ private class StageArgs(
 @Composable
 private fun MomentPicture(m: Moment, item: Item?, modifier: Modifier) {
     // The generic moment picture of the skins (D830 pilot) when there is one; otherwise the current title's cover.
-    SkinArt.remember("moment_" + SkinHomeRules.asset(m))?.let { img ->
+    SkinArt.remember(plusMoment(m))?.let { img ->
         androidx.compose.foundation.Image(img, null, modifier.clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         return
     }
@@ -376,11 +356,22 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
         val rail = 104.dp
         // The figure: feet on the floor line, standing left of the rail (full-body cut-out, never a box; placed by its
         // painted bounds, D825), clear of the status bar and the name block.
+        val feet = 86.dp
         if (hb != null) {
+            // Plus: a soft contact shadow on the wet floor under the figure's feet (it stands, it doesn't float).
+            Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+                val cx = (size.width - (rail * 0.45f).toPx()) / 2
+                val cy = size.height - feet.toPx()
+                val w = size.width * 0.36f
+                drawOval(
+                    Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent), center = Offset(cx, cy), radius = w / 2),
+                    topLeft = Offset(cx - w / 2, cy - w * 0.09f), size = androidx.compose.ui.geometry.Size(w, w * 0.18f),
+                )
+            }
             SkinBossFigure(
                 hb,
                 // The figure may stand partly behind the rail (as in the mockup); it is centred left of the rail's middle.
-                Modifier.padding(start = 0.dp, end = rail * 0.45f, top = a.statusTop + 4.dp, bottom = 66.dp).fillMaxSize()
+                Modifier.padding(start = 0.dp, end = rail * 0.45f, top = a.statusTop + 4.dp, bottom = feet).fillMaxSize()
                     // A painted figure is silent (the name below speaks); the honest stand-in says "No boss picture yet".
                     .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) },
                 FigureCrop.FULL,
@@ -432,7 +423,11 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                             }
                             .clip(shape).border(if (sel) 4.dp else 1.dp, if (sel) C.Selection else C.Outline.copy(alpha = 0.6f), shape),
                     ) { MomentPicture(m, it, Modifier.fillMaxSize()) }
-                    Text(SkinHomeRules.short(m), color = C.Text, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.meta), maxLines = 1)
+                    // Plus: the name on a dark backing, readable over any picture.
+                    Text(
+                        SkinHomeRules.short(m), color = C.Text, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.meta), maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xD9060B14)).padding(horizontal = 6.dp),
+                    )
                 }
             }
         }
@@ -475,6 +470,16 @@ private val ISLES = listOf(
     Triple(0.16f, 0.59f, 0.28f), Triple(0.84f, 0.58f, 0.28f), Triple(0.50f, 0.43f, 0.22f),
 )
 
+/**
+ * Plus (D828, B3+): the approved anchors of the supplied islands: (x centre, base y = where the island's picture ends,
+ * as fractions of the map) and the island's width as a fraction of the map's width. Place 0 = the near harbour (lower
+ * centre), 1 upper left, 2 upper right, 3 mid left, 4 mid right; a sixth place sits in the middle.
+ */
+private val PLUS_ISLES = listOf(
+    Triple(0.50f, 0.83f, 0.52f), Triple(0.23f, 0.32f, 0.30f), Triple(0.79f, 0.32f, 0.34f),
+    Triple(0.15f, 0.59f, 0.33f), Triple(0.84f, 0.59f, 0.33f), Triple(0.50f, 0.50f, 0.22f),
+)
+
 /** Where a painted island meets the water, as a fraction of its picture's height (the art's cliffs go below). */
 private const val WATERLINE = 0.74f
 
@@ -490,79 +495,69 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.Sea()
         val places = a.places.take(ISLES.size)
-        // Painted island cut-outs (D830 pilot) where they exist; the code-drawn island and the title's cover otherwise.
-        val isles = places.associateWith { SkinArt.remember("island_" + SkinHomeRules.asset(it)) }
+        // Plus (D828): the supplied transparent islands at the approved anchors; the pilot's islands otherwise.
+        val plusArt = places.associateWith { SkinArt.remember("isle_" + SkinHomeRules.asset(it)) }
+        val pilotArt = places.associateWith { SkinArt.remember("island_" + SkinHomeRules.asset(it)) }
+        val plus = plusArt.values.any { it != null }
+        val geo = if (plus) PLUS_ISLES else ISLES
+        val boat = if (plus) SkinArt.remember("archipelago_sailboat") else null
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val mapW = maxWidth; val mapH = maxHeight
-            val boxOf = { i: Int -> (mapW * ISLES[i].third).coerceAtMost(mapH * ISLES[i].third * 1.0f).coerceAtLeast(56.dp) }
-            // The water layer: routes, shadows, foam and the picked island's harbour light (all decorative).
+            val boxOf = { i: Int -> if (plus) mapW * geo[i].third else (mapW * geo[i].third).coerceAtMost(mapH * geo[i].third * 1.0f).coerceAtLeast(56.dp) }
+            boat?.let {
+                for ((bx, by, bw) in listOf(Triple(0.40f, 0.19f, 0.055f), Triple(0.66f, 0.46f, 0.045f))) androidx.compose.foundation.Image(
+                    it, null, Modifier.offset(x = mapW * bx, y = mapH * by).width(mapW * bw).clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                )
+            }
+            // The water layer: routes, shadows and the picked island's harbour light and gold shoreline (decorative).
             Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-                val pts = places.indices.map { i -> Offset(size.width * ISLES[i].first, size.height * ISLES[i].second) }
+                val pts = places.indices.map { i -> Offset(size.width * geo[i].first, size.height * geo[i].second) }
                 places.indices.drop(1).forEach { i -> route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus) }
                 places.forEachIndexed { i, m ->
                     val bw = boxOf(i).toPx()
-                    val c = pts[i]
+                    val c = if (plus) Offset(pts[i].x, pts[i].y - bw * 0.12f) else pts[i]
                     if (m == a.focus) {
-                        // The picked harbour: warm light on the water and the mockup's golden outline around the island.
-                        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.45f), Color.Transparent), center = c, radius = bw * 0.8f), bw * 0.8f, c)
-                        val ring = androidx.compose.ui.geometry.Size(bw * 1.04f, bw * 0.34f)
-                        val tl = Offset(c.x - ring.width / 2, c.y - ring.height * 0.45f)
+                        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.42f), Color.Transparent), center = c, radius = bw * 0.75f), bw * 0.75f, c)
+                        val ring = androidx.compose.ui.geometry.Size(bw * 1.04f, bw * (if (plus) 0.22f else 0.34f))
+                        val tl = Offset(c.x - ring.width / 2, c.y - ring.height * (if (plus) 0.5f else 0.45f))
                         drawOval(gold.copy(alpha = 0.30f), tl, ring, style = Stroke(9.dp.toPx()))
                         drawOval(gold, tl, ring, style = Stroke(2.5.dp.toPx()))
                     }
-                    // Contact shadow on the water and the foam line where the cliffs meet the sea.
-                    drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.40f), Color.Transparent), center = c, radius = bw * 0.46f),
+                    // A subtle shadow on the water under the island (no grey outline).
+                    drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), center = c, radius = bw * 0.46f),
                         Offset(c.x - bw * 0.46f, c.y - bw * 0.07f), androidx.compose.ui.geometry.Size(bw * 0.92f, bw * 0.24f))
-                    // Soft foam where the cliffs meet the water.
-                    drawOval(Color.White.copy(alpha = 0.16f), Offset(c.x - bw * 0.34f, c.y - bw * 0.05f), androidx.compose.ui.geometry.Size(bw * 0.68f, bw * 0.13f), style = Stroke(3.dp.toPx()))
-                    if (isles[m] == null) island(c, size.width * ISLES[i].third * 0.45f, i + 3)
+                    if (!plus) drawOval(Color.White.copy(alpha = 0.16f), Offset(c.x - bw * 0.34f, c.y - bw * 0.05f), androidx.compose.ui.geometry.Size(bw * 0.68f, bw * 0.13f), style = Stroke(3.dp.toPx()))
+                    if (plusArt[m] == null && pilotArt[m] == null) island(c, size.width * geo[i].third * 0.45f, i + 3)
                 }
             }
             for (labels in listOf(false, true)) places.forEachIndexed { i, m ->
-                val (fx, fy, _) = ISLES[i]
+                val (fx, fy, _) = geo[i]
                 val it = a.active(m)
                 val sel = m == a.focus
                 val bw = boxOf(i)
-                val painted = isles[m]
-                val top = mapH * fy - (if (painted != null) bw * WATERLINE else bw * 0.6f)
-                if (!labels) Box(
+                val own = plusArt[m]
+                val painted = own ?: pilotArt[m]
+                if (!labels) {
                     // The island: the moment's tap target (its whole picture, 56 dp+), one tab node with its selected state.
-                    Modifier.offset(x = mapW * fx - bw / 2, y = top).size(bw).zIndex(if (sel) 1f else 0f).momentTab(m, it, sel, a.select),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (painted != null) {
-                        val haze = Color(0xFF9FC9C4).copy(alpha = ((0.62f - fy).coerceAtLeast(0f) * 0.55f))
-                        val sea = Color(0xFF0E4F55)
-                        androidx.compose.foundation.Image(
-                            painted, null,
-                            Modifier.fillMaxSize().clearAndSetSemantics { }
-                                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                                .drawWithContent {
-                                    drawContent()
-                                    // Far islands take the air's colour; every island's cliff foot dissolves into the real sea
-                                    // below it (a soft curved fade, deeper at the centre: no straight cut, no sticker edge).
-                                    if (haze.alpha > 0f) drawRect(haze, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
-                                    val wl = size.height * WATERLINE
-                                    drawRect(sea.copy(alpha = 0.35f), topLeft = Offset(0f, wl), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
-                                    drawRect(
-                                        Brush.radialGradient(
-                                            0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent,
-                                            center = Offset(size.width / 2, wl - size.height * 0.30f), radius = size.height * 0.52f,
-                                        ),
-                                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                                    )
-                                },
-                        )
-                    } else {
-                        // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
-                        val cardW = bw * 0.42f
-                        MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
+                    val bh = if (own != null) bw * (own.height.toFloat() / own.width) else bw
+                    val top = mapH * fy - (if (own != null) bh else if (painted != null) bw * WATERLINE else bw * 0.6f)
+                    Box(
+                        Modifier.offset(x = mapW * fx - bw / 2, y = top).size(width = bw, height = bh).zIndex(if (sel) 1f else 0f).momentTab(m, it, sel, a.select),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (own != null) androidx.compose.foundation.Image(own, null, Modifier.fillMaxSize().clearAndSetSemantics { })
+                        else if (painted != null) PilotIsland(painted, fy)
+                        else {
+                            // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
+                            val cardW = bw * 0.42f
+                            MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
+                        }
                     }
                 } else {
-                    // The label on the water below its island, above all islands; same size picked or not (only gold + glow).
+                    // The label on the water at its island's foot, above all islands; same size picked or not (only gold + glow).
                     val pill = RoundedCornerShape(50)
                     Box(
-                        Modifier.offset(x = mapW * fx - bw / 2, y = mapH * fy + bw * 0.06f).width(bw).zIndex(if (sel) 3f else 2f).clearAndSetSemantics { },
+                        Modifier.offset(x = mapW * fx - bw / 2, y = mapH * fy + (if (plus) (-12).dp else bw * 0.06f)).width(bw).zIndex(if (sel) 3f else 2f).clearAndSetSemantics { },
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         Text(
@@ -572,7 +567,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                             modifier = Modifier.wrapContentWidth(unbounded = true)
                                 .drawBehind { if (sel) drawRoundRect(gold.copy(alpha = 0.35f), topLeft = Offset(-6f, -6f), size = androidx.compose.ui.geometry.Size(size.width + 12f, size.height + 12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height)) }
                                 .clip(pill).background(if (sel) Color(0xF2123A2E) else Color(0xE6061A1B))
-                                .border(2.dp, if (sel) gold else gold.copy(alpha = 0.45f), pill)
+                                .border(if (sel) 2.dp else 1.dp, if (sel) gold else gold.copy(alpha = 0.30f), pill)
                                 .padding(horizontal = 12.dp, vertical = 3.dp),
                         )
                     }
@@ -582,27 +577,73 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
     }
 }
 
-/** O: the boss in the emerald panel: portrait (head and shoulders) left, name, real HP and the gold bar right. */
+/** A pilot island picture (before the Plus islands): far ones hazier, the cliff foot dissolving into the sea below it. */
+@Composable
+private fun PilotIsland(painted: androidx.compose.ui.graphics.ImageBitmap, fy: Float) {
+    val haze = Color(0xFF9FC9C4).copy(alpha = ((0.62f - fy).coerceAtLeast(0f) * 0.55f))
+    val sea = Color(0xFF0E4F55)
+    androidx.compose.foundation.Image(
+        painted, null,
+        Modifier.fillMaxSize().clearAndSetSemantics { }
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (haze.alpha > 0f) drawRect(haze, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                val wl = size.height * WATERLINE
+                drawRect(sea.copy(alpha = 0.35f), topLeft = Offset(0f, wl), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                drawRect(
+                    Brush.radialGradient(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent, center = Offset(size.width / 2, wl - size.height * 0.30f), radius = size.height * 0.52f),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            },
+    )
+}
+
+/**
+ * B3+ (D828): the boss as its own panoramic card under the media card: the boss's own panorama when there is one, else
+ * the coast with the boss's head and shoulders large on the left half, feathered into it (no hard seam); name, live HP
+ * and the proportional gold bar on the dark right. Tap = the boss view.
+ */
 @Composable
 private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) -> Unit) {
-    val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.card)
+    val shape = RoundedCornerShape(17.dp)
     val ramp = SkinType.current
-    Row(
-        Modifier.fillMaxWidth().height(132.dp).clip(shape).background(Brush.verticalGradient(listOf(C.Bg.copy(alpha = 0.25f), C.Bg.copy(alpha = 0.55f)))).border(1.dp, C.Selection.copy(alpha = 0.45f), shape)
+    val name = homeBossName(hb, ownBossName(hb.boss))
+    val pano = SkinArt.remember("bossmedia_" + SkinPlusRules.key(name) + "_archipelago")
+    val coast = if (pano == null) SkinArt.remember("archipelago_sea|archipelago_map") else null
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 129.dp).clip(shape).background(C.Surface).border(1.dp, C.Selection.copy(alpha = 0.55f), shape)
             .clickable(onClickLabel = "Open the boss", role = Role.Button) { onOpen(hb) }
             .then(ownBossName(hb.boss).let { own -> Modifier.semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == focusId, own) } }),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SkinBossFigure(hb, Modifier.weight(0.46f).fillMaxHeight(), FigureCrop.BUST) {
-            Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 32)
+        Box(Modifier.matchParentSize().clearAndSetSemantics { }) {
+            if (pano != null) androidx.compose.foundation.Image(pano, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterStart)
+            else {
+                coast?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.Center) }
+                SkinBossFigure(
+                    hb,
+                    Modifier.fillMaxHeight().fillMaxWidth(0.52f)
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val f = 20.dp.toPx()
+                            drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - f, endX = size.width), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                        },
+                    FigureCrop.BUST,
+                ) { Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 32) }
+            }
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to Color.Transparent, 0.40f to Color.Transparent, 0.58f to C.Bg.copy(alpha = 0.70f), 1f to C.Bg.copy(alpha = 0.85f))))
         }
-        Column(Modifier.weight(0.54f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.End) {
-            fightFor(hb, focusId)?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Text(homeBossName(hb, ownBossName(hb.boss)), color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading), textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text(homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1)
-            Spacer(Modifier.height(8.dp))
-            HpBar(hb, Modifier.fillMaxWidth().height(12.dp), outlined = true)
+        Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.fillMaxWidth(0.50f))
+            Column(Modifier.weight(1f).padding(end = 14.dp, top = 8.dp, bottom = 8.dp)) {
+                fightFor(hb, focusId)?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(name, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                Spacer(Modifier.height(8.dp))
+                HpBar(hb, Modifier.fillMaxWidth().height(12.dp), outlined = true)
+            }
         }
     }
 }
@@ -610,81 +651,67 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
 // ------------------------------------------------------------------------------------------------------------ Orbit
 
 /**
- * L (Orbit): "Choose a moment" with the one-tap list switch (grid icon), the ring with the boss's head and shoulders in
- * its centre, the moments as medallions around it in fixed places (start at the top, clockwise, your order) with short
- * nameplates on a dark backing; the picked one gets the orange outline and a marker. The boss's name and its numeric HP
- * inside the wide recessed bar below.
+ * C3+ (D828): no header: the circular assembly fills ~98 % of the width INCLUDING the moment nodes: stars, the boss's
+ * head and shoulders clipped in the engraved astrolabe's aperture (just under its inner lip), and the moments as brass
+ * nodes around it in fixed places (from the top, clockwise, your order) with short nameplates; only the picked node gets
+ * the active frame and the soft amber glow. The list of moments stays one accessibility action away. The boss's name and
+ * its numeric HP in the wide bar below.
  */
 @Composable
 private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) {
     val ramp = SkinType.current
     val orange = C.Selection
+    val nameBlock = if (a.big) 120.dp else 80.dp
+    val plate = 20.dp
+    val ringArea = (height - nameBlock).coerceAtLeast(220.dp)
+    val astro = SkinArt.remember("orbit_astrolabe")
+    val idle = SkinArt.remember("orbit_idle")
+    val activeFrame = SkinArt.remember("orbit_active")
+    // P = the astrolabe picture's width; the nodes reach past it (span = P x ORBIT_SPAN).
+    val p = minOf(width * 0.98f / SkinPlusRules.ORBIT_SPAN, (ringArea - a.statusTop - plate - 2.dp) / SkinPlusRules.ORBIT_SPAN)
+    val span = p * SkinPlusRules.ORBIT_SPAN
     Column(Modifier.fillMaxWidth().background(C.Bg)) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().height(ringArea).semantics {
+                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Show the moments as a list") { onList(); true })
+            },
+        ) {
             SkinScenes.Smoke(Modifier.matchParentSize())
-            Column {
-                Row(
-                    Modifier.padding(start = 12.dp, top = a.statusTop, end = 16.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable(onClickLabel = "Show the moments as a list", role = Role.Button, onClick = onList),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.GridView, "Moments as a list", tint = C.Text, modifier = Modifier.size(28.dp)) }
-                    Spacer(Modifier.width(8.dp))
-                    Text("Choose a moment", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontSize = 24.sp), modifier = Modifier.semantics { heading() })
+            Box(Modifier.align(Alignment.TopCenter).padding(top = a.statusTop + plate).size(span)) {
+                val hb = a.boss
+                // The boss inside the aperture (70 % of the astrolabe; slightly under its inner lip).
+                Box(Modifier.align(Alignment.Center).size(p * (if (astro != null) 0.72f else 0.70f)).clip(CircleShape)
+                    .let { m -> if (hb != null) m.clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }.clearAndSetSemantics { } else m.clearAndSetSemantics { } }) {
+                    if (hb != null) SkinBossFigure(hb, Modifier.fillMaxSize(), FigureCrop.BUST) { Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 40) }
                 }
-                // D825: the ring takes the height the stage leaves after the header and the name + HP block (never wider than
-                // the screen, never under 230 dp), so the title and Up next stay in the first view; it scales, never squashes.
-                val nameBlock = if (a.big) 140.dp else 92.dp
-                val box = (height - a.statusTop - 56.dp - nameBlock).coerceIn(230.dp, (width * 0.92f).coerceAtMost(460.dp))
-                Box(Modifier.align(Alignment.CenterHorizontally).size(box)) {
-                    val hb = a.boss
-                    // The boss inside the dial: head and shoulders, face centred, clear space above the headband.
-                    val ringArt = SkinArt.remember("orbit_ring")
-                    // The painted ring (D830 pilot): its band sits at ~0.30-0.385 of the box, so the boss and medallions follow it.
-                    val orbitR = if (ringArt != null) 0.345f else 0.385f
-                    Box(Modifier.align(Alignment.Center).size(box * (if (ringArt != null) 0.60f else 0.70f)).clip(CircleShape)
-                        .let { m -> if (hb != null) m.clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }.clearAndSetSemantics { } else m.clearAndSetSemantics { } }) {
-                        if (hb != null) SkinBossFigure(hb, Modifier.fillMaxSize(), FigureCrop.BUST) { Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 40) }
-                    }
-                    if (ringArt != null) androidx.compose.foundation.Image(ringArt, null, Modifier.fillMaxSize().clearAndSetSemantics { })
-                    else Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { ring(size.minDimension * 0.385f, orange, size.minDimension * 0.045f) }
-                    val n = a.places.size.coerceAtLeast(1)
-                    val med = box * 0.235f
-                    a.places.forEachIndexed { i, m ->
-                        val ang = Math.toRadians(-90.0 + i * 360.0 / n)
-                        val cx = box / 2 + box * orbitR * kotlin.math.cos(ang).toFloat()
-                        val cy = box / 2 + box * orbitR * kotlin.math.sin(ang).toFloat()
-                        val it = a.active(m)
-                        val sel = m == a.focus
-                        // The nameplate sits on the ring's outer side (above the upper medallions, below the lower ones), so it
-                        // never lies on the boss's face inside the ring.
-                        val upper = kotlin.math.sin(ang) < -0.3
-                        val plateH = 22.dp
-                        Column(
-                            Modifier.offset(x = cx - med / 2 - 6.dp, y = cy - med / 2 - (if (upper) plateH - 10.dp else 0.dp)).width(med + 12.dp).momentTab(m, it, sel, a.select),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                if (astro != null) androidx.compose.foundation.Image(astro, null, Modifier.align(Alignment.Center).size(p).clearAndSetSemantics { })
+                else Canvas(Modifier.align(Alignment.Center).size(p).clearAndSetSemantics { }) { ring(size.minDimension * 0.41f, orange, size.minDimension * 0.06f) }
+                val n = a.places.size.coerceAtLeast(1)
+                val node = p * SkinPlusRules.ORBIT_NODE
+                a.places.forEachIndexed { i, m ->
+                    val ang = Math.toRadians(-90.0 + i * 360.0 / n)
+                    val cx = span / 2 + p * SkinPlusRules.ORBIT_NODE_R * kotlin.math.cos(ang).toFloat()
+                    val cy = span / 2 + p * SkinPlusRules.ORBIT_NODE_R * kotlin.math.sin(ang).toFloat()
+                    val it = a.active(m)
+                    val sel = m == a.focus
+                    val upper = kotlin.math.sin(ang) < -0.3
+                    Box(Modifier.offset(x = cx - node / 2, y = cy - node / 2).size(node).zIndex(if (sel) 2f else 1f).momentTab(m, it, sel, a.select)) {
+                        if (sel) Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
+                            drawCircle(Brush.radialGradient(listOf(orange.copy(alpha = 0.55f), Color.Transparent), radius = size.minDimension * 0.75f), size.minDimension * 0.75f)
+                        }
+                        MomentPicture(m, it, Modifier.align(Alignment.Center).size(node * 0.90f).clip(CircleShape))
+                        val frame = if (sel) activeFrame ?: idle else idle
+                        if (frame != null) androidx.compose.foundation.Image(frame, null, Modifier.fillMaxSize().clearAndSetSemantics { })
+                        else Box(Modifier.fillMaxSize().clip(CircleShape).border(if (sel) 4.dp else 3.dp, if (sel) orange else Color(0xFF8A6A3A), CircleShape))
+                        if (sel && activeFrame == null && frame != null) Box(Modifier.fillMaxSize().clip(CircleShape).border(3.dp, orange, CircleShape))
+                        // The nameplate on the node's outer side (above the upper nodes, below the lower ones).
+                        Row(
+                            Modifier.align(if (upper) Alignment.TopCenter else Alignment.BottomCenter).offset(y = if (upper) -plate * 0.55f else plate * 0.55f)
+                                .clip(RoundedCornerShape(50)).background(Color(0xF00B0D10))
+                                .border(if (sel) 1.5.dp else 1.dp, if (sel) orange else Color(0xFF5A4A33), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val plate: @Composable (Modifier) -> Unit = { mod ->
-                                Row(
-                                    mod.clip(RoundedCornerShape(50)).background(Color(0xF00B0D10))
-                                        .border(if (sel) 1.5.dp else 1.dp, if (sel) orange else Color(0xFF3A414B), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (sel) Box(Modifier.size(6.dp).clip(CircleShape).background(orange))
-                                    if (sel) Spacer(Modifier.width(4.dp))
-                                    Text(SkinHomeRules.short(m), color = C.Text, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta), maxLines = 1)
-                                }
-                            }
-                            if (upper) plate(Modifier.offset(y = 10.dp).zIndex(1f))
-                            Box(
-                                Modifier.size(med)
-                                    .drawBehind { if (sel) drawCircle(orange.copy(alpha = 0.30f), size.minDimension / 2 + 10f) }
-                                    .clip(CircleShape).border(if (sel) 4.dp else 3.dp, if (sel) orange else Color(0xFF3A414B), CircleShape),
-                            ) { MomentPicture(m, it, Modifier.fillMaxSize()) }
-                            if (!upper) plate(Modifier.offset(y = (-10).dp))
+                            Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else C.Text, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold), maxLines = 1)
                         }
                     }
                 }
@@ -700,14 +727,14 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
             Text(homeBossName(hb, ownBossName(hb.boss)), color = C.Text, style = (ramp?.screen ?: com.hobbies.tracker.ui.theme.W1.page), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             // The wide recessed bar with the numbers on an opaque plate in its middle (AA over any fill).
-            Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
                 HpBar(hb, Modifier.fillMaxSize(), outlined = true)
                 Text(
                     homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(C.Bg.copy(alpha = 0.82f)).padding(horizontal = 10.dp, vertical = 0.dp),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
@@ -740,63 +767,31 @@ private fun MomentListSheet(places: List<Moment>, focus: Moment?, active: (Momen
 
 // ----------------------------------------------------------------------------------------------------------- shared
 
-/** "Today  0/2 moments" (tap: today's details) with "What now?" beside it, in every skin. */
-@Composable
-private fun SkinToday(snap: Snapshot?, s: Settings, open: Boolean, onToggle: () -> Unit, onWhatNow: () -> Unit) {
-    val ramp = SkinType.current
-    // D825: one compact row everywhere: narrow screens or big text show "What now?" as its sparkle icon (48 dp, same
-    // spoken name and action), so Today never takes a second line.
-    val narrow = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.3f
-    val whatNow: @Composable () -> Unit = {
-        Row(
-            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                .semantics(mergeDescendants = true) { contentDescription = "What now?" }
-                .clickable(onClickLabel = "Pick something for now", role = Role.Button, onClick = onWhatNow).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(Icons.Filled.AutoAwesome, null, tint = C.Violet, modifier = Modifier.size(if (narrow) 22.dp else 18.dp))
-            if (!narrow) {
-                Spacer(Modifier.width(4.dp))
-                Text("What now?", color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.action, maxLines = 1, softWrap = false)
-            }
-        }
-    }
-    Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Today", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading), maxLines = 1, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
-            TodayFraction(snap?.momentsToday ?: 0, s.dailyGoal, open, onClick = onToggle)
-            Spacer(Modifier.weight(1f)); whatNow()
-        }
-        if (open) TodayDetails(snap)
-        ScrollLine(snap, rememberScrollMinutes(snap, s))
-    }
-}
-
 /**
- * The focus title: an accent bar (Arena red, Orbit orange; Archipelago none), the title (up to two lines, wraps at big
- * text), its position in the skin's large type, the next step and tonight's/golden/finish lines, the moment's app, and
- * the Up next pill (one tap to the queue; "Add next" when empty). Tap the title = its page.
+ * Plus (D828): the focus title as the shared panoramic media card (title, live progress and one more line: tonight,
+ * golden day, a running session, the finish estimate or the next step), the moment's app as the card's icon. With no
+ * current title the card says so with Add. +1 and the timer show under it only while the dock doesn't carry them.
  */
 @Composable
 private fun SkinFocus(
-    skin: Skin, m: Moment, item: Item?, items: List<Item>, settings: Settings, state: AppState,
-    onOpenItem: (Long) -> Unit, onAdd: (Moment) -> Unit, onQueue: (Moment) -> Unit,
+    skin: Skin, m: Moment, item: Item?, settings: Settings, state: AppState,
+    onOpenItem: (Long) -> Unit, onAdd: (Moment) -> Unit, cardH: Dp,
     tonight: Int?, golden: Boolean, finish: String?,
 ) {
     val ramp = SkinType.current
-    val next = items.filter { it.moment == m && it.status == Status.UP_NEXT }.minByOrNull { it.queueOrder }
     if (item == null) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(m.label, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta)
-                Text("Nothing picked yet", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading))
+        SkinMediaCard(skin, m, null, cardH, null, null, null, null, null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.label, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta)
+                    Text("Nothing picked yet", color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading))
+                }
+                SkinButton("Add", Icons.Filled.Add, "Add a title to ${m.label}") { onAdd(m) }
             }
-            SkinButton("Add", Icons.Filled.Add, "Add a title to ${m.label}") { onAdd(m) }
         }
         return
     }
     val v = ProgressView.of(item)
-    val bar = when (skin) { Skin.ARENA -> C.Hp; Skin.ORBIT -> C.Selection; else -> null }
     val running = settings.timerItemId == item.id
     val info = CardInfo(
         tonight = tonight,
@@ -807,24 +802,18 @@ private fun SkinFocus(
         dockRest = state.dockRestId == item.id,
         onTitleSeen = { r -> if (state.focusTitleReadable != r) state.focusTitleReadable = r },
     )
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        if (bar != null) Box(Modifier.padding(top = 6.dp, end = 12.dp).width(5.dp).height(52.dp).clip(RoundedCornerShape(3.dp)).background(bar))
-        Column(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Open ${item.title}") { onOpenItem(item.id) },
-        ) {
-            Text(item.title, color = C.Text, style = (ramp?.focus ?: com.hobbies.tracker.ui.theme.W1.focusTitle), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.titleWatch(info))
-            Text(homeMain(v.main), color = if (skin == Skin.ORBIT) C.Muted else C.Text, style = (ramp?.button ?: com.hobbies.tracker.ui.theme.W1.progress), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            v.next?.takeIf { focusLine(v) == null }?.let { Text(homeNext(it), color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            homeExtra(v)?.let { Text(it, color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            item.achievementPct?.let { Text("🏆 $it% trophies", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta) }
-            tonightText(info)?.let { Text(homeTonight(it), color = m.accent, style = com.hobbies.tracker.ui.theme.W1.meta, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { contentDescription = it }) }
-            if (tonight == null) finish?.let { Text(it, color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (golden) Text("✨ Golden day: double surprises", color = C.Amber, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1)
-            if (state.homeFocusItemId == item.id && settings.timerItemId == item.id) Text("Session running · Save is in the bar below", color = m.accent, style = com.hobbies.tracker.ui.theme.W1.meta)
-        }
-        // Narrow screens keep the title readable: the app button shows only its icon (same spoken name and target).
-        val narrow = LocalConfiguration.current.screenWidthDp < 380
-        m.externalAppName()?.let { app -> SkinButton(if (narrow) null else "Open", Icons.AutoMirrored.Filled.OpenInNew, "Open in $app") { state.openExternal(m, settings, item) } }
+    val extra = tonightText(info)?.let(::homeTonight)
+        ?: (if (state.homeFocusItemId == item.id && settings.timerItemId == item.id) "Session running · Save is in the bar below" else null)
+        ?: (if (golden) "✨ Golden day: double surprises" else null)
+        ?: (if (tonight == null) finish else null)
+        ?: v.next?.takeIf { focusLine(v) == null }?.let(::homeNext)
+    val app = m.externalAppName()
+    Box(Modifier.titleWatch(info)) {
+        SkinMediaCard(
+            skin, m, item, cardH, homeMain(v.main), extra,
+            onOpen = app?.let { { state.openExternal(m, settings, item) } }, openSpoken = app?.let { "Open in $it" },
+            onOpenItem = { onOpenItem(item.id) },
+        )
     }
     // +1 and the timer, only while the dock doesn't carry them (cramped or small bar, bar off or hidden, keyboard open,
     // another title's session): the current look's rule, so the focus title never loses its actions.
@@ -837,29 +826,6 @@ private fun SkinFocus(
             Spacer(Modifier.weight(1f))
             if (showTimer) TimerButton(item, info, actions)
         }
-    }
-    UpNextPill(skin, m, next, { onQueue(m) }) { onAdd(m) }
-}
-
-/** The Up next line as the mockups' outlined pill (Archipelago: gold, wraps its content; Arena/Orbit: full width). */
-@Composable
-private fun UpNextPill(skin: Skin, m: Moment, next: Item?, onQueue: () -> Unit, onAdd: () -> Unit) {
-    val ramp = SkinType.current
-    val shape: Shape = if (skin == Skin.ARCHIPELAGO) RoundedCornerShape(50) else RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
-    val edge = when (skin) { Skin.ARCHIPELAGO -> C.Selection; Skin.ORBIT -> C.Line; else -> C.Outline }
-    val words = when (skin) { Skin.ORBIT -> C.Violet; else -> C.Text }
-    Row(
-        Modifier.let { if (skin == Skin.ARCHIPELAGO) it else it.fillMaxWidth() }.heightIn(min = 48.dp).clip(shape).border(BorderStroke(1.5.dp, edge), shape)
-            .clickable(onClickLabel = if (next != null) "Open the ${m.label} queue" else "Add a title to Up next", role = Role.Button, onClick = if (next != null) onQueue else onAdd)
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (next != null) {
-            Text("Up next", color = words, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.action).copy(fontSize = 18.sp))
-            Spacer(Modifier.width(14.dp))
-            Text(next.title, color = words, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.action).copy(fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = skin != Skin.ARCHIPELAGO))
-        } else Text("Add next", color = C.Violet, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.action).copy(fontSize = 18.sp))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = words, modifier = Modifier.size(24.dp))
     }
 }
 
