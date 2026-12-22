@@ -541,8 +541,8 @@ private fun androidx.compose.foundation.layout.BoxScope.SkinLibraryBand() {
     if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) return
     Box(Modifier.matchParentSize()) {
         when (skin) {
-            com.hobbies.tracker.ui.theme.Skin.ARENA -> SkinScenes.ArenaHall(floor = 0.95f)
-            com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> SkinScenes.Sea(horizon = 0.55f)
+            com.hobbies.tracker.ui.theme.Skin.ARENA -> SkinScenes.ArenaHall(floor = 0.95f, align = Alignment.Center)
+            com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> SkinScenes.Sea(horizon = 0.55f, align = Alignment.TopCenter)
             else -> {
                 SkinScenes.Smoke()
                 val glow = C.Selection

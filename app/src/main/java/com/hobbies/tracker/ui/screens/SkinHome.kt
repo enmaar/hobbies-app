@@ -118,6 +118,11 @@ object SkinHomeRules {
         Moment.BEDTIME -> "Bedtime"
     }
 
+    /** The file-name part of a moment's skin pictures (assets/skins/moment_<x>, island_<x>). */
+    fun asset(m: Moment): String = when (m) {
+        Moment.CAR -> "car"; Moment.QUICK -> "quick"; Moment.KOBO -> "kobo"; Moment.DECK -> "deck"; Moment.BIG_SCREEN -> "tv"; Moment.BEDTIME -> "bedtime"
+    }
+
     /** What TalkBack hears for a moment place: "Quick moments, Title" or "Quick moments, nothing picked yet". */
     fun spoken(m: Moment, title: String?): String = "${m.label}, " + (title ?: "nothing picked yet")
 
@@ -292,6 +297,11 @@ private class StageArgs(
 /** A moment place's picture (stand-in): the current title's cover, else the moment's sign. Decorative. */
 @Composable
 private fun MomentPicture(m: Moment, item: Item?, modifier: Modifier) {
+    // The generic moment picture of the skins (D830 pilot) when there is one; otherwise the current title's cover.
+    SkinArt.remember("moment_" + SkinHomeRules.asset(m))?.let { img ->
+        androidx.compose.foundation.Image(img, null, modifier.clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        return
+    }
     Cover(item, modifier, emojiSize = 26, fallback = {
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(C.Surface2, C.Bg))), contentAlignment = Alignment.Center) {
             Text(m.emoji, fontSize = 24.sp)
@@ -413,12 +423,14 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.Sea()
         val places = a.places.take(ISLES.size)
+        // Painted island cut-outs (D830 pilot) where they exist; the code-drawn island and the title's cover otherwise.
+        val isles = places.associateWith { SkinArt.remember("island_" + SkinHomeRules.asset(it)) }
         Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
             val pts = places.indices.map { i -> Offset(size.width * ISLES[i].first, size.height * ISLES[i].second) }
             pts.drop(1).forEach { route(pts[0], it, gold) }
             places.forEachIndexed { i, m ->
                 val rx = size.width * ISLES[i].third
-                island(pts[i], rx, i + 3)
+                if (isles[m] == null) island(pts[i], rx, i + 3)
                 if (m == a.focus) {
                     drawOval(gold.copy(alpha = 0.22f), Offset(pts[i].x - rx * 1.35f, pts[i].y - rx * 0.62f), androidx.compose.ui.geometry.Size(rx * 2.7f, rx * 1.3f), style = Stroke(14f))
                     drawOval(gold, Offset(pts[i].x - rx * 1.35f, pts[i].y - rx * 0.62f), androidx.compose.ui.geometry.Size(rx * 2.7f, rx * 1.3f), style = Stroke(4f))
@@ -434,13 +446,20 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 val cardW = if (near) 62.dp else 38.dp
                 val boxW = (maxWidth * fr * 2f).coerceAtLeast(88.dp)
                 Column(
-                    Modifier.offset(x = maxWidth * fx - boxW / 2, y = maxHeight * fy - cardW * 1.3f)
+                    Modifier.offset(x = maxWidth * fx - boxW / 2, y = if (isles[m] != null) maxHeight * fy - boxW * 0.62f else maxHeight * fy - cardW * 1.3f)
                         .width(boxW).momentTab(m, it, sel, a.select),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
-                    MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
-                    Spacer(Modifier.height(if (near) 14.dp else 8.dp))
+                    val painted = isles[m]
+                    if (painted != null) {
+                        // The painted island itself (its place on the map, a little larger than the drawn one).
+                        androidx.compose.foundation.Image(painted, null, Modifier.size(boxW * 1.05f).offset(y = cardW * 0.25f).clearAndSetSemantics { })
+                        Spacer(Modifier.height(0.dp))
+                    } else {
+                        // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
+                        MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
+                        Spacer(Modifier.height(if (near) 14.dp else 8.dp))
+                    }
                     val pill = RoundedCornerShape(50)
                     Text(
                         SkinHomeRules.short(m), color = C.Text,
@@ -512,17 +531,21 @@ private fun OrbitStage(a: StageArgs, width: Dp, onList: () -> Unit) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(box)) {
                     val hb = a.boss
                     // The boss inside the dial: head and shoulders, face centred, clear space above the headband.
-                    Box(Modifier.align(Alignment.Center).size(box * 0.70f).clip(CircleShape)
+                    val ringArt = SkinArt.remember("orbit_ring")
+                    // The painted ring (D830 pilot): its band sits at ~0.30-0.385 of the box, so the boss and medallions follow it.
+                    val orbitR = if (ringArt != null) 0.345f else 0.385f
+                    Box(Modifier.align(Alignment.Center).size(box * (if (ringArt != null) 0.60f else 0.70f)).clip(CircleShape)
                         .let { m -> if (hb != null) m.clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }.clearAndSetSemantics { } else m.clearAndSetSemantics { } }) {
                         if (hb != null) SkinBossFigure(hb, Modifier.fillMaxSize(), FigureCrop.BUST) { Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 40) }
                     }
-                    Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { ring(size.minDimension * 0.385f, orange, size.minDimension * 0.045f) }
+                    if (ringArt != null) androidx.compose.foundation.Image(ringArt, null, Modifier.fillMaxSize().clearAndSetSemantics { })
+                    else Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { ring(size.minDimension * 0.385f, orange, size.minDimension * 0.045f) }
                     val n = a.places.size.coerceAtLeast(1)
                     val med = box * 0.235f
                     a.places.forEachIndexed { i, m ->
                         val ang = Math.toRadians(-90.0 + i * 360.0 / n)
-                        val cx = box / 2 + box * 0.385f * kotlin.math.cos(ang).toFloat()
-                        val cy = box / 2 + box * 0.385f * kotlin.math.sin(ang).toFloat()
+                        val cx = box / 2 + box * orbitR * kotlin.math.cos(ang).toFloat()
+                        val cy = box / 2 + box * orbitR * kotlin.math.sin(ang).toFloat()
                         val it = a.active(m)
                         val sel = m == a.focus
                         Column(

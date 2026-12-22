@@ -1,6 +1,15 @@
 package com.hobbies.tracker.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -27,22 +36,41 @@ import kotlin.math.sin
  * The colours here are painted-scene colours (rain, rope, sea, sunset), not UI roles: they stay fixed in every skin.
  */
 object SkinScenes {
-    /** Arena: a dark, rainy boxing hall: cool backlight, ring ropes, a wet floor whose sheen sits behind the name and HP. */
+    /**
+     * Arena: a dark, rainy boxing hall. With [plate] (a painted skin plate in assets/skins, D830 art pilot) the painting
+     * fills the area (cropped from [align]); until it has loaded, or without one, the code-drawn stand-in shows.
+     * A shade keeps the floor dark behind the live name and HP.
+     */
     @Composable
-    fun ArenaHall(modifier: Modifier = Modifier, floor: Float = 0.80f) {
-        Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) { arena(floor) }
+    fun ArenaHall(modifier: Modifier = Modifier, floor: Float = 0.80f, plate: String? = "arena_stage", align: Alignment = Alignment.BottomCenter) {
+        Plate(modifier, plate, align, shadeFrom = 0.72f) { arena(floor) }
     }
 
     /** Archipelago: a twilight sea seen from above, the sun low on the horizon; islands and paths are drawn on top. */
     @Composable
-    fun Sea(modifier: Modifier = Modifier, horizon: Float = 0.16f) {
-        Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) { sea(horizon) }
+    fun Sea(modifier: Modifier = Modifier, horizon: Float = 0.16f, plate: String? = "archipelago_map", align: Alignment = Alignment.TopCenter) {
+        Plate(modifier, plate, align, shadeFrom = 0.82f) { sea(horizon) }
     }
 
     /** Orbit: drifting smoke on near-black behind the ring. */
     @Composable
-    fun Smoke(modifier: Modifier = Modifier) {
-        Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) { smoke() }
+    fun Smoke(modifier: Modifier = Modifier, plate: String? = "orbit_smoke") {
+        Plate(modifier, plate, Alignment.Center, shadeFrom = null) { smoke() }
+    }
+
+    /** A painted plate (cropped to fill) or, while it loads or when missing, the code-drawn [standIn]. Decorative. */
+    @Composable
+    private fun Plate(modifier: Modifier, plate: String?, align: Alignment, shadeFrom: Float?, standIn: DrawScope.() -> Unit) {
+        val img = plate?.let { SkinArt.remember(it) }
+        Box(modifier.fillMaxSize().clearAndSetSemantics { }) {
+            if (img == null) Canvas(Modifier.fillMaxSize()) { standIn() }
+            else {
+                Image(img, null, Modifier.fillMaxSize(), alignment = align, contentScale = ContentScale.Crop)
+                if (shadeFrom != null) Canvas(Modifier.fillMaxSize()) {
+                    drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xB3030812), startY = size.height * shadeFrom, endY = size.height))
+                }
+            }
+        }
     }
 
     /**
@@ -160,5 +188,28 @@ object SkinScenes {
             drawCircle(Brush.radialGradient(listOf(Color(0x1FB8C0CC), Color.Transparent), center = c, radius = rad), rad, c)
         }
         drawRect(Brush.radialGradient(listOf(Color(0x22FF8A3D), Color.Transparent), center = Offset(w / 2f, h * 0.45f), radius = w * 0.55f))
+    }
+}
+
+/**
+ * Phase 8 P1 (D820): the skins' painted plates and cut-outs, bundled in assets/skins/ (generic original art from the
+ * D830 art pilot, owner-approved look 2026-12-22 00:14 UTC; no titles, no personal data). Only the shown skin's pictures
+ * are read, off the main thread, and kept in a small cache; a missing file just means the stand-in stays.
+ */
+object SkinArt {
+    private val cache = android.util.LruCache<String, ImageBitmap>(12)
+    private val missing = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /** The picture assets/skins/<name>.webp, or null while loading or when there is none. */
+    @Composable
+    fun remember(name: String): ImageBitmap? {
+        val ctx = LocalContext.current
+        val v by produceState(cache.get(name), name) {
+            if (value != null || name in missing) return@produceState
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { ctx.assets.open("skins/$name.webp").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
+            }?.also { cache.put(name, it) } ?: run { missing += name; null }
+        }
+        return v
     }
 }

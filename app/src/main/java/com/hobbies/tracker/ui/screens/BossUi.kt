@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -685,19 +686,29 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                 }
                 when (skin) {
                     com.hobbies.tracker.ui.theme.Skin.ORBIT -> Box(stage.background(Color.Black)) {
-                        SkinScenes.Smoke()
-                        SkinBossFigure(hb, Modifier.align(Alignment.Center).fillMaxSize(0.80f).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
-                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-                            drawCircle(C.Selection, size.minDimension * 0.405f, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
-                            drawCircle(C.Outline.copy(alpha = 0.5f), size.minDimension * 0.44f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                        val plate = SkinArt.remember("orbit_encounter")
+                        if (plate != null) {
+                            // The painted ring stage (D830 pilot): its ring centre sits at 49 % x and 53 % of the width down.
+                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                                androidx.compose.foundation.Image(plate, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
+                                val d = maxWidth * 0.70f
+                                SkinBossFigure(hb, Modifier.offset(x = maxWidth * 0.49f - d / 2, y = maxWidth * 0.53f - d / 2).size(d).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
+                            }
+                        } else {
+                            SkinScenes.Smoke()
+                            SkinBossFigure(hb, Modifier.align(Alignment.Center).fillMaxSize(0.80f).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+                                drawCircle(C.Selection, size.minDimension * 0.405f, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
+                                drawCircle(C.Outline.copy(alpha = 0.5f), size.minDimension * 0.44f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                            }
                         }
                     }
                     com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> Box(stage) {
-                        SkinScenes.Sea(horizon = 0.30f)
+                        SkinScenes.Sea(horizon = 0.30f, plate = "archipelago_encounter", align = Alignment.BottomCenter)
                         SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 16.dp, bottom = 10.dp), FigureCrop.FULL, fallback)
                     }
                     else -> Box(stage) {
-                        SkinScenes.ArenaHall(floor = 0.88f)
+                        SkinScenes.ArenaHall(floor = 0.88f, plate = "arena_encounter")
                         SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 8.dp, bottom = 6.dp), FigureCrop.FULL, fallback)
                     }
                 }
