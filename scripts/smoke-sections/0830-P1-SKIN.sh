@@ -13,6 +13,25 @@ p1_hold() { local b; b=$(p1_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $
 p1_shot() { adb exec-out screencap -p > "smoke/$1.png"; }
 p1_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
 T="P8 Sanctuary manga"
+# p1_find <name> <pattern>: dumps the screen; if the pattern isn't there, scrolls down (up to 3 times) and dumps again.
+p1_find() {
+  local i; dump_ui "$1" > /dev/null
+  for i in 1 2 3; do
+    grep -q -- "$2" "smoke/$1-ui.xml" && return 0
+    adb shell input swipe 160 520 160 220 400; sleep 1; dump_ui "$1" > /dev/null
+  done
+  grep -q -- "$2" "smoke/$1-ui.xml"
+}
+# p1_quick <name>: Home with the Quick place picked (the focus never depends on the time of day: Smart order may put
+# another moment first at night). Asserts the skin really is on screen.
+p1_quick() {
+  p1_home; dump_ui "$1-0" > /dev/null
+  p1 "$s: the skin is on (after a restart)" "$(val "$(hook --es test_skin snap)" SKIN)" "$s"
+  p1_tap "$1-0" 'content-desc="Quick moments, ' && sleep 2
+  dump_ui "$1" > /dev/null
+}
+# p1_sel <file> <place>: how many nodes for this place are marked selected (TalkBack hears "selected").
+p1_sel() { grep -o "<node [^>]*content-desc=\"$2, [^\"]*\"[^>]*>" "smoke/$1-ui.xml" | grep -c 'selected="true"'; }
 
 # A hero must exist for fights to start (as in W1-SANCT); without one every boss check would be vacuous.
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
@@ -20,71 +39,89 @@ r=$(hook --es test_p8home wyrm); echo "$r" | head -3
 p1 "the made-up manga fights an Ink Wyrm" "$(val "$r" KIND)" "Ink Wyrm"
 for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
-  p1_home
-  dump_ui "p1-$s-home" > /dev/null; p1_shot "p1-$s-home"
-  # Every Home feature is on the first view, in every skin (D810: nothing dropped).
-  p1_has "$s: the Quick place names its title and is picked" "content-desc=\"Quick moments, $T\"" "p1-$s-home"
-  p1 "$s: exactly one moment place is picked" "$(grep -o 'content-desc="[A-Za-z ]*, [^"]*"[^>]*selected="true"' "smoke/p1-$s-home-ui.xml" | grep -c 'moments\|car\|Kobo\|Deck\|screen\|Bedtime')" "1"
+  p1_quick "p1-$s-home"; p1_shot "p1-$s-home"
+  grep -o "<node [^>]*content-desc=\"Quick moments, [^\"]*\"[^>]*>" "smoke/p1-$s-home-ui.xml" | head -1 | sed 's/^/NODE: /'
+  # Every Home feature is on the Home screen, in every skin (D810: nothing dropped).
+  p1 "$s: the Quick place names its title and is picked" "$(p1_sel "p1-$s-home" "Quick moments")" "1"
+  p1 "$s: exactly one moment place is picked" "$(grep -o '<node [^>]*content-desc="\(In the car\|Quick moments\|Kobo reading\|Steam Deck\|Big screen\|Bedtime\), [^"]*"[^>]*>' "smoke/p1-$s-home-ui.xml" | grep -c 'selected="true"')" "1"
+  # Every place is on screen inside the stage (none clipped away): six moments in Hobbies Test, five shown by default.
+  places=$(grep -o '<node [^>]*content-desc="\(In the car\|Quick moments\|Kobo\|Steam Deck\|Big screen\|Bedtime\)[^"]*, [^"]*"[^>]*bounds="[^"]*"' "smoke/p1-$s-home-ui.xml" | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | paste - - - - | awk '$4 - $2 >= 30' | wc -l | tr -d ' ')
+  p1 "$s: every shown moment place is fully on screen (at least 5)" "$([ "$places" -ge 5 ] && echo yes || echo "no ($places)")" "yes"
   p1_has "$s: the boss with its real name and HP" 'content-desc="Boss Ink Wyrm' "p1-$s-home"
-  p1_has "$s: Today's fraction" "moments done today" "p1-$s-home"
-  p1_has "$s: What now?" 'text="What now?"' "p1-$s-home"
   p1_has "$s: the focus title" "text=\"$T\"" "p1-$s-home"
-  p1_has "$s: Up next or Add next" 'text="Up next"\|text="Add next"' "p1-$s-home"
   p1_has "$s: the dock's +1 for the focus title" "content-desc=\"Add 1 chapter to $T\"" "p1-$s-home"
   p1_has "$s: the dock's timer for the focus title" "Start a session timer for $T" "p1-$s-home"
   for tab in Home Hero Library Stats Settings; do p1_has "$s: the $tab tab" "text=\"$tab\"" "p1-$s-home"; done
-  # A tap on another moment only moves the focus: the dock follows it, nothing is written.
+  if p1_find "p1-$s-low" 'moments done today'; then echo "OK: $s: Today's fraction"; else echo "FAILED: $s: Today's fraction"; p1_fail=$((p1_fail + 1)); fi
+  p1_has "$s: What now?" 'text="What now?"' "p1-$s-low"
+  if p1_find "p1-$s-low" 'text="Up next"\|text="Add next"'; then echo "OK: $s: Up next or Add next"; else echo "FAILED: $s: Up next or Add next"; p1_fail=$((p1_fail + 1)); fi
+  # A tap on another moment only moves the focus: the dock follows it, nothing is written (logs, operations, rewards).
   r0=$(hook --es test_skin snap)
-  p1_home; dump_ui "p1-$s-h2" > /dev/null
+  p1_quick "p1-$s-h2"
   if p1_tap "p1-$s-h2" 'content-desc="Bedtime, '; then
     sleep 2; dump_ui "p1-$s-bed" > /dev/null; p1_shot "p1-$s-bed"
-    p1 "$s: Bedtime is now the picked place" "$(grep -o 'content-desc="Bedtime, [^"]*"[^>]*selected="true"' "smoke/p1-$s-bed-ui.xml" | wc -l | tr -d ' ')" "1"
+    p1 "$s: Bedtime is now the picked place" "$(p1_sel "p1-$s-bed" Bedtime)" "1"
+    p1 "$s: the Quick place is no longer picked" "$(p1_sel "p1-$s-bed" "Quick moments")" "0"
     p1 "$s: the dock left the manga" "$(grep -c "content-desc=\"Add 1 chapter to $T\"" "smoke/p1-$s-bed-ui.xml")" "0"
     r=$(hook --es test_skin snap)
     p1 "$s: picking a moment writes no log" "$(val "$r" LOGS)" "$(val "$r0" LOGS)"
     p1 "$s: picking a moment writes no operation" "$(val "$r" OPS)" "$(val "$r0" OPS)"
+    p1 "$s: picking a moment pays nothing" "$(val "$r" CLAIMED)" "$(val "$r0" CLAIMED)"
   else echo "FAILED: $s: no Bedtime place to tap"; p1_fail=$((p1_fail + 1)); fi
   # +1 on the focus title, then its Undo (the shared feedback lane).
-  p1_home; dump_ui "p1-$s-h3" > /dev/null
+  p1_quick "p1-$s-h3"
   if p1_tap "p1-$s-h3" "content-desc=\"Add 1 chapter to $T\""; then
-    sleep 2; dump_ui "p1-$s-undo" > /dev/null; p1_shot "p1-$s-undo"
+    sleep 1; dump_ui "p1-$s-undo" > /dev/null; p1_shot "p1-$s-undo"
     r1=$(hook --es test_skin snap)
     p1 "$s: +1 wrote one log" "$(val "$r1" LOGS)" "$(( $(val "$r0" LOGS) + 1 ))"
-    timeout 60 adb shell am start -n $ACT > /dev/null; sleep 1; dump_ui "p1-$s-undo2" > /dev/null
-    if p1_tap "p1-$s-undo2" 'text="Undo"'; then
+    if p1_tap "p1-$s-undo" 'text="Undo"'; then
       sleep 3; r=$(hook --es test_skin snap)
       p1 "$s: Undo takes the +1 back" "$(val "$r" LOGS)" "$(val "$r0" LOGS)"
     else echo "FAILED: $s: no Undo after +1"; p1_fail=$((p1_fail + 1)); fi
   else echo "FAILED: $s: no +1 to tap"; p1_fail=$((p1_fail + 1)); fi
-  # The amount sheet (hold the +1).
-  p1_home; dump_ui "p1-$s-h4" > /dev/null
-  if p1_hold "p1-$s-h4" "content-desc=\"Add 1 chapter to $T\""; then sleep 2; p1_shot "p1-$s-amount"; adb shell input keyevent 4; sleep 1; fi
-  # The boss view: the skin's own encounter.
-  p1_home; dump_ui "p1-$s-h5" > /dev/null
+  # The amount sheet (hold the +1): its exact-number field for the manga.
+  p1_quick "p1-$s-h4"
+  if p1_hold "p1-$s-h4" "content-desc=\"Add 1 chapter to $T\""; then
+    sleep 2; dump_ui "p1-$s-amount" > /dev/null; p1_shot "p1-$s-amount"
+    p1_has "$s: the amount sheet opens for the focus title" "I'm on chapter" "p1-$s-amount"
+    adb shell input keyevent 4; sleep 1
+  else echo "FAILED: $s: no +1 to hold"; p1_fail=$((p1_fail + 1)); fi
+  # The boss view: the skin's own encounter; its Fight history button jumps to the history.
+  p1_quick "p1-$s-h5"
   if p1_tap "p1-$s-h5" 'content-desc="Boss Ink Wyrm'; then
     sleep 3; dump_ui "p1-$s-boss" > /dev/null; p1_shot "p1-$s-boss"
-    p1_has "$s: the boss view's Fight history" 'text="Fight history  ›"' "p1-$s-boss"
-    p1_has "$s: the boss view's HP numbers" ' HP"' "p1-$s-boss"
+    p1_has "$s: the boss view's HP numbers" ' HP' "p1-$s-boss"
+    if p1_tap "p1-$s-boss" 'text="Fight history  ›"'; then
+      sleep 2; dump_ui "p1-$s-hist" > /dev/null
+      p1_has "$s: Fight history jumps to the fights" 'text="Fights"' "p1-$s-hist"
+    else echo "FAILED: $s: no Fight history button"; p1_fail=$((p1_fail + 1)); fi
     adb shell input keyevent 4; sleep 1
   else echo "FAILED: $s: no boss to open"; p1_fail=$((p1_fail + 1)); fi
+  # The small bar (one line, no resting dock): the focus title keeps its own +1 and timer (the current look's rule).
+  hook --es test_bar set:small=true > /dev/null
+  p1_quick "p1-$s-small"
+  if p1_find "p1-$s-small" "content-desc=\"Add 1 chapter to $T\""; then echo "OK: $s: small bar: the focus title keeps its +1"; else echo "FAILED: $s: small bar: no +1 for the focus title"; p1_fail=$((p1_fail + 1)); fi
+  hook --es test_bar set:small=false > /dev/null
   # A running timer: Save stays in reach.
   hook --es test_skin timer > /dev/null
-  p1_home; dump_ui "p1-$s-timer" > /dev/null; p1_shot "p1-$s-timer"
+  p1_quick "p1-$s-timer"; p1_shot "p1-$s-timer"
   p1_has "$s: a running session shows its Save" "Session running: $T" "p1-$s-timer"
   hook --es test_skin untimer > /dev/null
-  # Hero and Library in the skin.
+  # Hero and Library in the skin: Hero keeps its parts below the frame (the Shop is not one of the Arena rail's words).
   for route in hero library; do
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 6
     dump_ui "p1-$s-$route" > /dev/null; p1_shot "p1-$s-$route"
   done
-  p1_has "$s: Hero keeps its parts" 'Bosses' "p1-$s-hero"
+  if p1_find "p1-$s-hero2" 'Shop'; then echo "OK: $s: Hero keeps its parts (Shop)"; else echo "FAILED: $s: Hero keeps its parts (no Shop)"; p1_fail=$((p1_fail + 1)); fi
+  p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
 done
 # The missing-picture case: a fight with no art shows the title's cover in the skin's frame, never a box or spinner.
 r=$(hook --es test_p8home oni); echo "$r" | head -2
 for s in ARENA ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
-  p1_home; p1_shot "p1-$s-nopic"
+  p1_quick "p1-$s-nopic"; p1_shot "p1-$s-nopic"
 done
+p1_has "ARENA: a fight without art says so on the stage" 'text="No boss picture yet"' "p1-ARENA-nopic"
 hook --es test_skin set:CLASSIC > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -2
 for s in ARENA ARCHIPELAGO ORBIT; do

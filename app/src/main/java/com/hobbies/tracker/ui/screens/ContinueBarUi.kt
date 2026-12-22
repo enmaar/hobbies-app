@@ -326,7 +326,7 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     // Phase 8 P1 (D820): a skin's dock says the real next step ("Log chapter 710", the mockups' words) when it is a plain
     // chapter or episode; the action is the same +1 (TalkBack keeps "Add 1 chapter to <title>").
     val skinned = com.hobbies.tracker.ui.theme.Skins.current != com.hobbies.tracker.ui.theme.Skin.CLASSIC
-    val label = if (named) dockPlus(step) + " · " + item.title else if (skinned) SkinHomeRules.logWords(com.hobbies.tracker.data.ProgressView.of(item)) ?: step else step
+    val label = if (named) dockPlus(step) + " · " + item.title else if (skinned && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360) SkinHomeRules.logWords(com.hobbies.tracker.data.ProgressView.of(item)) ?: step else step
     // Review B2 (Hobbies Test only): the label is hidden from accessibility (no repeated TalkBack), so the capture script
     // reads which one shows from this log line instead of guessing from the picture.
     androidx.compose.runtime.LaunchedEffect(named, item.id) { if (com.hobbies.tracker.BuildConfig.IS_TEST) android.util.Log.i("P8Dock", "named=$named item=${item.id}") }

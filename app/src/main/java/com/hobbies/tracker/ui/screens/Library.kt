@@ -162,11 +162,12 @@ fun LibraryScreen(
     Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
         Column {
             // Phase 8 P1 (D820, Tier 2): in a skin the header sits on the skin's own art band (stand-in scene until the art
-            // pilot); same title, view switch and filters. The current look is unchanged.
+            // pilot); same title, view switch and filters at the same height (so the list below starts where it does today). The
+            // current look is unchanged.
             Box(Modifier.fillMaxWidth()) {
             SkinLibraryBand()
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = if (com.hobbies.tracker.ui.theme.SkinType.current != null) 10.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Library", style = com.hobbies.tracker.ui.theme.SkinType.current?.screen ?: MaterialTheme.typography.headlineMedium, color = C.Text, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Library", style = MaterialTheme.typography.headlineMedium, color = C.Text, modifier = Modifier.weight(1f))
                 val next = LibraryView.entries[(view.ordinal + 1) % LibraryView.entries.size]
                 IconButton(onClick = { view = next; LibraryLocal.setView(ctx, next) }) {
                     Icon(

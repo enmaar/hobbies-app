@@ -329,8 +329,7 @@ fun homeActions(state: AppState, settings: Settings) = CardActions(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -> Unit) {
-    val ctx = LocalContext.current
-    val scrollMin = remember(snap?.calendarToday?.size, s.scrollApps) { ScrollTime.todayMinutes(ctx, s.scrollApps) }
+    val scrollMin = rememberScrollMinutes(snap, s)
     val done = snap?.momentsToday ?: 0
     Column {
         androidx.compose.foundation.layout.FlowRow(
@@ -342,15 +341,26 @@ private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -
             TodayFraction(done, s.dailyGoal, detail, Modifier.align(Alignment.CenterVertically), onToggle)
         }
         if (detail) TodayDetails(snap)
-        // Scrolling time counts from midnight, so hobby time is compared over the same calendar day (B03b).
-        if (scrollMin != null) {
-            val todayHobby = snap?.calendarToday?.sumOf { it.minutes } ?: 0
-            Text(
-                "Today: ${Progress.duration(todayHobby)} hobbies · ${Progress.duration(scrollMin)} scrolling",
-                color = if (todayHobby >= scrollMin) C.Reached else C.Rose, style = com.hobbies.tracker.ui.theme.W1.meta,
-            )
-        }
+        ScrollLine(snap, scrollMin)
     }
+}
+
+/** Scrolling time counts from midnight, so hobby time is compared over the same calendar day (B03b). Shown when measured. */
+@Composable
+internal fun ScrollLine(snap: Snapshot?, scrollMin: Int?) {
+    if (scrollMin == null) return
+    val todayHobby = snap?.calendarToday?.sumOf { it.minutes } ?: 0
+    Text(
+        "Today: ${Progress.duration(todayHobby)} hobbies · ${Progress.duration(scrollMin)} scrolling",
+        color = if (todayHobby >= scrollMin) C.Reached else C.Rose, style = com.hobbies.tracker.ui.theme.W1.meta,
+    )
+}
+
+/** The scrolling minutes today for the chosen apps (null when not measured), as the Home header reads them. */
+@Composable
+internal fun rememberScrollMinutes(snap: Snapshot?, s: Settings): Int? {
+    val ctx = LocalContext.current
+    return remember(snap?.calendarToday?.size, s.scrollApps) { ScrollTime.todayMinutes(ctx, s.scrollApps) }
 }
 
 /** Today's details (streak, tier, freeze, reset time, total hobby time), opened from the fraction. Nothing is saved. */

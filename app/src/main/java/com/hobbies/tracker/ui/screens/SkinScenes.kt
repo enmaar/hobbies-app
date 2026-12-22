@@ -197,7 +197,7 @@ object SkinScenes {
  * are read, off the main thread, and kept in a small cache; a missing file just means the stand-in stays.
  */
 object SkinArt {
-    private val cache = android.util.LruCache<String, ImageBitmap>(12)
+    private val cache = android.util.LruCache<String, ImageBitmap>(16)
     private val missing = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     /** The picture assets/skins/<name>.webp, or null while loading or when there is none. */
@@ -206,9 +206,12 @@ object SkinArt {
         val ctx = LocalContext.current
         val v by produceState(cache.get(name), name) {
             if (value != null || name in missing) return@produceState
+            // Only a file that isn't bundled is remembered as missing; a failed decode (low memory) is tried again later.
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { ctx.assets.open("skins/$name.webp").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
-            }?.also { cache.put(name, it) } ?: run { missing += name; null }
+                try {
+                    ctx.assets.open("skins/$name.webp").use { android.graphics.BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                } catch (e: java.io.FileNotFoundException) { missing += name; null } catch (e: java.io.IOException) { null } catch (e: OutOfMemoryError) { null }
+            }?.also { cache.put(name, it) }
         }
         return v
     }

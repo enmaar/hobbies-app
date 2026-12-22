@@ -66,7 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import kotlinx.coroutines.launch
 import com.hobbies.tracker.data.CardDensity
 import com.hobbies.tracker.data.LogEntry
@@ -656,6 +656,8 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
     val scroll = rememberScrollState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var historyAt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Where the scrolling view starts on screen: the history's place in the scrolled content is measured against it.
+    var viewTop by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val dialogView = androidx.compose.ui.platform.LocalView.current
         androidx.compose.runtime.SideEffect {
@@ -669,7 +671,7 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                 }
                 return@Surface
             }
-            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+            Column(Modifier.fillMaxSize().onGloballyPositioned { viewTop = it.positionInRoot().y }.verticalScroll(scroll)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "Back", role = Role.Button, onClick = onClose).padding(horizontal = 8.dp),
@@ -721,6 +723,7 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                     GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), C.Hp, height = 10.dp, track = C.Track)
                     EncounterRow(b.item.type.label, mediaLine(b).removePrefix("📖 "))
                     EncounterRow("Loot", if (b.dead) "Defeated · ${b.drops} of 9 drops" else "${b.drops} of ${b.dropCap} drops")
+                    if (!b.dead) Text("A drop every 10% · finishing is a kill with a big loot drop", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta)
                     Text(BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview until fights start)" else "", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
                     if (!BossStages.exactProgress(b.item)) Text("Length unknown. Finish the title to win this fight.", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
                     Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
@@ -732,7 +735,7 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                         contentAlignment = Alignment.Center,
                     ) { Text("Fight history  ›", color = C.OnPrimary, style = ramp?.button ?: com.hobbies.tracker.ui.theme.W1.dock) }
                     Spacer(Modifier.height(8.dp))
-                    Column(Modifier.onGloballyPositioned { historyAt = it.positionInParent().y.toInt() }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.onGloballyPositioned { historyAt = (it.positionInRoot().y - viewTop + scroll.value).toInt().coerceAtLeast(0) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Fights", color = C.Text, fontWeight = FontWeight.Bold)
                         history(rpg, b, own).ifEmpty { listOf("No fights recorded yet.") }.forEach { Text(it, color = C.Muted, fontSize = 12.sp) }
                     }

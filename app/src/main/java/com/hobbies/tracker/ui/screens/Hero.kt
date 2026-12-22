@@ -1041,7 +1041,7 @@ private fun SkinHeroFrame(onSection: (HeroSection) -> Unit, scene: @Composable (
     if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) { scene(); return }
     @Composable
     fun Cropped(modifier: Modifier) {
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier.androidxClip(), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val w = maxOf(maxWidth, maxHeight * (720f / 400f))
             Box(Modifier.requiredWidth(w)) { scene() }
         }
@@ -1069,4 +1069,3 @@ private fun SkinHeroFrame(onSection: (HeroSection) -> Unit, scene: @Composable (
     }
 }
 
-private fun Modifier.androidxClip(): Modifier = this.then(Modifier.clipToBounds())

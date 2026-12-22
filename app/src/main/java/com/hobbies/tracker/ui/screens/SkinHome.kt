@@ -5,6 +5,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -210,6 +214,8 @@ internal fun SkinHome(
     val stage = StageArgs(places, focus, active, select, hb, focusId, statusTop, big) { bossOpen = it }
     val today: @Composable () -> Unit = { SkinToday(snap, settings, todayOpen, { todayOpen = !todayOpen }) { state.showWhatNow = true } }
     val focusBlock: @Composable () -> Unit = {
+        // First use (no current title anywhere yet) gets the current look's one plain line; no flag is saved.
+        if (snap != null && items.none { it.status == Status.ACTIVE }) Text("Each moment has a pick and a queue.", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary)
         if (focus != null) SkinFocus(
             skin, focus, focusItem, items, settings, state, onOpenItem, onAdd, onQueue,
             tonight = if (focus == Moment.BEDTIME && WindDown.isNight()) snap?.bedtimeEpisodesTonight else null,
@@ -311,10 +317,8 @@ private fun MomentPicture(m: Moment, item: Item?, modifier: Modifier) {
 
 /** The 48 dp+ tap target of one moment place: a tab, its selected state spoken, nothing saved on tap. */
 private fun Modifier.momentTab(m: Moment, item: Item?, selected: Boolean, onPick: (Moment) -> Unit): Modifier =
-    this.semantics(mergeDescendants = true) {
-        this.selected = selected
-        contentDescription = SkinHomeRules.spoken(m, item?.title)
-    }.clickable(role = Role.Tab, onClickLabel = "Show ${m.label}") { onPick(m) }
+    this.selectable(selected = selected, role = Role.Tab) { onPick(m) }
+        .semantics(mergeDescendants = true) { contentDescription = SkinHomeRules.spoken(m, item?.title) }
 
 // ------------------------------------------------------------------------------------------------------------ Arena
 
@@ -334,15 +338,15 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
             SkinBossFigure(
                 hb,
                 Modifier.padding(start = rail - 6.dp, top = a.statusTop, bottom = 70.dp).fillMaxSize()
-                    .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }
-                    .clearAndSetSemantics { },
+                    // A painted figure is silent (the name below speaks); the honest stand-in says "No boss picture yet".
+                    .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) },
                 FigureCrop.FULL,
-            ) { CoverStandIn(hb, Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.55f)) }
+            ) { CoverStandIn(hb, Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp).fillMaxWidth(0.5f)) }
             // Name and HP on the floor (live text; the floor is shaded for AA).
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = rail + 10.dp, end = 14.dp, bottom = 12.dp)
                     .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }
-                    .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == a.focusId) },
+                    .then(ownBossName(hb.boss).let { own -> Modifier.semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == a.focusId, own) } }),
             ) {
                 fightFor(hb, a.focusId)?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text(homeBossName(hb, ownBossName(hb.boss)), color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontSize = 24.sp, lineHeight = 29.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -354,14 +358,19 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                 }
             }
         }
-        // The rail: fixed places in your order; with six moments the gaps shrink first, never the pictures below 48 dp.
+        // The rail: fixed places in your order. Each place is its picture plus its name (taller at big text); the gaps
+        // shrink first, then the pictures (never below 40 dp; the whole place stays a 48 dp+ target). If six places
+        // still don't fit (small screens, 2x text) the rail scrolls, so every place stays visible and tappable.
         val n = a.places.size.coerceAtLeast(1)
+        val labelH = with(LocalDensity.current) { (ramp?.label?.lineHeight ?: com.hobbies.tracker.ui.theme.W1.meta.lineHeight).toDp() } + 2.dp
         val avail = height - a.statusTop - 12.dp
         val slot = avail / n
-        val tile = (slot - 24.dp).coerceIn(48.dp, 66.dp)
+        val tile = (slot - labelH - 6.dp).coerceIn(40.dp, 66.dp)
+        val railScroll = rememberScrollState()
         Column(
-            Modifier.padding(start = 8.dp, top = a.statusTop + 6.dp).width(rail - 8.dp),
-            verticalArrangement = Arrangement.spacedBy(((slot - tile - 22.dp)).coerceIn(2.dp, 16.dp)),
+            Modifier.padding(start = 8.dp, top = a.statusTop + 6.dp, bottom = 6.dp).width(rail - 8.dp)
+                .let { if ((tile + labelH + 2.dp) * n > avail) it.verticalScroll(railScroll) else it },
+            verticalArrangement = Arrangement.spacedBy((slot - tile - labelH).coerceIn(2.dp, 16.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             a.places.forEach { m ->
@@ -444,7 +453,8 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 val sel = m == a.focus
                 val near = i == 0
                 val cardW = if (near) 62.dp else 38.dp
-                val boxW = (maxWidth * fr * 2f).coerceAtLeast(88.dp)
+                // Sized by the map (never so big that neighbouring islands overlap on small screens); 56 dp+ tap target each.
+                val boxW = (maxWidth * fr * 2f).coerceIn(56.dp, (maxHeight * 0.34f).coerceAtLeast(56.dp))
                 Column(
                     Modifier.offset(x = maxWidth * fx - boxW / 2, y = if (isles[m] != null) maxHeight * fy - boxW * 0.62f else maxHeight * fy - cardW * 1.3f)
                         .width(boxW).momentTab(m, it, sel, a.select),
@@ -453,8 +463,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                     val painted = isles[m]
                     if (painted != null) {
                         // The painted island itself (its place on the map, a little larger than the drawn one).
-                        androidx.compose.foundation.Image(painted, null, Modifier.size(boxW * 1.05f).offset(y = cardW * 0.25f).clearAndSetSemantics { })
-                        Spacer(Modifier.height(0.dp))
+                        androidx.compose.foundation.Image(painted, null, Modifier.size(boxW).offset(y = cardW * 0.2f).clearAndSetSemantics { })
                     } else {
                         // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
                         MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
@@ -464,8 +473,8 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                     Text(
                         SkinHomeRules.short(m), color = C.Text,
                         style = (SkinType.current?.label ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = if (sel) 18.sp else 14.sp),
-                        maxLines = 1,
-                        modifier = Modifier.clip(pill).background(Color(0xE6061A1B)).border(if (sel) 2.5.dp else 1.5.dp, if (sel) gold else gold.copy(alpha = 0.6f), pill)
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.wrapContentWidth(unbounded = true).clip(pill).background(Color(0xE6061A1B)).border(if (sel) 2.5.dp else 1.5.dp, if (sel) gold else gold.copy(alpha = 0.6f), pill)
                             .padding(horizontal = if (sel) 18.dp else 12.dp, vertical = 4.dp),
                     )
                 }
@@ -482,7 +491,7 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
     Row(
         Modifier.fillMaxWidth().height(150.dp).clip(shape).background(C.Bg.copy(alpha = 0.35f)).border(1.dp, C.Line, shape)
             .clickable(onClickLabel = "Open the boss", role = Role.Button) { onOpen(hb) }
-            .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == focusId) },
+            .then(ownBossName(hb.boss).let { own -> Modifier.semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == focusId, own) } }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SkinBossFigure(hb, Modifier.weight(0.46f).fillMaxHeight(), FigureCrop.BUST) {
@@ -574,7 +583,7 @@ private fun OrbitStage(a: StageArgs, width: Dp, onList: () -> Unit) {
         val hb = a.boss
         if (hb != null) Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }
-                .semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == a.focusId) },
+                .then(ownBossName(hb.boss).let { own -> Modifier.semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == a.focusId, own) } }),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             fightFor(hb, a.focusId)?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -626,10 +635,12 @@ private fun MomentListSheet(places: List<Moment>, focus: Moment?, active: (Momen
 private fun SkinToday(snap: Snapshot?, s: Settings, open: Boolean, onToggle: () -> Unit, onWhatNow: () -> Unit) {
     val ramp = SkinType.current
     Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Today", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading), modifier = Modifier.padding(end = 8.dp).semantics { heading() })
-            TodayFraction(snap?.momentsToday ?: 0, s.dailyGoal, open, onClick = onToggle)
-            Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            // Today and its fraction give way first on narrow screens; "What now?" always stays whole.
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                Text("Today", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading), maxLines = 1, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
+                TodayFraction(snap?.momentsToday ?: 0, s.dailyGoal, open, onClick = onToggle)
+            }
             Row(
                 Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                     .clickable(onClickLabel = "Pick something for now", role = Role.Button, onClick = onWhatNow).padding(horizontal = 6.dp),
@@ -641,6 +652,7 @@ private fun SkinToday(snap: Snapshot?, s: Settings, open: Boolean, onToggle: () 
             }
         }
         if (open) TodayDetails(snap)
+        ScrollLine(snap, rememberScrollMinutes(snap, s))
     }
 }
 
@@ -669,9 +681,14 @@ private fun SkinFocus(
     }
     val v = ProgressView.of(item)
     val bar = when (skin) { Skin.ARENA -> C.Hp; Skin.ORBIT -> C.Selection; else -> null }
+    val running = settings.timerItemId == item.id
     val info = CardInfo(
         tonight = tonight,
         episodesGoal = settings.bedtimeEpisodes,
+        timerRunning = running,
+        dockSession = running && state.dockTimerId == item.id,
+        dockPlus = running && state.dockTimerId == item.id && state.dockTimerPlus,
+        dockRest = state.dockRestId == item.id,
         onTitleSeen = { r -> if (state.focusTitleReadable != r) state.focusTitleReadable = r },
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -690,6 +707,18 @@ private fun SkinFocus(
             if (state.homeFocusItemId == item.id && settings.timerItemId == item.id) Text("Session running · Save is in the bar below", color = m.accent, style = com.hobbies.tracker.ui.theme.W1.meta)
         }
         m.externalAppName()?.let { app -> SkinButton("Open", Icons.AutoMirrored.Filled.OpenInNew, "Open in $app") { state.openExternal(m, settings, item) } }
+    }
+    // +1 and the timer, only while the dock doesn't carry them (cramped or small bar, bar off or hidden, keyboard open,
+    // another title's session): the current look's rule, so the focus title never loses its actions.
+    val showPlus = !info.dockPlus && !info.dockRest
+    val showTimer = !(info.timerRunning && info.dockSession) && !info.dockRest
+    if (showPlus || showTimer) {
+        val actions = homeActions(state, settings)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (showPlus) Plus(item, actions, short = false)
+            Spacer(Modifier.weight(1f))
+            if (showTimer) TimerButton(item, info, actions)
+        }
     }
     UpNextPill(skin, m, next, { onQueue(m) }) { onAdd(m) }
 }
