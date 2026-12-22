@@ -35,7 +35,9 @@ p1_quick() {
 p1_sel() { grep -o "<node [^>]*content-desc=\"$2, [^\"]*\"[^>]*>" "smoke/$1-ui.xml" | grep -c 'selected="true"'; }
 
 # A hero must exist for fights to start (as in W1-SANCT); without one every boss check would be vacuous.
-r=$(hook --es test_create_hero MONK); echo "$r" | head -1
+# A Knight, so the Hero frame shows the skin backdrop with the still Knight (D824).
+r=$(hook --es test_create_hero KNIGHT); echo "$r" | head -1
+P1_CLS=$(val "$r" CREATE)
 r=$(hook --es test_p8home wyrm); echo "$r" | head -3
 p1 "the made-up manga fights an Ink Wyrm" "$(val "$r" KIND)" "Ink Wyrm"
 for s in ARENA ARCHIPELAGO ORBIT; do
@@ -115,6 +117,8 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   done
   p1_has "$s: Hero keeps its level below the frame" 'text="Level [0-9]' "p1-$s-hero"
   p1_has "$s: Hero keeps its scene choices" 'text="Still picture"' "p1-$s-hero"
+  if [ "$P1_CLS" = "KNIGHT" ]; then p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
+  else echo "NOTE: hero is $P1_CLS, not a Knight: still-Knight check not applicable"; fi
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
 done
 # The benchmark phone's size (Samsung S26 Ultra at default text, about 411 x 891 dp, D818): each Home once more, for the
@@ -123,6 +127,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
   adb shell wm size 1080x2340; adb shell wm density 420; sleep 3
   p1_quick "p1-$s-s26"; p1_shot "p1-$s-s26"
+  timeout 60 adb shell am start -W -n $ACT --es open_route hero > /dev/null; sleep 6; p1_shot "p1-$s-s26hero"
   adb shell wm size reset; adb shell wm density reset; sleep 3
 done
 # The missing-picture case: a fight with no art shows the title's cover in the skin's frame, never a box or spinner.
@@ -135,7 +140,7 @@ p1_has "ARENA: a fight without art says so on the stage" 'text="No boss picture 
 hook --es test_skin set:CLASSIC > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -2
 for s in ARENA ARCHIPELAGO ORBIT; do
-  for n in home bed undo amount boss timer hero library s26; do [ -f "smoke/p1-$s-$n.png" ] && show_png "p1-$s-$n"; done
+  for n in home bed undo amount boss timer hero library s26 s26hero; do [ -f "smoke/p1-$s-$n.png" ] && show_png "p1-$s-$n"; done
 done
 for s in ARENA ORBIT; do [ -f "smoke/p1-$s-nopic.png" ] && show_png "p1-$s-nopic"; done
 check p1-skin

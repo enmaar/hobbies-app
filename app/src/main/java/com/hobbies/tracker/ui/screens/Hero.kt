@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
@@ -551,7 +552,20 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
         Column {
             // New gear or a new home fades in over the old picture.
             // Phase 8 P1 (D820): a skin frames the same living scene its own way (SkinHeroFrame); the current look is unchanged.
-            SkinHeroFrame(onSection) {
+            // P1 (D824): in a skin, the hero stands in front of the skin's own approved backdrop as a still cut-out: the
+            // hero's own figure picture when it has one, else the still Knight for a Knight; other classes keep their scene.
+            val stillHero: androidx.compose.ui.graphics.ImageBitmap? = if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) null
+                else remember(figure) { figure?.asImageBitmap() }
+                    ?: if ((h.cls ?: com.hobbies.tracker.rpg.HeroClass.KNIGHT) == com.hobbies.tracker.rpg.HeroClass.KNIGHT && !boxOnly)
+                        SkinArt.remember(SkinHeroRules.knight(d.level)) else null
+            SkinHeroFrame(onSection, stillHero, overlays = {
+                cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
+                if (glow.value > 0f) Box(
+                    Modifier.matchParentSize().background(
+                        Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
+                    )
+                )
+            }) {
             Box {
                 // B16: follows the Motion choice (instant with Motion Off or Remove animations).
                 if (living) {
@@ -1037,16 +1051,31 @@ private fun tierWord(t: String) = when (t) {
  * The current look draws the scene exactly as before.
  */
 @Composable
-private fun SkinHeroFrame(onSection: (HeroSection) -> Unit, scene: @Composable () -> Unit) {
+private fun SkinHeroFrame(
+    onSection: (HeroSection) -> Unit,
+    still: androidx.compose.ui.graphics.ImageBitmap?,
+    overlays: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+    scene: @Composable () -> Unit,
+) {
     val skin = com.hobbies.tracker.ui.theme.Skins.current
     if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) { scene(); return }
+    val backdrop = SkinArt.remember(SkinHeroRules.backdrop(skin))
     @Composable
     fun Cropped(modifier: Modifier) {
+        if (still != null && backdrop != null) {
+            // The skin's backdrop fills the frame; the still hero stands at the bottom, whole (never cut at an edge).
+            Box(modifier.clipToBounds().semantics(mergeDescendants = true) { contentDescription = "Your hero" }) {
+                androidx.compose.foundation.Image(backdrop, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                androidx.compose.foundation.Image(still, null, Modifier.align(Alignment.BottomCenter).fillMaxHeight(0.9f).padding(bottom = 6.dp), contentScale = ContentScale.Fit)
+                overlays()
+            }
+            return
+        }
         // The living scene is wide (720:400) with the hero left of centre: a narrower frame keeps its left part, so the
         // hero stays whole instead of being cut at the frame's edge (stand-in scene until the skins' own Hero art).
         androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val w = maxOf(maxWidth, maxHeight * (720f / 400f))
-            Box(Modifier.requiredWidth(w).offset(x = (w - maxWidth) / 2)) { scene() }
+            Box(Modifier.requiredWidth(w).absoluteOffset(x = (w - maxWidth) / 2)) { scene() }
         }
     }
     when (skin) {
@@ -1072,3 +1101,13 @@ private fun SkinHeroFrame(onSection: (HeroSection) -> Unit, scene: @Composable (
     }
 }
 
+/** P1 (D824): which bundled skin pictures the Hero frame uses (assets/skins/). */
+internal object SkinHeroRules {
+    fun backdrop(skin: com.hobbies.tracker.ui.theme.Skin): String = when (skin) {
+        com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> "archipelago_hero"
+        com.hobbies.tracker.ui.theme.Skin.ORBIT -> "orbit_hero"
+        else -> "arena_hero"
+    }
+    /** The still Knight: the plain look first, the gold-trimmed one from level 10 (when the painted hero also changes). */
+    fun knight(level: Int): String = if (level >= 10) "hero_knight_t2" else "hero_knight_t1"
+}

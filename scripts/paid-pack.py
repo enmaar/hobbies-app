@@ -36,6 +36,11 @@ CUT_V2 = {"titleboss", "titlepet"}
 # Owner 2026-12-21: the 1024 px title boss pack (43 MB) was too big to download on the phone, so these sets are scaled
 # down after the cut (longest side, premultiplied so the soft edges stay clean). Home and the boss view never show more.
 MAX_SIDE = {"titleboss": 640, "titlepet": 960}
+# P8 P1 (D823, owner decision pending): Arena shows title bosses full-body at stage size, where only 1024 px stays sharp.
+# --titleboss-side 1024 --palette builds that pack small enough to download (about 8 MB instead of 43 MB): each cut-out
+# is checked first, then stored as an 8-bit palette PNG with a tRNS alpha table (the app accepts PNG colour type 3 with
+# tRNS). Without these options the D801 pack is built exactly as before.
+PALETTE = set()
 
 BOSSES = ["chorus-gryphon", "brushstroke-kitsune", "page-revenant", "save-point-warden", "pixel-behemoth", "season-basilisk"]
 COMPANIONS = ["c1", "c2", "c3", "c4", "c5", "c6"]
@@ -266,6 +271,15 @@ def shrink(png_bytes, side):
     return out.getvalue()
 
 
+def palette(png_bytes):
+    """The checked cut-out as an 8-bit palette PNG with per-entry alpha (tRNS); deterministic, same size in pixels."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(png_bytes)).convert("RGBA").quantize(256, method=Image.Quantize.FASTOCTREE)
+    out = io.BytesIO()
+    im.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
 def check_cut(b, slot):
     """The cut-out is clean: transparent corners and border ring, the figure (mostly) kept, no key colour left on edges."""
     import numpy as np
@@ -433,6 +447,8 @@ def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=Non
                 raise ValueError(f"{slot}: background is {found or 'neither key colour'}, the set table says {prof}")
             cut = shrink(cutout2(raw, prof), MAX_SIDE[s]) if s in CUT_V2 else cutout(raw, prof)
             kept = check_cut(cut, slot)
+            if s in PALETTE:
+                cut = palette(cut)
             w, h = png_size(cut)
             if max(w, h) > 4096:
                 raise ValueError(f"{slot} is larger than 4096 px")
@@ -750,9 +766,15 @@ if __name__ == "__main__":
     a.add_argument("--title-map", help="PRIVATE json {bosses: {t1: {item, name}}, pets: {p1: item}}: which title each title boss/pet is for")
     a.add_argument("--out")
     a.add_argument("--cut"); a.add_argument("--profile", choices=list(PROFILES)); a.add_argument("--v2", action="store_true", help="the D801 cut-out")
+    a.add_argument("--titleboss-side", type=int, choices=[640, 1024], help="D823: longest side of the title boss pictures (default 640, D801)")
+    a.add_argument("--palette", action="store_true", help="D823: store title boss pictures as 8-bit palette PNGs (smaller download)")
     a.add_argument("--self-test", action="store_true")
     a.add_argument("--fixture", help="write the synthetic sample pack (app tests + Hobbies Test preview) to this path")
     x = a.parse_args()
+    if x.titleboss_side:
+        MAX_SIDE["titleboss"] = x.titleboss_side
+    if x.palette:
+        PALETTE.add("titleboss")
     if x.self_test:
         self_test()
     if x.fixture:

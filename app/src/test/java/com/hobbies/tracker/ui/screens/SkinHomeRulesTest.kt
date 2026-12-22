@@ -64,4 +64,15 @@ class SkinHomeRulesTest {
         val game = Item(id = 2, title = "G", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE)
         assertNull(SkinHomeRules.logWords(ProgressView.of(game)))
     }
+
+    @Test
+    fun heroPicturesAreBundledForEverySkinAndKnightLook() {
+        // Each skin's Hero backdrop and both still Knights exist as bundled assets (a missing one would quietly fall back).
+        val names = com.hobbies.tracker.ui.theme.Skin.values().filter { it != com.hobbies.tracker.ui.theme.Skin.CLASSIC }
+            .map { SkinHeroRules.backdrop(it) } + listOf(SkinHeroRules.knight(1), SkinHeroRules.knight(10))
+        assertEquals(5, names.toSet().size)
+        names.forEach { n -> assertTrue(n, java.io.File("src/main/assets/skins/$n.webp").isFile) }
+        assertEquals("hero_knight_t1", SkinHeroRules.knight(9))
+        assertEquals("hero_knight_t2", SkinHeroRules.knight(10))
+    }
 }

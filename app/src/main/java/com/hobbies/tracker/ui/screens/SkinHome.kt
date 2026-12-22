@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -455,8 +456,10 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 }
             }
         }
+        // Two layers in the same places: the islands (each the moment's tap target, its label laid out but not drawn),
+        // then every label on top of all islands, so no island ever covers a label (labels only draw; taps go below).
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-            places.forEachIndexed { i, m ->
+            for (labels in listOf(false, true)) places.forEachIndexed { i, m ->
                 val (fx, fy, fr) = ISLES[i]
                 val it = a.active(m)
                 val sel = m == a.focus
@@ -466,16 +469,19 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 val boxW = (maxWidth * fr * 2f).coerceIn(56.dp, (maxHeight * 0.34f).coerceAtLeast(56.dp))
                 Column(
                     Modifier.offset(x = maxWidth * fx - boxW / 2, y = if (isles[m] != null) maxHeight * fy - boxW * 0.62f else maxHeight * fy - cardW * 1.3f)
-                        .zIndex(if (sel) 1f else 0f).width(boxW).momentTab(m, it, sel, a.select),
+                        .zIndex(if (labels) 2f else if (sel) 1f else 0f).width(boxW)
+                        .let { c -> if (labels) c.clearAndSetSemantics { } else c.momentTab(m, it, sel, a.select) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val painted = isles[m]
                     if (painted != null) {
                         // The painted island itself (its place on the map, a little larger than the drawn one).
-                        androidx.compose.foundation.Image(painted, null, Modifier.size(boxW).clearAndSetSemantics { })
+                        if (labels) Spacer(Modifier.size(boxW))
+                        else androidx.compose.foundation.Image(painted, null, Modifier.size(boxW).clearAndSetSemantics { })
                     } else {
                         // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
-                        MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
+                        if (labels) Spacer(Modifier.size(width = cardW, height = cardW * 1.3f))
+                        else MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
                         Spacer(Modifier.height(if (near) 14.dp else 8.dp))
                     }
                     val pill = RoundedCornerShape(50)
@@ -483,7 +489,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                         SkinHomeRules.short(m), color = C.Text,
                         style = (SkinType.current?.label ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = if (sel) 18.sp else 14.sp),
                         maxLines = 1, softWrap = false,
-                        modifier = Modifier.wrapContentWidth(unbounded = true).clip(pill).background(Color(0xE6061A1B)).border(if (sel) 2.5.dp else 1.5.dp, if (sel) gold else gold.copy(alpha = 0.6f), pill)
+                        modifier = Modifier.wrapContentWidth(unbounded = true).alpha(if (labels) 1f else 0f).clip(pill).background(Color(0xE6061A1B)).border(if (sel) 2.5.dp else 1.5.dp, if (sel) gold else gold.copy(alpha = 0.6f), pill)
                             .padding(horizontal = if (sel) 18.dp else 12.dp, vertical = 4.dp),
                     )
                 }
