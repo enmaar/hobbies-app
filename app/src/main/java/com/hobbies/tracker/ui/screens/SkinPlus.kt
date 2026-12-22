@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -115,7 +114,8 @@ internal fun SkinMediaCard(
                     item.bannerUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterStart,
                 )
                 item?.coverUrl?.isNotEmpty() == true -> {
-                    Cover(item, Modifier.fillMaxSize().blur(14.dp).graphicsLayer { alpha = 0.75f })
+                    // The soft full-width copy: the cover enlarged and dimmed (no blur effect: cheap on every GPU).
+                    Cover(item, Modifier.fillMaxSize().graphicsLayer { alpha = 0.45f; scaleX = 1.15f; scaleY = 1.15f })
                     Cover(
                         item,
                         Modifier.fillMaxHeight().fillMaxWidth(0.42f)
