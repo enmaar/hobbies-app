@@ -79,8 +79,8 @@ class SkinHomeRulesTest {
     @Test
     fun theStageLeavesRoomForTheLowerBlock() {
         // S26 Ultra first view (about 891 - 152 dp): a 210 dp lower block leaves the rest to the stage, within its share.
-        assertEquals(529f, SkinHomeRules.fitStage(739f, 210f, minH = 280f, maxShare = 0.72f), 0.01f)
-        assertEquals(739f * 0.62f, SkinHomeRules.fitStage(739f, 100f, minH = 280f, maxShare = 0.62f), 0.01f)
-        assertEquals(280f, SkinHomeRules.fitStage(500f, 400f, minH = 280f, maxShare = 0.62f), 0.01f)
+        assertEquals(529f, SkinHomeRules.fitStage(739f, 210f, minH = 280f, maxH = 891f * 0.61f), 0.01f)
+        assertEquals(891f * 0.61f, SkinHomeRules.fitStage(739f, 100f, minH = 280f, maxH = 891f * 0.61f), 0.01f)
+        assertEquals(280f, SkinHomeRules.fitStage(500f, 400f, minH = 280f, maxH = 891f * 0.61f), 0.01f)
     }
 }

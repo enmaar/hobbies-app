@@ -253,7 +253,9 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
         if (value == null) value = withContext(Dispatchers.Default) { FigureBounds.of(img) }
     }
     val fb = bounds ?: return
-    androidx.compose.foundation.Canvas(modifier) {
+    // D826: a painting without transparency (some bundled kinds) gets soft, faded edges instead of a hard rectangle.
+    val opaque = fb.l <= 2 && fb.t <= 2 && fb.r >= fb.w - 2 && fb.b >= fb.h - 2
+    androidx.compose.foundation.Canvas(modifier.let { if (opaque) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
         val (src, dst) = FigureBounds.place(fb, size.width, size.height, crop)
         drawImage(
             img,
@@ -261,6 +263,13 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
             dstOffset = androidx.compose.ui.unit.IntOffset(dst[0], dst[1]), dstSize = androidx.compose.ui.unit.IntSize(dst[2], dst[3]),
             filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
         )
+        if (opaque) {
+            val c = androidx.compose.ui.geometry.Offset(dst[0] + dst[2] / 2f, dst[1] + dst[3] / 2f)
+            drawRect(
+                Brush.radialGradient(0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent, center = c, radius = maxOf(dst[2], dst[3]) / 2f * 1.05f),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
     }
 }
 
@@ -305,9 +314,9 @@ internal object FigureBounds {
             val dw = (bw * k).toInt(); val dh = (bh * k).toInt()
             return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(((fw - dw) / 2).toInt(), (fh - dh).toInt(), dw, dh)
         }
-        // BUST: a window with the frame's shape, as wide as ~62 % of the figure's height allows, from just above the head.
+        // BUST: a close-up window with the frame's shape (~45 % of the figure's height: face and shoulders), from just above the head.
         val aspect = (fw / fh.coerceAtLeast(1f))
-        var sw = minOf(bw.toFloat(), bh * 0.62f).coerceAtLeast(8f)
+        var sw = minOf(bw.toFloat(), bh * 0.45f).coerceAtLeast(8f)
         var sh = sw / aspect
         if (sh > bh) { sh = bh.toFloat(); sw = sh * aspect }
         val sx = (fb.headX - sw / 2).coerceIn(0f, (fb.w - sw).coerceAtLeast(0f))
@@ -794,8 +803,11 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                     EncounterRow("Loot", if (b.dead) "Defeated · ${b.drops} of 9 drops" else "${b.drops} of ${b.dropCap} drops")
                     if (!b.dead) Text("A drop every 10% · finishing is a kill with a big loot drop", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta)
                     Text(BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview until fights start)" else "", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
-                    if (!BossStages.exactProgress(b.item)) Text("Length unknown. Finish the title to win this fight.", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
-                    Text("“${BossStages.line(BossStages.slot(v, b), b, v.stage)}”", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+                    // D826: the unknown-length note is said once (not again when the media line or the boss's line says it).
+                    val quote = BossStages.line(BossStages.slot(v, b), b, v.stage)
+                    if (!BossStages.exactProgress(b.item) && !BossStages.label(v).contains("nknown") && !mediaLine(b).contains("nknown") && !quote.contains("nknown"))
+                        Text("Length unknown. Finish the title to win this fight.", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+                    Text("“$quote”", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
                     if (own == null) fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(loreArticle(it), color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta) }
                     val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
                     Box(

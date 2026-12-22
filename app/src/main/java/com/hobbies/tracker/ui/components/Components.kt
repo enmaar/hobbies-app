@@ -87,7 +87,7 @@ fun GlowBar(fraction: Float?, color: Color, modifier: Modifier = Modifier, heigh
             Box(
                 Modifier.fillMaxSize().drawBehind {
                     val f = anim.value
-                    if (f.isNaN()) return@drawBehind
+                    if (f.isNaN() || f <= 0f) return@drawBehind // D826: zero shows an empty bar
                     val w = size.width * f.coerceIn(0.02f, 1f)
                     // Fills from the start side, like the old fillMaxWidth child (mirrored in right-to-left languages).
                     val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl

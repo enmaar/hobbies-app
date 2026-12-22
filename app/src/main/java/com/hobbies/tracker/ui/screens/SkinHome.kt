@@ -149,11 +149,12 @@ object SkinHomeRules {
     }
 
     /**
-     * D825: the stage's height in dp when the lower block ([lower] dp) must end above the dock inside a [view] dp tall
-     * first view: the rest of the view, at most [maxShare] of it, at least [minH] (then the lower block scrolls a little).
+     * D825/D826: the stage's height in dp when the lower block ([lower] dp) must end above the dock inside a [view] dp tall
+     * first view: the rest of the view, at most [maxH] (the mockup's share of the screen), at least [minH] (then the lower
+     * block scrolls a little).
      */
-    fun fitStage(view: Float, lower: Float, minH: Float, maxShare: Float): Float =
-        (view - lower).coerceAtMost(view * maxShare).coerceAtLeast(minH)
+    fun fitStage(view: Float, lower: Float, minH: Float, maxH: Float): Float =
+        (view - lower).coerceAtMost(maxH).coerceAtLeast(minH)
 
     /** The dock's words in a skin: "Log chapter 710" when the next step is a plain chapter or episode, else null (keep "+1 ch"). */
     fun logWords(v: ProgressView): String? {
@@ -243,10 +244,13 @@ internal fun SkinHome(
     val dens = LocalDensity.current
     val measured = Modifier.onSizeChanged { if (it.height != lowerPx) lowerPx = it.height }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val view = maxHeight - padding.calculateBottomPadding() - 12.dp
-    val lowerEst = when (skin) { Skin.ARENA -> 210.dp; Skin.ARCHIPELAGO -> 330.dp; else -> 190.dp }
+    val view = maxHeight - padding.calculateBottomPadding() - 10.dp
+    val lowerEst = when (skin) { Skin.ARENA -> 190.dp; Skin.ARCHIPELAGO -> 300.dp; else -> 160.dp }
     val lower = if (lowerPx > 0) with(dens) { lowerPx.toDp() } else lowerEst
-    val stageH = SkinHomeRules.fitStage(view.value, lower.value, minH = if (skin == Skin.ORBIT) 330f else 280f, maxShare = if (skin == Skin.ARCHIPELAGO) 0.5f else 0.62f).dp
+    // The original mockups' shares of the whole screen (owner 2026-12-22: art first): Arena stage ~61 %, Archipelago map
+    // ~49 %, Orbit ring + name + HP ~63 %; less only when the lower block needs it (long titles, big text).
+    val share = when (skin) { Skin.ARENA -> 0.61f; Skin.ARCHIPELAGO -> 0.49f; else -> 0.64f }
+    val stageH = SkinHomeRules.fitStage(view.value, lower.value, minH = if (skin == Skin.ORBIT) 330f else 280f, maxH = maxHeight.value * share).dp
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 24.dp),
@@ -257,7 +261,7 @@ internal fun SkinHome(
                 // M: the stage takes what the lower block (Today, title, Up next) leaves above the dock (about 58 %).
                 item(key = "stage") { ArenaStage(stage, stageH) }
                 item(key = "focus") {
-                    Column(measured.padding(horizontal = side).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { today(); focusBlock() }
+                    Column(measured.padding(horizontal = side).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { today(); focusBlock() }
                 }
             }
             Skin.ARCHIPELAGO -> {
@@ -272,10 +276,10 @@ internal fun SkinHome(
                             .clip(panel)
                             .background(Brush.verticalGradient(listOf(C.Surface2, C.Surface, C.Bg)))
                             .border(1.dp, Brush.verticalGradient(listOf(C.Selection.copy(alpha = 0.75f), C.Selection.copy(alpha = 0.18f))), panel)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(measured.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(measured.padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             focusBlock()
                             hb?.let { ArchipelagoBossCard(it, focusId) { bossOpen = it } }
                         }
@@ -287,8 +291,8 @@ internal fun SkinHome(
                 item(key = "stage") { OrbitStage(stage, conf.screenWidthDp.dp, stageH) { listOpen = true } }
                 item(key = "focus") {
                     // L: the title, its progress and Up next right under the boss's HP (visible before logging); Today below.
-                    Column(Modifier.padding(horizontal = side).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(measured, verticalArrangement = Arrangement.spacedBy(8.dp)) { focusBlock() }
+                    Column(Modifier.padding(horizontal = side).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(measured, verticalArrangement = Arrangement.spacedBy(4.dp)) { focusBlock() }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, C.Selection.copy(alpha = 0.7f), Color.Transparent))))
                         today()
                     }
@@ -369,13 +373,14 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.ArenaHall()
         val hb = a.boss
-        val rail = 96.dp
+        val rail = 104.dp
         // The figure: feet on the floor line, standing left of the rail (full-body cut-out, never a box; placed by its
         // painted bounds, D825), clear of the status bar and the name block.
         if (hb != null) {
             SkinBossFigure(
                 hb,
-                Modifier.padding(start = 6.dp, end = rail, top = a.statusTop + 8.dp, bottom = 78.dp).fillMaxSize()
+                // The figure may stand partly behind the rail (as in the mockup); it is centred left of the rail's middle.
+                Modifier.padding(start = 0.dp, end = rail * 0.45f, top = a.statusTop + 4.dp, bottom = 66.dp).fillMaxSize()
                     // A painted figure is silent (the name below speaks); the honest stand-in says "No boss picture yet".
                     .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) },
                 FigureCrop.FULL,
@@ -403,7 +408,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
         val labelH = with(LocalDensity.current) { (ramp?.label?.lineHeight ?: com.hobbies.tracker.ui.theme.W1.meta.lineHeight).toDp() }
         val avail = height - a.statusTop - 12.dp
         val slot = avail / n
-        val tile = (slot - labelH - 4.dp).coerceIn(30.dp, 74.dp)
+        val tile = (slot - labelH - 6.dp).coerceIn(30.dp, 80.dp)
         val railScroll = rememberScrollState()
         Column(
             Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = a.statusTop + 6.dp, bottom = 6.dp).width(rail - 8.dp)
@@ -466,8 +471,8 @@ private fun HpBar(hb: HomeBoss, modifier: Modifier, outlined: Boolean) {
  * overlap from 320 dp to the S26 Ultra's 411 dp; selection never moves or resizes a place.
  */
 private val ISLES = listOf(
-    Triple(0.50f, 0.80f, 0.36f), Triple(0.22f, 0.30f, 0.24f), Triple(0.78f, 0.28f, 0.24f),
-    Triple(0.16f, 0.58f, 0.25f), Triple(0.84f, 0.57f, 0.25f), Triple(0.50f, 0.42f, 0.20f),
+    Triple(0.50f, 0.82f, 0.44f), Triple(0.22f, 0.30f, 0.27f), Triple(0.78f, 0.27f, 0.27f),
+    Triple(0.16f, 0.59f, 0.28f), Triple(0.84f, 0.58f, 0.28f), Triple(0.50f, 0.43f, 0.22f),
 )
 
 /** Where a painted island meets the water, as a fraction of its picture's height (the art's cliffs go below). */
@@ -489,7 +494,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
         val isles = places.associateWith { SkinArt.remember("island_" + SkinHomeRules.asset(it)) }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val mapW = maxWidth; val mapH = maxHeight
-            val boxOf = { i: Int -> (mapW * ISLES[i].third).coerceAtMost(mapH * ISLES[i].third * 1.05f).coerceAtLeast(56.dp) }
+            val boxOf = { i: Int -> (mapW * ISLES[i].third).coerceAtMost(mapH * ISLES[i].third * 1.0f).coerceAtLeast(56.dp) }
             // The water layer: routes, shadows, foam and the picked island's harbour light (all decorative).
             Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
                 val pts = places.indices.map { i -> Offset(size.width * ISLES[i].first, size.height * ISLES[i].second) }
@@ -497,10 +502,19 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 places.forEachIndexed { i, m ->
                     val bw = boxOf(i).toPx()
                     val c = pts[i]
-                    if (m == a.focus) drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.42f), Color.Transparent), center = c, radius = bw * 0.75f), bw * 0.75f, c)
+                    if (m == a.focus) {
+                        // The picked harbour: warm light on the water and the mockup's golden outline around the island.
+                        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.45f), Color.Transparent), center = c, radius = bw * 0.8f), bw * 0.8f, c)
+                        val ring = androidx.compose.ui.geometry.Size(bw * 1.04f, bw * 0.34f)
+                        val tl = Offset(c.x - ring.width / 2, c.y - ring.height * 0.45f)
+                        drawOval(gold.copy(alpha = 0.30f), tl, ring, style = Stroke(9.dp.toPx()))
+                        drawOval(gold, tl, ring, style = Stroke(2.5.dp.toPx()))
+                    }
                     // Contact shadow on the water and the foam line where the cliffs meet the sea.
-                    drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), center = c, radius = bw * 0.48f),
-                        Offset(c.x - bw * 0.48f, c.y - bw * 0.06f), androidx.compose.ui.geometry.Size(bw * 0.96f, bw * 0.26f))
+                    drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.40f), Color.Transparent), center = c, radius = bw * 0.46f),
+                        Offset(c.x - bw * 0.46f, c.y - bw * 0.07f), androidx.compose.ui.geometry.Size(bw * 0.92f, bw * 0.24f))
+                    // Soft foam where the cliffs meet the water.
+                    drawOval(Color.White.copy(alpha = 0.16f), Offset(c.x - bw * 0.34f, c.y - bw * 0.05f), androidx.compose.ui.geometry.Size(bw * 0.68f, bw * 0.13f), style = Stroke(3.dp.toPx()))
                     if (isles[m] == null) island(c, size.width * ISLES[i].third * 0.45f, i + 3)
                 }
             }
@@ -525,15 +539,18 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                                 .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                                 .drawWithContent {
                                     drawContent()
-                                    // Far islands take the air's colour; every island's foot sinks into the sea.
+                                    // Far islands take the air's colour; every island's cliff foot dissolves into the real sea
+                                    // below it (a soft curved fade, deeper at the centre: no straight cut, no sticker edge).
                                     if (haze.alpha > 0f) drawRect(haze, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
                                     val wl = size.height * WATERLINE
+                                    drawRect(sea.copy(alpha = 0.35f), topLeft = Offset(0f, wl), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
                                     drawRect(
-                                        Brush.verticalGradient(0f to sea.copy(alpha = 0f), 0.35f to sea.copy(alpha = 0.78f), 1f to sea, startY = wl - size.height * 0.03f, endY = size.height),
-                                        topLeft = Offset(0f, wl - size.height * 0.03f), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                                        Brush.radialGradient(
+                                            0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent,
+                                            center = Offset(size.width / 2, wl - size.height * 0.30f), radius = size.height * 0.52f,
+                                        ),
+                                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
                                     )
-                                    drawOval(Color.White.copy(alpha = 0.30f), Offset(size.width * 0.16f, wl - size.height * 0.035f), androidx.compose.ui.geometry.Size(size.width * 0.68f, size.height * 0.07f),
-                                        style = Stroke(1.5.dp.toPx()), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
                                 },
                         )
                     } else {
@@ -571,7 +588,7 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
     val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.card)
     val ramp = SkinType.current
     Row(
-        Modifier.fillMaxWidth().height(150.dp).clip(shape).background(Brush.verticalGradient(listOf(C.Bg.copy(alpha = 0.25f), C.Bg.copy(alpha = 0.55f)))).border(1.dp, C.Selection.copy(alpha = 0.45f), shape)
+        Modifier.fillMaxWidth().height(132.dp).clip(shape).background(Brush.verticalGradient(listOf(C.Bg.copy(alpha = 0.25f), C.Bg.copy(alpha = 0.55f)))).border(1.dp, C.Selection.copy(alpha = 0.45f), shape)
             .clickable(onClickLabel = "Open the boss", role = Role.Button) { onOpen(hb) }
             .then(ownBossName(hb.boss).let { own -> Modifier.semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == focusId, own) } }),
         verticalAlignment = Alignment.CenterVertically,
@@ -607,7 +624,7 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
             SkinScenes.Smoke(Modifier.matchParentSize())
             Column {
                 Row(
-                    Modifier.padding(start = 12.dp, top = a.statusTop + 4.dp, end = 16.dp).fillMaxWidth(),
+                    Modifier.padding(start = 12.dp, top = a.statusTop, end = 16.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -620,8 +637,8 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                 }
                 // D825: the ring takes the height the stage leaves after the header and the name + HP block (never wider than
                 // the screen, never under 230 dp), so the title and Up next stay in the first view; it scales, never squashes.
-                val nameBlock = if (a.big) 150.dp else 112.dp
-                val box = (height - a.statusTop - 60.dp - nameBlock).coerceIn(230.dp, (width - 24.dp).coerceAtMost(440.dp))
+                val nameBlock = if (a.big) 140.dp else 92.dp
+                val box = (height - a.statusTop - 56.dp - nameBlock).coerceIn(230.dp, (width * 0.92f).coerceAtMost(460.dp))
                 Box(Modifier.align(Alignment.CenterHorizontally).size(box)) {
                     val hb = a.boss
                     // The boss inside the dial: head and shoulders, face centred, clear space above the headband.
@@ -681,16 +698,16 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
         ) {
             fightFor(hb, a.focusId)?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Text(homeBossName(hb, ownBossName(hb.boss)), color = C.Text, style = (ramp?.screen ?: com.hobbies.tracker.ui.theme.W1.page), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             // The wide recessed bar with the numbers on an opaque plate in its middle (AA over any fill).
-            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
                 HpBar(hb, Modifier.fillMaxSize(), outlined = true)
                 Text(
                     homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(C.Bg.copy(alpha = 0.82f)).padding(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(C.Bg.copy(alpha = 0.82f)).padding(horizontal = 10.dp, vertical = 0.dp),
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -791,7 +808,7 @@ private fun SkinFocus(
         onTitleSeen = { r -> if (state.focusTitleReadable != r) state.focusTitleReadable = r },
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        if (bar != null) Box(Modifier.padding(top = 6.dp, end = 12.dp).width(5.dp).height(64.dp).clip(RoundedCornerShape(3.dp)).background(bar))
+        if (bar != null) Box(Modifier.padding(top = 6.dp, end = 12.dp).width(5.dp).height(52.dp).clip(RoundedCornerShape(3.dp)).background(bar))
         Column(
             Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Open ${item.title}") { onOpenItem(item.id) },
         ) {
@@ -832,7 +849,7 @@ private fun UpNextPill(skin: Skin, m: Moment, next: Item?, onQueue: () -> Unit, 
     val edge = when (skin) { Skin.ARCHIPELAGO -> C.Selection; Skin.ORBIT -> C.Line; else -> C.Outline }
     val words = when (skin) { Skin.ORBIT -> C.Violet; else -> C.Text }
     Row(
-        Modifier.let { if (skin == Skin.ARCHIPELAGO) it else it.fillMaxWidth() }.heightIn(min = 52.dp).clip(shape).border(BorderStroke(1.5.dp, edge), shape)
+        Modifier.let { if (skin == Skin.ARCHIPELAGO) it else it.fillMaxWidth() }.heightIn(min = 48.dp).clip(shape).border(BorderStroke(1.5.dp, edge), shape)
             .clickable(onClickLabel = if (next != null) "Open the ${m.label} queue" else "Add a title to Up next", role = Role.Button, onClick = if (next != null) onQueue else onAdd)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
