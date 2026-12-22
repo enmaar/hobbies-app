@@ -61,6 +61,25 @@ px = tuple(row[3 * bpp:3 * bpp + 3]); exp = tuple(int(want[i:i + 2], 16) for i i
 print("yes" if all(abs(px[i] - exp[i]) <= 6 for i in range(3)) else "no(%02X%02X%02X)" % px)
 PY
 }
+# Run-3 lesson: one screen-full is not enough (wider letters push an action below the fold). sk_screen reads the whole
+# screen: dump, scroll at the edge, dump again, until the actions stop changing (at most 7 scrolls); only labelled
+# actions are compared (their union), the screenshot is the first view.
+sk_screen() {
+  local name=$1 i=0 prev="" cur
+  adb exec-out screencap -p > "smoke/$name.png"
+  : > "smoke/$name.all"
+  while [ $i -lt 8 ]; do
+    dump_ui "$name-$i" > /dev/null
+    cur=$(sk_actions "$name-$i" | grep -v '^TAPPABLE' | grep .)
+    echo "$cur" >> "smoke/$name.all"
+    [ "$cur" = "$prev" ] && break
+    prev=$cur
+    swipe_down_once 400 edge; sleep 2
+    i=$((i + 1))
+  done
+  [ -f "smoke/$name-0-ui.xml" ] && cp "smoke/$name-0-ui.xml" "smoke/$name-ui.xml"
+  grep . "smoke/$name.all" | sort -u > "smoke/$name.txt"
+}
 sk_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
 
 # 1. The real app's look is the default: Hobbies Test starts in the current look, and the skin has its own phone-only file.
@@ -120,8 +139,7 @@ r=$(hook --es test_p8home clean); echo "$r" | head -1
 # 3. Parity: every screen offers the same actions in every skin.
 for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
-  sk_home; dump_ui "sk-$s-home" > /dev/null; sk_actions "sk-$s-home" > "smoke/sk-$s-home.txt"
-  adb exec-out screencap -p > "smoke/sk-$s-home.png"
+  sk_home; sk_screen "sk-$s-home"
   # Review B F1: the chosen skin is really on screen after a restart (kept on this phone), in state and in pixels.
   r=$(hook --es test_skin snap)
   sk "$s is on screen after an app restart" "$(val "$r" SKIN)" "$s"
@@ -130,8 +148,7 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   for route in hero library stats settings settings/appearance; do
     n=$(echo "$route" | tr '/' '-')
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 5
-    dump_ui "sk-$s-$n" > /dev/null; sk_actions "sk-$s-$n" > "smoke/sk-$s-$n.txt"
-    adb exec-out screencap -p > "smoke/sk-$s-$n.png"
+    sk_screen "sk-$s-$n"
   done
 done
 # P1 (D820): Home and Hero have each skin's own composition now (different words, same features), so their feature
@@ -143,7 +160,7 @@ done
 for s in ARENA ARCHIPELAGO ORBIT; do
   for n in library stats settings settings-appearance; do
     d=$(diff "smoke/sk-CLASSIC-$n.txt" "smoke/sk-$s-$n.txt" | grep '^[<>]' | head -5)
-    sk "$s $n: the same actions as the current look ($(head -1 "smoke/sk-CLASSIC-$n.txt"))" "${d:-same}" "same"
+    sk "$s $n: the same labelled actions as the current look ($(grep -c . "smoke/sk-CLASSIC-$n.txt"))" "${d:-same}" "same"
   done
 done
 # Negative control: two different screens must not compare as "same" (the comparison can see a difference).
