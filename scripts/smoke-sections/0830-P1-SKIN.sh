@@ -14,6 +14,8 @@ p1_shot() { adb exec-out screencap -p > "smoke/$1.png"; }
 p1_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
 T="P8 Sanctuary manga"
 
+# A hero must exist for fights to start (as in W1-SANCT); without one every boss check would be vacuous.
+r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 r=$(hook --es test_p8home wyrm); echo "$r" | head -3
 p1 "the made-up manga fights an Ink Wyrm" "$(val "$r" KIND)" "Ink Wyrm"
 for s in ARENA ARCHIPELAGO ORBIT; do
