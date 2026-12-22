@@ -1356,3 +1356,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-P1 round 2 (A N4) | P1-SKIN: "fully on screen" uses a 30 px height floor; `p1_tap_top` assumes the node top is above the dock | Next change to `0830-P1-SKIN.sh` | Open (info) |
 | P8-P1 round 2 (A N5) | `SkinArt` cache holds 16 of 19 pictures; skins can evict each other's plates (stand-ins show meanwhile) | Next skins art batch | Open (info) |
 | P8-P1 round 2 (A N3) | The skin pictures (~0.8 MB) also ship in the real app's APK, unused until the gate | FQ01 release check | Open (info) |
+| P8-P1 look fixes (A F1) | Archipelago: lifting the picked island (zIndex) also gives it taps where island boxes overlap; at S26 width a label can still sit under a neighbouring island | Tier 1 detail pass | Open |
+| P8-P1 look fixes (B 1) | Hero stand-in crop uses `offset`, which mirrors in right-to-left languages (use `absoluteOffset`) | Next change to `Hero.kt` skin frame | Open |
+| P8-P1 look fixes (B 2-4) | Nits: FAB skin test via `SkinType.current`, repeated 380 dp threshold, no end-of-section `wm` reset in P1-SKIN | Next change to these files | Open (info) |
