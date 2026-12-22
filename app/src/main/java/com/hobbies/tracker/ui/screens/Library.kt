@@ -161,8 +161,12 @@ fun LibraryScreen(
 
     Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Library", style = MaterialTheme.typography.headlineMedium, color = C.Text, modifier = Modifier.weight(1f))
+            // Phase 8 P1 (D820, Tier 2): in a skin the header sits on the skin's own art band (stand-in scene until the art
+            // pilot); same title, view switch and filters. The current look is unchanged.
+            Box(Modifier.fillMaxWidth()) {
+            SkinLibraryBand()
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = if (com.hobbies.tracker.ui.theme.SkinType.current != null) 10.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Library", style = com.hobbies.tracker.ui.theme.SkinType.current?.screen ?: MaterialTheme.typography.headlineMedium, color = C.Text, modifier = Modifier.weight(1f))
                 val next = LibraryView.entries[(view.ordinal + 1) % LibraryView.entries.size]
                 IconButton(onClick = { view = next; LibraryLocal.setView(ctx, next) }) {
                     Icon(
@@ -175,6 +179,7 @@ fun LibraryScreen(
                         Icon(Icons.Filled.Tune, if (filter.count > 0 || sort != Sort.SMART) "Filters and sort, ${filter.count} on" else "Filters and sort", tint = if (filter.count - tab.places.size > 0 || sort != Sort.SMART) accent else C.Muted)
                     }
                 }
+            }
             }
             // Global search: looks through all six moments at once.
             OutlinedTextField(
@@ -525,5 +530,29 @@ private fun FiltersSheet(
         else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (inUse + tags.filter { it !in inUse }).forEach { t -> Chip(com.hobbies.tracker.data.Tags.label(t), t in tags, accent) { onTags(if (t in tags) tags - t else tags + t) } }
         }
+    }
+}
+
+
+/** P1 (D820): the Library header's art band in a skin (decorative stand-in; nothing in the current look). */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.SkinLibraryBand() {
+    val skin = com.hobbies.tracker.ui.theme.Skins.current
+    if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) return
+    Box(Modifier.matchParentSize()) {
+        when (skin) {
+            com.hobbies.tracker.ui.theme.Skin.ARENA -> SkinScenes.ArenaHall(floor = 0.95f)
+            com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> SkinScenes.Sea(horizon = 0.55f)
+            else -> {
+                SkinScenes.Smoke()
+                val glow = C.Selection
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    drawArc(glow, 200f, 100f, false, topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.45f, size.height * 0.1f),
+                        size = androidx.compose.ui.geometry.Size(size.width * 0.9f, size.height * 2.4f), style = androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx()))
+                }
+            }
+        }
+        // Keep the title and icons readable (AA) over the band.
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(C.Bg.copy(alpha = 0.55f), androidx.compose.ui.graphics.Color.Transparent))))
     }
 }
