@@ -41,7 +41,7 @@ class SkinPlusRulesTest {
         val near = SkinPlusRules.orbitPoints(o, true)
         // Across the face's columns (about 35-55 % of the width) the near half runs well below eye height (~41 %).
         near.filter { (x, _) -> x in 250f..390f }.forEach { (_, y) -> assertTrue(y > SkinPlusRules.C_H * 0.55f) }
-        assertTrue(SkinPlusRules.orbitPoints(o, false).all { (_, y) -> y < o.cy + o.ry })
+        val far = SkinPlusRules.orbitPoints(o, false); assertTrue(far[far.size / 2].second < o.cy && near[near.size / 2].second > o.cy) // far half above, near half below
     }
 
     @Test fun aWaistUpFigureFillsTheStageWithItsHeadLeftOfCentre() {

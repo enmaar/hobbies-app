@@ -102,9 +102,9 @@ object SkinPlusRules {
     /** The orbital paths (centre x, centre y, radius x, radius y, tilt in degrees, drawn in front of the boss) in reference units. */
     data class Orbit(val cx: Float, val cy: Float, val rx: Float, val ry: Float, val tilt: Float, val front: Boolean)
     val C_ORBITS = listOf(
-        Orbit(400f, 460f, 520f, 110f, -10f, front = true),
-        Orbit(365f, 330f, 335f, 175f, 8f, front = false),
-        Orbit(372f, 600f, 380f, 110f, -6f, front = false),
+        Orbit(365f, 560f, 345f, 45f, -18f, front = true),
+        Orbit(370f, 300f, 330f, 150f, -20f, front = false),
+        Orbit(360f, 520f, 362f, 118f, -14f, front = false),
     )
 
     /**

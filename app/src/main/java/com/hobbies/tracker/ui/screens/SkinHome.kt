@@ -238,7 +238,8 @@ internal fun SkinHome(
             ScrollLine(snap, rememberScrollMinutes(snap, settings))
         }
     }
-    val cardH = 115.dp
+    // 1354 polish (D841): Archipelago's card is shorter (it still grows for a two-line title) so the map gets ~49 %.
+    val cardH = if (skin == Skin.ARCHIPELAGO) 95.dp else 115.dp
     val focusBlock: @Composable () -> Unit = {
         // First use (no current title anywhere yet) gets the current look's one plain line; no flag is saved.
         if (snap != null && items.none { it.status == Status.ACTIVE }) Text("Each moment has a pick and a queue.", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.secondary)
@@ -702,7 +703,8 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                 Box(Modifier.offset(x = sx * rx - d / 2, y = sy * ry - d / 2).size(d).zIndex(if (sel) 2f else 1f).momentTab(m, it, sel, a.select)) {
                     Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
                         val r = size.minDimension / 2
-                        if (sel) drawCircle(Brush.radialGradient(listOf(orange.copy(alpha = 0.50f), orange.copy(alpha = 0.16f), Color.Transparent), center = center, radius = r * 1.32f), r * 1.32f)
+                        // The picked node's soft amber halo, reaching ~7 dp past its rim.
+                        if (sel) { val h = r + 7.dp.toPx(); drawCircle(Brush.radialGradient(0f to orange.copy(alpha = 0.55f), (r / h) to orange.copy(alpha = 0.45f), 1f to Color.Transparent, center = center, radius = h), h) }
                         drawCircle(Color(0xFF070B14), r)
                     }
                     MomentPicture(m, it, Modifier.align(Alignment.Center).size(d * 0.90f).clip(CircleShape))
@@ -710,7 +712,7 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                         val r = size.minDimension / 2
                         if (sel) {
                             drawCircle(orange, r - 2.2.dp.toPx(), style = Stroke(3.dp.toPx()))
-                            drawCircle(Color(0x66FFD9A0), r - 4.5.dp.toPx(), style = Stroke(1.dp.toPx()))
+                            drawCircle(Color(0xFFFFC97A), r - 4.dp.toPx(), style = Stroke(1.4.dp.toPx())) // bright amber inner edge
                         } else {
                             drawCircle(ICE.copy(alpha = 0.30f), r - 1.dp.toPx(), style = Stroke(3.dp.toPx()))
                             drawCircle(ICE, r - 1.5.dp.toPx(), style = Stroke(1.4.dp.toPx()))
@@ -751,20 +753,27 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
     }
 }
 
-/** Orbit Constellation's icy line colour. */
+/** Orbit Constellation's icy line colour and its sapphire bloom. */
 private val ICE = Color(0xFFA9DDF5)
+private val BLOOM = Color(0xFF4F8DFF)
 
 /** The sky over the star plate: soft sapphire haze, a few fine constellations, near-black under the status bar. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.constellationSky(statusTop: Float) {
     val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
-    drawRect(Brush.radialGradient(listOf(Color(0x402C64D8), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 210f, sy * 330f), radius = size.width * 0.62f))
-    drawRect(Brush.radialGradient(listOf(Color(0x332050C0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 540f, sy * 560f), radius = size.width * 0.55f))
+    // Sapphire haze, brightest behind the shoulders (1354 polish: ~20 % brighter).
+    drawRect(Brush.radialGradient(listOf(Color(0x4D2C64D8), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 210f, sy * 330f), radius = size.width * 0.62f))
+    drawRect(Brush.radialGradient(listOf(Color(0x5C3A78F0), Color(0x1F2A5CD0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 360f, sy * 390f), radius = size.width * 0.58f))
+    drawRect(Brush.radialGradient(listOf(Color(0x3D2050C0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 540f, sy * 560f), radius = size.width * 0.55f))
     CONSTELLATIONS.forEach { line ->
         val pts = line.map { (x, y) -> androidx.compose.ui.geometry.Offset(sx * x, sy * y) }
         pts.zipWithNext().forEach { (p, q) -> drawLine(Color(0x66BFDDFF), p, q, strokeWidth = 0.8.dp.toPx()) }
-        pts.forEach { p ->
-            drawCircle(Brush.radialGradient(listOf(Color(0x99DDEEFF), Color.Transparent), center = p, radius = 5.dp.toPx()), 5.dp.toPx(), p)
-            drawCircle(Color.White, 1.3.dp.toPx(), p)
+        pts.forEachIndexed { k, p ->
+            // Varied brightness: every third star is a small four-point glint.
+            if (k % 3 == 1) glint(p, 6.dp.toPx(), 0.85f)
+            else {
+                drawCircle(Brush.radialGradient(listOf(Color(0x80DDEEFF), Color.Transparent), center = p, radius = 4.dp.toPx()), 4.dp.toPx(), p)
+                drawCircle(Color.White.copy(alpha = if (k % 2 == 0) 0.95f else 0.65f), 1.1.dp.toPx(), p)
+            }
         }
     }
     drawRect(Brush.verticalGradient(0f to Color(0xF2040710), 1f to Color.Transparent, startY = 0f, endY = statusTop + 36.dp.toPx()))
@@ -781,6 +790,15 @@ private val CONSTELLATIONS = listOf(
 /** The orbital paths, cached per size: the far halves behind the boss, the near half of the first in front of it. */
 private val ORBIT_PTS = SkinPlusRules.C_ORBITS.associateWith { o -> listOf(SkinPlusRules.orbitPoints(o, false), SkinPlusRules.orbitPoints(o, true)) }
 
+/** A four-point star glint: two thin tapered rays and a soft core. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.glint(c: androidx.compose.ui.geometry.Offset, arm: Float, alpha: Float) {
+    val w = Color.White.copy(alpha = alpha)
+    drawLine(Brush.horizontalGradient(listOf(Color.Transparent, w, Color.Transparent), startX = c.x - arm, endX = c.x + arm), androidx.compose.ui.geometry.Offset(c.x - arm, c.y), androidx.compose.ui.geometry.Offset(c.x + arm, c.y), strokeWidth = 1.dp.toPx())
+    drawLine(Brush.verticalGradient(listOf(Color.Transparent, w, Color.Transparent), startY = c.y - arm, endY = c.y + arm), androidx.compose.ui.geometry.Offset(c.x, c.y - arm), androidx.compose.ui.geometry.Offset(c.x, c.y + arm), strokeWidth = 1.dp.toPx())
+    drawCircle(Brush.radialGradient(listOf(Color(0xB3CFE6FF), Color.Transparent), center = c, radius = arm * 0.6f), arm * 0.6f, c)
+    drawCircle(Color.White.copy(alpha = alpha), 1.2.dp.toPx(), c)
+}
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boolean) {
     val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
     SkinPlusRules.C_ORBITS.forEach { o ->
@@ -790,15 +808,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boole
             val path = androidx.compose.ui.graphics.Path().apply {
                 pts.forEachIndexed { k, (x, y) -> if (k == 0) moveTo(sx * x, sy * y) else lineTo(sx * x, sy * y) }
             }
-            drawPath(path, ICE.copy(alpha = 0.10f), style = Stroke(7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            drawPath(path, ICE.copy(alpha = 0.22f), style = Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            drawPath(path, Color(0xE6E4F4FF), style = Stroke(1.1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            // A few bright star points riding the path.
-            listOf(0.18f, 0.55f, 0.86f).forEach { f ->
+            // Soft sapphire bloom (~4 dp) round an icy white core (~1 dp); the far paths are fainter than the sweep in front.
+            val k = if (near && o.front) 1f else 0.6f
+            val round = androidx.compose.ui.graphics.StrokeCap.Round
+            drawPath(path, BLOOM.copy(alpha = 0.16f * k), style = Stroke(10.dp.toPx(), cap = round))
+            drawPath(path, BLOOM.copy(alpha = 0.34f * k), style = Stroke(5.dp.toPx(), cap = round))
+            drawPath(path, ICE.copy(alpha = 0.55f * k), style = Stroke(2.2.dp.toPx(), cap = round))
+            drawPath(path, Color(0xFFF2F9FF).copy(alpha = 0.95f * k), style = Stroke(1.dp.toPx(), cap = round))
+            // A few glints riding the path, of varied size.
+            listOf(0.22f to 7f, 0.58f to 10f, 0.84f to 6f).forEach { (f, arm) ->
                 val (x, y) = pts[(f * (pts.size - 1)).toInt()]
-                val c = androidx.compose.ui.geometry.Offset(sx * x, sy * y)
-                drawCircle(Brush.radialGradient(listOf(Color(0xCCEAF6FF), Color.Transparent), center = c, radius = 9.dp.toPx()), 9.dp.toPx(), c)
-                drawCircle(Color.White, 1.8.dp.toPx(), c)
+                glint(androidx.compose.ui.geometry.Offset(sx * x, sy * y), arm.dp.toPx(), 0.9f * k)
             }
         }
     }

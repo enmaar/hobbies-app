@@ -300,7 +300,7 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
 /** D825: where a cut-out's painted part is, and how it is placed in a frame (pure, unit-tested). */
 internal object FigureBounds {
     const val WAIST_TOP = 0.21f
-    const val WAIST_SHOW = 0.55f
+    const val WAIST_SHOW = 0.58f
     const val WAIST_MAX_W = 1.40f
     /** Painted bounds in picture pixels (left, top, right, bottom exclusive) and the head's centre x; the picture's size. */
     data class B(val l: Int, val t: Int, val r: Int, val b: Int, val headX: Int, val w: Int, val h: Int) {
