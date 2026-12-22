@@ -9,6 +9,7 @@ p1() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', 
 p1_has() { if grep -q -- "$2" "smoke/$3-ui.xml"; then echo "OK: $1"; else echo "FAILED: $1 (not on screen: $2)"; p1_fail=$((p1_fail + 1)); fi; }
 p1_bounds() { grep -o "$2[^>]*bounds=\"[^\"]*\"" "smoke/$1-ui.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '; }
 p1_tap() { local b; b=$(p1_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
+p1_tap_top() { local b; b=$(p1_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( $2 + 16 )); }
 p1_hold() { local b; b=$(p1_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input swipe $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )) $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )) 900; }
 p1_shot() { adb exec-out screencap -p > "smoke/$1.png"; }
 p1_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
@@ -88,7 +89,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   else echo "FAILED: $s: no +1 to hold"; p1_fail=$((p1_fail + 1)); fi
   # The boss view: the skin's own encounter; its Fight history button jumps to the history.
   p1_quick "p1-$s-h5"
-  if p1_tap "p1-$s-h5" 'content-desc="Boss Ink Wyrm'; then
+  if p1_find "p1-$s-h5" 'content-desc="Boss Ink Wyrm' && p1_tap_top "p1-$s-h5" 'content-desc="Boss Ink Wyrm'; then
     sleep 3; dump_ui "p1-$s-boss" > /dev/null; p1_shot "p1-$s-boss"
     p1_has "$s: the boss view's HP numbers" ' HP' "p1-$s-boss"
     if p1_find "p1-$s-boss" 'text="Fight history  ›"' && p1_tap "p1-$s-boss" 'text="Fight history  ›"'; then
@@ -107,12 +108,13 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_quick "p1-$s-timer"; p1_shot "p1-$s-timer"
   p1_has "$s: a running session shows its Save" "Session running: $T" "p1-$s-timer"
   hook --es test_skin untimer > /dev/null
-  # Hero and Library in the skin: Hero keeps its parts below the frame (Overview is not one of the Arena rail's words).
+  # Hero and Library in the skin: Hero keeps its parts below the frame (XP and the scene choices are not part of the frame).
   for route in hero library; do
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 6
     dump_ui "p1-$s-$route" > /dev/null; p1_shot "p1-$s-$route"
   done
-  if p1_find "p1-$s-hero2" 'Overview'; then echo "OK: $s: Hero keeps its sections (Overview)"; else echo "FAILED: $s: Hero keeps its sections (no Overview)"; p1_fail=$((p1_fail + 1)); fi
+  p1_has "$s: Hero keeps its level below the frame" 'text="Level [0-9]' "p1-$s-hero"
+  p1_has "$s: Hero keeps its scene choices" 'text="Still picture"' "p1-$s-hero"
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
 done
 # The missing-picture case: a fight with no art shows the title's cover in the skin's frame, never a box or spinner.
