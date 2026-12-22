@@ -129,13 +129,16 @@ object Skins {
 
     /** Reads this phone's skin once (app start). Never throws. */
     fun load(c: Context) {
+        // Review A F7: the real app never reads the file (it can only show the current look).
+        if (!canSwitch) { show(Skin.CLASSIC); return }
         show(resolve(runCatching { prefs(c).getString(KEY, null) }.getOrNull(), canSwitch))
     }
 
     /** Switches the skin (Hobbies Test only; refused, false, in the real app). Writes only [FILE]. */
     fun set(c: Context, skin: Skin): Boolean {
         if (!canSwitch) return false
-        runCatching { prefs(c).edit().putString(KEY, skin.name).apply() }
+        // Review B F1: commit, not apply: a one-key file, and the choice must survive the app being stopped right after.
+        runCatching { prefs(c).edit().putString(KEY, skin.name).commit() }
         show(skin)
         return true
     }

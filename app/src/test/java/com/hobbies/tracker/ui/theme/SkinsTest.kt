@@ -50,14 +50,14 @@ class SkinsTest {
             "OnPrimary" to C.OnPrimary, "Hp" to C.Hp, "Track" to C.Track, "Success" to C.Success, "Error" to C.Error,
             "Done" to C.Done, "Reached" to C.Reached, "Saved" to C.Saved, "Care" to C.Care, "HomeHp" to C.HomeHp,
             "ArtBack" to C.ArtBack, "ArtGlow" to C.ArtGlow, "DoneCard" to C.DoneCard, "Locked" to C.Locked,
-            "Overlay" to C.Overlay, "Deep" to C.Deep,
+            "Overlay" to C.Overlay, "Deep" to C.Deep, "TrackSoft" to C.TrackSoft, "TrackStrong" to C.TrackStrong,
         ).mapValues { hex(it.value) }
         assertEquals(
             mapOf(
                 "OnPrimary" to "FF100E19", "Hp" to "FFFF5A7A", "Track" to "1FFFFFFF", "Success" to "FF9BE38B", "Error" to "FFFF6B6B",
                 "Done" to "FF7BE495", "Reached" to "FF85DEB5", "Saved" to "FF7EE0A1", "Care" to "FFFF8A9A", "HomeHp" to "FFFF8589",
                 "ArtBack" to "FF1B1430", "ArtGlow" to "FF4A3F55", "DoneCard" to "FF2A2036", "Locked" to "FF0F0B15",
-                "Overlay" to "FF10131C", "Deep" to "FF0D0A12",
+                "Overlay" to "FF10131C", "Deep" to "FF0D0A12", "TrackSoft" to "14FFFFFF", "TrackStrong" to "33FFFFFF",
             ),
             roles,
         )
@@ -163,7 +163,7 @@ class SkinsTest {
         assertFalse("old-style rules include no whole root", "domain=\"root\"" in legacy)
         // The Hobbies backup, sync, the web look and the save formats never read or write the skin.
         val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.exists() }
-        root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.parentFile.name != "theme" && it.parentFile.name != "screens" }.forEach { f ->
+        root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.parentFile?.name != "theme" && it.parentFile?.name != "screens" }.forEach { f ->
             val t = f.readText()
             assertFalse("${f.name} must not touch the skin store", "skin_local" in t || "Skins.set(" in t)
         }
@@ -176,11 +176,17 @@ class SkinsTest {
         // Top-level and enum colors read when drawn: a value frozen at start-up would keep the old skin after a switch.
         val ui = listOf(File("src/main/java/com/hobbies/tracker/ui"), File("app/src/main/java/com/hobbies/tracker/ui")).first { it.exists() }
         val frozen = Regex("""^(private |internal )?val [A-Za-z_]+ *(: *Color)? *= *C\.[A-Z]""", RegexOption.MULTILINE)
+        // An enum entry that passes a theme color straight to its constructor (not inside a { } that reads it later).
+        val enumArg = Regex("""^\s+[A-Z][A-Z0-9_]+\((?:(?!\{).)*\bC\.[A-Z]""", RegexOption.MULTILINE)
         ui.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
             assertNull("${f.name}: a skin color frozen at start-up", frozen.find(f.readText())?.value)
+            assertNull("${f.name}: a skin color frozen in an enum entry", enumArg.find(f.readText())?.value)
         }
         Skins.show(Skin.ORBIT)
         assertNotEquals("FF9BE38B", hex(Status.OK.color))
+        assertEquals(hex(C.Rose), hex(com.hobbies.tracker.ui.screens.SettingsPage.APPEARANCE.tint))
+        Skins.show(Skin.CLASSIC)
+        assertEquals("FFFF7AB6", hex(com.hobbies.tracker.ui.screens.SettingsPage.APPEARANCE.tint))
     }
 
     private fun res(name: String) = listOf(File("src/main/res/xml/$name"), File("app/src/main/res/xml/$name")).first { it.exists() }.readText()

@@ -162,7 +162,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                         Column(Modifier.weight(1f)) {
                             Row { Text(m.label, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(Progress.duration(v), color = C.Muted, fontSize = 13.sp) }
                             Spacer(Modifier.height(4.dp))
-                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Color(0x14FFFFFF))) {
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(C.TrackSoft)) {
                                 if (v > 0) Box(Modifier.fillMaxWidth(v.toFloat() / top).height(8.dp).clip(RoundedCornerShape(50)).background(m.accent))
                             }
                         }
@@ -225,7 +225,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                     mins.forEachIndexed { n, m ->
                         val h = (m.toFloat() / max) * size.height
                         val x = n * (w + gap)
-                        drawRoundRect(Color(0x14FFFFFF), Offset(x, 0f), Size(w, size.height), CornerRadius(w / 2))
+                        drawRoundRect(C.TrackSoft, Offset(x, 0f), Size(w, size.height), CornerRadius(w / 2))
                         if (m > 0) drawRoundRect(
                             Brush.verticalGradient(listOf(C.Rose, C.Violet), startY = size.height - h, endY = size.height),
                             Offset(x, size.height - h), Size(w, h), CornerRadius(w / 2),
@@ -276,7 +276,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                                 Text(a.title, color = if (done) C.Text else C.Muted, fontWeight = FontWeight.Bold)
                                 Text(a.description, color = C.Faint, fontSize = 12.sp, minLines = 2)
                                 Spacer(Modifier.height(8.dp))
-                                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color(0x14FFFFFF))) {
+                                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(C.TrackSoft)) {
                                     Box(Modifier.fillMaxWidth(a.progress(s).toFloat().coerceAtLeast(0.01f)).height(4.dp).background(if (done) C.Amber else C.Violet.copy(alpha = 0.6f)))
                                 }
                             }
