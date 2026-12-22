@@ -53,4 +53,15 @@ class FigureBoundsTest {
         assertTrue(src[0] < 180 && src[0] + src[2] > 180) // the head is inside the window
         assertTrue(src[1] <= 50) // starts at or above the top of the head
     }
+
+    @org.junit.Test
+    fun aFigureCutOffOnOneSideComesInFromThatSide() {
+        val right = FigureBounds.B(100, 50, 512, 450, 300, 512, 512) // painted up to the right edge
+        assertTrue(right.cutRight && !right.cutLeft && !right.opaque)
+        val (_, d) = FigureBounds.place(right, 600f, 400f, FigureCrop.FULL)
+        assertEquals(600, d[0] + d[2])
+        val left = FigureBounds.B(0, 50, 300, 450, 150, 512, 512)
+        assertEquals(0, FigureBounds.place(left, 600f, 400f, FigureCrop.FULL).second[0])
+        assertTrue(FigureBounds.B(0, 0, 512, 512, 256, 512, 512).opaque)
+    }
 }

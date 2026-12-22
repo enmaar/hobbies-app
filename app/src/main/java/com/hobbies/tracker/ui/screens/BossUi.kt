@@ -254,8 +254,10 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
     }
     val fb = bounds ?: return
     // D826: a painting without transparency (some bundled kinds) gets soft, faded edges instead of a hard rectangle.
-    val opaque = fb.l <= 2 && fb.t <= 2 && fb.r >= fb.w - 2 && fb.b >= fb.h - 2
-    androidx.compose.foundation.Canvas(modifier.let { if (opaque) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
+    val opaque = fb.opaque
+    // Full figures stand on the floor, so a foot painted to the picture's bottom edge is not faded.
+    val cut = !opaque && (fb.cutLeft || fb.cutTop || fb.cutRight || (fb.cutBottom && crop != FigureCrop.FULL))
+    androidx.compose.foundation.Canvas(modifier.let { if (opaque || cut) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
         val (src, dst) = FigureBounds.place(fb, size.width, size.height, crop)
         drawImage(
             img,
@@ -269,6 +271,15 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
                 Brush.radialGradient(0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent, center = c, radius = maxOf(dst[2], dst[3]) / 2f * 1.05f),
                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
             )
+        } else if (cut) {
+            // A side the painting cuts off fades out (no straight edge where the picture ends).
+            val x0 = dst[0].toFloat(); val y0 = dst[1].toFloat(); val x1 = x0 + dst[2]; val y1 = y0 + dst[3]
+            val fx = dst[2] * 0.18f; val fy = dst[3] * 0.18f
+            val dstIn = androidx.compose.ui.graphics.BlendMode.DstIn
+            if (fb.cutRight) drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = x1 - fx, endX = x1), blendMode = dstIn)
+            if (fb.cutLeft) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = x0, endX = x0 + fx), blendMode = dstIn)
+            if (fb.cutBottom && crop != FigureCrop.FULL) drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = y1 - fy, endY = y1), blendMode = dstIn)
+            if (fb.cutTop) drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = y0, endY = y0 + fy), blendMode = dstIn)
         }
     }
 }
@@ -276,7 +287,14 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
 /** D825: where a cut-out's painted part is, and how it is placed in a frame (pure, unit-tested). */
 internal object FigureBounds {
     /** Painted bounds in picture pixels (left, top, right, bottom exclusive) and the head's centre x; the picture's size. */
-    data class B(val l: Int, val t: Int, val r: Int, val b: Int, val headX: Int, val w: Int, val h: Int)
+    data class B(val l: Int, val t: Int, val r: Int, val b: Int, val headX: Int, val w: Int, val h: Int) {
+        /** Sides where the painting itself cuts the figure off (painted up to the picture's edge). */
+        val cutLeft get() = l <= 3
+        val cutTop get() = t <= 3
+        val cutRight get() = r >= w - 3
+        val cutBottom get() = b >= h - 3
+        val opaque get() = cutLeft && cutTop && cutRight && cutBottom
+    }
 
     private val cache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<ImageBitmap, B>())
     fun peek(img: ImageBitmap): B? = cache[img]
@@ -312,7 +330,13 @@ internal object FigureBounds {
         if (crop == FigureCrop.FULL) {
             val k = minOf(fw / bw, fh / bh)
             val dw = (bw * k).toInt(); val dh = (bh * k).toInt()
-            return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(((fw - dw) / 2).toInt(), (fh - dh).toInt(), dw, dh)
+            // D826: a figure the painting cuts off at one side (a head reaching in) comes in from that side of the frame.
+            val x = when {
+                fb.cutRight && !fb.cutLeft -> (fw - dw).toInt()
+                fb.cutLeft && !fb.cutRight -> 0
+                else -> ((fw - dw) / 2).toInt()
+            }
+            return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(x, (fh - dh).toInt(), dw, dh)
         }
         // BUST: a close-up window with the frame's shape (~45 % of the figure's height: face and shoulders), from just above the head.
         val aspect = (fw / fh.coerceAtLeast(1f))
