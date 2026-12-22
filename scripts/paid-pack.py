@@ -34,9 +34,9 @@ SETS = ["wardrobe", "boss", "companion", "titleboss", "titlepet"]
 # only in the private --title-map and inside the pack, never in this repository.
 CUT_V2 = {"titleboss", "titlepet"}
 # Owner 2026-12-21: the 1024 px title boss pack (43 MB) was too big to download on the phone, so these sets are scaled
-# down after the cut (longest side, premultiplied so the soft edges stay clean). Home and the boss view never show more.
+# down after the cut (longest side, premultiplied so the soft edges stay clean). The classic Home and boss view never show more.
 MAX_SIDE = {"titleboss": 640, "titlepet": 960}
-# P8 P1 (D823, owner decision pending): Arena shows title bosses full-body at stage size, where only 1024 px stays sharp.
+# P8 P1 (D823, chosen in D824; output depends on the Pillow version, so rebuilds need a re-pin): Arena shows title bosses full-body at stage size, where only 1024 px stays sharp.
 # --titleboss-side 1024 --palette builds that pack small enough to download (about 8 MB instead of 43 MB): each cut-out
 # is checked first, then stored as an 8-bit palette PNG with a tRNS alpha table (the app accepts PNG colour type 3 with
 # tRNS). Without these options the D801 pack is built exactly as before.
@@ -285,6 +285,8 @@ def check_cut(b, slot):
     import numpy as np
     from PIL import Image
     im = Image.open(io.BytesIO(b))
+    if im.mode == "P" and "transparency" in im.info:
+        im = im.convert("RGBA")  # a palette cut-out (--palette) is checked on the bytes that ship
     if im.mode != "RGBA":
         raise ValueError(f"{slot}: the cut-out has no transparency")
     al = np.asarray(im.getchannel("A"))
@@ -449,6 +451,7 @@ def build(raw_dirs, provs, sets, out_dir, hero=None, companions=None, nonces=Non
             kept = check_cut(cut, slot)
             if s in PALETTE:
                 cut = palette(cut)
+                check_cut(cut, slot)  # the quantized bytes that ship and get pinned are checked again
             w, h = png_size(cut)
             if max(w, h) > 4096:
                 raise ValueError(f"{slot} is larger than 4096 px")

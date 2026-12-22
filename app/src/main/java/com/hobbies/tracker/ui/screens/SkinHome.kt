@@ -469,7 +469,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 val boxW = (maxWidth * fr * 2f).coerceIn(56.dp, (maxHeight * 0.34f).coerceAtLeast(56.dp))
                 Column(
                     Modifier.offset(x = maxWidth * fx - boxW / 2, y = if (isles[m] != null) maxHeight * fy - boxW * 0.62f else maxHeight * fy - cardW * 1.3f)
-                        .zIndex(if (labels) 2f else if (sel) 1f else 0f).width(boxW)
+                        .zIndex(if (labels) (if (sel) 3f else 2f) else if (sel) 1f else 0f).width(boxW)
                         .let { c -> if (labels) c.clearAndSetSemantics { } else c.momentTab(m, it, sel, a.select) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

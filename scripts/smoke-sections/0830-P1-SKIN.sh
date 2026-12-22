@@ -3,7 +3,7 @@
 if smoke_want "P1-SKIN"; then
 step "P1-SKIN Phase 8 P1 (D820): the three skins' own Home, boss view and Hero; moment pick, +1/Undo, timer, fallback, review pictures"
 # Hobbies Test only. Made-up titles only (test_p8home: an Ink Wyrm manga, a Paper Oni manga without art). Everything
-# this section changes is put back at its end. Each skin's pictures are printed into the job log (=====PNG blocks).
+# this section changes is put back at its end, except the hero it makes (a Knight). Each skin's pictures are printed into the job log (=====PNG blocks).
 p1_fail=0
 p1() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; p1_fail=$((p1_fail + 1)); fi; }
 p1_has() { if grep -q -- "$2" "smoke/$3-ui.xml"; then echo "OK: $1"; else echo "FAILED: $1 (not on screen: $2)"; p1_fail=$((p1_fail + 1)); fi; }
@@ -37,7 +37,7 @@ p1_sel() { grep -o "<node [^>]*content-desc=\"$2, [^\"]*\"[^>]*>" "smoke/$1-ui.x
 # A hero must exist for fights to start (as in W1-SANCT); without one every boss check would be vacuous.
 # A Knight, so the Hero frame shows the skin backdrop with the still Knight (D824).
 r=$(hook --es test_create_hero KNIGHT); echo "$r" | head -1
-P1_CLS=$(val "$r" CREATE)
+p1 "the hero is a Knight" "$(val "$r" CREATE)" "KNIGHT"
 r=$(hook --es test_p8home wyrm); echo "$r" | head -3
 p1 "the made-up manga fights an Ink Wyrm" "$(val "$r" KIND)" "Ink Wyrm"
 for s in ARENA ARCHIPELAGO ORBIT; do
@@ -117,8 +117,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   done
   p1_has "$s: Hero keeps its level below the frame" 'text="Level [0-9]' "p1-$s-hero"
   p1_has "$s: Hero keeps its scene choices" 'text="Still picture"' "p1-$s-hero"
-  if [ "$P1_CLS" = "KNIGHT" ]; then p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
-  else echo "NOTE: hero is $P1_CLS, not a Knight: still-Knight check not applicable"; fi
+  p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
 done
 # The benchmark phone's size (Samsung S26 Ultra at default text, about 411 x 891 dp, D818): each Home once more, for the
