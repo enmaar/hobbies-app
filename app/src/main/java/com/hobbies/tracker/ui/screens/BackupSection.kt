@@ -59,7 +59,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** Green is only used for a backup that was written and checked (B02b: no green without proof). */
-private val Ok = Color(0xFF7EE0A1)
+private val Ok: Color get() = C.Saved
 
 private fun whenText(ms: Long): String {
     if (ms <= 0) return "never"

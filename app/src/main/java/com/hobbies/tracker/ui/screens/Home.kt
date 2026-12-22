@@ -349,7 +349,7 @@ private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -
             val todayHobby = snap?.calendarToday?.sumOf { it.minutes } ?: 0
             Text(
                 "Today: ${Progress.duration(todayHobby)} hobbies · ${Progress.duration(scrollMin)} scrolling",
-                color = if (todayHobby >= scrollMin) Color(0xFF85DEB5) else C.Rose, style = com.hobbies.tracker.ui.theme.W1.meta,
+                color = if (todayHobby >= scrollMin) C.Reached else C.Rose, style = com.hobbies.tracker.ui.theme.W1.meta,
             )
         }
     }
@@ -376,7 +376,7 @@ private fun TodayFraction(done: Int, goal: Int, open: Boolean, modifier: Modifie
                 .clearAndSetSemantics { },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (reached) Text("✓ ", color = Color(0xFF85DEB5), style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold))
+            if (reached) Text("✓ ", color = C.Reached, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold))
             Text("$done/$goal", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"))
             Text(" moments", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
             Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = C.Muted, modifier = Modifier.padding(start = 2.dp).size(18.dp))

@@ -105,7 +105,7 @@ fun WeekScreen(onBack: () -> Unit) {
                 diff >= 0 -> "▲ ${Progress.duration(diff)} more than the week before"
                 else -> "▼ ${Progress.duration(-diff)} less than the week before"
             }
-            Text(vs, color = if (diff >= 0 && w.minutes > 0) Color(0xFF7BE495) else C.Muted, fontSize = 13.sp)
+            Text(vs, color = if (diff >= 0 && w.minutes > 0) C.Done else C.Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(12.dp))
 
@@ -163,7 +163,7 @@ fun WeekScreen(onBack: () -> Unit) {
                         Text("${m.emoji} ${m.label}", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(Progress.duration(min), color = C.Muted, fontSize = 13.sp)
                     }
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x1FFFFFFF))) {
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(C.Track)) {
                         Box(Modifier.fillMaxWidth(min / top).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(m.color)))
                     }
                 }

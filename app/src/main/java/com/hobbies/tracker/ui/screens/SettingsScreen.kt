@@ -108,52 +108,55 @@ private data class BtDevice(val name: String, val address: String)
  * B11: Settings is an overview of categories; each one opens its own page (route "settings/<key>").
  * Every control of the old single long page lives on exactly one page (inventory: master-kit/reports/B11.md).
  */
-enum class SettingsPage(val key: String, val title: String, val icon: ImageVector, val tint: Color) {
-    PROFILE("profile", "Online profile", Icons.Outlined.Cloud, Color(0xFF8EA2FF)),
-    APPEARANCE("appearance", "Appearance", Icons.Outlined.ColorLens, C.Rose),
-    HOME("home", "Home & moments", Icons.Outlined.Dashboard, C.Amber),
-    GOALS("goals", "Goals & streaks", Icons.Outlined.EmojiEvents, C.Amber),
-    CAR("car", "Car", Icons.Outlined.DirectionsCar, Moment.CAR.accent),
-    BEDTIME("bedtime", "Bedtime", Icons.Outlined.Bedtime, Moment.BEDTIME.accent),
-    SCROLL("scroll", "Scroll catcher", Icons.Outlined.PhonelinkErase, Moment.QUICK.accent),
-    NOTIFICATIONS("notifications", "Notifications", Icons.Outlined.NotificationsActive, C.Amber),
-    APPS("apps", "Connected apps", Icons.Outlined.Link, Color(0xFF5EEAD4)),
-    WIDGETS("widgets", "Widgets & shortcuts", Icons.Outlined.Widgets, C.Violet),
+enum class SettingsPage(val key: String, val title: String, val icon: ImageVector, private val tintOf: () -> Color) {
+    PROFILE("profile", "Online profile", Icons.Outlined.Cloud, { Color(0xFF8EA2FF) }),
+    APPEARANCE("appearance", "Appearance", Icons.Outlined.ColorLens, { C.Rose }),
+    HOME("home", "Home & moments", Icons.Outlined.Dashboard, { C.Amber }),
+    GOALS("goals", "Goals & streaks", Icons.Outlined.EmojiEvents, { C.Amber }),
+    CAR("car", "Car", Icons.Outlined.DirectionsCar, { Moment.CAR.accent }),
+    BEDTIME("bedtime", "Bedtime", Icons.Outlined.Bedtime, { Moment.BEDTIME.accent }),
+    SCROLL("scroll", "Scroll catcher", Icons.Outlined.PhonelinkErase, { Moment.QUICK.accent }),
+    NOTIFICATIONS("notifications", "Notifications", Icons.Outlined.NotificationsActive, { C.Amber }),
+    APPS("apps", "Connected apps", Icons.Outlined.Link, { Color(0xFF5EEAD4) }),
+    WIDGETS("widgets", "Widgets & shortcuts", Icons.Outlined.Widgets, { C.Violet }),
     /** P7-07 proof: the widget looks and the hero scene widget (Hobbies Test only). */
-    WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, C.Violet),
-    BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B)),
+    WIDGET_LAB("widgetlab", "Widget lab", Icons.Outlined.Widgets, { C.Violet }),
+    BACKUP("backup", "Backup & recovery", Icons.Outlined.SettingsBackupRestore, { Color(0xFF9BE38B) }),
     /** P5-14b (D236–D238): the owner's own card sets from a pack file. */
-    CARD_PACKS("cardpacks", "Card packs", Icons.Outlined.AutoAwesome, Color(0xFFE3C58B)),
-    ABOUT("about", "About & diagnostics", Icons.Outlined.Info, C.Muted),
-    DESIGN("design", "Design system", Icons.Outlined.Palette, C.Violet),
-    ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, C.Rose),
-    PICTURES("pictures", "Picture library", Icons.Outlined.Palette, Color(0xFF9BE38B)),
-    GEN_QUEUE("genqueue", "Generation queue", Icons.Outlined.Palette, Color(0xFFE3C58B)),
-    WORKSHOP("workshop", "AI Workshop", Icons.Outlined.AutoAwesome, C.Violet),
-    PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, Color(0xFFB7A6FF)),
+    CARD_PACKS("cardpacks", "Card packs", Icons.Outlined.AutoAwesome, { Color(0xFFE3C58B) }),
+    ABOUT("about", "About & diagnostics", Icons.Outlined.Info, { C.Muted }),
+    DESIGN("design", "Design system", Icons.Outlined.Palette, { C.Violet }),
+    ART_LAB("artlab", "Art lab", Icons.Outlined.Palette, { C.Rose }),
+    PICTURES("pictures", "Picture library", Icons.Outlined.Palette, { Color(0xFF9BE38B) }),
+    GEN_QUEUE("genqueue", "Generation queue", Icons.Outlined.Palette, { Color(0xFFE3C58B) }),
+    WORKSHOP("workshop", "AI Workshop", Icons.Outlined.AutoAwesome, { C.Violet }),
+    PRIVATE_BOX("privatebox", "Private box", Icons.Outlined.Lock, { Color(0xFFB7A6FF) }),
     /** P4-15 (D161): private habits (prayer), kept only in the private box. */
-    HABITS("habits", "Habits", Icons.Outlined.Spa, Color(0xFF9BE38B)),
+    HABITS("habits", "Habits", Icons.Outlined.Spa, { Color(0xFF9BE38B) }),
     /** P6-05p (D255/D256): the walkable village proof, Hobbies Test only. */
-    VILLAGE("village", "Village test", Icons.Outlined.Landscape, Color(0xFFE3C58B)),
+    VILLAGE("village", "Village test", Icons.Outlined.Landscape, { Color(0xFFE3C58B) }),
     /** P6-02/P6-03 proof: cinematic scenes, vault reveal and reader layouts (Hobbies Test only). */
-    CINEMA("cinema", "Cinematic proof", Icons.Outlined.AutoAwesome, Color(0xFFFFD27A)),
+    CINEMA("cinema", "Cinematic proof", Icons.Outlined.AutoAwesome, { Color(0xFFFFD27A) }),
     /** P6-01 proof: story planner, draft checker, mock writer and big-achievement scenes (Hobbies Test only). */
-    STORY_ENGINE("storyengine", "Story engine proof", Icons.Outlined.AutoAwesome, Color(0xFF9FC6FF)),
+    STORY_ENGINE("storyengine", "Story engine proof", Icons.Outlined.AutoAwesome, { Color(0xFF9FC6FF) }),
     /** P6-04 proof: characters talking from the made-up canon, memories and growth (Hobbies Test only). */
-    CHARACTERS("characters", "Characters proof", Icons.Outlined.AutoAwesome, Color(0xFFE7A6FF)),
+    CHARACTERS("characters", "Characters proof", Icons.Outlined.AutoAwesome, { Color(0xFFE7A6FF) }),
     /** P6-06 proof: world map regions opened by real activity or story unlocks (Hobbies Test only). */
-    REGIONS("regions", "Regions proof", Icons.Outlined.AutoAwesome, Color(0xFF9BE38B)),
+    REGIONS("regions", "Regions proof", Icons.Outlined.AutoAwesome, { Color(0xFF9BE38B) }),
     /** D375: the paid picture packs, checked and shown read-only (Hobbies Test only). */
-    PAID_PREVIEW("paidpreview", "Paid pictures preview", Icons.Outlined.Palette, Color(0xFFE3A58B)),
+    PAID_PREVIEW("paidpreview", "Paid pictures preview", Icons.Outlined.Palette, { Color(0xFFE3A58B) }),
     /** P7-02 proof: rituals, gentle nudges and the minimum adventure (Hobbies Test only, never drawn in the real app). */
-    RITUALS("rituals", "Rituals", Icons.Outlined.Schedule, Color(0xFFFFB454)),
+    RITUALS("rituals", "Rituals", Icons.Outlined.Schedule, { Color(0xFFFFB454) }),
 
     /** P6-07p: the sanctuary, memorial and expedition grounds proof, Hobbies Test only. */
-    SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, Color(0xFFC9A8E8)),
+    SANCTUARY("sanctuary", "Sanctuary test", Icons.Outlined.Spa, { Color(0xFFC9A8E8) }),
     /** P6-02b: the story readers (shown in About once the story is on). */
-    STORY("story", "Story", Icons.Outlined.AutoAwesome, Color(0xFFFFE2A8)),
+    STORY("story", "Story", Icons.Outlined.AutoAwesome, { Color(0xFFFFE2A8) }),
     /** P7-08 (D350–D355, D720–D724): history import from other services (with Undo) and the portable/asset export files. */
-    HISTORY("history", "Import & export history", Icons.Outlined.SettingsBackupRestore, Color(0xFF9BE38B));
+    HISTORY("history", "Import & export history", Icons.Outlined.SettingsBackupRestore, { Color(0xFF9BE38B) });
+
+    /** F1 (D816, review B F2): read when drawn, so the theme roles among the tints follow a skin switch. */
+    val tint: Color get() = tintOf()
 
     companion object {
         /** The page for a route key, or null. The Design system page exists only in Hobbies Test (D52): the real app refuses it. */

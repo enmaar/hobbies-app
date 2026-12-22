@@ -542,13 +542,13 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
             Box {
                 // B16: follows the Motion choice (instant with Motion Off or Remove animations).
                 if (living) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430))) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(C.ArtBack)) {
                         LivingHeroPicture(d, frame, sky, withWeapon = !flying, motion = motion, style = sceneStyle,
                             fadeMs = com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion), figure = figure)
                     }
                 } else androidx.compose.animation.Crossfade(art, animationSpec = androidx.compose.animation.core.tween(com.hobbies.tracker.ui.fx.HeroMotion.artFadeMs(motion)), label = "hero art") { a ->
                     if (a != null) Image(a, contentDescription = "Your hero and home", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(720f / 400f))
-                    else Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(Color(0xFF1B1430)))
+                    else Box(Modifier.fillMaxWidth().aspectRatio(720f / 400f).background(C.ArtBack))
                 }
                 val p = pose
                 if (p != null) WeaponFlight(p, fly.value, Modifier.matchParentSize(), if (living) HeroSceneChoice.heroMatrix720 else null)
@@ -598,16 +598,16 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("HP ${h.hp} / ${h.maxHp}", color = C.Muted, fontSize = 12.sp)
-                com.hobbies.tracker.ui.fx.HitBar("hero", h.hp, h.maxHp, if (h.hp < 40) Color(0xFFFF5A7A) else Color(0xFF9BE38B), height = 8.dp)
+                com.hobbies.tracker.ui.fx.HitBar("hero", h.hp, h.maxHp, if (h.hp < 40) C.Hp else C.Success, height = 8.dp)
                 Spacer(Modifier.height(10.dp))
                 Text("🗡️ ${h.weapon}   🛡️ ${h.armor}   🏠 ${h.homeName}", color = C.Text, fontSize = 13.sp)
                 if (h.homeDamaged) {
                     Spacer(Modifier.height(8.dp))
-                    Text("🛠️ Your ${h.homeName} needs a little care. One chapter, episode or game session today fixes it.", color = Color(0xFFFF8A9A), fontSize = 13.sp)
+                    Text("🛠️ Your ${h.homeName} needs a little care. One chapter, episode or game session today fixes it.", color = C.Care, fontSize = 13.sp)
                 }
                 if (h.dayDone) {
                     Spacer(Modifier.height(8.dp))
-                    Text("✓ Today is saved. Your home and streak are safe until ${com.hobbies.tracker.system.resetTime(ctx)}.", color = Color(0xFF9BE38B), fontSize = 13.sp)
+                    Text("✓ Today is saved. Your home and streak are safe until ${com.hobbies.tracker.system.resetTime(ctx)}.", color = C.Success, fontSize = 13.sp)
                 } else if (!h.homeDamaged) {
                     Spacer(Modifier.height(8.dp))
                     Text("One chapter or episode before ${com.hobbies.tracker.system.resetTime(ctx)} keeps your home safe. Your adventure resets then.", color = C.Muted, fontSize = 13.sp)
@@ -809,7 +809,7 @@ private fun BossCard(b: Boss, fight: com.hobbies.tracker.rpg.Encounter?, st: Rpg
                 if (b.dead) Text("💀 Defeated", color = C.Faint, fontSize = 13.sp)
                 else {
                     // Shakes and drains when the boss took damage since you last looked.
-                    com.hobbies.tracker.ui.fx.HitBar("boss${b.item.id}", b.hp, b.maxHp, Color(0xFFFF5A7A), height = 8.dp)
+                    com.hobbies.tracker.ui.fx.HitBar("boss${b.item.id}", b.hp, b.maxHp, C.Hp, height = 8.dp)
                     // G16: a fight whose length is unknown shows no % (only the true finish wins it).
                     if (fight != null && fight.stagePct == 0 && !com.hobbies.tracker.rpg.Encounters.lengthKnown(b.item)) Text("Length unknown · won on the finish", color = C.Muted, fontSize = 12.sp)
                     else Text("HP ${b.hp} / ${b.maxHp} · loot ${b.drops}/9 · next at ${(b.drops + 1) * 10}%", color = C.Muted, fontSize = 12.sp)

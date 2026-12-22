@@ -261,7 +261,11 @@ fun TextAction(text: String, onClick: () -> Unit, enabled: Boolean = true, dange
     }
 }
 
-enum class Status(val mark: String, val color: Color) { OK("✓", Color(0xFF9BE38B)), WARN("!", C.Amber), OFF("○", C.Muted), INFO("i", C.Violet) }
+/** F1 (D816): the colors are read when drawn (they follow the skin and the accent), never frozen when the enum is made. */
+enum class Status(val mark: String, private val pick: () -> Color) {
+    OK("✓", { C.Success }), WARN("!", { C.Amber }), OFF("○", { C.Muted }), INFO("i", { C.Violet });
+    val color: Color get() = pick()
+}
 
 /** A small status label. Shape and a mark (✓ ! ○) say the same as the color, so it also works without color. */
 @Composable

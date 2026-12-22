@@ -86,7 +86,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** The boss's red HP colour (kept apart from the media progress colour, AC 8). */
-private val HP_RED = Color(0xFFFF5A7A)
+private val HP_RED: Color get() = C.Hp
 
 /**
  * P5-07b (D386): the owner's imported paid picture of a creature kind (1 = its first half, 2 = battered), decoded off the
@@ -191,7 +191,7 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
                     modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.06f; scaleY = 1.06f },
                 )
             }
-        } else Box(modifier.background(Brush.radialGradient(listOf(Color(0xFF4A3F55), C.Sheet)))) {
+        } else Box(modifier.background(Brush.radialGradient(listOf(C.ArtGlow, C.Sheet)))) {
             Image(p.img, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
         }
         BossPic.Pending -> Box(modifier.let { if (open) it.clip(RoundedCornerShape(10.dp)) else it }.background(C.Sheet))
@@ -297,7 +297,7 @@ fun fightOf(rpg: RpgState, b: Boss, now: Long): Encounter? =
     if (Encounters.on(rpg.stable, now)) rpg.stable.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
 
 /** Phase 8 B1a Sanctuary (D788): boss HP on Home, the brief's muted coral, always with its "HP" words beside it. */
-internal val HOME_HP = Color(0xFFFF8589)
+internal val HOME_HP: Color get() = C.HomeHp
 
 /**
  * The source line of a Home boss strip. Round 2 (F09): its own strip names the real title first ("Test Series: Night
@@ -424,7 +424,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
                     "−${java.text.NumberFormat.getIntegerInstance().format(ghostHp - b.hp)} HP", color = HOME_HP,
                     style = type.meta.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                     modifier = Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = a; translationY = -6.dp.toPx() * (clock.value / BossHit.TOTAL_MS) }
-                        .clip(RoundedCornerShape(6.dp)).background(Color(0xCC100E19)).padding(horizontal = 4.dp, vertical = 1.dp)
+                        .clip(RoundedCornerShape(6.dp)).background(C.Bg.copy(alpha = 0.8f)).padding(horizontal = 4.dp, vertical = 1.dp)
                         .clearAndSetSemantics { },
                 )
             }
@@ -453,7 +453,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
                 Spacer(Modifier.height(4.dp))
                 val max = b.maxHp.coerceAtLeast(1).toFloat()
                 GlowBar(
-                    b.hp / max, HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF),
+                    b.hp / max, HOME_HP, height = 6.dp, announce = false, track = C.TrackStrong,
                     // B2a: the ghost of the HP just lost, draining 100-380 ms after a confirmed hit (Full motion only).
                     modifier = Modifier.drawWithContent {
                         drawContent()

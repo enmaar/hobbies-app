@@ -123,7 +123,7 @@ private fun GearRow(title: String, names: List<String>, owned: Int, power: Int, 
             ).joinToString(" · ")
             Column(
                 Modifier.widthIn(min = 96.dp).heightIn(min = 56.dp)
-                    .background(if (i == worn) C.Violet.copy(alpha = 0.22f) else if (own) C.Surface else Color(0xFF0F0B15), RoundedCornerShape(12.dp))
+                    .background(if (i == worn) C.Violet.copy(alpha = 0.22f) else if (own) C.Surface else C.Locked, RoundedCornerShape(12.dp))
                     .border(1.dp, if (i == worn) C.Violet.copy(alpha = 0.7f) else Color.Transparent, RoundedCornerShape(12.dp))
                     .clickable(enabled = enabled && own && i != worn, role = Role.Button) { onPick(i) }
                     .semantics(mergeDescendants = true) { contentDescription = listOf(label, if (own) "owned" else if (isNext) "next" else "locked", note).filter { it.isNotEmpty() }.joinToString(", ") }

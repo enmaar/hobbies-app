@@ -134,7 +134,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BigStat("🔥", "${s.currentStreak}", "day streak" + com.hobbies.tracker.rpg.DayWins.tierOf(s.currentStreak).let { if (it.emoji.isEmpty()) "" else " ${it.emoji}" }, C.Amber, Modifier.weight(1f))
                 BigStat("🏅", "${s.bestStreak}", "best streak", C.Rose, Modifier.weight(1f))
-                BigStat("🏁", "${s.finished()}", "finished", Color(0xFF7BE495), Modifier.weight(1f))
+                BigStat("🏁", "${s.finished()}", "finished", C.Done, Modifier.weight(1f))
             }
         }
         item {
@@ -162,7 +162,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                         Column(Modifier.weight(1f)) {
                             Row { Text(m.label, color = C.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(Progress.duration(v), color = C.Muted, fontSize = 13.sp) }
                             Spacer(Modifier.height(4.dp))
-                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Color(0x14FFFFFF))) {
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(C.TrackSoft)) {
                                 if (v > 0) Box(Modifier.fillMaxWidth(v.toFloat() / top).height(8.dp).clip(RoundedCornerShape(50)).background(m.accent))
                             }
                         }
@@ -225,7 +225,7 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                     mins.forEachIndexed { n, m ->
                         val h = (m.toFloat() / max) * size.height
                         val x = n * (w + gap)
-                        drawRoundRect(Color(0x14FFFFFF), Offset(x, 0f), Size(w, size.height), CornerRadius(w / 2))
+                        drawRoundRect(C.TrackSoft, Offset(x, 0f), Size(w, size.height), CornerRadius(w / 2))
                         if (m > 0) drawRoundRect(
                             Brush.verticalGradient(listOf(C.Rose, C.Violet), startY = size.height - h, endY = size.height),
                             Offset(x, size.height - h), Size(w, h), CornerRadius(w / 2),
@@ -269,14 +269,14 @@ fun StatsScreen(padding: PaddingValues, onHall: () -> Unit = {}, onRecap: () -> 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { a ->
                         val done = a.unlocked(s)
-                        Surface(shape = RoundedCornerShape(20.dp), color = if (done) Color(0xFF2A2036) else C.Surface, modifier = Modifier.weight(1f).then(if (done) Modifier.glow(C.Amber, 6.dp, 0.25f) else Modifier)) {
+                        Surface(shape = RoundedCornerShape(20.dp), color = if (done) C.DoneCard else C.Surface, modifier = Modifier.weight(1f).then(if (done) Modifier.glow(C.Amber, 6.dp, 0.25f) else Modifier)) {
                             Column(Modifier.padding(14.dp)) {
                                 Text(a.emoji, fontSize = 28.sp, modifier = Modifier.alpha(if (done) 1f else 0.35f))
                                 Spacer(Modifier.height(6.dp))
                                 Text(a.title, color = if (done) C.Text else C.Muted, fontWeight = FontWeight.Bold)
                                 Text(a.description, color = C.Faint, fontSize = 12.sp, minLines = 2)
                                 Spacer(Modifier.height(8.dp))
-                                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color(0x14FFFFFF))) {
+                                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(C.TrackSoft)) {
                                     Box(Modifier.fillMaxWidth(a.progress(s).toFloat().coerceAtLeast(0.01f)).height(4.dp).background(if (done) C.Amber else C.Violet.copy(alpha = 0.6f)))
                                 }
                             }
