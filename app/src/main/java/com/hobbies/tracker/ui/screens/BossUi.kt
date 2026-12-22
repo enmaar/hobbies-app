@@ -219,7 +219,8 @@ private fun rememberBossPic(b: Boss, v: BossStages.View, stage: Int, kind: Strin
 }
 
 /** P1 (D820): how a skin frames a boss cut-out: the whole figure standing on its floor, or its head and shoulders. */
-enum class FigureCrop { FULL, BUST }
+/** FULL = the whole figure on its floor; BUST = head and shoulders; WAIST = Orbit Constellation's large waist-up figure (D840). */
+enum class FigureCrop { FULL, BUST, WAIST }
 
 /**
  * Phase 8 P1 (D820): a boss as a skin's stage shows it. The painted cut-out stands free (no tile, no box: rule 30) on
@@ -238,7 +239,7 @@ internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, 
     val own = com.hobbies.tracker.ui.screens.SkinArt.remember("bossfig_" + SkinPlusRules.key(homeBossName(hb, ownBossName(b))))
     Box(modifier) {
         if (own != null) { FittedFigure(own, crop, Modifier.fillMaxSize()); return@Box }
-        when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop == FigureCrop.FULL)) {
+        when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop != FigureCrop.BUST)) {
             is BossPic.Art -> FittedFigure(p.img, crop, Modifier.fillMaxSize())
             BossPic.Pending -> Unit
             BossPic.Fallback -> fallback()
@@ -263,7 +264,8 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
     val opaque = fb.opaque
     // Full figures stand on the floor, so a foot painted to the picture's bottom edge is not faded.
     val cut = !opaque && (fb.cutLeft || fb.cutTop || fb.cutRight || (fb.cutBottom && crop != FigureCrop.FULL))
-    androidx.compose.foundation.Canvas(modifier.let { if (opaque || cut) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
+    val waist = crop == FigureCrop.WAIST
+    androidx.compose.foundation.Canvas(modifier.let { if (opaque || cut || waist) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
         val (src, dst) = FigureBounds.place(fb, size.width, size.height, crop)
         drawImage(
             img,
@@ -287,11 +289,19 @@ private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier)
             if (fb.cutBottom && crop != FigureCrop.FULL) drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = y1 - fy, endY = y1), blendMode = dstIn)
             if (fb.cutTop) drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = y0, endY = y0 + fy), blendMode = dstIn)
         }
+        // D840: the waist-up figure dissolves into the sky at the frame's bottom (no straight cut where the frame ends).
+        if (waist) drawRect(
+            Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent, startY = size.height * 0.80f, endY = size.height),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
     }
 }
 
 /** D825: where a cut-out's painted part is, and how it is placed in a frame (pure, unit-tested). */
 internal object FigureBounds {
+    const val WAIST_TOP = 0.21f
+    const val WAIST_SHOW = 0.55f
+    const val WAIST_MAX_W = 1.40f
     /** Painted bounds in picture pixels (left, top, right, bottom exclusive) and the head's centre x; the picture's size. */
     data class B(val l: Int, val t: Int, val r: Int, val b: Int, val headX: Int, val w: Int, val h: Int) {
         /** Sides where the painting itself cuts the figure off (painted up to the picture's edge). */
@@ -343,6 +353,17 @@ internal object FigureBounds {
                 else -> ((fw - dw) / 2).toInt()
             }
             return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(x, (fh - dh).toInt(), dw, dh)
+        }
+        if (crop == FigureCrop.WAIST) {
+            // D840 (Orbit Constellation): the figure's top WAIST_SHOW part fills the frame below WAIST_TOP, just right of centre, with
+            // its head kept within 30-70 % of the width; a very wide creature is shrunk to WAIST_MAX_W of the frame. The frame clips what reaches past its bottom (and fades it there).
+            val top = fh * WAIST_TOP
+            val k = minOf((fh - top) / (bh * WAIST_SHOW), fw * WAIST_MAX_W / bw)
+            val dw = bw * k
+            var x = (fw - dw) / 2 + fw * 0.05f // a touch right of centre: the raised fists frame the face, as in the approved picture
+            val head = x + (fb.headX - fb.l) * k
+            x += head.coerceIn(fw * 0.30f, fw * 0.70f) - head
+            return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(x.toInt(), top.toInt(), dw.toInt(), (bh * k).toInt())
         }
         // BUST: a close-up window with the frame's shape (~45 % of the figure's height: face and shoulders), from just above the head.
         val aspect = (fw / fh.coerceAtLeast(1f))

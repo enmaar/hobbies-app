@@ -82,6 +82,45 @@ object SkinPlusRules {
     const val ORBIT_NODE = 0.30f
     /** The whole Orbit assembly (astrolabe plus the nodes reaching past it) as a multiple of the astrolabe's width. */
     const val ORBIT_SPAN = 2 * (ORBIT_NODE_R + ORBIT_NODE / 2)
+
+    /**
+     * Orbit Constellation (D840): the stage in reference units (709 x 799, the approved picture's stage from the top of
+     * the screen to the boss's name). Five places sit at the approved spots (from the top, clockwise, your order); any
+     * other count goes round an ellipse through the same area. Node outer diameters: idle 144, picked 156.
+     */
+    const val C_W = 709f
+    const val C_H = 799f
+    const val C_NODE = 144f
+    const val C_NODE_SEL = 156f
+    private val C_FIVE = listOf(354f to 171f, 593f to 377f, 502f to 651f, 207f to 651f, 116f to 377f)
+    fun constellationNode(i: Int, n: Int): Pair<Float, Float> {
+        if (n == 5) return C_FIVE[i]
+        val a = Math.toRadians(-90.0 + i * 360.0 / n.coerceAtLeast(1))
+        return (354.5f + 245f * kotlin.math.cos(a).toFloat()) to (420f + 250f * kotlin.math.sin(a).toFloat())
+    }
+
+    /** The orbital paths (centre x, centre y, radius x, radius y, tilt in degrees, drawn in front of the boss) in reference units. */
+    data class Orbit(val cx: Float, val cy: Float, val rx: Float, val ry: Float, val tilt: Float, val front: Boolean)
+    val C_ORBITS = listOf(
+        Orbit(400f, 460f, 520f, 110f, -10f, front = true),
+        Orbit(365f, 330f, 335f, 175f, 8f, front = false),
+        Orbit(372f, 600f, 380f, 110f, -6f, front = false),
+    )
+
+    /**
+     * Points of an orbit in reference units, in drawing order; [front] = the near half (its lower side, which passes in
+     * front of the boss), else the far half (behind). Pure, for tests and the cached paths.
+     */
+    fun orbitPoints(o: Orbit, front: Boolean, steps: Int = 72): List<Pair<Float, Float>> {
+        val c = kotlin.math.cos(Math.toRadians(o.tilt.toDouble())).toFloat()
+        val sn = kotlin.math.sin(Math.toRadians(o.tilt.toDouble())).toFloat()
+        val from = if (front) 0.0 else Math.PI
+        return (0..steps).map { k ->
+            val t = from + Math.PI * k / steps
+            val ex = o.rx * kotlin.math.cos(t).toFloat(); val ey = o.ry * kotlin.math.sin(t).toFloat()
+            (o.cx + ex * c - ey * sn) to (o.cy + ex * sn + ey * c)
+        }
+    }
 }
 
 /** The card's soft skin fade over its picture (live text sits on the darker right). */

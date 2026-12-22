@@ -653,69 +653,78 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
 // ------------------------------------------------------------------------------------------------------------ Orbit
 
 /**
- * C3+ (D828): no header: the circular assembly fills ~98 % of the width INCLUDING the moment nodes: stars, the boss's
- * head and shoulders clipped in the engraved astrolabe's aperture (just under its inner lip), and the moments as brass
- * nodes around it in fixed places (from the top, clockwise, your order) with short nameplates; only the picked node gets
- * the active frame and the soft amber glow. The list of moments stays one accessibility action away. The boss's name and
- * its numeric HP in the wide bar below.
+ * Orbit Constellation (D840, owner 2026-12-22, replaces the C3+ astrolabe): no dial, no circular mask, no heavy frames. The
+ * stage is open night sky edge to edge (stars, a soft sapphire haze, a few fine constellations, near-black at the status
+ * bar and the bottom) with the boss large and waist-up in the middle. Two or three thin icy orbital paths run behind it
+ * and one sweeps across its waist in front (never over the face). The moments are five round nodes in fixed places
+ * (from the top, clockwise, your order) with thin icy rims; only the picked one gets the amber rim and glow. The list of
+ * moments stays one accessibility action away. The boss's name and its numeric HP below are unchanged.
  */
 @Composable
 private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) {
     val ramp = SkinType.current
     val orange = C.Selection
     val nameBlock = if (a.big) 120.dp else 80.dp
-    val plate = 20.dp
     val ringArea = (height - nameBlock).coerceAtLeast(220.dp)
-    val astro = SkinArt.remember("orbit_astrolabe")
-    val idle = SkinArt.remember("orbit_idle")
-    val activeFrame = SkinArt.remember("orbit_active")
-    // P = the astrolabe picture's width; the nodes reach past it (span = P x ORBIT_SPAN).
-    val p = minOf(width * 0.98f / SkinPlusRules.ORBIT_SPAN, (ringArea - a.statusTop - plate - 2.dp) / SkinPlusRules.ORBIT_SPAN)
-    val span = p * SkinPlusRules.ORBIT_SPAN
+    val sx = width / SkinPlusRules.C_W
+    val sy = ringArea / SkinPlusRules.C_H
+    val s = if (sx < sy) sx else sy
     Column(Modifier.fillMaxWidth().background(C.Bg)) {
         Box(
-            Modifier.fillMaxWidth().height(ringArea).semantics {
+            Modifier.fillMaxWidth().height(ringArea).clipToBounds().semantics {
                 customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Show the moments as a list") { onList(); true })
             },
         ) {
             SkinScenes.Smoke(Modifier.matchParentSize())
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.22f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
-            Box(Modifier.align(Alignment.TopCenter).padding(top = a.statusTop + plate).size(span)) {
-                val hb = a.boss
-                // The boss inside the aperture (70 % of the astrolabe; slightly under its inner lip).
-                Box(Modifier.align(Alignment.Center).size(p * (if (astro != null) 0.72f else 0.70f)).clip(CircleShape)
-                    .let { m -> if (hb != null) m.clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }.clearAndSetSemantics { } else m.clearAndSetSemantics { } }) {
-                    if (hb != null) SkinBossFigure(hb, Modifier.fillMaxSize(), FigureCrop.BUST) { Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 40) }
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { constellationSky(a.statusTop.toPx()) }
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = false) }
+            val hb = a.boss
+            if (hb != null) {
+                // The boss, waist-up and large, placed by its painted bounds (any shape of creature); it fades into the sky.
+                SkinBossFigure(hb, Modifier.matchParentSize().clipToBounds().clearAndSetSemantics { }, FigureCrop.WAIST) {
+                    Cover(hb.boss.item, Modifier.align(Alignment.Center).size(s * 300f).clip(CircleShape), emojiSize = 48)
                 }
-                if (astro != null) androidx.compose.foundation.Image(astro, null, Modifier.align(Alignment.Center).size(p).clearAndSetSemantics { })
-                else Canvas(Modifier.align(Alignment.Center).size(p).clearAndSetSemantics { }) { ring(size.minDimension * 0.41f, orange, size.minDimension * 0.06f) }
-                val n = a.places.size.coerceAtLeast(1)
-                val node = p * SkinPlusRules.ORBIT_NODE
-                a.places.forEachIndexed { i, m ->
-                    val ang = Math.toRadians(-90.0 + i * 360.0 / n)
-                    val cx = span / 2 + p * SkinPlusRules.ORBIT_NODE_R * kotlin.math.cos(ang).toFloat()
-                    val cy = span / 2 + p * SkinPlusRules.ORBIT_NODE_R * kotlin.math.sin(ang).toFloat()
-                    val it = a.active(m)
-                    val sel = m == a.focus
-                    val upper = kotlin.math.sin(ang) < -0.3
-                    Box(Modifier.offset(x = cx - node / 2, y = cy - node / 2).size(node).zIndex(if (sel) 2f else 1f).momentTab(m, it, sel, a.select)) {
-                        if (sel) Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
-                            drawCircle(Brush.radialGradient(listOf(orange.copy(alpha = 0.55f), Color.Transparent), radius = size.minDimension * 0.75f), size.minDimension * 0.75f)
+            }
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = true) }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.16f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
+            // Tapping the boss (the middle of the stage, under the nodes) opens it.
+            if (hb != null) Box(
+                Modifier.offset(x = sx * 180f, y = sy * 200f).size(sx * 350f, sy * 520f)
+                    .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) }.clearAndSetSemantics { },
+            )
+            val n = a.places.size.coerceAtLeast(1)
+            a.places.forEachIndexed { i, m ->
+                val (rx, ry) = SkinPlusRules.constellationNode(i, n)
+                val it = a.active(m)
+                val sel = m == a.focus
+                val d = s * (if (sel) SkinPlusRules.C_NODE_SEL else SkinPlusRules.C_NODE)
+                val labelAbove = ry < 500f
+                Box(Modifier.offset(x = sx * rx - d / 2, y = sy * ry - d / 2).size(d).zIndex(if (sel) 2f else 1f).momentTab(m, it, sel, a.select)) {
+                    Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
+                        val r = size.minDimension / 2
+                        if (sel) drawCircle(Brush.radialGradient(listOf(orange.copy(alpha = 0.50f), orange.copy(alpha = 0.16f), Color.Transparent), center = center, radius = r * 1.32f), r * 1.32f)
+                        drawCircle(Color(0xFF070B14), r)
+                    }
+                    MomentPicture(m, it, Modifier.align(Alignment.Center).size(d * 0.90f).clip(CircleShape))
+                    Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
+                        val r = size.minDimension / 2
+                        if (sel) {
+                            drawCircle(orange, r - 2.2.dp.toPx(), style = Stroke(3.dp.toPx()))
+                            drawCircle(Color(0x66FFD9A0), r - 4.5.dp.toPx(), style = Stroke(1.dp.toPx()))
+                        } else {
+                            drawCircle(ICE.copy(alpha = 0.30f), r - 1.dp.toPx(), style = Stroke(3.dp.toPx()))
+                            drawCircle(ICE, r - 1.5.dp.toPx(), style = Stroke(1.4.dp.toPx()))
+                            drawCircle(Color(0x8CBFE6FF), r - 4.dp.toPx(), style = Stroke(0.8.dp.toPx()))
                         }
-                        MomentPicture(m, it, Modifier.align(Alignment.Center).size(node * 0.90f).clip(CircleShape))
-                        val frame = if (sel) activeFrame ?: idle else idle
-                        if (frame != null) androidx.compose.foundation.Image(frame, null, Modifier.fillMaxSize().clearAndSetSemantics { })
-                        else Box(Modifier.fillMaxSize().clip(CircleShape).border(if (sel) 4.dp else 3.dp, if (sel) orange else Color(0xFF8A6A3A), CircleShape))
-                        if (sel && activeFrame == null && frame != null) Box(Modifier.fillMaxSize().clip(CircleShape).border(3.dp, orange, CircleShape))
-                        // The nameplate on the node's outer side (above the upper nodes, below the lower ones).
-                        Row(
-                            Modifier.align(if (upper) Alignment.TopCenter else Alignment.BottomCenter).offset(y = if (upper) -plate * 0.55f else plate * 0.55f)
-                                .clip(RoundedCornerShape(50)).background(Color(0xF00B0D10))
-                                .border(if (sel) 1.5.dp else 1.dp, if (sel) orange else Color(0xFF5A4A33), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 1.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else C.Text, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold), maxLines = 1)
-                        }
+                    }
+                    // The label: above the top and side nodes, below the lower ones; dark and readable, amber when picked.
+                    Row(
+                        Modifier.align(if (labelAbove) Alignment.TopCenter else Alignment.BottomCenter).offset(y = if (labelAbove) -(s * 26f) else s * 26f)
+                            .clip(RoundedCornerShape(50)).background(if (sel) Color(0xF0703A10) else Color(0xEB070B14))
+                            .border(if (sel) 1.5.dp else 1.dp, if (sel) orange else ICE.copy(alpha = 0.75f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else Color.White, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     }
                 }
             }
@@ -738,6 +747,59 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                 )
             }
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** Orbit Constellation's icy line colour. */
+private val ICE = Color(0xFFA9DDF5)
+
+/** The sky over the star plate: soft sapphire haze, a few fine constellations, near-black under the status bar. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.constellationSky(statusTop: Float) {
+    val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
+    drawRect(Brush.radialGradient(listOf(Color(0x402C64D8), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 210f, sy * 330f), radius = size.width * 0.62f))
+    drawRect(Brush.radialGradient(listOf(Color(0x332050C0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 540f, sy * 560f), radius = size.width * 0.55f))
+    CONSTELLATIONS.forEach { line ->
+        val pts = line.map { (x, y) -> androidx.compose.ui.geometry.Offset(sx * x, sy * y) }
+        pts.zipWithNext().forEach { (p, q) -> drawLine(Color(0x66BFDDFF), p, q, strokeWidth = 0.8.dp.toPx()) }
+        pts.forEach { p ->
+            drawCircle(Brush.radialGradient(listOf(Color(0x99DDEEFF), Color.Transparent), center = p, radius = 5.dp.toPx()), 5.dp.toPx(), p)
+            drawCircle(Color.White, 1.3.dp.toPx(), p)
+        }
+    }
+    drawRect(Brush.verticalGradient(0f to Color(0xF2040710), 1f to Color.Transparent, startY = 0f, endY = statusTop + 36.dp.toPx()))
+}
+
+/** Fixed constellation figures (reference units), kept to the sky's edges where the boss and nodes are not. */
+private val CONSTELLATIONS = listOf(
+    listOf(44f to 188f, 74f to 157f, 98f to 161f, 128f to 145f, 162f to 134f, 205f to 150f),
+    listOf(98f to 161f, 106f to 242f),
+    listOf(612f to 128f, 650f to 152f, 676f to 132f),
+    listOf(560f to 742f, 596f to 708f, 634f to 716f, 668f to 690f, 694f to 724f),
+)
+
+/** The orbital paths, cached per size: the far halves behind the boss, the near half of the first in front of it. */
+private val ORBIT_PTS = SkinPlusRules.C_ORBITS.associateWith { o -> listOf(SkinPlusRules.orbitPoints(o, false), SkinPlusRules.orbitPoints(o, true)) }
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boolean) {
+    val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
+    SkinPlusRules.C_ORBITS.forEach { o ->
+        val halves = if (front) listOf(true).filter { o.front } else listOfNotNull(false, if (o.front) null else true)
+        halves.forEach { near ->
+            val pts = ORBIT_PTS.getValue(o)[if (near) 1 else 0]
+            val path = androidx.compose.ui.graphics.Path().apply {
+                pts.forEachIndexed { k, (x, y) -> if (k == 0) moveTo(sx * x, sy * y) else lineTo(sx * x, sy * y) }
+            }
+            drawPath(path, ICE.copy(alpha = 0.10f), style = Stroke(7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            drawPath(path, ICE.copy(alpha = 0.22f), style = Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            drawPath(path, Color(0xE6E4F4FF), style = Stroke(1.1.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            // A few bright star points riding the path.
+            listOf(0.18f, 0.55f, 0.86f).forEach { f ->
+                val (x, y) = pts[(f * (pts.size - 1)).toInt()]
+                val c = androidx.compose.ui.geometry.Offset(sx * x, sy * y)
+                drawCircle(Brush.radialGradient(listOf(Color(0xCCEAF6FF), Color.Transparent), center = c, radius = 9.dp.toPx()), 9.dp.toPx(), c)
+                drawCircle(Color.White, 1.8.dp.toPx(), c)
+            }
         }
     }
 }
