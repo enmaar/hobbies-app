@@ -117,6 +117,14 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_has "$s: Hero keeps its scene choices" 'text="Still picture"' "p1-$s-hero"
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
 done
+# The benchmark phone's size (Samsung S26 Ultra at default text, about 411 x 891 dp, D818): each Home once more, for the
+# review pictures only (the checks above ran at the emulator's own size). The size is put back right after.
+for s in ARENA ARCHIPELAGO ORBIT; do
+  hook --es test_skin "set:$s" > /dev/null
+  adb shell wm size 1080x2340; adb shell wm density 420; sleep 3
+  p1_quick "p1-$s-s26"; p1_shot "p1-$s-s26"
+  adb shell wm size reset; adb shell wm density reset; sleep 3
+done
 # The missing-picture case: a fight with no art shows the title's cover in the skin's frame, never a box or spinner.
 r=$(hook --es test_p8home oni); echo "$r" | head -2
 for s in ARENA ORBIT; do
@@ -127,7 +135,7 @@ p1_has "ARENA: a fight without art says so on the stage" 'text="No boss picture 
 hook --es test_skin set:CLASSIC > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -2
 for s in ARENA ARCHIPELAGO ORBIT; do
-  for n in home bed undo amount boss timer hero library; do [ -f "smoke/p1-$s-$n.png" ] && show_png "p1-$s-$n"; done
+  for n in home bed undo amount boss timer hero library s26; do [ -f "smoke/p1-$s-$n.png" ] && show_png "p1-$s-$n"; done
 done
 for s in ARENA ORBIT; do [ -f "smoke/p1-$s-nopic.png" ] && show_png "p1-$s-nopic"; done
 check p1-skin

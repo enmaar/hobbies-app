@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -465,7 +466,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                 val boxW = (maxWidth * fr * 2f).coerceIn(56.dp, (maxHeight * 0.34f).coerceAtLeast(56.dp))
                 Column(
                     Modifier.offset(x = maxWidth * fx - boxW / 2, y = if (isles[m] != null) maxHeight * fy - boxW * 0.62f else maxHeight * fy - cardW * 1.3f)
-                        .width(boxW).momentTab(m, it, sel, a.select),
+                        .zIndex(if (sel) 1f else 0f).width(boxW).momentTab(m, it, sel, a.select),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val painted = isles[m]
@@ -717,7 +718,9 @@ private fun SkinFocus(
             if (golden) Text("✨ Golden day: double surprises", color = C.Amber, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1)
             if (state.homeFocusItemId == item.id && settings.timerItemId == item.id) Text("Session running · Save is in the bar below", color = m.accent, style = com.hobbies.tracker.ui.theme.W1.meta)
         }
-        m.externalAppName()?.let { app -> SkinButton("Open", Icons.AutoMirrored.Filled.OpenInNew, "Open in $app") { state.openExternal(m, settings, item) } }
+        // Narrow screens keep the title readable: the app button shows only its icon (same spoken name and target).
+        val narrow = LocalConfiguration.current.screenWidthDp < 380
+        m.externalAppName()?.let { app -> SkinButton(if (narrow) null else "Open", Icons.AutoMirrored.Filled.OpenInNew, "Open in $app") { state.openExternal(m, settings, item) } }
     }
     // +1 and the timer, only while the dock doesn't carry them (cramped or small bar, bar off or hidden, keyboard open,
     // another title's session): the current look's rule, so the focus title never loses its actions.
@@ -758,16 +761,18 @@ private fun UpNextPill(skin: Skin, m: Moment, next: Item?, onQueue: () -> Unit, 
 
 /** A small outlined skin button (Open, Add): 48 dp target, its spoken name says exactly what it does. */
 @Composable
-private fun SkinButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, spoken: String, onClick: () -> Unit) {
+private fun SkinButton(label: String?, icon: androidx.compose.ui.graphics.vector.ImageVector, spoken: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
     Row(
-        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(shape).border(1.5.dp, C.Outline, shape)
+        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).widthIn(min = 48.dp).clip(shape).border(1.5.dp, C.Outline, shape)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
             .clickable(onClickLabel = spoken, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = C.Text, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.action)
+        if (label != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.action)
+        }
     }
 }

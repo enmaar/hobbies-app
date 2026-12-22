@@ -3,6 +3,7 @@ package com.hobbies.tracker.ui.screens
 import androidx.compose.ui.draw.clipToBounds
 
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.offset
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -1041,9 +1042,11 @@ private fun SkinHeroFrame(onSection: (HeroSection) -> Unit, scene: @Composable (
     if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) { scene(); return }
     @Composable
     fun Cropped(modifier: Modifier) {
+        // The living scene is wide (720:400) with the hero left of centre: a narrower frame keeps its left part, so the
+        // hero stays whole instead of being cut at the frame's edge (stand-in scene until the skins' own Hero art).
         androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
             val w = maxOf(maxWidth, maxHeight * (720f / 400f))
-            Box(Modifier.requiredWidth(w)) { scene() }
+            Box(Modifier.requiredWidth(w).offset(x = (w - maxWidth) / 2)) { scene() }
         }
     }
     when (skin) {

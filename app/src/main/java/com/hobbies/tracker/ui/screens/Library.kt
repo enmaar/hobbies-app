@@ -154,7 +154,7 @@ fun LibraryScreen(
     var filtersOpen by remember { mutableStateOf(false) }
 
     val moment = Moment.entries.getOrNull(momentIdx)
-    val accent = moment?.accent ?: C.DefaultAccent
+    val accent = com.hobbies.tracker.ui.theme.skinTint(moment?.accent ?: C.DefaultAccent)
     val filter = LibraryQuery.Filter(text, moment, tab.places, types, lengths, platforms, favorites, sort, tagSel)
     val list = remember(all, filter) { LibraryQuery.apply(all, filter) }
     val reorderable = filter.canReorder
@@ -260,7 +260,7 @@ fun LibraryScreen(
             }
             Spacer(Modifier.height(12.dp))
             ExtendedFloatingActionButton(
-                onClick = { onAdd(moment ?: Moment.CAR) }, containerColor = accent, contentColor = C.Bg,
+                onClick = { onAdd(moment ?: Moment.CAR) }, containerColor = accent, contentColor = if (com.hobbies.tracker.ui.theme.SkinType.current != null) C.OnPrimary else C.Bg,
                 icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add", fontWeight = FontWeight.Bold) },
             )
         }
@@ -288,7 +288,8 @@ private class ItemActions(
 )
 
 @Composable
-private fun Chip(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+private fun Chip(label: String, selected: Boolean, tint: Color, onClick: () -> Unit) {
+    val accent = com.hobbies.tracker.ui.theme.skinTint(tint)
     FilterChip(
         selected = selected, onClick = onClick, label = { Text(label) },
         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent.copy(alpha = 0.2f), selectedLabelColor = accent),
