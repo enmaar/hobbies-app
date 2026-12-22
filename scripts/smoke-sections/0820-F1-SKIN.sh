@@ -22,11 +22,13 @@ def words(node):
     return " / ".join(re.sub(r"[0-9]", "", x).strip() for x in w if x and x.strip())
 for node in root.iter("node"):
     if node.get("clickable") == "true":
-        n += 1
         w = words(node)
         if "uses its own main color" in w: continue
+        if w.replace("✓ ", "") in ("Current look", "Arena", "Archipelago", "Orbit"): continue
+        n += 1
         # The skin chips on the Appearance page mark the chosen one ("✓ Arena"): the same four chips in every skin.
         w = w.replace("✓ ", "")
+        if w in ("Current look", "Arena", "Archipelago", "Orbit"): continue
         out.add(w)
 print("TAPPABLE %d" % n)
 for w in sorted(out): print(w)
@@ -61,24 +63,13 @@ px = tuple(row[3 * bpp:3 * bpp + 3]); exp = tuple(int(want[i:i + 2], 16) for i i
 print("yes" if all(abs(px[i] - exp[i]) <= 6 for i in range(3)) else "no(%02X%02X%02X)" % px)
 PY
 }
-# Run-3 lesson: one screen-full is not enough (wider letters push an action below the fold). sk_screen reads the whole
-# screen: dump, scroll at the edge, dump again, until the actions stop changing (at most 7 scrolls); only labelled
-# actions are compared (their union), the screenshot is the first view.
+# Parity view (round 3, reviewers A/B): scrolling gave different cut-off rows and skipped rows per skin, so each screen is
+# read in ONE view on a temporarily 5x taller screen (same width and density, so the same layout; lazy lists compose all
+# their rows). One dump per screen, compared whole: every tappable element's words and their count.
 sk_screen() {
-  local name=$1 i=0 prev="" cur
-  adb exec-out screencap -p > "smoke/$name.png"
-  : > "smoke/$name.all"
-  while [ $i -lt 8 ]; do
-    dump_ui "$name-$i" > /dev/null
-    cur=$(sk_actions "$name-$i" | grep -v '^TAPPABLE' | grep .)
-    echo "$cur" >> "smoke/$name.all"
-    [ "$cur" = "$prev" ] && break
-    prev=$cur
-    swipe_down_once 400 edge; sleep 2
-    i=$((i + 1))
-  done
-  [ -f "smoke/$name-0-ui.xml" ] && cp "smoke/$name-0-ui.xml" "smoke/$name-ui.xml"
-  grep . "smoke/$name.all" | sort -u > "smoke/$name.txt"
+  local name=$1
+  dump_ui "$name" > /dev/null
+  sk_actions "$name" > "smoke/$name.txt"
 }
 sk_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
 
@@ -137,32 +128,39 @@ r=$(hook --es test_skin untimer); echo "$r"
 r=$(hook --es test_p8home clean); echo "$r" | head -1
 
 # 3. Parity: every screen offers the same actions in every skin.
+WH=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${WH%x*}; H=${WH#*x}; [ -z "$W" ] && { W=320; H=640; }
 for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
-  sk_home; sk_screen "sk-$s-home"
+  sk_home
+  adb exec-out screencap -p > "smoke/sk-$s-home.png"
+  dump_ui "sk-$s-home" > /dev/null
   # Review B F1: the chosen skin is really on screen after a restart (kept on this phone), in state and in pixels.
   r=$(hook --es test_skin snap)
   sk "$s is on screen after an app restart" "$(val "$r" SKIN)" "$s"
   case $s in CLASSIC) bg=100E19 ;; ARENA) bg=071629 ;; ARCHIPELAGO) bg=002228 ;; ORBIT) bg=090C10 ;; esac
   sk "$s: the Home screenshot shows the skin's canvas" "$(sk_canvas "sk-$s-home" $bg)" "yes"
+  adb shell wm size "${W}x$((H * 5))"; sleep 3
+  sk_home; sk_screen "sk-$s-p-home"
   for route in hero library stats settings settings/appearance; do
     n=$(echo "$route" | tr '/' '-')
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 5
-    sk_screen "sk-$s-$n"
+    sk_screen "sk-$s-p-$n"
   done
+  adb shell wm size reset; sleep 3
 done
 for n in home hero library stats settings settings-appearance; do
-  c=$(grep -c . "smoke/sk-CLASSIC-$n.txt")
+  c=$(grep -c . "smoke/sk-CLASSIC-p-$n.txt")
   sk "the current look's $n lists its actions ($c lines, at least 5)" "$([ "$c" -ge 5 ] && echo yes || echo no)" "yes"
 done
 for s in ARENA ARCHIPELAGO ORBIT; do
   for n in home hero library stats settings settings-appearance; do
-    d=$(diff "smoke/sk-CLASSIC-$n.txt" "smoke/sk-$s-$n.txt" | grep '^[<>]' | head -5)
-    sk "$s $n: the same labelled actions as the current look ($(grep -c . "smoke/sk-CLASSIC-$n.txt"))" "${d:-same}" "same"
+    d=$(diff "smoke/sk-CLASSIC-p-$n.txt" "smoke/sk-$s-p-$n.txt" | grep '^[<>]' | head -8)
+    sk "$s $n: the same actions as the current look ($(head -1 "smoke/sk-CLASSIC-p-$n.txt"))" "${d:-same}" "same"
   done
 done
-# Negative control: two different screens must not compare as "same" (the comparison can see a difference).
-sk "control: Home and Settings differ" "$(diff -q smoke/sk-CLASSIC-home.txt smoke/sk-CLASSIC-settings.txt > /dev/null && echo same || echo differ)" "differ"
+# Negative control (review B N2): the same list with one action taken out must compare as different.
+sed '3d' smoke/sk-CLASSIC-p-home.txt > smoke/sk-control.txt
+sk "control: one missing action is seen" "$(diff -q smoke/sk-CLASSIC-p-home.txt smoke/sk-control.txt > /dev/null && echo same || echo differ)" "differ"
 hook --es test_skin set:CLASSIC > /dev/null
 for s in ARENA ARCHIPELAGO ORBIT; do show_png "sk-$s-home"; done
 check f1-skin
