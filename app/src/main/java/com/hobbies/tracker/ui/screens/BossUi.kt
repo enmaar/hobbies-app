@@ -249,10 +249,11 @@ internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, 
  */
 @Composable
 private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier) {
-    val bounds by produceState(FigureBounds.peek(img), img) {
-        if (value == null) value = withContext(Dispatchers.Default) { FigureBounds.of(img) }
-    }
-    val fb = bounds ?: return
+    // D826: the bounds belong to this exact picture. (produceState keeps its old value when the half-size picture is
+    // replaced by the sharp one, which drew the sharp picture with the half-size bounds: a 2x zoom cut at a straight edge.)
+    val bounds = androidx.compose.runtime.remember(img) { mutableStateOf(FigureBounds.peek(img)) }
+    LaunchedEffect(img) { if (bounds.value == null) bounds.value = withContext(Dispatchers.Default) { FigureBounds.of(img) } }
+    val fb = bounds.value?.takeIf { it.w == img.width && it.h == img.height } ?: return
     // D826: a painting without transparency (some bundled kinds) gets soft, faded edges instead of a hard rectangle.
     val opaque = fb.opaque
     // Full figures stand on the floor, so a foot painted to the picture's bottom edge is not faded.
