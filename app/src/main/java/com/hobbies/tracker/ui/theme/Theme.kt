@@ -87,6 +87,10 @@ object C {
     val ArtBack: Color get() = legacy(0xFF1B1430, p.surface2)
     /** The soft light behind a boss picture that is not a cut-out (#4A3F55). */
     val ArtGlow: Color get() = legacy(0xFF4A3F55, p.surface2)
+    /** A thin bar's empty part on the Stats tab (white 8 %); a new skin uses its track. */
+    val TrackSoft: Color get() = legacy(0x14FFFFFF, p.track)
+    /** The empty part of the Home boss HP bar (white 20 %); a new skin uses its track. */
+    val TrackStrong: Color get() = legacy(0x33FFFFFF, p.track)
     /** A completed weekly goal card (#2A2036). */
     val DoneCard: Color get() = legacy(0xFF2A2036, p.surface2)
     /** A wardrobe tile you don't own yet (#0F0B15). */

@@ -18,7 +18,7 @@ import java.io.File
  *               reward ids), SKIN_FILE (the skin's own phone-only file exists)
  *   timer       starts a session timer on the Quick pick (the made-up manga of test_p8home): TIMER
  *   untimer     stops it without saving anything (Timer.cancel): TIMER
- *   cycle       Arena, Archipelago, Orbit, back to the first skin, ~0.7 s each (the app on screen redraws each time), then:
+ *   cycle       Arena, Archipelago, Orbit, back to the first skin, ~0.4 s each (the app on screen redraws each time), then:
  *               the same snapshot lines plus WRITES (files under the app's data folder written meanwhile, other than
  *               the skin's own file and this hook's answer: "none" is the pass) and FX (celebration banners asked for
  *               meanwhile: 0 is the pass)
@@ -50,9 +50,9 @@ object SkinHooks {
                 }
                 for (s in Skin.NEW + first) {
                     withContext(Dispatchers.Main) { Skins.set(app, s) }
-                    delay(700)
+                    delay(400)
                 }
-                delay(500)
+                delay(300)
                 watch.cancel()
                 val after = files(app)
                 val changed = (before.keys + after.keys).filter { before[it] != after[it] }.sorted()

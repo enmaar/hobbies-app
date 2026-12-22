@@ -129,6 +129,8 @@ object Skins {
 
     /** Reads this phone's skin once (app start). Never throws. */
     fun load(c: Context) {
+        // Review A F7: the real app never reads the file (it can only show the current look).
+        if (!canSwitch) { show(Skin.CLASSIC); return }
         show(resolve(runCatching { prefs(c).getString(KEY, null) }.getOrNull(), canSwitch))
     }
 

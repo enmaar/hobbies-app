@@ -163,7 +163,7 @@ fun WeekScreen(onBack: () -> Unit) {
                         Text("${m.emoji} ${m.label}", color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(Progress.duration(min), color = C.Muted, fontSize = 13.sp)
                     }
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x1FFFFFFF))) {
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(C.Track)) {
                         Box(Modifier.fillMaxWidth(min / top).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(m.color)))
                     }
                 }

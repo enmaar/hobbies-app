@@ -453,7 +453,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
                 Spacer(Modifier.height(4.dp))
                 val max = b.maxHp.coerceAtLeast(1).toFloat()
                 GlowBar(
-                    b.hp / max, HOME_HP, height = 6.dp, announce = false, track = Color(0x33FFFFFF),
+                    b.hp / max, HOME_HP, height = 6.dp, announce = false, track = C.TrackStrong,
                     // B2a: the ghost of the HP just lost, draining 100-380 ms after a confirmed hit (Full motion only).
                     modifier = Modifier.drawWithContent {
                         drawContent()

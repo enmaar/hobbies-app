@@ -7,8 +7,28 @@ sk_fail=0
 sk() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; sk_fail=$((sk_fail + 1)); fi; }
 sk_bounds() { grep -o "$2[^>]*bounds=\"[^\"]*\"" "smoke/$1" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '; }
 sk_tap() { local b; b=$(sk_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
-# The actions on a screen: the words of every tappable element, digits taken out (timers and counts move on).
-sk_actions() { grep -o '<node [^>]*clickable="true"[^>]*>' "smoke/$1-ui.xml" | sed -E 's/.* text="([^"]*)".* content-desc="([^"]*)".*/\1|\2/' | tr -d '0-9' | sort -u; }
+# The actions on a screen (review A F2): every tappable element with the words it says (its own and its children's
+# text and content-desc, digits taken out because timers and counts move on), plus how many there are. The one line that
+# is meant to differ (the Appearance note about a skin's own main color) is left out.
+sk_actions() { python3 -I - "smoke/$1-ui.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+try: root = ET.parse(sys.argv[1]).getroot()
+except Exception: sys.exit(0)
+out = set(); n = 0
+def words(node):
+    w = [node.get("text", ""), node.get("content-desc", "")]
+    for c in node.iter():
+        if c is not node: w += [c.get("text", ""), c.get("content-desc", "")]
+    return " / ".join(re.sub(r"[0-9]", "", x).strip() for x in w if x and x.strip())
+for node in root.iter("node"):
+    if node.get("clickable") == "true":
+        n += 1
+        w = words(node)
+        if "uses its own main color" not in w: out.add(w)
+print("TAPPABLE %d" % n)
+for w in sorted(out): print(w)
+PY
+}
 sk_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 7; }
 
 # 1. The real app's look is the default: Hobbies Test starts in the current look, and the skin has its own phone-only file.
@@ -23,34 +43,45 @@ sk "a session timer runs on the made-up manga" "$(val "$r" TIMER | cut -d@ -f1)"
 sk_home
 dump_ui sk-before > /dev/null
 sk "Home shows the running session" "$(grep -c "content-desc=\"Session running: $T" smoke/sk-before-ui.xml)" "1"
-sk_tap sk-before-ui.xml "content-desc=\"Add 1 chapter to $T\"" && echo "Tapped the +1" || echo "FAILED: no +1 for $T"
-sleep 2
+# Review A F1: the Undo lasts about 10 s, so everything between the +1 and the Undo tap is kept short: the counts
+# before the +1 come first, the switch cycle starts right after the tap, and the Undo is tapped at the place the
+# mid-switch screen showed it, as soon as the cycle ends.
 r0=$(hook --es test_skin snap); echo "$r0"
-# The cycle runs in the background (Arena, Archipelago, Orbit, back), the screen is read in the middle of it.
+sk_home
+dump_ui sk-before2 > /dev/null
+t0=$(date +%s)
+sk_tap sk-before2-ui.xml "content-desc=\"Add 1 chapter to $T\"" && echo "Tapped the +1" || echo "FAILED: no +1 for $T"
+sleep 1
 ( hook --es test_skin cycle > smoke/sk-cycle.txt ) &
 sk_bg=$!
-sleep 4
+sleep 3
 dump_ui sk-mid > /dev/null
 adb exec-out screencap -p > smoke/sk-mid.png
+undo_at=$(sk_bounds sk-mid-ui.xml 'text="Undo"')
 wait $sk_bg
 r=$(cat smoke/sk-cycle.txt); echo "$r"
 sk "mid-switch: the +1's Undo is still offered" "$(grep -c 'text="Undo"' smoke/sk-mid-ui.xml)" "1"
 sk "mid-switch: the session still runs" "$(grep -c "content-desc=\"Session running: $T" smoke/sk-mid-ui.xml)" "1"
 sk "the cycle ends on the skin it started from" "$(val "$r" SKIN)" "CLASSIC"
 sk "timer unchanged by switching" "$(val "$r" TIMER)" "$(val "$r0" TIMER)"
-sk "no log added or removed by switching" "$(val "$r" LOGS)" "$(val "$r0" LOGS)"
-sk "no operation added by switching" "$(val "$r" OPS)" "$(val "$r0" OPS)"
-sk "no reward paid by switching" "$(val "$r" CLAIMED)" "$(val "$r0" CLAIMED)"
+sk "the +1 is saved once, switching adds or removes no log" "$(val "$r" LOGS)" "$(( $(val "$r0" LOGS) + 1 ))"
+sk "no reward claimed or taken back by switching" "$(val "$r" CLAIMED)" "$(val "$r0" CLAIMED)"
 sk "no celebration replayed" "$(val "$r" FX)" "0"
+# WRITES covers every file of the app (databases, settings, the hero file rpg_state.json): "none" means no data at all
+# was written while the skins switched, so no reward, Undo state or progress can have changed.
 sk "no other file written (only the skin's own)" "$(val "$r" WRITES)" "none"
 sk "the skin has its own phone-only file" "$(val "$r" SKIN_FILE)" "yes"
-dump_ui sk-after > /dev/null
-if sk_tap sk-after-ui.xml 'text="Undo"'; then
+if [ -n "$undo_at" ]; then
+  set -- $undo_at
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+  took=$(( $(date +%s) - t0 ))
+  echo "Undo tapped ${took}s after the +1"
   sleep 3
   r=$(hook --es test_skin snap); echo "$r"
-  sk "Undo still works after switching (the +1 is gone again)" "$(val "$r" LOGS)" "$(( $(val "$r0" LOGS) - 1 ))"
+  if [ "$took" -gt 9 ]; then echo "FAILED: the script was too slow (${took}s after the +1; the Undo lasts about 10 s): not an app failure"; sk_fail=$((sk_fail + 1))
+  else sk "Undo still works after switching (the +1 is gone again)" "$(val "$r" LOGS)" "$(val "$r0" LOGS)"; fi
 else
-  echo "FAILED: the Undo was gone before it could be tapped"; sk_fail=$((sk_fail + 1))
+  echo "FAILED: no Undo on the mid-switch screen"; sk_fail=$((sk_fail + 1))
 fi
 r=$(hook --es test_skin untimer); echo "$r"
 r=$(hook --es test_p8home clean); echo "$r" | head -1
@@ -67,12 +98,18 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
     adb exec-out screencap -p > "smoke/sk-$s-$n.png"
   done
 done
+for n in home hero library stats settings settings-appearance; do
+  c=$(grep -c . "smoke/sk-CLASSIC-$n.txt")
+  sk "the current look's $n lists its actions ($c lines, at least 5)" "$([ "$c" -ge 5 ] && echo yes || echo no)" "yes"
+done
 for s in ARENA ARCHIPELAGO ORBIT; do
   for n in home hero library stats settings settings-appearance; do
     d=$(diff "smoke/sk-CLASSIC-$n.txt" "smoke/sk-$s-$n.txt" | grep '^[<>]' | head -5)
-    sk "$s $n: the same actions as the current look ($(wc -l < "smoke/sk-CLASSIC-$n.txt") actions)" "${d:-same}" "same"
+    sk "$s $n: the same actions as the current look ($(head -1 "smoke/sk-CLASSIC-$n.txt"))" "${d:-same}" "same"
   done
 done
+# Negative control: two different screens must not compare as "same" (the comparison can see a difference).
+sk "control: Home and Settings differ" "$(diff -q smoke/sk-CLASSIC-home.txt smoke/sk-CLASSIC-settings.txt > /dev/null && echo same || echo differ)" "differ"
 hook --es test_skin set:CLASSIC > /dev/null
 for s in ARENA ARCHIPELAGO ORBIT; do show_png "sk-$s-home"; done
 check f1-skin
