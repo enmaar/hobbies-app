@@ -64,7 +64,7 @@ print("yes" if all(abs(px[i] - exp[i]) <= 6 for i in range(3)) else "no(%02X%02X
 PY
 }
 # Parity view (round 3, reviewers A/B): scrolling gave different cut-off rows and skipped rows per skin, so each screen is
-# read in ONE view on a temporarily 5x taller screen at half density (same for every skin; lazy lists compose all
+# read in ONE view on a temporarily taller screen at a quarter density (same for every skin; lazy lists compose all
 # their rows). One dump per screen, compared whole: every tappable element's words and their count.
 sk_screen() {
   local name=$1
@@ -140,9 +140,10 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   sk "$s is on screen after an app restart" "$(val "$r" SKIN)" "$s"
   case $s in CLASSIC) bg=100E19 ;; ARENA) bg=071629 ;; ARCHIPELAGO) bg=002228 ;; ORBIT) bg=090C10 ;; esac
   sk "$s: the Home screenshot shows the skin's canvas" "$(sk_canvas "sk-$s-home" $bg)" "yes"
-  # Round 4: the tall view alone left the last Settings row (About & diagnostics) cut off in the wider-font skins, so the
-  # screen is also drawn at half density: twice the room in dp, same for every skin. Both are undone right after.
-  adb shell wm size "${W}x$((H * 5))"; adb shell wm density "$((DEN / 2))"; sleep 3
+  # Round 4: Android caps the taller size (320x640 became 320x1920), so the last Settings row and the last chips of a
+  # sideways chip row were cut off in the wider-font skins. The screen is also drawn at a quarter of its density: four
+  # times the room in dp both ways, the same for every skin. Both are undone right after.
+  adb shell wm size "${W}x$((H * 5))"; adb shell wm density "$((DEN / 4))"; sleep 3
   [ "$s" = CLASSIC ] && echo "parity view: $(adb shell wm size | tr '\r\n' '  ') $(adb shell wm density | tr '\r\n' '  ')"
   sk_home; sk_screen "sk-$s-p-home"
   for route in hero library stats settings settings/appearance; do
