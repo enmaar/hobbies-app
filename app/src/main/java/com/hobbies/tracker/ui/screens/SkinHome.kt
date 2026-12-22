@@ -503,7 +503,8 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
         val geo = if (plus) PLUS_ISLES else ISLES
         val boat = if (plus) SkinArt.remember("archipelago_sailboat") else null
         // B3+: the sea melts into the panel below (no straight edge).
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.16f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
+        // 1356 polish: a short fade only, so the recovered height shows sea, not a dark strip.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.07f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val mapW = maxWidth; val mapH = maxHeight
             val boxOf = { i: Int -> if (plus) mapW * geo[i].third else (mapW * geo[i].third).coerceAtMost(mapH * geo[i].third * 1.0f).coerceAtLeast(56.dp) }
@@ -612,7 +613,9 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
     val shape = RoundedCornerShape(17.dp)
     val ramp = SkinType.current
     val name = homeBossName(hb, ownBossName(hb.boss))
-    val pano = SkinArt.remember("bossmedia_" + SkinPlusRules.key(name) + "_archipelago")
+    // 1356 polish: the clean supplied figure wins over a panorama painted with the older figure (it looked rough).
+    val clean = SkinArt.remember("bossfig_" + SkinPlusRules.key(name))
+    val pano = if (clean == null) SkinArt.remember("bossmedia_" + SkinPlusRules.key(name) + "_archipelago") else null
     val coast = if (pano == null) SkinArt.remember("archipelago_sea|archipelago_map") else null
     Box(
         Modifier.fillMaxWidth().heightIn(min = 129.dp).clip(shape).background(C.Surface).border(1.dp, C.Selection.copy(alpha = 0.55f), shape)
