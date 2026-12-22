@@ -116,12 +116,12 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     dump_ui "p1-$s-$route" > /dev/null; p1_shot "p1-$s-$route"
   done
   p1_has "$s: Hero keeps its level below the frame" 'text="Level [0-9]' "p1-$s-hero"
+  p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
   # D825: the scene's test choices fold into "Scene options" (one tap), so the hero's status leads the overview.
-  if p1_find "p1-$s-hero" 'text="Scene options"' && p1_tap "p1-$s-hero" 'text="Scene options"'; then
+  if p1_find "p1-$s-heroso" 'Scene options' && p1_tap "p1-$s-heroso" 'Scene options'; then
     sleep 1; dump_ui "p1-$s-scene" > /dev/null
     p1_has "$s: Hero keeps its scene choices (inside Scene options)" 'text="Still picture"' "p1-$s-scene"
   else echo "FAILED: $s: no Scene options on Hero"; p1_fail=$((p1_fail + 1)); fi
-  p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
   p1_has "$s: Library's Add sits in the header (never over a title)" 'Add a title\|content-desc="Add"\|text="Add"' "p1-$s-library"
   p1_has "$s: Library keeps Paste a list" 'Paste a list' "p1-$s-library"
