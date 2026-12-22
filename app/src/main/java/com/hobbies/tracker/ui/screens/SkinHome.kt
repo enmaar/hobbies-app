@@ -471,7 +471,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                     val painted = isles[m]
                     if (painted != null) {
                         // The painted island itself (its place on the map, a little larger than the drawn one).
-                        androidx.compose.foundation.Image(painted, null, Modifier.size(boxW).offset(y = cardW * 0.2f).clearAndSetSemantics { })
+                        androidx.compose.foundation.Image(painted, null, Modifier.size(boxW).clearAndSetSemantics { })
                     } else {
                         // The landmark standing on the island: the title's cover (stand-in for the painted island scene).
                         MomentPicture(m, it, Modifier.size(width = cardW, height = cardW * 1.3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x66FFF3D0), RoundedCornerShape(6.dp)))
@@ -642,23 +642,26 @@ private fun MomentListSheet(places: List<Moment>, focus: Moment?, active: (Momen
 @Composable
 private fun SkinToday(snap: Snapshot?, s: Settings, open: Boolean, onToggle: () -> Unit, onWhatNow: () -> Unit) {
     val ramp = SkinType.current
-    Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            // Today and its fraction give way first on narrow screens; "What now?" always stays whole.
-            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-                Text("Today", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading), maxLines = 1, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
-                TodayFraction(snap?.momentsToday ?: 0, s.dailyGoal, open, onClick = onToggle)
-            }
-            Row(
-                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                    .clickable(onClickLabel = "Pick something for now", role = Role.Button, onClick = onWhatNow).padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.AutoAwesome, null, tint = C.Violet, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("What now?", color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.action, maxLines = 1)
-            }
+    // Narrow screens put "What now?" on its own line, so neither it nor the fraction is ever squeezed.
+    val narrow = LocalConfiguration.current.screenWidthDp < 380
+    val whatNow: @Composable () -> Unit = {
+        Row(
+            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = "Pick something for now", role = Role.Button, onClick = onWhatNow).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.AutoAwesome, null, tint = C.Violet, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("What now?", color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.action, maxLines = 1, softWrap = false)
         }
+    }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Today", color = C.Text, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading), maxLines = 1, modifier = Modifier.padding(end = 8.dp).semantics { heading() })
+            TodayFraction(snap?.momentsToday ?: 0, s.dailyGoal, open, onClick = onToggle)
+            if (!narrow) { Spacer(Modifier.weight(1f)); whatNow() }
+        }
+        if (narrow) whatNow()
         if (open) TodayDetails(snap)
         ScrollLine(snap, rememberScrollMinutes(snap, s))
     }
