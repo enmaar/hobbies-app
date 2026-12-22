@@ -68,6 +68,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -317,8 +319,14 @@ private fun MomentPicture(m: Moment, item: Item?, modifier: Modifier) {
 
 /** The 48 dp+ tap target of one moment place: a tab, its selected state spoken, nothing saved on tap. */
 private fun Modifier.momentTab(m: Moment, item: Item?, selected: Boolean, onPick: (Moment) -> Unit): Modifier =
-    this.selectable(selected = selected, role = Role.Tab) { onPick(m) }
-        .semantics(mergeDescendants = true) { contentDescription = SkinHomeRules.spoken(m, item?.title) }
+    // One accessibility node per place: its spoken name, the tab role, selected and the tap action (the semantics set
+    // here replace the inner ones, so TalkBack and the layout dump see exactly this node).
+    this.clearAndSetSemantics {
+        contentDescription = SkinHomeRules.spoken(m, item?.title)
+        role = Role.Tab
+        this.selected = selected
+        onClick(label = "Show ${m.label}") { onPick(m); true }
+    }.selectable(selected = selected, role = Role.Tab) { onPick(m) }
 
 // ------------------------------------------------------------------------------------------------------------ Arena
 
@@ -359,13 +367,13 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
             }
         }
         // The rail: fixed places in your order. Each place is its picture plus its name (taller at big text); the gaps
-        // shrink first, then the pictures (never below 40 dp; the whole place stays a 48 dp+ target). If six places
+        // shrink first, then the pictures (never below 30 dp; picture + name stay a 48 dp+ target). If six places
         // still don't fit (small screens, 2x text) the rail scrolls, so every place stays visible and tappable.
         val n = a.places.size.coerceAtLeast(1)
-        val labelH = with(LocalDensity.current) { (ramp?.label?.lineHeight ?: com.hobbies.tracker.ui.theme.W1.meta.lineHeight).toDp() } + 2.dp
+        val labelH = with(LocalDensity.current) { (ramp?.label?.lineHeight ?: com.hobbies.tracker.ui.theme.W1.meta.lineHeight).toDp() }
         val avail = height - a.statusTop - 12.dp
         val slot = avail / n
-        val tile = (slot - labelH - 6.dp).coerceIn(40.dp, 66.dp)
+        val tile = (slot - labelH - 4.dp).coerceIn(30.dp, 66.dp)
         val railScroll = rememberScrollState()
         Column(
             Modifier.padding(start = 8.dp, top = a.statusTop + 6.dp, bottom = 6.dp).width(rail - 8.dp)

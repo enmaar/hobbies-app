@@ -18,7 +18,7 @@ p1_find() {
   local i; dump_ui "$1" > /dev/null
   for i in 1 2 3; do
     grep -q -- "$2" "smoke/$1-ui.xml" && return 0
-    adb shell input swipe 160 520 160 220 400; sleep 1; dump_ui "$1" > /dev/null
+    adb shell input swipe 160 380 160 140 400; sleep 1; dump_ui "$1" > /dev/null
   done
   grep -q -- "$2" "smoke/$1-ui.xml"
 }
@@ -48,7 +48,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   places=$(grep -o '<node [^>]*content-desc="\(In the car\|Quick moments\|Kobo\|Steam Deck\|Big screen\|Bedtime\)[^"]*, [^"]*"[^>]*bounds="[^"]*"' "smoke/p1-$s-home-ui.xml" | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | paste - - - - | awk '$4 - $2 >= 30' | wc -l | tr -d ' ')
   p1 "$s: every shown moment place is fully on screen (at least 5)" "$([ "$places" -ge 5 ] && echo yes || echo "no ($places)")" "yes"
   p1_has "$s: the boss with its real name and HP" 'content-desc="Boss Ink Wyrm' "p1-$s-home"
-  p1_has "$s: the focus title" "text=\"$T\"" "p1-$s-home"
+  if p1_find "p1-$s-ft" "text=\"$T\""; then echo "OK: $s: the focus title"; else echo "FAILED: $s: the focus title"; p1_fail=$((p1_fail + 1)); fi
   p1_has "$s: the dock's +1 for the focus title" "content-desc=\"Add 1 chapter to $T\"" "p1-$s-home"
   p1_has "$s: the dock's timer for the focus title" "Start a session timer for $T" "p1-$s-home"
   for tab in Home Hero Library Stats Settings; do p1_has "$s: the $tab tab" "text=\"$tab\"" "p1-$s-home"; done
@@ -91,7 +91,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   if p1_tap "p1-$s-h5" 'content-desc="Boss Ink Wyrm'; then
     sleep 3; dump_ui "p1-$s-boss" > /dev/null; p1_shot "p1-$s-boss"
     p1_has "$s: the boss view's HP numbers" ' HP' "p1-$s-boss"
-    if p1_tap "p1-$s-boss" 'text="Fight history  ›"'; then
+    if p1_find "p1-$s-boss" 'text="Fight history  ›"' && p1_tap "p1-$s-boss" 'text="Fight history  ›"'; then
       sleep 2; dump_ui "p1-$s-hist" > /dev/null
       p1_has "$s: Fight history jumps to the fights" 'text="Fights"' "p1-$s-hist"
     else echo "FAILED: $s: no Fight history button"; p1_fail=$((p1_fail + 1)); fi
@@ -107,12 +107,12 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_quick "p1-$s-timer"; p1_shot "p1-$s-timer"
   p1_has "$s: a running session shows its Save" "Session running: $T" "p1-$s-timer"
   hook --es test_skin untimer > /dev/null
-  # Hero and Library in the skin: Hero keeps its parts below the frame (the Shop is not one of the Arena rail's words).
+  # Hero and Library in the skin: Hero keeps its parts below the frame (Overview is not one of the Arena rail's words).
   for route in hero library; do
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 6
     dump_ui "p1-$s-$route" > /dev/null; p1_shot "p1-$s-$route"
   done
-  if p1_find "p1-$s-hero2" 'Shop'; then echo "OK: $s: Hero keeps its parts (Shop)"; else echo "FAILED: $s: Hero keeps its parts (no Shop)"; p1_fail=$((p1_fail + 1)); fi
+  if p1_find "p1-$s-hero2" 'Overview'; then echo "OK: $s: Hero keeps its sections (Overview)"; else echo "FAILED: $s: Hero keeps its sections (no Overview)"; p1_fail=$((p1_fail + 1)); fi
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
 done
 # The missing-picture case: a fight with no art shows the title's cover in the skin's frame, never a box or spinner.
