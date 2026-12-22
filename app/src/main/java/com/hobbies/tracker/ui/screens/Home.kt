@@ -130,6 +130,22 @@ fun HomeScreen(
     val rpg by ctx.rpgStore.state.collectAsState()
     val showHabits = habitsOnHome()
     val welcome = rememberWelcome(snap, rpg, settings)
+    // Phase 8 P1 (D820): a new skin draws its own Home composition (Hobbies Test only until the owner's P1 gate). Same
+    // data, same actions, same dock; only the arrangement and the art differ. The current look continues below unchanged.
+    val skin = com.hobbies.tracker.ui.theme.Skins.current
+    if (skin != com.hobbies.tracker.ui.theme.Skin.CLASSIC) {
+        SkinHome(
+            skin, state, padding, snap, settings, loaded != null, rpg, onOpenItem, onAdd, onHomeSettings, onQueue,
+            optional = {
+                item(key = "ritual") { RitualHomeCard(onOpenItem) }
+                welcome?.let { (w, close) -> item(key = "welcome") { WelcomeBackCard(w, close) } }
+                if (settings.reward.onHome) item(key = "next-reward") { NextRewardHome(settings) }
+                if (showHabits) item(key = "habits") { HabitsHomeCard(onHabits) }
+                if (WorldLive.live) item(key = "world-preview") { WorldPreviewCard(onWorld, onWorldOpen) }
+            },
+        )
+        return
+    }
     // P5-07a: the Home boss, worked out off the main thread (kept from the last visit, so Home doesn't jump on return).
     val homeBoss = rememberHomeBoss(snap, rpg, settings)
     var bossOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<HomeBoss?>(null) }
@@ -316,9 +332,6 @@ private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -
     val ctx = LocalContext.current
     val scrollMin = remember(snap?.calendarToday?.size, s.scrollApps) { ScrollTime.todayMinutes(ctx, s.scrollApps) }
     val done = snap?.momentsToday ?: 0
-    val streak = snap?.currentStreak ?: 0
-    val saved = snap?.today?.isNotEmpty() == true
-    val total = snap?.totalMinutes ?: 0
     Column {
         androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth(),
@@ -328,22 +341,7 @@ private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -
             Text("Today", style = com.hobbies.tracker.ui.theme.W1.page, color = C.Text, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp))
             TodayFraction(done, s.dailyGoal, detail, Modifier.align(Alignment.CenterVertically), onToggle)
         }
-        if (detail) Column(
-            Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (streak > 0) Text("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary)
-            Text(
-                when {
-                    streak > 0 && saved -> "Streak safe until ${resetTime(ctx)}."
-                    streak > 0 -> "One small step today keeps it going (the day resets at ${resetTime(ctx)})."
-                    else -> "One small step today starts a streak (the day resets at ${resetTime(ctx)})."
-                },
-                color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary,
-            )
-            if (snap?.freezeUsedThisWeek == true) Text("Streak freeze used this week", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
-            if (total > 0) Text("${Progress.duration(total)} of hobbies in total (all time)", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta)
-        }
+        if (detail) TodayDetails(snap)
         // Scrolling time counts from midnight, so hobby time is compared over the same calendar day (B03b).
         if (scrollMin != null) {
             val todayHobby = snap?.calendarToday?.sumOf { it.minutes } ?: 0
@@ -355,12 +353,37 @@ private fun Header(snap: Snapshot?, s: Settings, detail: Boolean, onToggle: () -
     }
 }
 
+/** Today's details (streak, tier, freeze, reset time, total hobby time), opened from the fraction. Nothing is saved. */
+@Composable
+internal fun TodayDetails(snap: Snapshot?) {
+    val ctx = LocalContext.current
+    val streak = snap?.currentStreak ?: 0
+    val saved = snap?.today?.isNotEmpty() == true
+    val total = snap?.totalMinutes ?: 0
+    Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(C.Surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (streak > 0) Text("$streak-day streak${com.hobbies.tracker.rpg.DayWins.tierSuffix(streak)}", color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary)
+        Text(
+            when {
+                streak > 0 && saved -> "Streak safe until ${resetTime(ctx)}."
+                streak > 0 -> "One small step today keeps it going (the day resets at ${resetTime(ctx)})."
+                else -> "One small step today starts a streak (the day resets at ${resetTime(ctx)})."
+            },
+            color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary,
+        )
+        if (snap?.freezeUsedThisWeek == true) Text("Streak freeze used this week", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+        if (total > 0) Text("${Progress.duration(total)} of hobbies in total (all time)", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta)
+    }
+}
+
 /**
  * "1/2 moments ›": the one place Home says today's fraction (TalkBack reads it once, "1 of 2 moments done today"), on a
  * quiet raised chip so it reads on the window's sill too; a 48 dp tap target that shows or hides today's details.
  */
 @Composable
-private fun TodayFraction(done: Int, goal: Int, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun TodayFraction(done: Int, goal: Int, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val reached = done >= goal
     Row(
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))

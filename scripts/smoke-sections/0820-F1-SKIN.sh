@@ -67,8 +67,10 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
     adb exec-out screencap -p > "smoke/sk-$s-$n.png"
   done
 done
+# P1 (D820): Home and Hero have each skin's own composition now (different words, same features), so their feature
+# lists are checked by P1-SKIN; every other screen still offers exactly the same actions.
 for s in ARENA ARCHIPELAGO ORBIT; do
-  for n in home hero library stats settings settings-appearance; do
+  for n in library stats settings settings-appearance; do
     d=$(diff "smoke/sk-CLASSIC-$n.txt" "smoke/sk-$s-$n.txt" | grep '^[<>]' | head -5)
     sk "$s $n: the same actions as the current look ($(wc -l < "smoke/sk-CLASSIC-$n.txt") actions)" "${d:-same}" "same"
   done

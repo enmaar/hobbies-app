@@ -1,5 +1,9 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.ui.draw.clipToBounds
+
+import androidx.compose.foundation.layout.requiredWidth
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -216,7 +220,13 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) }
+        item(key = "hero-card") {
+            HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) { t ->
+                // P1: the Arena rail's quick routes open their part like its tile does.
+                sectionKey = t.key
+                scope.launch { if (motion == com.hobbies.tracker.ui.fx.MotionLevel.OFF) list.scrollToItem(contentIndex) else list.animateScrollToItem(contentIndex) }
+            }
+        }
         // P5-05a (design §3.3): a calm "new look ready" note (no sound, no pop-up) until the Wardrobe is opened. Inside the
         // next-reward item, so the list positions (contentIndex) stay as they were.
         val readyLooks = st.wardrobe.looks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE } + fitnessLooks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }
@@ -453,7 +463,7 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null, onSection: (HeroSection) -> Unit = {}) {
     // P5-05a (B27-T02): the picture shows the worn looks; every number and text below keeps the power (h).
     val d = com.hobbies.tracker.rpg.Wardrobe.dressed(h, fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.wlk }.toSet())
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
@@ -539,6 +549,8 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
     Surface(shape = RoundedCornerShape(24.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
         Column {
             // New gear or a new home fades in over the old picture.
+            // Phase 8 P1 (D820): a skin frames the same living scene its own way (SkinHeroFrame); the current look is unchanged.
+            SkinHeroFrame(onSection) {
             Box {
                 // B16: follows the Motion choice (instant with Motion Off or Remove animations).
                 if (living) {
@@ -561,6 +573,7 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                         Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
                     )
                 )
+            }
             }
             HeroSceneTestPicker()
             if (living) CompanionProofPicker()
@@ -1011,3 +1024,49 @@ private fun tierWord(t: String) = when (t) {
     com.hobbies.tracker.rpg.QuestBook.EPIC -> "Hard"
     else -> "Normal"
 }
+
+
+/**
+ * Phase 8 P1 (D820): the Hero scene in a skin's frame (Tier 1; S0-A Revision 1 pages 1-3). The scene itself (living or
+ * still, its 720 x 400 layers) is unchanged; the frame crops it to fill:
+ *  - Arena: a quick-route rail on the left (Bosses, Quests, Skills: one tap each, the same parts as the tiles) beside a
+ *    taller crop of the scene.
+ *  - Archipelago: the full-width harbour scene, taller.
+ *  - Orbit: the scene inside a copper ring.
+ * The current look draws the scene exactly as before.
+ */
+@Composable
+private fun SkinHeroFrame(onSection: (HeroSection) -> Unit, scene: @Composable () -> Unit) {
+    val skin = com.hobbies.tracker.ui.theme.Skins.current
+    if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) { scene(); return }
+    @Composable
+    fun Cropped(modifier: Modifier) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.androidxClip(), contentAlignment = Alignment.Center) {
+            val w = maxOf(maxWidth, maxHeight * (720f / 400f))
+            Box(Modifier.requiredWidth(w)) { scene() }
+        }
+    }
+    when (skin) {
+        com.hobbies.tracker.ui.theme.Skin.ARENA -> Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+            Column(Modifier.width(84.dp).padding(start = 8.dp, top = 12.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(HeroSection.BOSSES, HeroSection.QUESTS, HeroSection.SKILLS).forEach { t ->
+                    val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(C.Surface2).border(1.dp, C.Outline.copy(alpha = 0.7f), shape)
+                            .clickable(onClickLabel = "Open ${t.label}", role = androidx.compose.ui.semantics.Role.Button) { onSection(t) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(t.label, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.meta.copy(fontWeight = FontWeight.Bold), maxLines = 2) }
+                }
+            }
+            Cropped(Modifier.weight(1f).aspectRatio(0.95f))
+        }
+        com.hobbies.tracker.ui.theme.Skin.ORBIT -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(androidx.compose.foundation.shape.CircleShape).border(5.dp, C.Selection, androidx.compose.foundation.shape.CircleShape)) {
+                Cropped(Modifier.fillMaxSize())
+            }
+        }
+        else -> Cropped(Modifier.fillMaxWidth().aspectRatio(412f / 300f))
+    }
+}
+
+private fun Modifier.androidxClip(): Modifier = this.then(Modifier.clipToBounds())

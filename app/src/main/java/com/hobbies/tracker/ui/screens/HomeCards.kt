@@ -116,7 +116,7 @@ class CardInfo(
  * changes; leaving the screen (scrolled out of the list) reports "not readable".
  */
 @Composable
-private fun Modifier.titleWatch(info: CardInfo): Modifier {
+internal fun Modifier.titleWatch(info: CardInfo): Modifier {
     val report = info.onTitleSeen ?: return this
     val density = androidx.compose.ui.platform.LocalDensity.current
     val shade = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.toPx() }
@@ -245,7 +245,7 @@ private fun EmptyMoment(moment: Moment, onOpen: () -> Unit, onAdd: () -> Unit, p
 }
 
 /** The line about tonight's episodes on the Bedtime card at night. */
-private fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
+internal fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
     if (t >= info.episodesGoal) "✓ $t of ${info.episodesGoal} tonight. Sleep well 🌙" else "Episode ${t + 1} of ${info.episodesGoal} tonight"
 }
 

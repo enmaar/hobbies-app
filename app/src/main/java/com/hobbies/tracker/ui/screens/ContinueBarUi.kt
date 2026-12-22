@@ -323,7 +323,10 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     val popper = com.hobbies.tracker.ui.fx.rememberPop()
     var taps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val step = item.type.plusLabel
-    val label = if (named) dockPlus(step) + " · " + item.title else step
+    // Phase 8 P1 (D820): a skin's dock says the real next step ("Log chapter 710", the mockups' words) when it is a plain
+    // chapter or episode; the action is the same +1 (TalkBack keeps "Add 1 chapter to <title>").
+    val skinned = com.hobbies.tracker.ui.theme.Skins.current != com.hobbies.tracker.ui.theme.Skin.CLASSIC
+    val label = if (named) dockPlus(step) + " · " + item.title else if (skinned) SkinHomeRules.logWords(com.hobbies.tracker.data.ProgressView.of(item)) ?: step else step
     // Review B2 (Hobbies Test only): the label is hidden from accessibility (no repeated TalkBack), so the capture script
     // reads which one shows from this log line instead of guessing from the picture.
     androidx.compose.runtime.LaunchedEffect(named, item.id) { if (com.hobbies.tracker.BuildConfig.IS_TEST) android.util.Log.i("P8Dock", "named=$named item=${item.id}") }
@@ -366,7 +369,7 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
                 contentAlignment = Alignment.Center,
             ) {
                 // Review B4: once the title is named, a smaller two-line label so similar titles stay distinguishable.
-                Text(label, color = C.Bg, style = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else W1.dock, maxLines = if (named) 2 else 1,
+                Text(label, color = if (skinned) C.OnPrimary else C.Bg, style = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else if (skinned) (com.hobbies.tracker.ui.theme.SkinType.current?.button ?: W1.dock) else W1.dock, maxLines = if (named) 2 else 1,
                     overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
             }
             com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())

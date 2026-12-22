@@ -1,0 +1,164 @@
+package com.hobbies.tracker.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Phase 8 P1 (D820): the code-drawn STAND-IN scenes of the three skins, until the painted environment plates of the
+ * art pilot replace them (D813; each is one replaceable layer, Wave 2 ready). They are decorative only (no semantics),
+ * still (no animation: calm in the car, at night and with Motion off) and keep the area behind live text dark enough for
+ * AA contrast. They are NOT benchmark art: every review capture says "stand-in" while they show.
+ *
+ * The colours here are painted-scene colours (rain, rope, sea, sunset), not UI roles: they stay fixed in every skin.
+ */
+object SkinScenes {
+    /** Arena: a dark, rainy boxing hall: cool backlight, ring ropes, a wet floor whose sheen sits behind the name and HP. */
+    @Composable
+    fun ArenaHall(modifier: Modifier = Modifier, floor: Float = 0.80f) {
+        Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) { arena(floor) }
+    }
+
+    /** Archipelago: a twilight sea seen from above, the sun low on the horizon; islands and paths are drawn on top. */
+    @Composable
+    fun Sea(modifier: Modifier = Modifier, horizon: Float = 0.16f) {
+        Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) { sea(horizon) }
+    }
+
+    /** Orbit: drifting smoke on near-black behind the ring. */
+    @Composable
+    fun Smoke(modifier: Modifier = Modifier) {
+        Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) { smoke() }
+    }
+
+    /**
+     * Orbit's ring: a dark steel band with bolts and the skin's orange glow running inside it ([glow] = the skin's
+     * selection colour). Drawn around the centre of the canvas with outer radius [r] px.
+     */
+    fun DrawScope.ring(r: Float, glow: Color, band: Float) {
+        val c = center
+        drawCircle(Color(0xFF1B1F25), r, c, style = Stroke(band))
+        drawCircle(Color(0xFF3A414B), r + band / 2f, c, style = Stroke(band * 0.12f))
+        drawCircle(Color(0xFF0C0E11), r - band / 2f, c, style = Stroke(band * 0.10f))
+        // The glow: a soft wide stroke, then the bright core.
+        drawCircle(glow.copy(alpha = 0.18f), r - band * 0.18f, c, style = Stroke(band * 0.8f))
+        drawCircle(glow, r - band * 0.18f, c, style = Stroke(band * 0.14f))
+        // Bolts at the four quarters and between them.
+        for (i in 0 until 8) {
+            val a = Math.toRadians(i * 45.0 + 22.5)
+            val p = Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat())
+            drawRoundRect(Color(0xFF4A525D), Offset(p.x - band * 0.32f, p.y - band * 0.32f), Size(band * 0.64f, band * 0.64f), CornerRadius(band * 0.12f))
+            drawCircle(Color(0xFF15181D), band * 0.12f, p)
+        }
+    }
+
+    private fun DrawScope.arena(floor: Float) {
+        val w = size.width; val h = size.height
+        drawRect(Brush.verticalGradient(0f to Color(0xFF0E2340), 0.55f to Color(0xFF0A1A30), 1f to Color(0xFF050E1B)))
+        // Cool backlight from a high window (top centre) and a warm lamp at the top right.
+        drawRect(Brush.radialGradient(listOf(Color(0x5571A8E0), Color.Transparent), center = Offset(w * 0.42f, 0f), radius = w * 0.75f))
+        drawRect(Brush.radialGradient(listOf(Color(0x66FFB25C), Color.Transparent), center = Offset(w * 0.93f, h * 0.10f), radius = w * 0.30f))
+        // Rain: fixed thin streaks (never animated).
+        val rnd = java.util.Random(7)
+        repeat(90) {
+            val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h * floor
+            val l = h * (0.03f + rnd.nextFloat() * 0.05f)
+            drawLine(Color(0x22CFE4FF), Offset(x, y), Offset(x - l * 0.12f, y + l), strokeWidth = 1.2f)
+        }
+        // Ring ropes, slightly in perspective toward the right.
+        val ropes = listOf(0.44f, 0.52f, 0.60f)
+        ropes.forEachIndexed { i, y0 ->
+            val col = if (i == 1) Color(0xFF8A2C34) else Color(0xFF52606F)
+            drawLine(col.copy(alpha = 0.75f), Offset(w * 0.18f, h * y0), Offset(w, h * (y0 - 0.05f)), strokeWidth = h * 0.006f, cap = StrokeCap.Round)
+        }
+        // Corner post at the right edge.
+        drawRect(Color(0xFF26313E), Offset(w * 0.94f, h * 0.30f), Size(w * 0.06f, h * (floor - 0.30f)))
+        // Wet floor with a sheen ellipse under the figure; darkest at the bottom where the name and HP sit.
+        drawRect(Brush.verticalGradient(0f to Color(0xFF0B1729), 1f to Color(0xFF040A14), startY = h * floor, endY = h), topLeft = Offset(0f, h * floor), size = Size(w, h * (1 - floor)))
+        drawOval(Brush.radialGradient(listOf(Color(0x334F86C2), Color.Transparent), center = Offset(w * 0.6f, h * (floor + 0.02f)), radius = w * 0.45f),
+            topLeft = Offset(w * 0.15f, h * (floor - 0.06f)), size = Size(w * 0.9f, h * 0.16f))
+        // A soft shade over the bottom fifth so the live name and HP read (AA on the floor).
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC030812), startY = h * 0.72f, endY = h))
+    }
+
+    private fun DrawScope.sea(horizon: Float) {
+        val w = size.width; val h = size.height
+        val hy = h * horizon
+        // Twilight sky band.
+        drawRect(Brush.verticalGradient(0f to Color(0xFF2B2450), 0.6f to Color(0xFF8A4A6A), 1f to Color(0xFFF09A5E), endY = hy), size = Size(w, hy))
+        drawCircle(Color(0xFFFFD58A), h * 0.035f, Offset(w * 0.64f, hy * 0.92f))
+        // Far mountains on the horizon.
+        val m = Path().apply {
+            moveTo(0f, hy)
+            var x = 0f; var up = true
+            val r = java.util.Random(3)
+            while (x < w) { x += w * (0.05f + r.nextFloat() * 0.07f); lineTo(x, hy - (if (up) h * (0.02f + r.nextFloat() * 0.04f) else 0f)); up = !up }
+            lineTo(w, hy); close()
+        }
+        drawPath(m, Color(0xFF3D3150))
+        // Sea: teal, lighter near the horizon, with a sunlit path.
+        drawRect(Brush.verticalGradient(0f to Color(0xFF2E8C84), 0.35f to Color(0xFF15615D), 1f to Color(0xFF0A3B3B), startY = hy, endY = h), topLeft = Offset(0f, hy), size = Size(w, h - hy))
+        drawRect(Brush.radialGradient(listOf(Color(0x55FFC27A), Color.Transparent), center = Offset(w * 0.64f, hy), radius = w * 0.35f), topLeft = Offset(0f, hy), size = Size(w, h * 0.3f))
+        // Wave glints.
+        val r = java.util.Random(11)
+        repeat(70) {
+            val x = r.nextFloat() * w; val y = hy + r.nextFloat() * (h - hy)
+            val l = w * (0.01f + r.nextFloat() * 0.025f)
+            drawLine(Color(0x2AE6FFF6), Offset(x, y), Offset(x + l, y), strokeWidth = 1.5f, cap = StrokeCap.Round)
+        }
+        // Low mist at the bottom edge, where the panel overlaps.
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xAA06292B), startY = h * 0.80f, endY = h))
+    }
+
+    /** An island at [c] (px), [rx] wide: rock, a green crown and a foam ring. Painted-scene colours. */
+    fun DrawScope.island(c: Offset, rx: Float, seed: Int) {
+        val ry = rx * 0.55f
+        drawOval(Color(0x44E9FFF8), Offset(c.x - rx * 1.12f, c.y - ry * 0.85f), Size(rx * 2.24f, ry * 2.1f), style = Stroke(rx * 0.05f))
+        val rock = Path()
+        val r = java.util.Random(seed.toLong())
+        val n = 14
+        for (i in 0..n) {
+            val a = Math.PI * 2 * i / n
+            val k = 0.86f + r.nextFloat() * 0.18f
+            val p = Offset(c.x + (rx * k * cos(a)).toFloat(), c.y + (ry * k * sin(a)).toFloat())
+            if (i == 0) rock.moveTo(p.x, p.y) else rock.lineTo(p.x, p.y)
+        }
+        rock.close()
+        drawPath(rock, Brush.verticalGradient(listOf(Color(0xFF6B6A5E), Color(0xFF3A3A34)), startY = c.y - ry, endY = c.y + ry))
+        drawOval(Brush.radialGradient(listOf(Color(0xFF5E8F44), Color(0xFF2F5A2E)), center = Offset(c.x, c.y - ry * 0.25f), radius = rx * 0.8f),
+            Offset(c.x - rx * 0.8f, c.y - ry * 0.95f), Size(rx * 1.6f, ry * 1.25f))
+    }
+
+    /** A dotted gold path between two islands (the archipelago's routes). */
+    fun DrawScope.route(a: Offset, b: Offset, gold: Color) {
+        val mid = Offset((a.x + b.x) / 2f + (b.y - a.y) * 0.18f, (a.y + b.y) / 2f - (b.x - a.x) * 0.10f)
+        val p = Path().apply { moveTo(a.x, a.y); quadraticTo(mid.x, mid.y, b.x, b.y) }
+        drawPath(p, gold.copy(alpha = 0.85f), style = Stroke(width = 3f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 9f))))
+    }
+
+    private fun DrawScope.smoke() {
+        val w = size.width; val h = size.height
+        drawRect(Color(0xFF07090C))
+        val r = java.util.Random(5)
+        repeat(14) {
+            val c = Offset(r.nextFloat() * w, r.nextFloat() * h)
+            val rad = w * (0.18f + r.nextFloat() * 0.25f)
+            drawCircle(Brush.radialGradient(listOf(Color(0x1FB8C0CC), Color.Transparent), center = c, radius = rad), rad, c)
+        }
+        drawRect(Brush.radialGradient(listOf(Color(0x22FF8A3D), Color.Transparent), center = Offset(w / 2f, h * 0.45f), radius = w * 0.55f))
+    }
+}
