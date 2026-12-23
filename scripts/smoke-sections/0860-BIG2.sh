@@ -18,6 +18,7 @@ import sys
 from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGB"); im.thumbnail((480, 1100)); im.save(sys.argv[2], quality=70)
 PY
+  [ -f "smoke/$1.jpg" ] || show_png "$1"
 }
 # b2_check <dump name> <label>: prints B2ISSUE lines for this view (informational).
 b2_check() { python3 -I - "smoke/$1-ui.xml" "$2" "$(adb shell wm density | grep -o '[0-9]*' | tail -1)" <<'PY'
@@ -36,7 +37,17 @@ def anc(a, c):
         c = parent[c]
         if c is a: return True
     return False
-def words(n): return (n.get("text") or n.get("content-desc") or "").strip()[:40]
+def words(n):
+    w = (n.get("text") or n.get("content-desc") or "").strip()[:40]
+    if not w:  # an unnamed target: name it by the first words inside it
+        w = next(((c.get("text") or c.get("content-desc") or "").strip()[:30] for c in n.iter("node") if (c.get("text") or c.get("content-desc") or "").strip()), "")
+    x1, y1, x2, y2 = b(n)
+    return "%s@%d,%d-%d,%d" % (w, dp(x1), dp(y1), dp(x2), dp(y2))
+# A target cut by the edge of a scrolling list (only part of it in view) is not too small: skip it for the size check.
+scrolls = [b(n) for n in nodes if n.get("scrollable") == "true" and b(n)]
+def cut(n):
+    x1, y1, x2, y2 = b(n)
+    return any(abs(y2 - s[3]) <= 2 or abs(y1 - s[1]) <= 2 for s in scrolls if s[0] <= x1 and x2 <= s[2] and s[1] <= y1 and y2 <= s[3])
 issues = []
 texts = [n for n in nodes if (n.get("text") or "").strip() and b(n)]
 clicks = [n for n in nodes if n.get("clickable") == "true" and b(n)]
@@ -45,7 +56,7 @@ for n in texts + clicks:
     if x2 - x1 > 0 and (x1 < -2 or x2 > W + 2): issues.append("off-side '%s' %s" % (words(n), (x1, x2)))
 for n in clicks:
     x1, y1, x2, y2 = b(n); w, h = dp(x2 - x1), dp(y2 - y1)
-    if 0 < min(w, h) < 44: issues.append("small-target '%s' %.0fx%.0f dp" % (words(n), w, h))
+    if 0 < min(w, h) < 44 and not cut(n): issues.append("small-target '%s' %.0fx%.0f dp" % (words(n), w, h))
 def inter(a, c):
     ax1, ay1, ax2, ay2 = b(a); cx1, cy1, cx2, cy2 = b(c)
     ix, iy = min(ax2, cx2) - max(ax1, cx1), min(ay2, cy2) - max(ay1, cy1)
@@ -94,7 +105,8 @@ for cfg in "small|reset|reset|1.0|all" "big|720x1560|280|2.0|all" "smallbig|rese
 done
 adb shell wm size reset; adb shell wm density reset
 timeout 20 adb shell settings put system font_scale "$b2_scale" > /dev/null 2>&1; sleep 2
-fatal=$(timeout 15 adb logcat -b crash -d 2> /dev/null | grep -c "FATAL EXCEPTION")
+# only this app's crashes count (a size change can make the emulator's own launcher stop; that is not the app)
+fatal=$(timeout 15 adb logcat -b crash -d 2> /dev/null | grep -A1 "FATAL EXCEPTION" | grep -c "Process: $PKG")
 b2 "no app crash recorded during the section" "$fatal" "0"
 [ "$fatal" != 0 ] && timeout 15 adb logcat -b crash -d 2> /dev/null | head -60
 hook --es test_skin set:CLASSIC > /dev/null
