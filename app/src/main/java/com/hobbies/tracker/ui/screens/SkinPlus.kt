@@ -191,9 +191,9 @@ internal fun SkinMediaCard(
             Spacer(Modifier.fillMaxWidth(SkinPlusRules.textStart(pano != null)))
             Column(Modifier.weight(1f).padding(end = 52.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.Center) {
                 if (item == null) { empty?.invoke(); return@Column }
-                Text(item.title, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp, shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.75f), androidx.compose.ui.geometry.Offset(0f, 2f), 8f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                progress?.let { Text(it, color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                extra?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(item.title, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold, fontSize = capSp(26.sp), lineHeight = capSp(30.sp), shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.75f), androidx.compose.ui.geometry.Offset(0f, 2f), 8f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                progress?.let { Text(it, color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontSize = capSp(17.sp)), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                extra?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta.capScale(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         if (onOpen != null && openSpoken != null) Box(

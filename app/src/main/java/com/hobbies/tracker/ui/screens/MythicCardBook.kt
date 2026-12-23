@@ -237,7 +237,7 @@ private fun PocketTile(p: MythicCardRules.Pocket, cards: List<CardShelf.Entry>, 
             if (shown.isEmpty()) Text("—", color = t.muted, style = Mythic.body)
         }
         Spacer(Modifier.height(10.dp))
-        Text(p.label, color = t.text, style = Mythic.bodyBold.copy(fontSize = Mythic.small.fontSize), textAlign = TextAlign.Center, minLines = 2, maxLines = 2)
+        Text(p.label, color = t.text, style = Mythic.bodyBold.copy(fontSize = capSp(Mythic.small.fontSize)), textAlign = TextAlign.Center, minLines = 2, maxLines = 2)
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = t.text.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
     }
 }
