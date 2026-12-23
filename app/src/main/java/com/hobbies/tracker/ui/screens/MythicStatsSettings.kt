@@ -172,7 +172,7 @@ fun MythicStatsScreen(padding: PaddingValues, onHall: () -> Unit, onRecap: () ->
                             Row { Text(m, color = t.text, style = Mythic.bodyBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text(Progress.duration(v), color = t.text, style = Mythic.bodyBold) }
                             Spacer(Modifier.height(8.dp))
                             val grow = { MythicMotion.smooth(((enter.value - 0.12f * i) / 0.7f).coerceIn(0f, 1f)) }
-                            MythicBar({ v.toFloat() / shown * grow() }, SolidColor(colors[i % colors.size]), Modifier.fillMaxWidth())
+                            MythicBar({ v.toFloat() / shown * grow() }, SolidColor(colors[i % colors.size]), Modifier.fillMaxWidth(), vi2Id = i)
                         }
                     }
                 }
@@ -206,7 +206,7 @@ private fun DayColumns(days: List<LocalDate>, minutes: List<Int>, enter: android
                 Spacer(Modifier.height(3.dp))
                 // The column keeps its final height; the growth is drawn from the floor (big test part 1: no relayout of
                 // the row on every entry frame). The value above it sits where it always ends.
-                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f, fill = false).height((60f * f).coerceAtLeast(if (m > 0) 4f else 0f).dp)) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f, fill = false).height((60f * f).coerceAtLeast(if (m > 0) 4f else 0f).dp).then(if (m > 0) Modifier.clip(RoundedCornerShape(4.dp)).vi2Panel(Vi2Fx.Panel.DAY, i) else Modifier)) {
                     val grow = MythicMotion.smooth(((enter.value - 0.3f - 0.05f * i) / 0.6f).coerceIn(0f, 1f))
                     val hgt = if (size.height <= 0f) 0f else (size.height * grow).coerceAtLeast(if (m > 0 && grow > 0f) minOf(4.dp.toPx(), size.height) else 0f)
                     if (hgt > 0f) drawRoundRect(lerpColor(t.surface, t.accent, 0.35f + 0.5f * f), Offset(0f, size.height - hgt), Size(size.width, hgt), CornerRadius(4.dp.toPx()))
@@ -327,6 +327,9 @@ private fun SkinChoice(skin: Skin, on: Boolean, onPick: () -> Unit) {
             .selectable(selected = on, role = Role.RadioButton, onClick = onPick),
     ) {
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        // VI.2: each skin's thumbnail moves in its own light (its own skin's recipe, whichever skin is on).
+        val own = when (skin) { Skin.ARENA -> 0; Skin.ARCHIPELAGO -> 1; Skin.ORBIT -> 2; else -> -1 }
+        if (img != null && own >= 0) Box(Modifier.matchParentSize().vi2Panel(Vi2Fx.Panel.LANDSCAPE, own, skinIndex = own))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xCC050A12), Color(0x33050A12), Color(0x66050A12)))))
         Text(skin.label, color = if (on) t.accent else Color.White, style = Mythic.bodyBold, modifier = Modifier.align(Alignment.CenterStart).padding(start = 15.dp))
         Icon(if (on) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked, null, tint = if (on) t.accent else Color.White,

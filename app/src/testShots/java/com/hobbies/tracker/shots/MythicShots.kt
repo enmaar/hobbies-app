@@ -110,6 +110,8 @@ class MythicShots {
             for (id in store.state.value.stickers.keys.sorted().take(5)) store.changeCards(store.identityToken()) { com.hobbies.tracker.rpg.CardShelf.toggleFav(it, id) }
         }
         if (prop("shots.samples") != "0") com.hobbies.tracker.ui.screens.MythicSanctuaryState.samples = true
+        // Motion VI.2 (D873): shots.vi2=0 shows the current look (the switch off), for before/after sheets.
+        if (prop("shots.vi2") == "0") com.hobbies.tracker.ui.screens.Vi2.set(app, false)
         // Daytime (like the approved targets): quiet hours would rest the wardrobe and calm the scenes.
         com.hobbies.tracker.system.QuietHours.clockForTest = java.time.LocalTime.of(10, 24)
         settle(3000)

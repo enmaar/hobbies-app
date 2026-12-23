@@ -1370,3 +1370,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8 big test part 1 (D863) | Hobbies Test card preview (TestCards) is ON by default and hides crafting for preview cards; no guard test that its pref stays out of backups (B4) | Mythic thread | Open |
 | P8 big test part 1 (D863) | 0 % bars lost their sliver in the current look too (D826 applied app-wide); titleboss pack re-pin (D824) not named in the P1 report's scope (B8/A8) | Owner/report | Open |
 | P8 big test part 1 (D863) | Small-test APK minify uses `-dontwarn **`/`-ignorewarnings`: run `[small-test]` smoke before handing one out (A9) | Each small build | Open |
+| P8 Motion VI.2 (D875) | Archipelago water is local motion only (sun glitter, swell highlights); the reference's per-pixel swell, tide foam round each island and sun-slope glints are not drawn | Later look round | Open |
+| P8 Motion VI.2 (D875) | Page-turn sheet without the warm paper tint on partly transparent edges; petals/leaves as ellipses, not the notched petal shape | Later look round | Open |
+| P8 Motion VI.2 (D875) | Device evidence: frame pacing, memory and battery of the VI.2 Homes on the phone (local captures only so far) | Owner phone test / big test | Open |

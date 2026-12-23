@@ -245,6 +245,8 @@ private fun CompanionPortrait(c: CompanionRec, chosen: Boolean, still: Boolean, 
             .semantics(mergeDescendants = true) { contentDescription = c.name; selected = chosen; stateDescription = "Form ${c.form + 1} of ${c.forms}" },
     ) {
         if (scene != null) Image(scene, null, Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }, contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter)
+        // VI.2: the habitat's own light under the companion (it keeps walking and resting as before).
+        Box(Modifier.matchParentSize().vi2Panel(Vi2Fx.Panel.PET, kotlin.math.round(offset / 1.7f).toInt()))
         val range = (maxWidth.value - 96f) / 2f
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp).size(104.dp, 92.dp).graphicsLayer {
             val p = if (still) MythicActors.Pose(0f, 1, false) else MythicActors.portraitPose(sec.value + offset)

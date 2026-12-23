@@ -259,7 +259,11 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
             detectTapGestures { o -> world.move(o.x / size.width, o.y / size.height); sync() }
         }.semantics { contentDescription = "Sanctuary field. Tap the ground to send ${roamers.getOrNull(sel)?.name ?: "your companion"} there, or use Call." }) {
             if (garden != null) Image(garden, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.Center)
-            if (skin == Skin.ARENA) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(if (still || paused) 0f else sec.value, floor = 1.2f, rain = true) }
+            // VI.2: the field's light (Arena torches and wet ground, island falls and petals, Orbit crystal light); it
+            // stops with the pause button and in the car, like the animals.
+            val vi2 = vi2Lights()
+            if (vi2 && !still && !paused) Box(Modifier.fillMaxSize().clearAndSetSemantics { }.vi2Panel(Vi2Fx.Panel.FIELD))
+            if (skin == Skin.ARENA) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(if (still || paused) 0f else sec.value, floor = 1.2f, rain = true, light = !vi2) }
         }
         roamers.forEachIndexed { i, r ->
             val sz = SanctuaryWorld.SIZE[i % 3].dp

@@ -166,7 +166,11 @@ private fun PaintedMap(art: androidx.compose.ui.graphics.ImageBitmap, skin: Skin
         .semantics { contentDescription = "Village map. Every place is also in the list (compass button)." }) {
         Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         // Window light breathing on its 3.9 s cycle (warm, added over the lit lower half), and the Arena's rain.
-        Canvas(Modifier.fillMaxSize()) {
+        val vi2 = vi2Lights()
+        // VI.2: the map's own lamps, falls, water and weather (they replace the broad window glow and star glints below).
+        if (vi2) Box(Modifier.fillMaxSize().vi2Panel(Vi2Fx.Panel.VILLAGE))
+        if (vi2) Canvas(Modifier.fillMaxSize()) { if (skin == Skin.ARENA) arenaWeather(sec.value, floor = 1.2f, rain = true, light = false) }
+        else Canvas(Modifier.fillMaxSize()) {
             val l = MythicVillageRules.light(sec.value)
             drawRect(Brush.radialGradient(listOf(Color(0xFFFFC46B).copy(alpha = 0.10f + 0.12f * l), Color.Transparent), center = Offset(size.width * 0.5f, size.height * 0.80f), radius = size.width * 0.55f), blendMode = BlendMode.Screen)
             drawRect(Brush.radialGradient(listOf(Color(0xFFFFC46B).copy(alpha = 0.06f + 0.08f * (1f - l)), Color.Transparent), center = Offset(size.width * 0.15f, size.height * 0.50f), radius = size.width * 0.35f), blendMode = BlendMode.Screen)

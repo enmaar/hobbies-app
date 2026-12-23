@@ -190,7 +190,7 @@ private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui
                         cameraDistance = 14f * density
                     }
                 }) {
-                    CardFrame(e, Modifier.fillMaxSize(), big = pos == 0, onOpen = if (pos == 0) ({ opened = e.id }) else ({ index = ci }))
+                    CardFrame(e, Modifier.fillMaxSize().then(if (e.count > 0) Modifier.clip(RoundedCornerShape(12.dp)).vi2Panel(Vi2Fx.Panel.FOIL, order) else Modifier), big = pos == 0, onOpen = if (pos == 0) ({ opened = e.id }) else ({ index = ci }))
                 }
             }
         }

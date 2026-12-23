@@ -252,7 +252,7 @@ private fun StoryStrip(item: Item, modifier: Modifier, light: androidx.compose.r
                 )
             },
     ) {
-        Box(Modifier.matchParentSize().clearAndSetSemantics { }.lightSweep(phase, Color.White, 0.12f)) {
+        Box(Modifier.matchParentSize().clearAndSetSemantics { }.vi2OrSweep(Vi2Fx.Panel.STRIP, index % 5, phase, Color.White, 0.12f)) {
             when {
                 pano != null -> Image(pano, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterEnd)
                 !item.bannerUrl.isNullOrEmpty() -> coil.compose.AsyncImage(item.bannerUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -100,4 +100,47 @@ class MythicRec {
             }
         }
     }
+
+    /**
+     * Motion VI.2 (D873): every one of the 30 views for one full 8 s loop plus the seam (8.4 s, 12.5 fps), named
+     * <nn>_<view>_<skin>. The app's own clock is stepped, so a loop is exactly the app's loop. REC_VI2=1 to run.
+     */
+    @Test fun vi2() {
+        if (System.getenv("REC_VI2") != "1") return
+        rule.mainClock.autoAdvance = false
+        val ctl = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+        ctl.windowFocusChanged(true)
+        activity = ctl.get()
+        com.hobbies.tracker.system.QuietHours.clockForTest = java.time.LocalTime.of(10, 24)
+        settle(3000)
+        val app = RuntimeEnvironment.getApplication()
+        kotlinx.coroutines.runBlocking {
+            val store = app.rpgStore
+            if (store.state.value.cls == null) store.create(com.hobbies.tracker.rpg.HeroClass.MONK, "Hero")
+            store.process(firstTime = true); store.process()
+            if (store.state.value.stickers.isEmpty()) store.updateForTest { st -> st.copy(stickers = com.hobbies.tracker.rpg.Stickers.all.take(9).associate { it.id to 1 }) }
+        }
+        com.hobbies.tracker.ui.screens.MythicSanctuaryState.samples = true
+        settle(2000)
+        val ms = (System.getenv("REC_MS") ?: "8400").toInt()
+        fun loop(name: String) { clip(name); repeat(ms / 80) { step(80); frame(dir, n++) } }
+        fun back() { activity.onBackPressedDispatcher.onBackPressed(); settle(900) }
+        val skins = (System.getenv("REC_SKINS") ?: "ARENA,ARCHIPELAGO,ORBIT").split(',').map { Skin.valueOf(it) }
+        for (s in skins) {
+            Skins.set(app, s); settle(1200)
+            val k = s.name.lowercase()
+            fun safe(v: String, f: () -> Unit) = runCatching(f).onFailure { System.err.println("REC FAILED $v $k: $it") }
+            safe("home") { tap("Library"); settle(800); tap("Home"); settle(2500); loop("01_home_$k") }
+            safe("hero") { tap("Hero"); settle(2500); loop("02_hero_$k") }
+            safe("companions") { tap("Companions"); settle(2000); loop("03_companions_$k")
+                tap("Visit Sanctuary"); settle(2500); loop("10_sanctuary_$k"); back(); back() }
+            safe("village") { tap("Village"); settle(2500); loop("04_village_$k"); back() }
+            safe("wardrobe") { tap("Wardrobe"); settle(2500); loop("05_wardrobe_$k"); back() }
+            safe("cards") { tap("Card book"); settle(2500); loop("07_cardbook_$k"); back() }
+            safe("library") { tap("Library"); settle(2500); loop("06_library_$k") }
+            safe("stats") { tap("Stats"); settle(2500); loop("08_stats_$k") }
+            safe("settings") { tap("Settings"); settle(2500); loop("09_settings_$k") }
+            tap("Hero"); settle(800)
+        }
+    }
 }

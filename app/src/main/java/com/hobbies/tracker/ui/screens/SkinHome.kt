@@ -65,6 +65,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -380,6 +383,32 @@ private fun MomentPicture(m: Moment, item: Item?, modifier: Modifier) {
     })
 }
 
+/**
+ * Motion VI.2 (D873): the supplied moment picture drawn whole into its placement box (FillBounds: no crop, fit or
+ * trim) with its own lights on top (effects.js moment()). False when VI.2 is off or has no picture for [m] (Kobo):
+ * the caller then draws the current picture.
+ */
+@Composable
+private fun Vi2Tile(m: Moment, skin: Skin, sec: androidx.compose.runtime.State<Float>, modifier: Modifier): Boolean {
+    if (!Vi2.on) return false
+    val i = Vi2Fx.index(m)
+    if (i < 0) return false
+    val img = SkinArt.remember(Vi2.art(skin, m)) ?: return false
+    val moving = vi2Moving()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val k = if (skin == Skin.ORBIT) 2 else 0
+    val pen = remember { Vi2Fx.Pen() }
+    Box(modifier.clearAndSetSemantics { }) {
+        androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+        if (moving) Canvas(Modifier.fillMaxSize()) {
+            val atlas = if (i == 1) Vi2Sheets.get(ctx, if (k == 2) "vi2fx_orbit_atlas" else "vi2fx_arena_atlas") else null
+            Vi2Sheets.arrived.intValue
+            with(Vi2Fx) { moment(pen, k, i, loop(sec.value), atlas) }
+        }
+    }
+    return true
+}
+
 /** The 48 dp+ tap target of one moment place: a tab, its selected state spoken, nothing saved on tap. */
 private fun Modifier.momentTab(m: Moment, item: Item?, selected: Boolean, onPick: (Moment) -> Unit): Modifier =
     // One accessibility node per place: its spoken name, the tab role, selected and the tap action (the semantics set
@@ -429,7 +458,20 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                     .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) },
                 FigureCrop.FULL,
             ) { CoverStandIn(hb, Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp).fillMaxWidth(0.5f)) }
-            Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(sec.value) }
+            val hall = if (vi2Moving()) SkinArt.remember("arena_colosseum|arena_stage") else null
+            if (hall != null) {
+                // VI.2 (D873, supersedes the Mythic weather while it runs): roof light, the painted torches, wet-floor
+                // reflections and ripples, rain; drawn in the reference stage's units (709 × 930 over the same hall
+                // picture, cropped from the bottom like the hall itself) so every light sits on its painted source.
+                val pen = remember { Vi2Fx.Pen() }
+                Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+                    val iw = hall.width.toFloat(); val ih = hall.height.toFloat()
+                    val sRef = maxOf(709f / iw, 930f / ih); val oxR = (709f - iw * sRef) / 2; val oyR = 930f - ih * sRef
+                    val sD = maxOf(size.width / iw, size.height / ih); val oxD = (size.width - iw * sD) / 2; val oyD = size.height - ih * sD
+                    val k = sD / sRef
+                    translate(oxD - k * oxR, oyD - k * oyR) { scale(k, k, Offset.Zero) { with(Vi2Fx) { arenaStage(pen, loop(sec.value)) } } }
+                }
+            } else Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(sec.value) }
             // Name and HP on the floor (live text; the floor is shaded for AA).
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = rail + 8.dp, bottom = 12.dp)
@@ -465,9 +507,13 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                 val it = a.active(m)
                 val sel = m == a.focus
                 Column(Modifier.momentTab(m, it, sel, a.select).widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.inner)
+                    // VI.2 (D873): the supplied picture's own box (placements.json, plate px x the reference scale, never
+                    // larger than the rail's slot allows) with the 13-unit corner radius; the frame and halo stay live.
+                    val vi = if (Vi2.on && Vi2.pack) Vi2Fx.index(m) else -1
+                    val vk = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 709f, tile.value / 125f)
+                    val shape = if (vi >= 0) RoundedCornerShape((13f * vk).dp) else RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.inner)
                     Box(
-                        Modifier.size(width = tile * 1.1f, height = tile)
+                        (if (vi >= 0) Modifier.size(width = (Vi2Place.arena(vi)[2] * vk).dp, height = (Vi2Place.arena(vi)[3] * vk).dp) else Modifier.size(width = tile * 1.1f, height = tile))
                             .drawBehind {
                                 if (sel) for ((grow, al) in listOf(18f to 0.16f, 10f to 0.28f)) drawRoundRect(
                                     C.Selection.copy(alpha = al), topLeft = Offset(-grow, -grow),
@@ -476,7 +522,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                                 )
                             }
                             .clip(shape).border(if (sel) 4.dp else 1.dp, if (sel) C.Selection else C.Outline.copy(alpha = 0.6f), shape),
-                    ) { MomentPicture(m, it, Modifier.fillMaxSize()) }
+                    ) { if (!Vi2Tile(m, Skin.ARENA, sec, Modifier.fillMaxSize())) MomentPicture(m, it, Modifier.fillMaxSize()) }
                     // Plus: the name on a dark backing, readable over any picture.
                     Text(
                         SkinHomeRules.short(m), color = C.Text, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.meta).capScale(), maxLines = 1,
@@ -552,7 +598,8 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.Sea()
         // D850 Mythic: water shimmer (small glints drifting on the sea, behind the islands).
-        Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { seaShimmer(sec.value) }
+        // (VI.2 replaces it with its own sun glitter and swell highlights.)
+        if (!vi2Moving()) Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { seaShimmer(sec.value) }
         val places = a.places.take(ISLES.size)
         // Plus (D828): the supplied transparent islands at the approved anchors; the pilot's islands otherwise.
         val plusArt = places.associateWith { SkinArt.remember("isle_" + SkinHomeRules.asset(it)) }
@@ -565,6 +612,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.07f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val mapW = maxWidth; val mapH = maxHeight
+            if (Vi2.on && Vi2.pack) { Vi2ArchipelagoMap(a, places, sec, mapW, mapH, places.associateWith { plusArt[it] ?: pilotArt[it] }); return@BoxWithConstraints }
             val boxOf = { i: Int -> if (plus) mapW * geo[i].third else (mapW * geo[i].third).coerceAtMost(mapH * geo[i].third * 1.0f).coerceAtLeast(56.dp) }
             boat?.let {
                 // Owner 2026-12-23 (1366: the boats never moved): the two supplied boats sail slowly to and fro across the
@@ -634,18 +682,98 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                         Modifier.offset(x = mapW * fx - bw / 2, y = mapH * fy + (if (plus) (-12).dp else bw * 0.06f)).width(bw).zIndex(if (sel) 3f else 2f).clearAndSetSemantics { },
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        Text(
-                            SkinHomeRules.short(m), color = if (sel) Color(0xFFFFF3D0) else C.Text,
-                            style = (SkinType.current?.label ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = capSp(15.sp), fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold),
-                            maxLines = 1, softWrap = false,
-                            modifier = Modifier.wrapContentWidth(unbounded = true)
-                                .drawBehind { if (sel) drawRoundRect(gold.copy(alpha = 0.35f), topLeft = Offset(-6f, -6f), size = androidx.compose.ui.geometry.Size(size.width + 12f, size.height + 12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height)) }
-                                .clip(pill).background(if (sel) Color(0xF2123A2E) else Color(0xE6061A1B))
-                                .border(if (sel) 2.dp else 1.dp, if (sel) gold else gold.copy(alpha = 0.30f), pill)
-                                .padding(horizontal = 12.dp, vertical = 3.dp),
-                        )
+                        IsleLabel(m, sel, gold)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** An island's name on the water: same size picked or not (only gold + glow); above every island. */
+@Composable
+private fun IsleLabel(m: Moment, sel: Boolean, gold: Color) {
+    val pill = RoundedCornerShape(50)
+    Text(
+        SkinHomeRules.short(m), color = if (sel) Color(0xFFFFF3D0) else C.Text,
+        style = (SkinType.current?.label ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = capSp(15.sp), fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold),
+        maxLines = 1, softWrap = false,
+        modifier = Modifier.wrapContentWidth(unbounded = true)
+            .drawBehind { if (sel) drawRoundRect(gold.copy(alpha = 0.35f), topLeft = Offset(-6f, -6f), size = androidx.compose.ui.geometry.Size(size.width + 12f, size.height + 12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height)) }
+            .clip(pill).background(if (sel) Color(0xF2123A2E) else Color(0xE6061A1B))
+            .border(if (sel) 2.dp else 1.dp, if (sel) gold else gold.copy(alpha = 0.30f), pill)
+            .padding(horizontal = 12.dp, vertical = 3.dp),
+    )
+}
+
+/**
+ * Motion VI.2 (D873): the Study 04 map. The five supplied islands at their placement rectangles (plate units of the
+ * reference's 709 × 660 map, one uniform scale, centred), place i taking the i-th reference place (your order decides
+ * which moment stands where, exactly like the Plus anchors), each island's own life inside its box (page turn and pink
+ * petals on Manga, snow and screen light on Deck, warm TV light and its falls, moving drapes, falls, amber windows and
+ * purple leaves at Bedtime, the Car's lit waterfall), two boats crossing with wakes behind the islands, the sun's
+ * glitter and the picked island's halo sweep. Labels, routes, selection and taps stay live and separate.
+ */
+@Composable
+private fun Vi2ArchipelagoMap(a: StageArgs, places: List<Moment>, sec: androidx.compose.runtime.State<Float>, mapW: Dp, mapH: Dp, fallback: Map<Moment, androidx.compose.ui.graphics.ImageBitmap?>) {
+    val gold = C.Selection
+    val u = minOf(mapW.value / Vi2Place.MAP_W.toFloat(), mapH.value / 640f) // dp per map unit
+    val ox = (mapW.value - Vi2Place.MAP_W.toFloat() * u) / 2f
+    val art = places.associateWith { SkinArt.remember(Vi2.art(Skin.ARCHIPELAGO, it)) }
+    val boat = SkinArt.remember("archipelago_sailboat")
+    val moving = vi2Moving()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // The sixth place (Kobo, when on) keeps the middle of the map, between the routes.
+    fun slot(i: Int): DoubleArray = if (i < 5) Vi2Place.ISLES[i] else doubleArrayOf(286.0, 250.0, 137.0, 100.0)
+    Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+        val px = u * density
+        translate(ox * density, 0f) { scale(px, px, Offset.Zero) {
+            if (moving) with(Vi2Isles) { water(Vi2Fx.loop(sec.value)) }
+            if (boat != null) with(Vi2Isles) { boats(Vi2Fx.loop(sec.value)) { x, y, roll ->
+                translate(x, y) { rotate(roll * 3f, Offset.Zero) { scale(18f / boat.width, 18f / boat.width, Offset.Zero) {
+                    drawImage(boat, Offset(-boat.width / 2f, -boat.height * 0.88f))
+                } } }
+            } }
+        } }
+    }
+    // Routes, the island shadows and the picked island's harbour light, halo and its travelling light.
+    Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+        val px = u * density; val o = ox * density
+        fun base(i: Int) = slot(i).let { r -> Offset(o + ((r[0] + r[2] / 2) * px).toFloat(), ((r[1] + r[3] * 0.86) * px).toFloat()) }
+        val pts = places.indices.map { base(it) }
+        places.indices.drop(1).forEach { i -> with(SkinScenes) { route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus, t = sec.value) } }
+        places.forEachIndexed { i, m ->
+            val r = slot(i); val w = (r[2] * px).toFloat(); val h = (r[3] * px).toFloat()
+            val c = Offset(o + ((r[0] + r[2] / 2) * px).toFloat(), ((r[1] + r[3] * 0.90) * px).toFloat())
+            drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), center = c, radius = w * 0.46f), Offset(c.x - w * 0.46f, c.y - h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.2f))
+            if (m == a.focus) {
+                val ring = androidx.compose.ui.geometry.Size(w * 1.03f, h * 0.27f)
+                val tl = Offset(c.x - ring.width / 2, c.y - ring.height / 2)
+                drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.42f), Color.Transparent), center = c, radius = w * 0.6f), w * 0.6f, c)
+                drawOval(gold.copy(alpha = 0.30f), tl, ring, style = Stroke(9.dp.toPx()))
+                drawOval(gold, tl, ring, style = Stroke(2.5.dp.toPx()))
+                if (moving) with(Vi2Isles) { haloSweep(c, ring, Vi2Fx.loop(sec.value), gold) }
+            }
+        }
+    }
+    for (labels in listOf(false, true)) places.forEachIndexed { i, m ->
+        val r = slot(i)
+        val sel = m == a.focus
+        val bx = (ox + r[0] * u).dp; val bw = (r[2] * u).dp
+        if (!labels) {
+            val vi = Vi2Fx.index(m)
+            val own = art[m]
+            Box(Modifier.offset(x = bx, y = (r[1] * u).dp).size(width = bw, height = (r[3] * u).dp).zIndex(if (sel) 1f else 0f).momentTab(m, a.active(m), sel, a.select)) {
+                if (own != null) {
+                    androidx.compose.foundation.Image(own, null, Modifier.fillMaxSize().clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+                    if (moving && vi >= 0) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { Vi2Sheets.arrived.intValue; with(Vi2Isles) { life(ctx, vi, Vi2Fx.loop(sec.value)) } }
+                } else fallback[m]?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize().clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
+                    ?: MomentPicture(m, a.active(m), Modifier.align(Alignment.Center).fillMaxSize(0.45f).clip(RoundedCornerShape(6.dp)))
+            }
+        } else {
+            val dy = if (i < 5) Vi2Place.LABEL_DY[i] else 6.0
+            Box(Modifier.offset(x = bx, y = ((r[1] + r[3] + dy) * u).dp - 13.dp).width(bw).zIndex(if (sel) 3f else 2f).clearAndSetSemantics { }, contentAlignment = Alignment.TopCenter) {
+                IsleLabel(m, sel, gold)
             }
         }
     }
@@ -759,7 +887,8 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                 })
             }
             Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { constellationSky(a.statusTop.toPx(), sec.value) }
-            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = false, t = sec.value) }
+            val vi2Back = vi2Moving()
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = false, t = sec.value, glints = !vi2Back) }
             val hb = a.boss
             if (hb != null) {
                 // The boss, waist-up and large, placed by its painted bounds (any shape of creature); it fades into the sky.
@@ -767,7 +896,14 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                     Cover(hb.boss.item, Modifier.align(Alignment.Center).size(s * 300f).clip(CircleShape), emojiSize = 48)
                 }
             }
-            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = true, t = sec.value) }
+            val vi2 = vi2Moving()
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = true, t = sec.value, glints = !vi2) }
+            // VI.2 (D873): stars with short trails travelling the constellation arcs and the drifting nebula light (they
+            // replace the older glints riding the paths); the circling node glints are drawn above the nodes below.
+            val vpen = remember { Vi2Fx.Pen() }
+            if (vi2) Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
+                scale(size.width / SkinPlusRules.C_W, size.height / SkinPlusRules.C_H, Offset.Zero) { with(Vi2Fx) { orbitArcs(vpen, loop(sec.value)) } }
+            }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.16f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
             // Tapping the boss (the middle of the stage, under the nodes) opens it.
             if (hb != null) Box(
@@ -788,7 +924,9 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                         if (sel) { val h = r + 7.dp.toPx(); drawCircle(Brush.radialGradient(0f to orange.copy(alpha = 0.55f), (r / h) to orange.copy(alpha = 0.45f), 1f to Color.Transparent, center = center, radius = h), h) }
                         drawCircle(Color(0xFF070B14), r)
                     }
-                    MomentPicture(m, it, Modifier.align(Alignment.Center).size(d * 0.90f).clip(CircleShape))
+                    val vi = if (Vi2.on && Vi2.pack) Vi2Fx.index(m) else -1
+                    val artD = if (vi >= 0) s * Vi2Place.orbitD(vi).toFloat() else d * 0.90f
+                    if (!Vi2Tile(m, Skin.ORBIT, sec, Modifier.align(Alignment.Center).size(artD).clip(CircleShape))) MomentPicture(m, it, Modifier.align(Alignment.Center).size(d * 0.90f).clip(CircleShape))
                     Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
                         val r = size.minDimension / 2
                         if (sel) {
@@ -811,6 +949,17 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                     ) {
                         Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else Color.White, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = capSp(15.sp), fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                     }
+                }
+            }
+            if (vi2) Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
+                // VI.2: a glint circling each stationary node, amber on the picked one (node centres as laid out above).
+                val n = a.places.size.coerceAtLeast(1)
+                val ux = size.width / SkinPlusRules.C_W; val uy = size.height / SkinPlusRules.C_H; val u = minOf(ux, uy)
+                a.places.forEachIndexed { i, m ->
+                    val (rx, ry) = SkinPlusRules.constellationNode(i, n)
+                    val vi = Vi2Fx.index(m)
+                    val r = if (vi >= 0) Vi2Place.orbitD(vi) / 2 else 65.0
+                    translate(ux * rx, uy * ry) { scale(u, u, Offset.Zero) { with(Vi2Fx) { orbitRing(vpen, loop(sec.value), rx.toDouble(), ry.toDouble(), r, m == a.focus) } } }
                 }
             }
         }
@@ -894,7 +1043,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.glint(c: androidx.c
     drawCircle(Color.White.copy(alpha = alpha), 1.2.dp.toPx(), c)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boolean, t: Float = 0f) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boolean, t: Float = 0f, glints: Boolean = true) {
     val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
     SkinPlusRules.C_ORBITS.forEach { o ->
         val halves = if (front) listOf(true).filter { o.front } else listOfNotNull(false, if (o.front) null else true)
@@ -912,7 +1061,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boole
             drawPath(path, ICE.copy(alpha = 0.55f * k), style = Stroke(2.2.dp.toPx(), cap = round))
             drawPath(path, Color(0xFFF2F9FF).copy(alpha = 0.95f * k), style = Stroke(1.dp.toPx(), cap = round))
             // A few glints riding the path, of varied size.
-            listOf(0.22f to 7f, 0.58f to 10f, 0.84f to 6f).forEach { (f0, arm) ->
+            if (glints) listOf(0.22f to 7f, 0.58f to 10f, 0.84f to 6f).forEach { (f0, arm) ->
                 // The glints ride along the path (the nodes and touch places never move). Owner 2026-12-23 (1366): they
                 // jumped from point to point and crawled (40 s a lap); now they glide between the points, 16 s a lap.
                 val (x, y) = SkinPlusRules.along(pts, (f0 + t / GLINT_LAP_S) % 1f)
