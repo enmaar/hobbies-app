@@ -230,7 +230,7 @@ enum class FigureCrop { FULL, BUST, WAIST }
  * [fallback] draws the skin's honest stand-in (the title's cover in the skin's frame). Display only.
  */
 @Composable
-internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, fallback: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, live: Boolean = true, fallback: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     val b = hb.boss
     val v = hb.view
     // D828: a supplied clean full-body figure for exactly this boss (Hobbies Test art, found by a hash of its name) is
@@ -239,16 +239,18 @@ internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, 
     val own = com.hobbies.tracker.ui.screens.SkinArt.remember("bossfig_" + SkinPlusRules.key(homeBossName(hb, ownBossName(b))))
     // Boss Motion 03 (D880): an ending still playing owns the slot (never drawn over the next boss); a bound,
     // verified pose of this boss moves; anything else is the still figure below, unchanged.
-    val fin = com.hobbies.tracker.ui.bossmotion.BossMotion.final
-    if (fin != null) {
+    // Only the Home slot is live (live = false: the boss view's circle shows the still picture, one player per boss).
+    val fin = if (live) com.hobbies.tracker.ui.bossmotion.BossMotion.final else null
+    if (fin != null) androidx.compose.runtime.SideEffect {
         if (fin.itemId != b.item.id) fin.swapped = true
         else if (fin.swapped && !b.dead) com.hobbies.tracker.ui.bossmotion.BossMotion.cancelAll() // the finish was undone
     }
-    val actor = if (own == null && fin == null) rememberBossActor(hb) else null
+    // A bound, verified pose wins over the supplied still figure; while it loads (or without one) the still shows.
+    val actor = if (live && fin == null) rememberBossActor(hb) else null
     Box(modifier) {
-        com.hobbies.tracker.ui.bossmotion.BossMotion.final?.let { BossFinal(it, crop, Modifier.fillMaxSize()); return@Box }
-        if (own != null) { FittedFigure(own, crop, Modifier.fillMaxSize()); return@Box }
+        if (fin != null) { BossFinal(fin, crop, Modifier.fillMaxSize()); return@Box }
         if (actor != null) { BossActor(actor, hb, crop, Modifier.fillMaxSize()); return@Box }
+        if (own != null) { FittedFigure(own, crop, Modifier.fillMaxSize()); return@Box }
         when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop != FigureCrop.BUST)) {
             is BossPic.Art -> FittedFigure(p.img, crop, Modifier.fillMaxSize())
             BossPic.Pending -> Unit
@@ -836,11 +838,11 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                                 androidx.compose.foundation.Image(plate, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
                                 val d = maxWidth * 0.70f
-                                SkinBossFigure(hb, Modifier.offset(x = maxWidth * 0.49f - d / 2, y = maxWidth * 0.53f - d / 2).size(d).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
+                                SkinBossFigure(hb, Modifier.offset(x = maxWidth * 0.49f - d / 2, y = maxWidth * 0.53f - d / 2).size(d).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, live = false, fallback = fallback)
                             }
                         } else {
                             SkinScenes.Smoke()
-                            SkinBossFigure(hb, Modifier.align(Alignment.Center).fillMaxSize(0.80f).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
+                            SkinBossFigure(hb, Modifier.align(Alignment.Center).fillMaxSize(0.80f).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, live = false, fallback = fallback)
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
                                 drawCircle(C.Selection, size.minDimension * 0.405f, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
                                 drawCircle(C.Outline.copy(alpha = 0.5f), size.minDimension * 0.44f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
@@ -849,11 +851,11 @@ private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: ()
                     }
                     com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> Box(stage) {
                         SkinScenes.Sea(horizon = 0.30f, plate = "archipelago_encounter", align = Alignment.BottomCenter)
-                        SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 16.dp, bottom = 10.dp), FigureCrop.FULL, fallback)
+                        SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 16.dp, bottom = 10.dp), FigureCrop.FULL, live = false, fallback = fallback)
                     }
                     else -> Box(stage) {
                         SkinScenes.ArenaHall(floor = 0.88f, plate = "arena_encounter")
-                        SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 8.dp, bottom = 6.dp), FigureCrop.FULL, fallback)
+                        SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 8.dp, bottom = 6.dp), FigureCrop.FULL, live = false, fallback = fallback)
                     }
                 }
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

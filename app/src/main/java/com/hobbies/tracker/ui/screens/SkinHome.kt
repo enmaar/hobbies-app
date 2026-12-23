@@ -286,7 +286,11 @@ internal fun SkinHome(
         item(key = "focus") {
             Column(measured.padding(horizontal = inset).padding(top = if (skin == Skin.ARCHIPELAGO) 0.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 focusBlock()
-                if (skin == Skin.ARCHIPELAGO) hb?.let { ArchipelagoBossCard(it, focusId) { bossOpen = it } }
+                if (skin == Skin.ARCHIPELAGO) {
+                    if (hb != null) ArchipelagoBossCard(hb, focusId) { bossOpen = it }
+                    // No boss card left to play a completion in: an ending never waits for a later boss (D883).
+                    else LaunchedEffect(Unit) { if (com.hobbies.tracker.ui.bossmotion.BossMotion.final != null) com.hobbies.tracker.ui.bossmotion.BossMotion.cancelAll() }
+                }
                 row()
             }
         }

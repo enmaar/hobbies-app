@@ -62,6 +62,8 @@ class BossMotionRec {
     private fun keyFor(style: Int): String = kotlinx.coroutines.runBlocking { BossMotion.registry(activity) }!!
         .bindings.values.first { it.template == style && it.poses.values.all { p -> p.status == "registered" } }.artKey
     private fun boss(style: Int, pose: Int, ending: Int? = null) {
+        // Robolectric keeps bitmap pixels outside the Java heap: collect between bosses so the recording fits in memory.
+        System.gc(); System.runFinalization()
         BossMotion.fixtureKey = keyFor(style); BossMotion.fixturePose = pose; BossMotion.fixtureEnding = ending
         settle(1500); repeat(20) { Thread.sleep(100); step(40) }
     }

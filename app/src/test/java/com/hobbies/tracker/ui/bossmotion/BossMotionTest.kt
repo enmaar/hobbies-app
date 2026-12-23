@@ -260,4 +260,27 @@ class BossMotionTest {
             }
         }
     }
+
+    @Test fun eventRouting() {
+        val k = "7:1:0"
+        // A real +1 of this fight, just saved, after the Home appeared: plays.
+        assertTrue(MotionRules.hitPlays(k, 800, 790, 1_000, k, 790, 500, 2_000, bedtime = false, off = false))
+        // Another fight, an Undo (shown HP differs), no damage, older history, too late, bedtime, motion off: never.
+        assertFalse(MotionRules.hitPlays("8:1:0", 800, 790, 1_000, k, 790, 500, 2_000, false, false))
+        assertFalse(MotionRules.hitPlays(k, 800, 790, 1_000, k, 800, 500, 2_000, false, false))
+        assertFalse(MotionRules.hitPlays(k, 790, 790, 1_000, k, 790, 500, 2_000, false, false))
+        assertFalse(MotionRules.hitPlays(k, 800, 790, 400, k, 790, 500, 2_000, false, false))
+        assertFalse(MotionRules.hitPlays(k, 800, 790, 1_000, k, 790, 500, 4_500, false, false))
+        assertFalse(MotionRules.hitPlays(k, 800, 790, 1_000, k, 790, 500, 2_000, true, false))
+        assertFalse(MotionRules.hitPlays(k, 800, 790, 1_000, k, 790, 500, 2_000, false, true))
+        // Completion: this title, Full motion, not bedtime, fresh.
+        assertTrue(MotionRules.finishPlays(7, 1_000, 7, 500, 2_000, full = true, bedtime = false))
+        assertFalse(MotionRules.finishPlays(8, 1_000, 7, 500, 2_000, true, false))
+        assertFalse(MotionRules.finishPlays(7, 1_000, 7, 500, 2_000, false, false))
+        assertFalse(MotionRules.finishPlays(7, 1_000, 7, 500, 2_000, true, true))
+        assertFalse(MotionRules.finishPlays(7, 1_000, 7, 500, 4_500, true, false))
+        // Each event plays once.
+        val once = MotionRules.Once()
+        assertTrue(once.take("hit:$k:1000")); assertFalse(once.take("hit:$k:1000"))
+    }
 }

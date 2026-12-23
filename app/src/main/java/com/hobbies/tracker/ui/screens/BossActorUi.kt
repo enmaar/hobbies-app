@@ -64,14 +64,15 @@ internal fun rememberBossActor(hb: HomeBoss): BossMotion.Assets? {
     val key = BossMotion.fixtureKey ?: SkinPlusRules.key(homeBossName(hb, own))
     // The existing four-painting selector (the same one the still own-boss pictures use): 1 = fresh ... 4 = defeated.
     val pose = BossMotion.fixturePose ?: BossStages.mockPicture(hb.view.stage, hb.view.stages, hb.boss.dead && hb.view.stage >= hb.view.stages)
-    val id = "$key/$pose"
-    val held by produceState<Pair<String, BossMotion.Assets?>>(id to null, id) {
-        value = id to null
-        val reg = BossMotion.registry(ctx) ?: return@produceState
-        val r = reg.resolve(key, pose) as? Resolved.Actor ?: return@produceState
-        value = id to BossMotion.assets(ctx, r)
+    // Held per boss: when this boss's painting changes (a stage step), its current pose keeps moving until the next
+    // one is ready, so a heavy hit never pops to the still picture first. Another boss never shows this one's pose.
+    val held = remember(key) { mutableStateOf<BossMotion.Assets?>(null) }
+    LaunchedEffect(key, pose) {
+        val reg = BossMotion.registry(ctx)
+        val r = reg?.resolve(key, pose) as? Resolved.Actor
+        held.value = if (r == null) null else BossMotion.assets(ctx, r)
     }
-    return held.second.takeIf { held.first == id }
+    return held.value
 }
 
 /** Where the 768 x 960 reference frame goes in a slot: the rest silhouette placed exactly like the still figure. */
@@ -99,9 +100,13 @@ internal fun BossActor(a: BossMotion.Assets, hb: HomeBoss, crop: FigureCrop, mod
         if (size == IntSize.Zero) return@Box
         val pl = remember(a, size, crop) { place(a, size, crop) }
         val res = resFor(pl.k)
+        val bedtime = hb.boss.item.moment == com.hobbies.tracker.data.Moment.BEDTIME
+        val prev = remember { arrayOfNulls<Player>(1) }
         val player = remember(a, res) {
             Player(a, res, BossMotion.fixtureEnding?.takeIf { it in 0..3 } ?: a.actor.ending).also {
-                it.itemId = hb.boss.item.id; it.fightKey = BossHit.key(hb.boss)
+                it.itemId = hb.boss.item.id; it.fightKey = BossHit.key(hb.boss); it.bedtime = bedtime
+                prev[0]?.let { p -> it.adopt(p) } // a running hit continues on the next painting / slot size
+                prev[0] = it
             }
         }
         DisposableEffect(player) {
@@ -114,13 +119,12 @@ internal fun BossActor(a: BossMotion.Assets, hb: HomeBoss, crop: FigureCrop, mod
             }
         }
         val motion = LocalMotion.current
-        val bedtime = hb.boss.item.moment == com.hobbies.tracker.data.Moment.BEDTIME
         val hit by BossHit.hits.collectAsState()
         LaunchedEffect(player, hit, hb.boss.hp) {
             val h = hit ?: return@LaunchedEffect
             val now = System.currentTimeMillis()
-            if (h.key == BossHit.key(hb.boss) && h.to == hb.boss.hp && h.from > hb.boss.hp && h.at >= BossHit.homeShownAt && now - h.at in 0..3_000 &&
-                !bedtime && motion != MotionLevel.OFF && BossMotion.once.take("hit:${h.key}:${h.at}")
+            if (MotionRules.hitPlays(h.key, h.from, h.to, h.at, BossHit.key(hb.boss), hb.boss.hp, BossHit.homeShownAt, now, bedtime, motion == MotionLevel.OFF) &&
+                BossMotion.once.take("hit:${h.key}:${h.at}")
             ) player.hit(MotionRules.heavy(h.from, h.to, hb.boss.maxHp, hb.view.plan, hb.view.stages), calm = motion == MotionLevel.CALM)
             else if (player.age >= 0 && player.mode < 0 && h.key == BossHit.key(hb.boss) && hb.boss.hp != h.to) player.cancel() // Undo during the impact
         }
@@ -128,9 +132,9 @@ internal fun BossActor(a: BossMotion.Assets, hb: HomeBoss, crop: FigureCrop, mod
         LaunchedEffect(player, fin) {
             val f = fin ?: return@LaunchedEffect
             val now = System.currentTimeMillis()
-            if (f.itemId == hb.boss.item.id && f.at >= BossHit.homeShownAt && now - f.at in 0..3_000 && motion == MotionLevel.FULL && BossMotion.once.take("fin:${f.itemId}:${f.at}")) {
-                player.finalHit(); BossMotion.final = player
-            }
+            if (MotionRules.finishPlays(f.itemId, f.at, hb.boss.item.id, BossHit.homeShownAt, now, motion == MotionLevel.FULL, bedtime) &&
+                BossMotion.once.take("fin:${f.itemId}:${f.at}")
+            ) BossMotion.startFinal(player)
         }
         if (com.hobbies.tracker.BuildConfig.IS_TEST) {
             val trig by BossMotion.trigger.collectAsState()
@@ -138,7 +142,7 @@ internal fun BossActor(a: BossMotion.Assets, hb: HomeBoss, crop: FigureCrop, mod
                 val (kind, _) = trig ?: return@LaunchedEffect
                 when (kind) {
                     1, 2 -> player.hit(kind == 2, calm = motion == MotionLevel.CALM)
-                    3 -> if (motion == MotionLevel.FULL) { player.finalHit(); BossMotion.final = player }
+                    3 -> if (motion == MotionLevel.FULL) BossMotion.startFinal(player)
                 }
             }
         }
@@ -185,6 +189,8 @@ private fun ActorFrames(player: Player, pl: Place, crop: FigureCrop, modifier: M
                 launch(kotlinx.coroutines.Dispatchers.Main) { if (f != null) frame = f; busy.set(false) }
             }
         }
+        // An ending only plays with Full motion: switching to Calm or Off mid-way ends it at once.
+        if (motion != MotionLevel.FULL && BossMotion.final === player) { BossMotion.cancelAll(); return@LaunchedEffect }
         while (isActive) {
             // Calm keeps the existing still clock: the idle pose stands; only a confirmed hit plays (restrained).
             if (motion != MotionLevel.FULL && player.age < 0 && player.mode < 0 && !dirty) {

@@ -60,7 +60,7 @@ object BossMotion {
         val f = Finish(itemId, System.currentTimeMillis())
         // The Home may already have swapped to the next boss: the actor shown a moment ago is captured instead.
         recent?.let { (p, at) ->
-            if (p.itemId == itemId && f.at - at < 1_500 && !p.released && p.full && final == null && once.take("fin:${f.itemId}:${f.at}")) { p.finalHit(); final = p }
+            if (p.itemId == itemId && f.at - at < 1_500 && !p.released && p.full && !p.bedtime && final == null && once.take("fin:${f.itemId}:${f.at}")) startFinal(p)
         }
         finishes.value = f
     }
@@ -68,6 +68,18 @@ object BossMotion {
 
     /** The outgoing actor playing its final hit and ending; while set, the slot shows it instead of any new boss. */
     var final by mutableStateOf<Player?>(null)
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /**
+     * Starts [p]'s final hit and makes it own the slot. The ending clears itself when it is done; a hard time limit
+     * (final hit + ending + a margin) also clears it when no slot is showing it (for example a Home whose card left),
+     * so an old ending never plays later in another boss's slot.
+     */
+    fun startFinal(p: Player) {
+        p.finalHit(); final = p
+        val ms = ((Spec.CAPTURE_AGE / Spec.FPS.toDouble() + Spec.ENDING_SECONDS[p.ending.coerceIn(0, 3)]) * 1000).toLong() + 1_500
+        main.postDelayed({ if (final === p) cancelAll() }, ms)
+    }
     /** The stage shake (screen px) for the scenery of the boss stage; zero at rest. */
     var kickPx by mutableStateOf(Offset.Zero)
     /** The contact shadow's share (1 = as drawn; fades during an ending). */
@@ -184,9 +196,24 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
     /** Whether the last tick ran with Full motion (a completion found after the swap only plays then). */
     @Volatile var full = false
 
-    fun hit(isHeavy: Boolean, calm: Boolean) { if (mode >= 0 || done) return; heavy = isHeavy; this.calm = calm; age = 0.0; aim = null; wake.value++ }
-    fun finalHit() { if (done) return; heavy = true; calm = false; mode = ending; age = 0.0; aim = null; dissolve = null; captured = false; wake.value++ }
-    fun cancel() { age = -1.0; mode = -1; dissolve = null; captured = false; done = false }
+    /** A Bedtime title: hits and the ending stay off (calm behaviour at bedtime, rule 10). */
+    var bedtime = false
+    /** Bumped by every event, so a frame rendered for an older event state is dropped (worker/main race). */
+    @Volatile private var gen = 0
+
+    fun hit(isHeavy: Boolean, calm: Boolean) { if (mode >= 0 || done) return; heavy = isHeavy; this.calm = calm; age = 0.0; aim = null; gen++; wake.value++ }
+    fun finalHit() { if (done) return; heavy = true; calm = false; mode = ending; age = 0.0; aim = null; dissolve = null; captured = false; gen++; wake.value++ }
+    fun cancel() { age = -1.0; mode = -1; aim = null; dissolve = null; captured = false; done = false; gen++ }
+
+    /**
+     * Takes over a running hit of the same boss when the slot gets a new player (the next painting after a stage step,
+     * or a new slot size), so the impact continues instead of popping to the still or being lost.
+     */
+    fun adopt(prev: Player) {
+        if (prev === this || prev.itemId != itemId || prev.mode >= 0 || prev.done) return
+        t = prev.t
+        if (prev.age >= 0) { heavy = prev.heavy; calm = prev.calm; age = prev.age; gen++; wake.value++ }
+    }
 
     /** Advances by [dt] frames (24 fps, at most 3 per call). True when a whole frame changed (a new picture is due). */
     fun tick(dt0: Double, idle: Boolean): Boolean {
@@ -226,15 +253,15 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
     /** One published frame: the actor (null once the ending has taken it over) and the effects layer. */
     class Frame(val actorBmp: Bitmap, val fxBmp: Bitmap) { var actor = true; var fxOn = false; var n = 0L }
 
-    data class Req(val t: Double, val age: Int, val heavy: Boolean, val calm: Boolean, val mode: Int, val captureT: Double)
-    fun req() = Req(t, kotlin.math.floor(age).toInt(), heavy, calm, mode, captureT)
+    data class Req(val t: Double, val age: Int, val heavy: Boolean, val calm: Boolean, val mode: Int, val captureT: Double, val gen: Int = 0)
+    fun req() = Req(t, kotlin.math.floor(age).toInt(), heavy, calm, mode, captureT, gen)
 
     @Volatile var released = false
     private var serial = 0L
 
     /** Renders [q] into the next bitmap of the ring and returns it (call on [BossMotion.worker] only). */
     fun render(q: Req): Frame? {
-        if (released) return null
+        if (released || q.gen != gen) return null
         val f = ring[slot]; slot = (slot + 1) % ring.size
         f.n = ++serial
         val a = q.age
@@ -246,11 +273,12 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
             val px = if (fxRes == res) raster.render(Timeline.solve(assets.rig.anim, ev, m)) else
                 BossRaster(assets.rig, assets.tex, assets.actor.pose.scale.toFloat(), fw, fh).render(Timeline.solve(assets.rig.anim, ev, m))
             System.arraycopy(px, 0, gridSnapshot, 0, gridSnapshot.size)
+            if (q.gen != gen) return null // cancelled meanwhile: never revive the ending
             dissolve = Dissolve(gridSnapshot, fw, fh, q.mode, 7)
             captured = true
         }
-        val d = dissolve
-        if (d != null && q.mode >= 0) showActor = false
+        val d = dissolve?.takeIf { q.mode >= 0 }
+        if (d != null) showActor = false
         else {
             val ev = Timeline.event(q.t, a, q.heavy, q.calm)
             // The contact point is frozen at age 0 (taken from the age-0 pose even when that display frame was skipped).

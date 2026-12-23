@@ -1373,7 +1373,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8 Motion VI.2 (D875) | Archipelago water is local motion only (sun glitter, swell highlights); the reference's per-pixel swell, tide foam round each island and sun-slope glints are not drawn | Later look round | Open |
 | P8 Motion VI.2 (D875) | Page-turn sheet without the warm paper tint on partly transparent edges; petals/leaves as ellipses, not the notched petal shape | Later look round | Open |
 | P8 Motion VI.2 (D875) | Device evidence: frame pacing, memory and battery of the VI.2 Homes on the phone (local captures only so far) | Owner phone test / big test | Open |
-| P8 Boss Motion 03 (D880) | The active boss view (BossOverview) keeps its still stage pictures; only the three skin Homes animate | Later look round | Open |
+| P8 Boss Motion 03 (D880) | The active boss view and the encounter circle keep their still pictures; only the three skin Homes animate (one player per boss) | Later look round | Open |
 | P8 Boss Motion 03 (D883) | Calm plays no ending (the still swaps); Archipelago shows no ending when the finished title has no next boss (the card leaves with it) | Later look round | Open |
+| P8 Boss Motion 03 (D881) | Endings and sparks are drawn on a grid of at most 3/4 of the reference frame, so the effect particles are the kit's design but not pixel-identical to its 768 x 960 pass; Bedtime titles show no hits or ending | Later look round | Open |
+| P8 Boss Motion 03 (review) | Shake offsets are read during composition in Arena/Archipelago (the stage recomposes during a shake); Calm hit moves the idle phase | Performance pass | Open |
 | P8 Boss Motion 03 (D882) | No genuinely unseen compatible boss painting was available: reuse is proven only with the kit's cross-art fixture (style 5 painting 3 on template 5 pose 2, preflight) and mismatch cases | When new boss art is authorised | Open |
 | P8 Boss Motion 03 (D881) | Device evidence: frame time, memory and battery of the CPU actor on the phone (local captures only so far) | Owner phone test / big test | Open |

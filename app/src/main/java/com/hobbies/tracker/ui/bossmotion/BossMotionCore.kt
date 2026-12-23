@@ -331,6 +331,18 @@ object MotionRules {
     fun heavy(fromHp: Int, toHp: Int, maxHp: Int, plan: Int, stages: Int): Boolean =
         plan > 0 && toHp < fromHp && stageAt(toHp, maxHp, plan, stages) > stageAt(fromHp, maxHp, plan, stages)
 
+    /**
+     * Whether a confirmed hit plays on the actor of this fight: the same fight, the HP it shows is exactly the saved
+     * result and lower than before (an Undo or older history never plays), saved after this Home appeared and within
+     * the last 3 s; never on a Bedtime title or with motion off.
+     */
+    fun hitPlays(hitKey: String, from: Int, to: Int, at: Long, fightKey: String, hp: Int, shownAt: Long, now: Long, bedtime: Boolean, off: Boolean): Boolean =
+        hitKey == fightKey && to == hp && from > hp && at >= shownAt && now - at in 0..3_000 && !bedtime && !off
+
+    /** Whether a confirmed completion of [itemId] plays its final hit and ending here (Full motion only, never at bedtime). */
+    fun finishPlays(finItem: Long, at: Long, itemId: Long, shownAt: Long, now: Long, full: Boolean, bedtime: Boolean): Boolean =
+        finItem == itemId && at >= shownAt && now - at in 0..3_000 && full && !bedtime
+
     /** One play per existing event: the event's own identity (fight key + save time), remembered for this process only. */
     class Once(private val cap: Int = 64) {
         private val seen = LinkedHashSet<String>()
