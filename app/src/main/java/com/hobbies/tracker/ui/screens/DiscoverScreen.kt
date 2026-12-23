@@ -48,6 +48,12 @@ import com.hobbies.tracker.ui.components.TextAction
 import com.hobbies.tracker.ui.theme.C
 import com.hobbies.tracker.ui.theme.Space
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 
 /**
  * P7-01: Library › Discover. New titles from free sources, ranked on this phone from the owner's list (read only) and
@@ -61,8 +67,32 @@ fun DiscoverScreen(onBack: () -> Unit) {
     // D580: the page observes Discover's StateFlow (never a Compose state inside the object).
     val ui by Discover.ui.collectAsState()
     LaunchedEffect(Unit) { Discover.load(ctx) }
+    // Restyle (D909): in a new skin the titles come first: the categories as one row of chips and a one-line status with
+    // Refresh above the list, and the page's settings and feedback folded into one row under it.
+    val mythic = Mythic.on
+    var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     PageScaffold("Discover", onBack) {
-        item {
+        if (mythic) item {
+            val t = LocalMythic.current
+            Column {
+                val cats = Discovery.categories(ui.koboOn)
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cats.forEach { c ->
+                        val on = c == ui.category
+                        Text(Discover.categoryLabel(c), color = if (on) t.onAccent else t.text, style = Mythic.label,
+                            modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) t.accent else t.surface.copy(alpha = 0.85f))
+                                .border(1.dp, if (on) t.accent else t.line, RoundedCornerShape(18.dp))
+                                .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { Discover.category = c; Discover.askingFor = null }
+                                .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 13.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val (line, _) = Discover.statusLine(ui.category, ui.state)
+                    Text(line, color = t.muted, style = Mythic.small, modifier = Modifier.weight(1f))
+                    TextAction(if (ui.busy) "Refreshing…" else "Refresh", { scope.launch { Discover.refresh(ctx) } }, enabled = !ui.busy)
+                }
+            }
+        } else item {
             HCard {
                 CardTitle("New for you", "Fresh titles from free sources, ranked on this phone from your list and your feedback. Nothing joins your lists unless you add it.")
                 val cats = Discovery.categories(ui.koboOn)
@@ -80,7 +110,9 @@ fun DiscoverScreen(onBack: () -> Unit) {
         val list = Discover.ranked(ui)[ui.category].orEmpty()
         if (list.isEmpty()) item { HCard { Note(if (ui.state.categories[ui.category] == null) "Tap Refresh to fetch new titles." else "Nothing new to show here (all hidden, already in your lists, or the source gave nothing).") } }
         list.forEachIndexed { i, r -> item(key = r.candidate.key) { DiscoverRow(i + 1, r) } }
-        item {
+        if (mythic && !settingsOpen) item { HCard(padding = androidx.compose.foundation.layout.PaddingValues(Space.xxs)) {
+            com.hobbies.tracker.ui.components.SettingRow("Settings and feedback", "List size, daily refresh, your likes and hidden titles", onClick = { settingsOpen = true })
+        } } else item {
             val fb = ui.state.feedback
             HCard {
                 val sizes = listOf(5, 10, 15, 20)

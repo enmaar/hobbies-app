@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -68,7 +69,7 @@ import java.util.Locale
  * as Android measured it, the pop-up outcomes (B23) and one optional small goal. No "scrolling saved" guess.
  */
 @Composable
-fun WeekScreen(onBack: () -> Unit) {
+fun WeekScreen(onBack: () -> Unit, onSwitch: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
@@ -77,16 +78,45 @@ fun WeekScreen(onBack: () -> Unit) {
     val catches by remember { com.hobbies.tracker.system.ScrollCatches.state(ctx) }.collectAsState()
     var weeksBack by remember { mutableIntStateOf(0) }
     val tick = minuteTicker()
+    val chips: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            FilterChip(selected = weeksBack == 0, onClick = { weeksBack = 0 }, label = { Text("This week") })
+            FilterChip(selected = weeksBack == 1, onClick = { weeksBack = 1 }, label = { Text("Last week") })
+        }
+    }
+    // Restyle (D908): in a new skin Week, Month and Year are one Recap page with a switch (the same cards in Mythic panels).
+    if (Mythic.on) {
+        MythicPage("Recap", onBack) { top ->
+            androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalMythicFrame provides true) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = top + 6.dp, bottom = 16.dp)) {
+                    RecapTabs(RecapTabs.WEEK, onSwitch)
+                    chips()
+                    WeekBody(snap, settings, goals, catches, weeksBack, tick)
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
             Text("🗓️ Weekly recap", style = MaterialTheme.typography.headlineMedium, color = C.Text)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-            FilterChip(selected = weeksBack == 0, onClick = { weeksBack = 0 }, label = { Text("This week") })
-            FilterChip(selected = weeksBack == 1, onClick = { weeksBack = 1 }, label = { Text("Last week") })
-        }
-        val s = snap ?: return@Column
+        chips()
+        WeekBody(snap, settings, goals, catches, weeksBack, tick)
+    }
+}
+
+/** The week's cards (both looks). */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.WeekBody(
+    snap: com.hobbies.tracker.data.Snapshot?, settings: Settings, goals: GoalFile?, catches: com.hobbies.tracker.data.CatchFile?,
+    weeksBack: Int, tick: Long,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    run {
+        val s = snap ?: return@run
         val zone = ZoneId.systemDefault()
         // P4-04 closeout (D117): recomputed every minute, so a record counts as soon as its time comes.
         val w = remember(s, settings, weeksBack, tick) { WeekSummary.of(s, settings, weeksBack) }
@@ -255,6 +285,7 @@ fun minuteTicker(): Long {
 
 @Composable
 private fun WCard(content: @Composable () -> Unit) {
+    if (com.hobbies.tracker.ui.components.LocalMythicFrame.current) { com.hobbies.tracker.ui.components.HCard { content() }; return }
     Surface(shape = RoundedCornerShape(22.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) { content() }
     }

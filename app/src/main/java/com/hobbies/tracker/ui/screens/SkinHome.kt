@@ -546,14 +546,21 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
     }
 }
 
-/** The honest stand-in when a boss has no picture at all (A6): the title's cover in the skin's frame. */
+/**
+ * The honest stand-in when a boss has no picture at all (A6). Restyle (D910, the audit's "never an empty boss card"):
+ * the title's own hero picture in this skin (its media panorama) when there is one, else its cover, filling the frame;
+ * a small label still says that the boss has no picture yet.
+ */
 @Composable
 private fun CoverStandIn(hb: HomeBoss, modifier: Modifier) {
     val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.card)
+    val pano = SkinArt.remember("media_" + SkinPlusRules.key(hb.boss.item.title) + "_" + SkinPlusRules.word(com.hobbies.tracker.ui.theme.Skins.current))
     Box(modifier.aspectRatio(0.7f).clip(shape).border(2.dp, C.Outline, shape).background(C.Surface2)) {
-        Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 40)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to C.Bg.copy(alpha = 0.85f))))
-        Text("No boss picture yet", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+        if (pano != null) androidx.compose.foundation.Image(pano, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = androidx.compose.ui.BiasAlignment(0f, -0.6f))
+        else Cover(hb.boss.item, Modifier.fillMaxSize(), emojiSize = 40)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.62f to Color.Transparent, 1f to C.Bg.copy(alpha = 0.7f))))
+        Text("No boss picture yet", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp)
+            .clip(RoundedCornerShape(8.dp)).background(Color(0xB3060B14)).padding(horizontal = 6.dp, vertical = 2.dp))
     }
 }
 

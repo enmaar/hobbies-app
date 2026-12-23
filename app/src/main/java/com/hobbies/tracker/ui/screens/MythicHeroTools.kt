@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +35,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import com.hobbies.tracker.rpg.Hero
 import com.hobbies.tracker.rpg.RpgState
 import com.hobbies.tracker.ui.components.LocalMythicFrame
@@ -83,7 +84,8 @@ internal fun MythicHeroTools(
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Toll, null, tint = t.text, modifier = Modifier.size(15.dp))
+            // Restyle (D911): a real gold coin instead of the ring (owner's ask).
+            GoldCoin()
             Spacer(Modifier.width(6.dp))
             Text(nf.format(hero.state.gold), color = t.text, style = Mythic.label)
         }
@@ -134,3 +136,7 @@ private fun DetailsHeader(hero: Hero, st: RpgState) {
         }
     }
 }
+
+/** Restyle (D911): the gold badge's coin (owner's ask: a real coin, not a ring). Silent: the badge says the amount. */
+@Composable
+internal fun GoldCoin() = Text("🪙", fontSize = capSp(14.sp), lineHeight = capSp(16.sp), modifier = Modifier.clearAndSetSemantics { })

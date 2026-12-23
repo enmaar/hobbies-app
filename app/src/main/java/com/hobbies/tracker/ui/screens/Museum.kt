@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -229,9 +231,12 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
     val jShown = remember(jRows, MuseumUi.journalCount) { HistoryIndex.page(jRows, null, MuseumUi.journalCount) }
     LaunchedEffect(jShown) { MuseumUi.loaded = jShown.size }
     LaunchedEffect(MuseumUi.tab, d) { if (d != null) MuseumUi.tabShown = MuseumUi.tab.name }
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item(key = "top") { Header(d, onBack) }
+    // Restyle (D909): in a new skin the museum wears the Mythic page (Back and Walk in in its header) and the trophy
+    // filters sit behind one Filters button; the same items in the same order (the test hooks scroll by item number).
+    val mythic = Mythic.on
+    val lazy: @Composable (Modifier, PaddingValues) -> Unit = { mod, pad ->
+        LazyColumn(state = list, modifier = mod, contentPadding = pad) {
+            item(key = "top") { if (mythic) Totals(d) else Header(d, onBack) }
             item(key = "tabs") { TabRow() }
             if (d == null) item(key = "wait") { Note("Opening the museum…", Modifier.padding(16.dp)) }
             else when (MuseumUi.tab) {
@@ -242,6 +247,16 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
                 MuseumUi.Tab.COLLECTIONS -> collectionItems(d.sets, d.hero) { off -> scope.launch { ctx.rpgStore.setCollectionsOff(off) } }
             }
         }
+    }
+    if (mythic) MythicPage("Museum", onBack, actions = {
+        Text("Walk in", color = Gold, style = Mythic.bodyBold, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { MuseumUi.room = true }
+            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp))
+    }) { top ->
+        androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalMythicFrame provides true) {
+            lazy(Modifier.fillMaxSize().navigationBarsPadding(), PaddingValues(top = top, bottom = 32.dp))
+        }
+    } else Box(Modifier.fillMaxSize().background(C.Bg)) {
+        lazy(Modifier.fillMaxSize().statusBarsPadding(), PaddingValues(bottom = 32.dp))
     }
     if (MuseumUi.exporting && d != null) ExportDialog(d) { MuseumUi.exporting = false }
 }
@@ -255,6 +270,14 @@ private fun Header(d: MuseumData?, onBack: () -> Unit) {
             Text("🏛 Museum", style = MaterialTheme.typography.headlineMedium, color = C.Text, modifier = Modifier.weight(1f))
             TextButton(onClick = { MuseumUi.room = true }) { Text("Walk in", color = Gold) }
         }
+        Totals(d)
+    }
+}
+
+/** The museum's totals line (under the header). */
+@Composable
+private fun Totals(d: MuseumData?) {
+    Column(Modifier.padding(horizontal = 8.dp)) {
         val t = d?.totals
         if (t != null) {
             Text(
@@ -313,6 +336,10 @@ private fun LazyListScope.trophyItems(d: MuseumData, onOpenItem: (Long) -> Unit)
     }
     item(key = "tsort") {
         MSection("🏆 Trophy room", "Every title finished at least once. Changing a rating or note here changes what you see, never your rewards.")
+        // Restyle (D909): in a new skin the sort and the three filters open behind one button.
+        var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+        val on = listOfNotNull(MuseumUi.family, MuseumUi.moment, MuseumUi.minRating).size
+        if (Mythic.on && !open) { MChipRow { MChip("Sort and filters" + if (on > 0) " ($on on)" else "", on > 0) { open = true } }; return@item }
         MChipRow { Museum.Sort.entries.forEach { s -> MChip(s.label, MuseumUi.sort == s) { MuseumUi.sort = s } } }
         MChipRow {
             MChip("All kinds", MuseumUi.family == null) { MuseumUi.family = null }
