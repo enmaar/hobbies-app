@@ -6,3 +6,8 @@ local.properties
 .kotlin/
 captures/
 node_modules/
+
+# Decrypted private lab job lists never enter this public repository (only their .json.age).
+lab/p8-r2/*.json
+!lab/p8-r2/jobs-generic.json
+lab/p8-mp/*.json

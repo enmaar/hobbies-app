@@ -48,6 +48,8 @@ export const SKIN_PILOT_FIGURE = /^sp-(ap-i-[a-z]+|or-ring|kn-t[12])$/;
 const SKIN_R2_KEY = /^r2-(ar-m-(car|bed|quick|kobo|tv)|ap-i-(quick|kobo|tv)|kn-t[12]-pieces)$/;
 const SKIN_R2_TITLE_KEY = /^r2-ts-t[1-6]-(ar|ap|or)$/;
 export const SKIN_R2_FIGURE = /^r2-(ap-i-[a-z]+|kn-t[12]-pieces|ts-t[1-6]-ap)$/;
+/** Media banners (D860): private keys, slot t1..t6 x skin (t2 has an official banner already); which title is which stays private. */
+const MEDIA_PANO_KEY = /^mp-t[13-6]-(ar|ap|or)$/;
 /** The private job list of a variant: decrypted by the workflow onto the runner only, path in LAB_PRIVATE_JOBS. */
 export const PRIVATE_JOBS_ENV = "LAB_PRIVATE_JOBS";
 /** Words every skin-pilot picture carries: no lettering or interface inside the art (the app draws all text live). */
@@ -224,6 +226,18 @@ export const RUNS = Object.freeze({
       "p8-r2-2": { file: null, privateFile: "lab/p8-r2/title-scenes.json.age", sha256: "ea35ded7ffea466a074e5b3a4946c86901deb62754454caeab15d44eae2369f9", count: 18, key: SKIN_R2_TITLE_KEY, cache: true },
     }),
   }),
+  // Media banners for Home's wide media card (D860; owner 2026-12-22 15:09 UTC, word for word: "Max 150" = EUR 150 for all
+  // remaining Phase 8 Wave 1 art, retries included, no tap per run; owner 2026-12-23 10:31 UTC asked for title-specific
+  // media cards). 5 titles x 3 skins, one illustrated character on the left of a wide scene. Title-fitted, so the list is
+  // committed only age-encrypted (same scheme and secret as D830); invented characters only, never a real person's
+  // likeness. Own small envelope: EUR 3 on 30 requests (15 + retries), written once ever.
+  mediaPano: Object.freeze({
+    decision: Object.freeze({ id: "D860", words: "Max 150" }), // the words of D829 (EUR 150 total); this EUR 3 counts toward it
+    category: "lab_media_pano", requests: 30, amountCents: 300, lock: 508860, tag: "p8-mp",
+    variants: Object.freeze({
+      "p8-mp-1": { file: null, privateFile: "lab/p8-mp/media-panos.json.age", sha256: "53a5b6987b4881b82e39975713265732e9200a9d8476a7360f07579c03a525b2", count: 15, key: MEDIA_PANO_KEY, cache: true },
+    }),
+  }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
   // synthetic scene (the made-up Lantern Road) in 4 manga styles (the kit's 3 + the app's own HD-2D look, D151), so the
   // owner can pick style and layout (D251). Per style one character line-up on flat grey (a figure: cut out afterwards,
@@ -299,6 +313,16 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
       if (refs.length !== 1 || !refs[0].startsWith(STICKER_DIR) || refs[0].includes("..") || !refs[0].endsWith(".webp") || !existsSync(join(repoRoot, refs[0])))
         throw new Error("jobs: a sample card draws on exactly one of the app's own sticker pictures, in " + j.key);
       if (j.size !== "1024x1536") throw new Error("jobs: a card is portrait 1024x1536, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
+    if (name === "mediaPano") {
+      // D860: a full wide scene (no key colour), nothing shown to the model, no lettering, an invented character only.
+      if (!j.prompt.includes(SKIN_NO_TEXT) || !/Original artwork, not a copy of any existing/.test(j.prompt) || !/never a likeness of a real person/.test(j.prompt))
+        throw new Error("jobs: a media banner asks for no text, original art and no real person, in " + j.key);
+      if (/Background: one flat/.test(j.prompt)) throw new Error("jobs: a media banner is a full scene, in " + j.key);
+      if (j.size !== "1536x1024") throw new Error("jobs: a media banner is landscape 1536x1024, in " + j.key);
+      if (refs.length !== 0) throw new Error("jobs: a media banner draws on no picture, in " + j.key);
       keys.add(j.key);
       continue;
     }
@@ -493,7 +517,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+)\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[13-6]-(ar|ap|or))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
