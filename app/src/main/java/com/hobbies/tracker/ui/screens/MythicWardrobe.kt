@@ -79,6 +79,9 @@ object MythicWardrobeRules {
     }
 
     /** The line under the row: what the next tier needs (or that every tier is yours). */
+    /** The armour tier the study portrait wears (Studded Leather). */
+    const val PORTRAIT_ARMOUR = 2
+
     fun nextLine(tab: Tab, names: List<String>, owned: Int, level: Int, gold: Int, home: Int): String? = when (tab) {
         Tab.ARMOUR -> if (owned >= names.lastIndex) "Every armour is yours." else "${names[owned + 1]} unlocks at level ${3 * (owned + 1) + 1} (you are level $level)."
         Tab.WEAPONS -> if (owned >= names.lastIndex) "Every weapon is yours." else "${names[owned + 1]} unlocks with more gear pieces from loot."
@@ -154,7 +157,13 @@ private fun WardrobeBody(d: MythicHeroData, state: AppState) {
     Spacer(Modifier.height(Mythic.GAP.dp + 21.dp))
     // The portrait (294 high) under a slow light sweep; the home tab shows the village home, the others the hero.
     val sweep = MythicMotion.loop(7800)
-    val art = if (tab == MythicWardrobeRules.Tab.HOME) Mythic.art("map${t.index}", SkinHeroRules.backdrop(t.skin)) else heroPortrait(t, h.level)
+    // The study portrait wears Studded Leather: with a heavier armour on, the bundled still Knight shows instead (the
+    // painted portrait for each armour is a missing picture, not drawn over).
+    val art = when {
+        tab == MythicWardrobeRules.Tab.HOME -> Mythic.art("map${t.index}", SkinHeroRules.backdrop(t.skin))
+        worn.armor > MythicWardrobeRules.PORTRAIT_ARMOUR -> SkinHeroRules.knight(h.level)
+        else -> heroPortrait(t, h.level)
+    }
     MythicPicture(SkinArt.remember(art), Modifier.fillMaxWidth().height(294.dp).lightSweep(sweep, Color.White, 0.14f)
         .semantics { contentDescription = "Your hero" + if (tab == MythicWardrobeRules.Tab.HOME) "'s home" else "" }, alignment = BiasAlignmentTop)
     Spacer(Modifier.height(29.dp))
@@ -206,7 +215,8 @@ private fun PieceTile(tab: MythicWardrobeRules.Tab, i: Int, name: String, select
     val t = LocalMythic.current
     val shape = RoundedCornerShape(11.dp)
     // The study's three equipment samples are Leather Vest, Studded Leather and Chainmail (armour tiers 1–3).
-    val img = if (tab == MythicWardrobeRules.Tab.ARMOUR && i in 1..3) SkinArt.remember("my_item${i - 1}") else null
+    // The Chainmail sample has its lock painted in, so it is used only while Chainmail is still locked.
+    val img = if (tab == MythicWardrobeRules.Tab.ARMOUR && i in 1..3 && (i != 3 || !owned)) SkinArt.remember("my_item${i - 1}") else null
     val icon: ImageVector = when (tab) {
         MythicWardrobeRules.Tab.ARMOUR -> Icons.Outlined.Shield; MythicWardrobeRules.Tab.WEAPONS -> Icons.Outlined.SportsMartialArts
         MythicWardrobeRules.Tab.HOME -> Icons.Outlined.Cottage; MythicWardrobeRules.Tab.AURAS -> Icons.Outlined.AutoAwesome

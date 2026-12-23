@@ -149,7 +149,11 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   sk_home; sk_screen "sk-$s-p-home"
   for route in hero library stats settings settings/appearance; do
     n=$(echo "$route" | tr '/' '-')
-    timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 5
+    # D850: in a skin, Library / Stats / Settings are the Mythic screens; their full current lists (one tap away there)
+    # must keep exactly the current look's actions.
+    open=$route
+    if [ "$s" != CLASSIC ]; then case $route in library) open=m/libraryall ;; stats) open=m/statsall ;; settings) open=m/settingsall ;; esac; fi
+    timeout 60 adb shell am start -W -n $ACT --es open_route "$open" > /dev/null; sleep 5
     sk_screen "sk-$s-p-$n"
   done
   adb shell wm size reset; adb shell wm density reset; sleep 3

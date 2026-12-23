@@ -86,7 +86,7 @@ class SanctuaryWorld(n: Int, private val calm: Boolean) {
         var look: Float? = null
     }
 
-    val animals = List(n) { i -> Animal(START_X[i % 3] + (i / 3) * 0.07f, START_Y[i % 3] + (i / 3) * 0.05f, if (i % 3 == 2) -1 else 1) }
+    val animals = List(n) { i -> Animal(START_X[i % START_X.size], START_Y[i % START_Y.size], if (i % 3 == 2) -1 else 1) }
     var clock = 0f; private set
     var selected = 0; private set
     var status = "Exploring"; private set
@@ -131,6 +131,17 @@ class SanctuaryWorld(n: Int, private val calm: Boolean) {
             } else if (a.stay - clock <= dt && i == selected && status != "Here with you") status = "Exploring"
             if (i == selected && a.until in 0.001f..clock && status == "Loves that!" && a.stay <= clock + 1.2f) status = "Listening"
         }
+        // Keep their own space (the study spreads them out): a wandering animal steps away from one that is too close.
+        if (dt > 0f) for (i in animals.indices) for (j in animals.indices) {
+            if (i == j) continue
+            val a = animals[i]; val b = animals[j]
+            if (a.goal != null || a.until > clock) continue
+            val dx = a.x - b.x; val dy = (a.y - b.y) * 1.6f; val r = hypot(dx, dy)
+            if (r < SPACE && r > 0f) {
+                a.x = (a.x + dx / r * dt * 0.18f).coerceIn(0.06f, 0.94f)
+                a.y = (a.y + dy / r * dt * 0.10f).coerceIn(0.40f, MAX_Y)
+            } else if (r == 0f) a.x = (a.x + dt * 0.18f * (if (i < j) -1 else 1)).coerceIn(0.06f, 0.94f)
+        }
     }
 
     /** What to draw for animal [i] now: the walk sheet's frame, or an idle frame (idle sheet), and whether it walks. */
@@ -147,8 +158,11 @@ class SanctuaryWorld(n: Int, private val calm: Boolean) {
     }
 
     companion object {
-        val START_X = floatArrayOf(0.5f, 0.23f, 0.77f)
-        val START_Y = floatArrayOf(0.65f, 0.46f, 0.51f)
+        /** The study's three places first (x .5/.23/.77, y .65/.46/.51), then three more spread over the ground. */
+        val START_X = floatArrayOf(0.5f, 0.23f, 0.77f, 0.28f, 0.72f, 0.5f)
+        val START_Y = floatArrayOf(0.65f, 0.46f, 0.51f, 0.62f, 0.64f, 0.42f)
+        /** How close two wandering animals may come (field fraction, y counted 1.6×). */
+        const val SPACE = 0.17f
         /** The animals' size in the approved layout (dp): 121 × 1.12 / 1 / 0.91. */
         val SIZE = floatArrayOf(135.5f, 121f, 110f)
         const val SPEED = 0.43f
@@ -191,7 +205,8 @@ fun MythicSanctuaryScreen(state: AppState, padding: PaddingValues, onBack: () ->
             val real = d?.let { h -> if (!Companions.active(h.st.stable)) emptyList() else (Companions.withHero(h.st.stable, h.snap.items) + Companions.sanctuary(h.st.stable, h.snap.items)).map { it.first } } ?: emptyList()
             // Sprite actors only when their sheets are bundled (the private study art is local-only).
             val samples = if (MythicSanctuaryState.samples) MythicActors.samples.mapIndexedNotNull { i, a -> Roamer(MythicActors.sampleNames[i], null, a).takeIf { SkinArt.exists(ctx, a.walk) } } else emptyList()
-            (samples + real.take(6 - samples.size).map { Roamer(it.name, it, MythicActors.actorFor(it)?.takeIf { a -> SkinArt.exists(ctx, a.walk) }) })
+            // The samples come alone (the study scene): they never mix with, or stand in for, real companions.
+            if (samples.isNotEmpty()) samples else (real.take(6).map { Roamer(it.name, it, MythicActors.actorFor(it)?.takeIf { a -> SkinArt.exists(ctx, a.walk) }) })
         }
         Box(Modifier.fillMaxSize().padding(top = top + 6.dp, bottom = padding.calculateBottomPadding() + 10.dp)) {
             if (roamers.isEmpty()) {
@@ -292,6 +307,7 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
                 Column(Modifier.weight(1f)) {
                     Text(r.name, color = t.text, style = Mythic.h3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(statusText, color = t.muted, style = Mythic.small, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    if (r.companion == null) Text("Test sample, not one of your companions", color = t.muted.copy(alpha = 0.7f), style = Mythic.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(Icons.Outlined.Pets, null, tint = t.accent, modifier = Modifier.size(22.dp))
             }

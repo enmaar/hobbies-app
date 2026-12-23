@@ -243,7 +243,10 @@ fun MythicPage(
     }
 }
 
-/** The sky band: the skin's theme art faded into the canvas, with Mythic light (Arena rays, sea glints, star drift). */
+/**
+ * The sky band: the skin's theme art faded into the canvas. Motion animates only the art itself (never added shapes):
+ * Arena and Archipelago breathe slowly in light, Orbit's nebula drifts sideways (never a zoom).
+ */
 @Composable
 fun MythicSky(t: Mythic.Tokens = LocalMythic.current, height: Dp = 300.dp) {
     val art = SkinArt.remember(Mythic.sky(t))
@@ -251,42 +254,14 @@ fun MythicSky(t: Mythic.Tokens = LocalMythic.current, height: Dp = 300.dp) {
     Box(Modifier.fillMaxWidth().height(height).clearAndSetSemantics { }) {
         if (art != null) Image(
             art, null, Modifier.fillMaxSize().graphicsLayer {
-                // Orbit: the nebula translates slowly (never a zoom); the others hold still under moving light.
-                if (t.index == 2) translationX = (kotlin.math.sin(light.value * 2 * Math.PI).toFloat()) * 10.dp.toPx()
-                alpha = 0.92f
+                val wave = kotlin.math.sin(light.value * 2 * Math.PI).toFloat()
+                if (t.index == 2) translationX = wave * 10.dp.toPx()
+                alpha = if (t.index == 2) 0.92f else 0.84f + 0.06f * wave
             },
             contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
         )
-        Canvas(Modifier.fillMaxSize()) {
-            val p = light.value
-            when (t.index) {
-                0 -> { // Arena: god rays from the roof opening, breathing in strength.
-                    val a = 0.10f + 0.06f * kotlin.math.sin(p * 2 * Math.PI).toFloat()
-                    for (k in -2..2) {
-                        val cx = size.width * (0.5f + k * 0.09f) + kotlin.math.sin((p + k * 0.13f) * 2 * Math.PI).toFloat() * 6.dp.toPx()
-                        drawPath(androidx.compose.ui.graphics.Path().apply {
-                            moveTo(cx - 6.dp.toPx(), 0f); lineTo(cx + 6.dp.toPx(), 0f)
-                            lineTo(cx + 40.dp.toPx() * (1 + k * 0.3f), size.height * 0.8f); lineTo(cx - 40.dp.toPx() * (1 - k * 0.3f), size.height * 0.8f); close()
-                        }, Brush.verticalGradient(listOf(Color(0xFFBFE6FF).copy(alpha = a), Color.Transparent)), blendMode = BlendMode.Screen)
-                    }
-                }
-                1 -> { // Archipelago: a warm sun glint drifting along the sea.
-                    val x = size.width * (0.3f + 0.4f * p)
-                    drawOval(Brush.radialGradient(listOf(Color(0xFFFFE3A0).copy(alpha = 0.22f), Color.Transparent), center = Offset(x, size.height * 0.28f), radius = size.width * 0.35f),
-                        topLeft = Offset(x - size.width * 0.35f, size.height * 0.2f), size = androidx.compose.ui.geometry.Size(size.width * 0.7f, size.height * 0.16f), blendMode = BlendMode.Screen)
-                }
-                else -> { // Orbit: twinkling points.
-                    val r = java.util.Random(7)
-                    repeat(26) { i ->
-                        val x = r.nextFloat() * size.width; val y = r.nextFloat() * size.height * 0.7f
-                        val tw = 0.35f + 0.65f * (0.5f + 0.5f * kotlin.math.sin((p * 3 + i * 0.37f) * 2 * Math.PI).toFloat())
-                        drawCircle(Color(0xFFDDEBFF).copy(alpha = 0.55f * tw), radius = (0.8f + r.nextFloat() * 1.1f).dp.toPx(), center = Offset(x, y))
-                    }
-                }
-            }
-            // Fade the band into the canvas.
-            drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.35f to t.canvas.copy(alpha = 0.25f), 1f to t.canvas))
-        }
+        // Fade the band into the canvas.
+        Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.35f to t.canvas.copy(alpha = 0.25f), 1f to t.canvas)) }
     }
 }
 

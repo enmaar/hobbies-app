@@ -66,6 +66,8 @@ class MythicRulesTest {
         assertTrue(MythicCardRules.fan(0, 0).isEmpty())
         assertEquals(listOf(0 to 0), MythicCardRules.fan(1, 0))
         assertEquals(setOf(0, 1), MythicCardRules.fan(2, 0).map { it.second }.toSet())
+        assertTrue(MythicCardRules.shift(2, 1) - MythicCardRules.shift(2, 0) >= 0.3f) // two cards never hide each other
+        assertEquals(0.30f, MythicCardRules.shift(9, 1), 1e-6f)
         val f = MythicCardRules.fan(9, 0)
         assertEquals(3, f.map { it.second }.toSet().size)
         assertEquals(0 to 0, f.last()) // the centre card is drawn last (on top)

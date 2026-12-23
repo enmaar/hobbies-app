@@ -102,7 +102,9 @@ class MythicShots {
         val views = prop("shots.views")?.split(',')?.toSet()
         val legacy = prop("shots.legacy") == "1"
         com.hobbies.tracker.ui.screens.Mythic.legacyForShots = legacy
-        fun want(v: String) = (views == null || v in views) && (!legacy || v in setOf("home", "hero", "library", "stats", "settings"))
+        fun want(v: String) = (views == null || v in views) && (!legacy || v != "sanctuary")
+        // The current look's own screen for a view (its "before"): opened as the app's shortcuts open it.
+        fun open(route: String) { ctl.newIntent(android.content.Intent(activity, MainActivity::class.java).putExtra("open_route", route)); settle(2500) }
         fun safe(name: String, f: () -> Unit) = runCatching(f).onFailure { System.err.println("SHOT FAILED $name: $it"); it.printStackTrace() }
         for (s in skins) {
             Skins.set(app, s)
@@ -110,14 +112,19 @@ class MythicShots {
             val k = s.name.lowercase()
             safe("home") { if (want("home")) { tap("Home"); settle(2500); ShotKit.save(activity, "01_home_$k") } }
             safe("hero") { tap("Hero"); settle(2000); if (want("hero")) ShotKit.save(activity, "02_hero_$k") }
-            safe("companions") { if (want("companions") || want("sanctuary")) {
+            if (legacy) {
+                safe("companions") { if (want("companions")) { open("hero/companions"); ShotKit.save(activity, "03_companions_$k") } }
+                safe("wardrobe") { if (want("wardrobe")) { open("hero/wardrobe"); ShotKit.save(activity, "05_wardrobe_$k") } }
+                safe("cards") { if (want("cards")) { open("hero/stickers"); ShotKit.save(activity, "07_cardbook_$k") } }
+                safe("village") { if (want("village")) { open("world"); ShotKit.save(activity, "04_village_$k"); back() } }
+            } else safe("companions") { if (want("companions") || want("sanctuary")) {
                 tap("Companions"); settle(1500); ShotKit.save(activity, "03_companions_$k")
                 if (want("sanctuary")) { tap("Visit Sanctuary"); settle(2500); ShotKit.save(activity, "10_sanctuary_$k"); back() }
                 back()
             } }
-            safe("village") { if (want("village")) { tap("Village"); settle(2500); ShotKit.save(activity, "04_village_$k"); back() } }
-            safe("wardrobe") { if (want("wardrobe")) { tap("Wardrobe"); settle(2000); ShotKit.save(activity, "05_wardrobe_$k"); back() } }
-            safe("cards") { if (want("cards")) { tap("Card book"); settle(2500); ShotKit.save(activity, "07_cardbook_$k"); back() } }
+            if (!legacy) safe("village") { if (want("village")) { tap("Village"); settle(2500); ShotKit.save(activity, "04_village_$k"); back() } }
+            if (!legacy) safe("wardrobe") { if (want("wardrobe")) { tap("Wardrobe"); settle(2000); ShotKit.save(activity, "05_wardrobe_$k"); back() } }
+            if (!legacy) safe("cards") { if (want("cards")) { tap("Card book"); settle(2500); ShotKit.save(activity, "07_cardbook_$k"); back() } }
             safe("library") { if (want("library")) { tap("Library"); settle(2000); ShotKit.save(activity, "06_library_$k") } }
             safe("stats") { if (want("stats")) { tap("Stats"); settle(2500); ShotKit.save(activity, "08_stats_$k") } }
             safe("settings") { if (want("settings")) { tap("Settings"); settle(2000); ShotKit.save(activity, "09_settings_$k") } }

@@ -102,6 +102,8 @@ object MythicRoutes {
     const val STATS_ALL = "m/statsall"
     const val SETTINGS_ALL = "m/settingsall"
     const val LIBRARY_ALL = "m/libraryall"
+    /** Hobbies Test only: the Mythic screens a test script may open directly (open_route). */
+    val TEST_OPEN = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, TOOLS, STATS_ALL, SETTINGS_ALL, LIBRARY_ALL)
     /** Routes that belong to the Hero tab (its tab stays lit; the dock and tabs stay). */
     val HERO = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, VILLAGE, TOOLS)
 

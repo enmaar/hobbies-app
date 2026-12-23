@@ -81,6 +81,15 @@ object MythicCardRules {
         else -> listOf(-1 to (index - 1 + size) % size, 1 to (index + 1) % size, 0 to index)
     }
 
+    /**
+     * Where a card of the hand sits across the stage (fraction of its width): ±30 % beside the centre card; with only two
+     * cards the pair is spread (front card a little left, the other clearly beside it) so neither hides the other.
+     */
+    fun shift(size: Int, pos: Int): Float = when {
+        size == 2 -> if (pos == 0) -0.12f else 0.22f
+        else -> pos * 0.30f
+    }
+
     /** "2 of 9". */
     fun position(index: Int, size: Int) = if (size == 0) "0 of 0" else "${index + 1} of $size"
 
@@ -171,7 +180,7 @@ private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui
                 val e = cards[ci]
                 val arrive = MythicCardRules.deal(dealMs.value, order)
                 Box(Modifier.width(w).height(h).graphicsLayer {
-                    translationX = pos * maxWidth.toPx() * 0.30f
+                    translationX = MythicCardRules.shift(cards.size, pos) * maxWidth.toPx()
                     translationY = (1f - arrive) * 120.dp.toPx() + (if (pos != 0) 18.dp.toPx() else 0f)
                     rotationZ = pos * 9f
                     alpha = arrive * (if (pos == 0) 1f else 0.82f)
@@ -208,18 +217,19 @@ private fun PocketTile(p: MythicCardRules.Pocket, cards: List<CardShelf.Entry>, 
     val shape = RoundedCornerShape(Mythic.RADIUS.dp)
     val motionOn = com.hobbies.tracker.ui.fx.LocalMotion.current != com.hobbies.tracker.ui.fx.MotionLevel.OFF
     Column(
-        modifier.heightIn(min = 167.dp).graphicsLayer {
+        modifier.heightIn(min = 181.dp).graphicsLayer {
             translationY = if (motionOn) -6.dp.toPx() * (0.5f - 0.5f * kotlin.math.cos(2.0 * PI * ((sec.value + n * 0.5f) / 3.1f)).toFloat()) else 0f
         }.clip(shape).background(t.surface.copy(alpha = 0.92f)).border(if (on) 2.dp else 1.dp, if (on) t.accent else t.line, shape)
             .clickable(role = Role.Tab, onClick = onPick).semantics(mergeDescendants = true) { selected = on; contentDescription = "${p.label}, ${cards.size} cards" }
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth().height(78.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        // The pocket's first cards as a small fanned hand (the V layout's pocket pictures).
+        Box(Modifier.fillMaxWidth().height(96.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
             val shown = cards.take(3)
             shown.forEachIndexed { k, e ->
                 val pos = k - (shown.size - 1) / 2f
-                Box(Modifier.width(42.dp).height(62.dp).graphicsLayer { translationX = pos * 16.dp.toPx(); rotationZ = pos * 7f }) {
+                Box(Modifier.width(54.dp).height(80.dp).graphicsLayer { translationX = pos * 20.dp.toPx(); rotationZ = pos * 6f }) {
                     CardFrame(e, Modifier.fillMaxSize(), compact = true)
                 }
             }

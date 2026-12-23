@@ -238,6 +238,7 @@ private fun StoryStrip(item: Item, modifier: Modifier, light: androidx.compose.r
     val shape = RoundedCornerShape(Mythic.PIC_RADIUS.dp)
     val progress = remember(item) { runCatching { ProgressView.of(item).main }.getOrDefault("") }
     val pano = SkinArt.remember("media_" + SkinPlusRules.key(item.title) + "_" + SkinPlusRules.word(t.skin))
+    val momentArt = if (pano == null && item.bannerUrl.isNullOrEmpty()) SkinArt.remember(MythicLibraryRules.momentArt(item.moment, t.index)) else null
     val phase = remember(light, index) { object : androidx.compose.runtime.State<Float> { override val value get() = (light.value + index * 0.13f) % 1f } }
     Box(
         modifier.fillMaxWidth().height(86.dp).clip(shape).background(t.surface).border(1.dp, t.text.copy(alpha = 0.14f), shape)
@@ -255,6 +256,9 @@ private fun StoryStrip(item: Item, modifier: Modifier, light: androidx.compose.r
             when {
                 pano != null -> Image(pano, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterEnd)
                 !item.bannerUrl.isNullOrEmpty() -> coil.compose.AsyncImage(item.bannerUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                // No picture of its own: the skin's painted picture of the title's moment fills the strip (never a
+                // small icon beside a hard edge); without even that, the cover as before.
+                momentArt != null -> Image(momentArt, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else -> Row(Modifier.fillMaxSize()) {
                     Spacer(Modifier.weight(0.42f))
                     Cover(item, Modifier.weight(0.58f).fillMaxHeight().graphicsLayer { alpha = 0.75f }, emojiSize = 30)
@@ -269,5 +273,16 @@ private fun StoryStrip(item: Item, modifier: Modifier, light: androidx.compose.r
         }
         Icon(Icons.Outlined.NorthEast, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(18.dp))
         if (item.isFavorite) Text("★", color = t.accent, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 10.dp))
+    }
+}
+
+/** Library E's pure rules. */
+internal object MythicLibraryRules {
+    /** The painted picture of a moment for a strip without its own: the study's moment art, then the bundled skin art. */
+    fun momentArt(m: Moment, skin: Int): String {
+        val study = when (m) { Moment.CAR -> "car"; Moment.QUICK -> "manga"; Moment.DECK -> "deck"; Moment.BIG_SCREEN -> "tv"; Moment.BEDTIME -> "bedtime"; else -> "" }
+        val word = when (m) { Moment.CAR -> "car"; Moment.QUICK -> "quick"; Moment.KOBO -> "kobo"; Moment.DECK -> "deck"; Moment.BIG_SCREEN -> "tv"; Moment.BEDTIME -> "bedtime" }
+        val bundled = if (skin == 1) "island_$word" else "moment_$word"
+        return listOfNotNull(study.takeIf { it.isNotEmpty() }?.let { "my_$it" }, "pmoment_$word".takeIf { word != "kobo" }, "moment_$word", bundled).distinct().joinToString("|")
     }
 }
