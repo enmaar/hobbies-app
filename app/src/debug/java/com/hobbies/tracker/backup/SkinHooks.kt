@@ -69,7 +69,10 @@ object SkinHooks {
         val p = app.repo.prefs.get()
         line("SKIN", Skins.current.name)
         line("TIMER", if (p.timerItemId > 0) "${p.timerItemId}@${p.timerStart}" else "none")
-        line("LOGS", app.repo.allLogsOnce().size)
+        val logs = app.repo.allLogsOnce()
+        line("LOGS", logs.size)
+        // Big test part 1: which title the newest log is on (a Home +1 must land on the focus title, by id).
+        line("LAST_LOG_TITLE", logs.maxByOrNull { it.id }?.let { l -> app.repo.allItemsOnce().firstOrNull { it.id == l.itemId }?.title } ?: "none")
         line("OPS", app.repo.allOpsOnce().size)
         line("CLAIMED", app.rpgStore.state.value.claimed.size)
         line("SKIN_FILE", if (File(app.dataDir, "shared_prefs/${Skins.FILE}.xml").exists()) "yes" else "no")

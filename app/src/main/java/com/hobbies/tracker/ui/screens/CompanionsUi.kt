@@ -130,7 +130,7 @@ internal fun CompanionLine(sr: com.hobbies.tracker.rpg.StableRewards, items: Lis
 }
 
 /** P5-08a: the rename dialog's companion and the save it was opened on (review r1 A-F10: bound to that save). */
-private object CompanionRename { var who: Pair<CompanionRec, com.hobbies.tracker.rpg.MarkGuard.Token?>? by mutableStateOf(null) }
+internal object CompanionRename { var who: Pair<CompanionRec, com.hobbies.tracker.rpg.MarkGuard.Token?>? by mutableStateOf(null) }
 
 /**
  * P5-08a: the Companions part of the Hero screen: every companion (the full list behind "+N"), its form, history, name and
@@ -260,7 +260,7 @@ private fun MemorialRow(c: CompanionRec, item: Item?) {
 }
 
 @Composable
-private fun CompanionRenameDialog(state: AppState, readOnly: Boolean) {
+internal fun CompanionRenameDialog(state: AppState, readOnly: Boolean) {
     val ctx = LocalContext.current
     val (c, token) = CompanionRename.who ?: return
     var text by remember(c.id) { mutableStateOf(c.name) }

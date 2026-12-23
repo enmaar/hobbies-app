@@ -149,7 +149,11 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   sk_home; sk_screen "sk-$s-p-home"
   for route in hero library stats settings settings/appearance; do
     n=$(echo "$route" | tr '/' '-')
-    timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 5
+    # D850: in a skin, Library / Stats / Settings are the Mythic screens; their full current lists (one tap away there)
+    # must keep exactly the current look's actions.
+    open=$route
+    if [ "$s" != CLASSIC ]; then case $route in library) open=m/libraryall ;; stats) open=m/statsall ;; settings) open=m/settingsall ;; esac; fi
+    timeout 60 adb shell am start -W -n $ACT --es open_route "$open" > /dev/null; sleep 5
     sk_screen "sk-$s-p-$n"
   done
   adb shell wm size reset; adb shell wm density reset; sleep 3
@@ -163,6 +167,10 @@ done
 for s in ARENA ARCHIPELAGO ORBIT; do
   for n in library stats settings settings-appearance; do
     d=$(diff "smoke/sk-CLASSIC-p-$n.txt" "smoke/sk-$s-p-$n.txt" | grep '^[<>]' | head -8)
+    # D850 (Mythic Library E): the same number of actions; only the add button is worded differently ("Add" / "Add a
+    # title"), so for the Library a difference in that one button's words alone is not a lost action (big test part 1).
+    [ "$n" = library ] && [ "$(head -1 "smoke/sk-CLASSIC-p-$n.txt")" = "$(head -1 "smoke/sk-$s-p-$n.txt")" ] \
+      && [ -z "$(echo "$d" | grep -v '^[<>] *$' | grep -v 'Add')" ] && d=""
     sk "$s $n: the same actions as the current look ($(head -1 "smoke/sk-CLASSIC-p-$n.txt"))" "${d:-same}" "same"
   done
 done

@@ -76,6 +76,10 @@ object SkinPlusRules {
      * picture stays sharp in the left third and the text side darkens for contrast.
      */
     val FADE = listOf(0f to 0f, 0.23f to 0.05f, 0.36f to 0.48f, 0.54f to 0.63f, 0.79f to 0.67f, 1f to 0.77f)
+    /** D861 character cards: a lighter fade, so the title's scene stays recognisable behind the text (owner 2026-12-23). */
+    val FADE_PANO = listOf(0f to 0f, 0.30f to 0f, 0.42f to 0.30f, 0.60f to 0.42f, 1f to 0.55f)
+    /** Where the text starts: right of the hero (who fills the left ~38 % of a character card). */
+    fun textStart(pano: Boolean) = if (pano) 0.40f else 0.35f
 
     /** Where the Orbit nodes sit: centre distance and node size as fractions of the astrolabe picture's width. */
     const val ORBIT_NODE_R = 0.404f
@@ -107,6 +111,16 @@ object SkinPlusRules {
         Orbit(360f, 520f, 362f, 118f, -14f, front = false),
     )
 
+    /** The point at fraction [f] (0..1) of a polyline, smoothly between its points (Orbit's gliding glints). Pure. */
+    fun along(pts: List<Pair<Float, Float>>, f: Float): Pair<Float, Float> {
+        if (pts.size < 2) return pts.firstOrNull() ?: (0f to 0f)
+        val p = f.coerceIn(0f, 1f) * (pts.size - 1)
+        val k = p.toInt().coerceAtMost(pts.size - 2)
+        val u = p - k
+        val (x0, y0) = pts[k]; val (x1, y1) = pts[k + 1]
+        return (x0 + (x1 - x0) * u) to (y0 + (y1 - y0) * u)
+    }
+
     /**
      * Points of an orbit in reference units, in drawing order; [front] = the near half (its lower side, which passes in
      * front of the boss), else the far half (behind). Pure, for tests and the cached paths.
@@ -124,7 +138,7 @@ object SkinPlusRules {
 }
 
 /** The card's soft skin fade over its picture (live text sits on the darker right). */
-private fun fadeBrush(bg: Color) = Brush.horizontalGradient(*SkinPlusRules.FADE.map { (x, a) -> x to bg.copy(alpha = a) }.toTypedArray())
+private fun fadeBrush(bg: Color, pano: Boolean = false) = Brush.horizontalGradient(*(if (pano) SkinPlusRules.FADE_PANO else SkinPlusRules.FADE).map { (x, a) -> x to bg.copy(alpha = a) }.toTypedArray())
 
 /**
  * Plus (D828): the shared panoramic media card of every medium. The title's own panorama for this skin when there is one;
@@ -143,12 +157,15 @@ internal fun SkinMediaCard(
     Box(
         Modifier.fillMaxWidth().heightIn(min = height).clip(shape).background(C.Surface)
             .border(1.dp, C.Violet.copy(alpha = 0.55f), shape)
+            // D850 Mythic: Archipelago's fine green light travelling round the media card.
+            .let { if (skin == Skin.ARCHIPELAGO) it.travelBorder(rememberMythicSeconds(), Color(0xFF53FFAD), 6f, 17.dp) else it }
             .let { mod -> if (onOpenItem != null && item != null) mod.clickable(onClickLabel = "Open ${item.title}", onClick = onOpenItem) else mod },
     ) {
         // The picture layer (decorative).
         Box(Modifier.matchParentSize().clearAndSetSemantics { }) {
             when {
-                pano != null -> Image(pano, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterStart)
+                // Owner 2026-12-23: the title character cards put the face in the upper part; crop mostly from the bottom so heads stay.
+                pano != null -> Image(pano, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = androidx.compose.ui.BiasAlignment(-1f, -0.6f))
                 item?.bannerUrl?.isNotEmpty() == true -> coil.compose.AsyncImage(
                     item.bannerUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterStart,
                 )
@@ -168,15 +185,15 @@ internal fun SkinMediaCard(
                 }
                 else -> ThemedFallback(m)
             }
-            Box(Modifier.matchParentSize().background(fadeBrush(C.Bg)))
+            Box(Modifier.matchParentSize().background(fadeBrush(C.Bg, pano != null)))
         }
         Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.fillMaxWidth(0.35f))
+            Spacer(Modifier.fillMaxWidth(SkinPlusRules.textStart(pano != null)))
             Column(Modifier.weight(1f).padding(end = 52.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.Center) {
                 if (item == null) { empty?.invoke(); return@Column }
-                Text(item.title, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                progress?.let { Text(it, color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                extra?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(item.title, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold, fontSize = capSp(26.sp), lineHeight = capSp(30.sp), shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.75f), androidx.compose.ui.geometry.Offset(0f, 2f), 8f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                progress?.let { Text(it, color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontSize = capSp(17.sp)), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                extra?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta.capScale(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         if (onOpen != null && openSpoken != null) Box(

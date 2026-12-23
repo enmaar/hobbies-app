@@ -56,7 +56,8 @@ object NavMotion {
         val ms = durationMs(level, detail)
         if (ms == 0) return EnterTransition.None
         val fade = fadeIn(tween(ms - inDelayMs(ms), delayMillis = inDelayMs(ms), easing = FastOutSlowInEasing))
-        return if (grows(level, detail)) fade + scaleIn(tween(ms, easing = FastOutSlowInEasing), initialScale = GROW_FROM) else fade
+        // D850: no automatic zoom anywhere in the Mythic skins (a fade only).
+        return if (grows(level, detail) && !com.hobbies.tracker.ui.screens.Mythic.on) fade + scaleIn(tween(ms, easing = FastOutSlowInEasing), initialScale = GROW_FROM) else fade
     }
 
     fun exit(level: MotionLevel, s: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition {
@@ -75,7 +76,8 @@ object NavMotion {
         val ms = durationMs(level, detail)
         if (ms == 0) return ExitTransition.None
         val fade = fadeOut(tween(outMs(ms), easing = FastOutSlowInEasing))
-        return if (grows(level, detail)) fade + scaleOut(tween(ms, easing = FastOutSlowInEasing), targetScale = GROW_FROM) else fade
+        // D850: no automatic zoom anywhere in the Mythic skins (a fade only).
+        return if (grows(level, detail) && !com.hobbies.tracker.ui.screens.Mythic.on) fade + scaleOut(tween(ms, easing = FastOutSlowInEasing), targetScale = GROW_FROM) else fade
     }
 }
 

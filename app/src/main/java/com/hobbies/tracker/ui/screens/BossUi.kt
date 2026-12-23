@@ -454,10 +454,12 @@ fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings, prefer:
     val ctx = LocalContext.current
     // P1 (D820): a skin's Home asks for the boss of the moment you picked ([prefer] = its title id) first; the start value
     // is the kept one only when it is that very title's boss (never another boss's picture for a frame).
-    val h by produceState(cached(rpg)?.takeIf { prefer <= 0L || it.boss.item.id == prefer }, snap, rpg, settings, prefer) {
+    // Big test part 2 (D864): the worked-out boss is kept with the title it was worked out for, so after a place tap the
+    // previous place's boss (its name, TalkBack words and tap target) is never shown or opened while the new one is found.
+    val h by produceState(prefer to cached(rpg)?.takeIf { prefer <= 0L || it.boss.item.id == prefer }, snap, rpg, settings, prefer) {
         val s = snap ?: return@produceState
-        if (rpg.cls == null) { value = null; HomeBossCache.last = null; return@produceState }
-        value = withContext(Dispatchers.Default) {
+        if (rpg.cls == null) { value = prefer to null; HomeBossCache.last = null; return@produceState }
+        val made = withContext(Dispatchers.Default) {
             runCatching {
                 val hero = Rpg.hero(s, rpg, settings.unlocked, settings.streakFreeze)
                 val now = nowPick(s, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment
@@ -466,9 +468,10 @@ fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings, prefer:
                 (preferred ?: BossStages.homeBoss(hero.bosses, s.logs, now, visible))?.let { b -> fightOf(rpg, b, hero.asOf).let { f -> HomeBoss(b, f, BossStages.view(b, f), s.logs, rpg.seed) } }
             }.onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "home boss", it) }.getOrNull()
         }
-        if (prefer <= 0L) HomeBossCache.last = value
+        value = prefer to made
+        if (prefer <= 0L) HomeBossCache.last = made
     }
-    return h
+    return h.second?.takeIf { h.first == prefer || it.boss.item.id == prefer }
 }
 
 /** The fight of a boss, only once encounters are switched on (P5-06b). */

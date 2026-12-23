@@ -122,6 +122,10 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val s = snap
     // P7-09 PERF-5: the full hero derivation runs off the main thread; the screen keeps the last hero while a new one is worked out.
     val computed = rememberHero(s, st, prefs.unlocked, prefs.streakFreeze, "hero screen")
+    // A deep-link request ("hero/stickers") is taken at once, also while loading or on an error, so a later Back never
+    // finds it again (D850 review: the Mythic Hero C hands parts over through it).
+    var requested by remember { mutableStateOf<HeroSection?>(null) }
+    LaunchedEffect(state.heroSection) { state.heroSection?.let { requested = it; state.heroSection = null } }
     if (st.cls == null) { ClassPicker(padding); return }
     if (s == null) return
     val result = computed ?: return
@@ -206,11 +210,11 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     // A deep link ("hero/stickers") opens that part once and brings it into view, like tapping its tile.
     // (Two steps: clearing the request restarts the first effect, so the scroll runs in its own effect.)
     var jumps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(state.heroSection) {
-        val part = state.heroSection ?: return@LaunchedEffect
+    LaunchedEffect(requested) {
+        val part = requested ?: return@LaunchedEffect
         sectionKey = part.key
         jumps++
-        state.heroSection = null
+        requested = null
     }
     LaunchedEffect(jumps) {
         if (jumps == 0) return@LaunchedEffect
@@ -387,7 +391,7 @@ private fun BreakDialog(prefs: Settings, freezes: Int, onShop: () -> Unit, onClo
 
 /** Shown instead of closing the app when the hero can't be worked out. */
 @Composable
-private fun HeroError(padding: PaddingValues, e: Throwable?) {
+internal fun HeroError(padding: PaddingValues, e: Throwable?) {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 24.dp)) {
         Text("🐞 Your hero couldn't load", style = MaterialTheme.typography.headlineSmall, color = C.Text)
         Spacer(Modifier.height(6.dp))
@@ -1134,3 +1138,25 @@ internal object SkinHeroRules {
     /** The still Knight: the plain look first, the gold-trimmed one from level 10 (when the painted hero also changes). */
     fun knight(level: Int): String = if (level >= 10) "hero_knight_t2" else "hero_knight_t1"
 }
+
+/**
+ * D850: what the Hero tab runs for private habits on each visit (view refresh, private level cards), for the Mythic Hero C,
+ * which may not name the private packages itself. Returns the strength stages (the wardrobe pump's key). Display only.
+ */
+@Composable
+internal fun HeroPrivatePasses(hero: Hero): Int {
+    val ctx = LocalContext.current
+    val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.habit.Habits.refresh(ctx) } }
+    val privateXp = if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) habitView.privateXp else 0L
+    val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level
+    LaunchedEffect(shownLevel, hero.level) {
+        if (shownLevel > hero.level) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.hobbies.tracker.habit.Habits.recordLevels(ctx, hero.level, hero.xp, Rpg::xpFor)
+        }
+    }
+    return remember(habitView) { (1..5).count { habitView.claims.containsKey(com.hobbies.tracker.fitness.FitnessIds.muscle(it)) } }
+}
+
+/** D850: the strength-look bridge for the wardrobe pump, for screens outside the private-habit allowlist. */
+internal fun heroLooksBridge(ctx: android.content.Context) = com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)

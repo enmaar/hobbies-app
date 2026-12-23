@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -172,7 +173,7 @@ object SkinScenes {
     }
 
     /** A dotted gold path between two islands (the archipelago's routes). */
-    fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false) {
+    fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false, t: Float = 0f) {
         // D826: a gently curved sea route (the mockup's arcs), bending away from the straight line.
         // D828: the arc bows toward the map's middle (B3+), so a route never runs behind a side island.
         val mx = (a.x + b.x) / 2f
@@ -181,7 +182,22 @@ object SkinScenes {
         // D825: a soft golden glow under the dotted sea route; the picked island's route shines brighter.
         val d = density
         drawPath(p, gold.copy(alpha = if (bright) 0.30f else 0.12f), style = Stroke(width = (if (bright) 7f else 5f) * d, cap = StrokeCap.Round))
-        drawPath(p, gold.copy(alpha = if (bright) 1f else 0.8f), style = Stroke(width = (if (bright) 2.6f else 2f) * d, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.5f * d, 6f * d))))
+        drawPath(p, gold.copy(alpha = if (bright) 1f else 0.8f), style = Stroke(width = (if (bright) 2.6f else 2f) * d, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.5f * d, 6f * d), -t * (if (bright) 14f else 8f) * d)))
+        // Owner 2026-12-23 (1366: "no movement between the islands"): the route's own dots travel out from the harbour,
+        // faster on the picked island's route, and a soft light glides along it ([t] = 0: still, for reduced motion).
+        if (t != 0f) {
+            val m = PathMeasure().apply { setPath(p, false) }
+            val lap = if (bright) 3.6f else 6f
+            for (k in 0 until (if (bright) 2 else 1)) {
+                val f = (t / lap + k * 0.5f) % 1f
+                val at = m.getPosition(m.length * f)
+                val r = (if (bright) 18f else 12f) * d
+                val fade = kotlin.math.sin(f * Math.PI.toFloat()).coerceIn(0f, 1f)
+                val a = (if (bright) 1f else 0.7f) * fade
+                drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.75f * a), gold.copy(alpha = 0.22f * a), Color.Transparent), center = at, radius = r), r, at)
+                drawCircle(Color(0xFFFFF6DA).copy(alpha = a), 3f * d, at)
+            }
+        }
     }
 
     private fun DrawScope.smoke() {
@@ -209,6 +225,10 @@ object SkinArt {
     }
     private val missing = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
+    /** True when assets/skins/<name>.webp is bundled (a cheap open; used to fall back before drawing nothing). */
+    fun exists(ctx: android.content.Context, name: String): Boolean =
+        name.split('|').any { n -> try { ctx.assets.open("skins/$n.webp").close(); true } catch (e: java.io.IOException) { false } }
+
     /**
      * The picture assets/skins/<name>.webp, or null while loading or when there is none. "a|b" = the first of these that
      * exists (Plus art in Hobbies Test, D828, with the bundled pilot art as its fallback).
@@ -216,10 +236,15 @@ object SkinArt {
     @Composable
     fun remember(name: String): ImageBitmap? {
         val ctx = LocalContext.current
-        val v by produceState(cache.get(name), name) {
-            if (value != null || name in missing) return@produceState
+        // Owner bug 2026-12-23 (1366): produceState keeps its last value when its key changes, so after switching titles
+        // the first title's media card and boss figure stayed. The picture is now held together with its name and only
+        // shown for that same name (SkinArtRules.shown), and a new name starts from the cache, never from the old picture.
+        val held by produceState<Pair<String, ImageBitmap?>>(name to cache.get(name), name) {
+            val now = cache.get(name)
+            value = name to now
+            if (now != null || name in missing) return@produceState
             // Only a file that isn't bundled is remembered as missing; a failed decode (low memory) is tried again later.
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val img = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 var failed = false
                 val img = name.split('|').firstNotNullOfOrNull { n ->
                     try {
@@ -229,7 +254,14 @@ object SkinArt {
                 if (img == null && !failed) missing += name
                 img
             }?.also { cache.put(name, it) }
+            value = name to img
         }
-        return v
+        return SkinArtRules.shown(held, name) { cache.get(it) }
     }
+}
+
+/** D850 fix: which picture a slot shows. A picture loaded for another name is never shown (no title shows another's art). */
+internal object SkinArtRules {
+    fun <T> shown(held: Pair<String, T?>, name: String, cached: (String) -> T?): T? =
+        if (held.first == name) held.second else cached(name)
 }

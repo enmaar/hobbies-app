@@ -28,6 +28,8 @@ object CardShelf {
         val locked: Boolean,
         val lastGain: Long?,
         val mythic: Boolean = false,
+        /** Hobbies Test preview only (owner 2026-12-23): shown as owned in the book, never in the save or rewards. */
+        val preview: Boolean = false,
     ) {
         val owned: Boolean get() = count > 0
     }
@@ -75,6 +77,17 @@ object CardShelf {
             out += Entry(id, cat.name, r, MS, st.stickers[id] ?: 0, null, cat, locked(c, id), last[id], cat.mythic)
         }
         return out
+    }
+
+    /**
+     * Hobbies Test only (owner 2026-12-23, "unlock about a third of the cards of various rarities" to see the card book
+     * at once): a display-only copy where every third card not owned yet, per rarity and in a fixed order, shows as
+     * owned once. Nothing is written: the save, rewards, favourites and the real app never see these. Pure.
+     */
+    fun preview(all: List<Entry>): List<Entry> {
+        val pick = all.filter { !it.owned && !it.locked && it.sticker != null }.groupBy { it.rarity }
+            .values.flatMap { g -> g.sortedBy { it.id }.filterIndexed { i, _ -> i % 3 == 0 } }.map { it.id }.toSet()
+        return all.map { if (it.id in pick) it.copy(count = 1, preview = true) else it }
     }
 
     /** The book's view: one collection (null = all), filter, rarity and a name search (never matches a locked card). */

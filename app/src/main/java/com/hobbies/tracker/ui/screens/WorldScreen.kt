@@ -264,7 +264,7 @@ private val HOME_ONLY = World.Catalog(World.VERSION, listOf(World.Place("bld:hom
 
 /** Derives [WorldLive.view] from the save (read only) while a world screen or the Home preview is composed. */
 @Composable
-private fun DeriveWorld() {
+internal fun DeriveWorld() {
     val ctx = LocalContext.current.applicationContext
     val st by ctx.rpgStore.state.collectAsState()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
@@ -298,7 +298,7 @@ private fun DeriveWorld() {
 
 /** P6-07 (D412): the sanctuary, memorial and expedition grounds from the save (read only), or null until it is read. */
 @Composable
-private fun sanctuarySnapshot(): com.hobbies.tracker.rpg.SanctuaryLayout.Snapshot? {
+internal fun sanctuarySnapshot(): com.hobbies.tracker.rpg.SanctuaryLayout.Snapshot? {
     val ctx = LocalContext.current.applicationContext
     val st by ctx.rpgStore.state.collectAsState()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
@@ -318,7 +318,7 @@ internal fun flatPreview(L: VillageMapScene.Layers, tun: com.hobbies.tracker.rpg
 }
 
 @Composable
-private fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?) -> Unit = {}) {
+internal fun WorldPicture(preview: Boolean, onTapPlace: (VillageMotion.MapPlace?) -> Unit = {}) {
     val ctx = LocalContext.current.applicationContext
     val v = WorldLive.view ?: return
     val motion = if (preview) MotionLevel.OFF else WorldLive.forceMotion ?: com.hobbies.tracker.ui.fx.LocalMotion.current

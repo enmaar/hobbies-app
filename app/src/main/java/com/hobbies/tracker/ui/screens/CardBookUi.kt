@@ -112,7 +112,7 @@ private fun tierOf(r: Rarity) = r.ordinal // 0..5
 
 @OptIn(ExperimentalLayoutApi::class)
 fun LazyListScope.cardBook(st: RpgState, picks: CardBookPicks, now: Long, onOpen: (String) -> Unit) {
-    val all = CardShelf.entries(st)
+    val all = TestCards.entries(st)
     val filter = runCatching { CardShelf.Filter.valueOf(picks.filter.value) }.getOrDefault(CardShelf.Filter.ALL)
     val rarity = picks.rarity.value?.let { runCatching { Rarity.valueOf(it) }.getOrNull() }
     val shown = CardShelf.view(all, filter, picks.collection.value, rarity, picks.query.value, now)
@@ -251,7 +251,7 @@ fun CardFrame(
                 }
             }
         }
-        if (!compact || big) Text(if (e.locked || (!e.owned && !nameShown)) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = if (big) 20.sp else 11.sp,
+        if (!compact || big) Text(if (e.locked || (!e.owned && !nameShown)) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = capSp(if (big) 20.sp else 11.sp),
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.count > 1 && !e.locked) Text("×${e.count}", color = col, fontSize = if (big) 13.sp else 10.sp)
         Spacer(Modifier.height(if (big) 14.dp else 6.dp)) // room for the gem
@@ -332,7 +332,7 @@ private fun DrawScope.sparkles(col: Color, tier: Int, t: Float, seed: Int) {
 fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val e = remember(st, id) { CardShelf.entries(st).firstOrNull { it.id == id } }
+    val e = remember(st, id, TestCards.on) { TestCards.entries(st).firstOrNull { it.id == id } }
     // The card can vanish while open (a restore or an online replacement): close from an effect, never while drawing.
     LaunchedEffect(e == null) { if (e == null) onClose() }
     if (e == null) return
@@ -369,9 +369,10 @@ fun CardDetail(st: RpgState, id: String, state: AppState, onClose: () -> Unit) {
                 CraftBlock(st, e, state)
             } else {
                 Text("${e.rarity.label} · ${CardShelf.label(e.collection)}" + if (e.count > 1) " · ×${e.count}" else "", color = Color(e.rarity.color), fontSize = 13.sp)
+                if (e.preview) Text("Test preview: not yours yet, earn it to keep it", color = C.Faint, fontSize = 12.sp)
                 Row {
                     val inCab = id in st.cards.fav
-                    if (inCab || e.owned) TextButton(onClick = { change { s -> CardShelf.toggleFav(s, id) } }, enabled = inCab || st.cards.fav.size < Cards.FAV_MAX) {
+                    if (!e.preview && (inCab || e.owned)) TextButton(onClick = { change { s -> CardShelf.toggleFav(s, id) } }, enabled = inCab || st.cards.fav.size < Cards.FAV_MAX) {
                         Text(if (inCab) "Remove from cabinet" else "Add to cabinet")
                     }
                     if (inCab) {

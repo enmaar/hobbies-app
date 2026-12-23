@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
         }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
@@ -325,7 +325,13 @@ class MainActivity : ComponentActivity() {
         )
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route?.substringBefore("?") ?: "home"
-        val showBar = tabs.any { it.route == route }
+        // D850 (Mythic): the Hero tab's own screens (Companions, Village, Wardrobe, Card book, Sanctuary, All tools) keep
+        // the tabs with Hero lit, as in the approved V screens.
+        val mythic = com.hobbies.tracker.ui.screens.Mythic.on
+        // Big test part 2 (D864): also after "Back to the current look", when a tab's saved Mythic page comes back (tabOf
+        // changes nothing for the current look's own routes).
+        val tabRoute = com.hobbies.tracker.ui.screens.MythicRoutes.tabOf(route)
+        val showBar = tabs.any { it.route == tabRoute }
 
         // B16: a double tap on a card opens its page once, not twice.
         fun openItem(id: Long) {
@@ -340,6 +346,7 @@ class MainActivity : ComponentActivity() {
         fun library(m: Moment) = nav.navigate("library?moment=${m.name}") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) }
         // P6-05: a village place or shortcut opens its tab (and Hero part) like the tab bar does: one tap, no walking.
         fun worldOpen(r: String) {
+            if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicRoutes.forWorld(r)?.let { nav.navigate(it) { launchSingleTop = true }; return }
             val tab = r.substringBefore(':')
             com.hobbies.tracker.ui.screens.HeroSection.of(r.substringAfter(':', "")).takeIf { tab == "hero" }?.let { state.heroSection = it }
             val route = if (tab in setOf("home", "hero", "library", "stats")) tab else "home"
@@ -355,7 +362,8 @@ class MainActivity : ComponentActivity() {
                 // content ends above this whole column (Scaffold reserves its height), so the bar never covers it.
                 if (showBar) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(C.Bg)) {
                 // The Continue bar sits right above the tabs, in easy reach of the thumb.
-                if (route == "home" || route == "hero") com.hobbies.tracker.ui.screens.NowBar(
+                // D850: never on the Mythic Hero (no duplicate progress logging there; Home keeps it).
+                if (route == "home" || (route == "hero" && !mythic)) com.hobbies.tracker.ui.screens.NowBar(
                     state,
                     screen = if (route == "hero") com.hobbies.tracker.data.BarScreen.HERO else com.hobbies.tracker.data.BarScreen.HOME,
                     onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
@@ -368,7 +376,7 @@ class MainActivity : ComponentActivity() {
                 NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
                     tabs.forEach { t ->
                         NavigationBarItem(
-                            selected = route == t.route,
+                            selected = tabRoute == t.route,
                             onClick = { nav.navigate(t.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
                             // B15: with big system text the icons grow too (up to 28 dp), so the bar stays easy to read
                             // while the labels stop at 1.3x to stay on one line.
@@ -381,7 +389,7 @@ class MainActivity : ComponentActivity() {
                             label = {
                                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                                 // Phase 8 P1 (D825): a skin marks the selected tab with the mockups' underline instead of the pill.
-                                val under = skinned && route == t.route
+                                val under = skinned && tabRoute == t.route
                                 val lineColor = C.Violet
                                 Text(t.label, maxLines = 1, softWrap = false, fontSize = com.hobbies.tracker.ui.screens.NavBarRules.labelSp(scale).sp,
                                     fontWeight = if (under) androidx.compose.ui.text.font.FontWeight.Bold else null,
@@ -412,16 +420,41 @@ class MainActivity : ComponentActivity() {
                 composable("home") { androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) { HomeScreen(state, pad, ::openItem, ::add, onHomeSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.HOME) },
                     onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onWorldOpen = ::worldOpen, onQueue = ::library) } }
                 // P6-05: the village (Hobbies Test only while G06/G22 are open; the screen says so otherwise).
-                composable("world") { com.hobbies.tracker.ui.screens.WorldScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("hero") }, onOpen = ::worldOpen) }
+                composable("world") {
+                    if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicVillageScreen(state, pad, onBack = { if (!nav.popBackStack()) nav.navigate("hero") }, onOpen = ::worldOpen, onSanctuary = { nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.SANCTUARY) { launchSingleTop = true } })
+                    else com.hobbies.tracker.ui.screens.WorldScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("hero") }, onOpen = ::worldOpen)
+                }
+                // D850 (Mythic): the Hero tab's own screens in the three skins; the current look never routes here.
+                fun heroTools(part: com.hobbies.tracker.ui.screens.HeroSection?) {
+                    state.heroSection = part // null: the tools page opens at its top (review D850)
+                    nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.TOOLS) { launchSingleTop = true }
+                }
+                fun mythicBack() { if (!nav.popBackStack()) nav.navigate("hero") }
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.TOOLS) { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }) }
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.COMPANIONS) { com.hobbies.tracker.ui.screens.MythicCompanionsScreen(state, pad, onBack = ::mythicBack, onSanctuary = { nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.SANCTUARY) { launchSingleTop = true } }, onTools = ::heroTools) }
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.WARDROBE) { com.hobbies.tracker.ui.screens.MythicWardrobeScreen(state, pad, onBack = ::mythicBack, onTools = ::heroTools) }
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.CARDS) { com.hobbies.tracker.ui.screens.MythicCardBookScreen(state, pad, onBack = ::mythicBack, onTools = ::heroTools) }
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.SANCTUARY) { com.hobbies.tracker.ui.screens.MythicSanctuaryScreen(state, pad, onBack = ::mythicBack, onTools = ::heroTools) }
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                    val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
+                    androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
+                        if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicLibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }, onFullList = { cur -> nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.LIBRARY_ALL + (cur?.let { "?moment=${it.name}" } ?: "")) { launchSingleTop = true } })
+                        else LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } })
+                    }
+                }
+                // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
+                // D850 review: the current look's full library (Up next order, Resume, every row button) one tap from Library E.
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.LIBRARY_ALL + "?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
                         LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } })
                     }
                 }
-                // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
                 composable("discover") { com.hobbies.tracker.ui.screens.DiscoverScreen(onBack = { if (!nav.popBackStack()) nav.navigate("library") }) }
-                composable("stats") { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }) }
+                composable("stats") {
+                    if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicStatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }, onAll = { nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.STATS_ALL) { launchSingleTop = true } })
+                    else StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") })
+                }
                 // P6-10: the year in review (D266-D268).
                 composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
                 // P6-08: the museum replaces the Hall of Fame where it is switched on (Hobbies Test until the P6-08+09 switch-on).
@@ -432,7 +465,13 @@ class MainActivity : ComponentActivity() {
                 composable("week") { WeekScreen(onBack = { nav.popBackStack() }) }
                 // B25 (D89): followed titles by Out now / Coming up / No date yet / Can't check.
                 composable("releases") { com.hobbies.tracker.ui.screens.ReleasesScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") }, onOpenItem = ::openItem, onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.NOTIFICATIONS) }) }
-                composable("settings") { SettingsScreen(pad, state, onOpen = ::settingsPage) }
+                composable("settings") {
+                    if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicSettingsScreen(pad, state, onOpen = ::settingsPage, onAll = { nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.SETTINGS_ALL) { launchSingleTop = true } })
+                    else SettingsScreen(pad, state, onOpen = ::settingsPage)
+                }
+                // D850: the full lists behind Stats C ("All stats") and Settings L (overflow "All settings").
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.STATS_ALL) { StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }) }
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.SETTINGS_ALL) { SettingsScreen(pad, state, onOpen = ::settingsPage) }
                 // B11: one page per Settings category. Back returns to the overview.
                 composable("settings/{page}", arguments = listOf(navArgument("page") { type = NavType.StringType })) {
                     val page = com.hobbies.tracker.ui.screens.SettingsPage.of(it.arguments?.getString("page")) ?: com.hobbies.tracker.ui.screens.SettingsPage.ABOUT
@@ -440,7 +479,7 @@ class MainActivity : ComponentActivity() {
                         onHabits = { nav.navigate("habits") { launchSingleTop = true } },
                         onMuseum = { nav.navigate(if (com.hobbies.tracker.museum.Museum.enabled) "hall" else com.hobbies.tracker.ui.screens.MuseumProof.ROUTE) { launchSingleTop = true } })
                 }
-                composable("hero") { com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }) }
+                composable("hero") { if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicHeroScreen(pad, state, onOpen = { r -> nav.navigate(r) { launchSingleTop = true } }, onTools = ::heroTools) else com.hobbies.tracker.ui.screens.HeroScreen(pad, state, onHabits = { nav.navigate("habits") { launchSingleTop = true } }, onWorld = { nav.navigate("world") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }) }
                 // P4-15 (D161): the private Habits hub (prayer). Its data lives only in the private box on this phone.
                 composable("habits") {
                     com.hobbies.tracker.ui.screens.HabitsScreen(onBack = { if (!nav.popBackStack()) nav.navigate("hero") },
