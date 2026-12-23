@@ -328,7 +328,9 @@ class MainActivity : ComponentActivity() {
         // D850 (Mythic): the Hero tab's own screens (Companions, Village, Wardrobe, Card book, Sanctuary, All tools) keep
         // the tabs with Hero lit, as in the approved V screens.
         val mythic = com.hobbies.tracker.ui.screens.Mythic.on
-        val tabRoute = if (mythic) com.hobbies.tracker.ui.screens.MythicRoutes.tabOf(route) else route
+        // Big test part 2 (D864): also after "Back to the current look", when a tab's saved Mythic page comes back (tabOf
+        // changes nothing for the current look's own routes).
+        val tabRoute = com.hobbies.tracker.ui.screens.MythicRoutes.tabOf(route)
         val showBar = tabs.any { it.route == tabRoute }
 
         // B16: a double tap on a card opens its page once, not twice.
