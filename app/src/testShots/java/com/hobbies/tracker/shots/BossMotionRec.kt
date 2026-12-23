@@ -47,13 +47,14 @@ class BossMotionRec {
     private fun settle(ms: Int) { repeat(ms / 100) { Thread.sleep(40); step(100) } }
     private var n = 0
     private lateinit var dir: File
+    private var part = 0.62f
     private fun clip(name: String) { dir = File(root, name).also { it.mkdirs() }; n = 0 }
     private fun frame() {
         val v = activity.window.decorView
         val full = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(full))
-        // The upper part of the screen: the boss stage (Home's top), at half size.
-        val top = Bitmap.createBitmap(full, 0, 0, v.width, (v.height * 0.62f).toInt())
+        // The boss stage at half size: Home's top (Arena, Orbit); Archipelago's boss card sits lower, so the whole screen.
+        val top = Bitmap.createBitmap(full, 0, 0, v.width, (v.height * part).toInt())
         val half = Bitmap.createScaledBitmap(top, top.width / 2 / 2 * 2, top.height / 2 / 2 * 2, true)
         File(dir, "f%04d.jpg".format(n++)).outputStream().use { half.compress(Bitmap.CompressFormat.JPEG, 88, it) }
     }
@@ -71,6 +72,7 @@ class BossMotionRec {
 
     @Test fun boss() {
         if (System.getenv("REC_BOSS") != "1") return
+        org.robolectric.shadows.ShadowLog.stream = System.out
         rule.mainClock.autoAdvance = false
         BossMotion.inline = true
         val ctl = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -98,6 +100,7 @@ class BossMotionRec {
         val parts = (System.getenv("REC_PARTS") ?: "styles,impacts,endings").split(',').toSet()
         for (s in skins) {
             Skins.set(app, s); settle(1200)
+            part = if (s == Skin.ARCHIPELAGO) 1f else 0.62f
             val k = s.name.lowercase()
             rule.onAllNodesWithText("Library")[0].performClick(); settle(600); rule.onAllNodesWithText("Home")[0].performClick(); settle(2500)
             if ("styles" in parts) {

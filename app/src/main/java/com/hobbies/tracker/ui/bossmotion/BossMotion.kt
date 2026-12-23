@@ -90,9 +90,9 @@ object BossMotion {
 
     // ---------------------------------------------------------------- Test-only fixture (captures; never in the real app)
     /** Forces the art key / pose / ending of the Home actor (Hobbies Test captures of all styles and endings). */
-    @Volatile var fixtureKey: String? = null
-    @Volatile var fixturePose: Int? = null
-    @Volatile var fixtureEnding: Int? = null
+    var fixtureKey by mutableStateOf<String?>(null)
+    var fixturePose by mutableStateOf<Int?>(null)
+    var fixtureEnding by mutableStateOf<Int?>(null)
     /** Test-only visual trigger for captures: 1 = light, 2 = heavy, 3 = final hit + ending. */
     val trigger = MutableStateFlow<Pair<Int, Long>?>(null)
     /** Captures only: render each frame on the caller's thread, so a stepped clock records every frame. */
