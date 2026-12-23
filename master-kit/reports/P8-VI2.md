@@ -19,14 +19,15 @@ artwork. **Gate:** no auto-merge label; the owner approves the look and the merg
 - **Moment pictures (D874).** The 15 supplied pictures (lossless WebP, pixel-identical to the PNGs) are drawn whole
   into their placement boxes (`FillBounds`, no crop or trim): Arena rail boxes at the placement size × the 709-unit
   screen scale (never larger than the rail slot allows; 13-unit corners), Orbit circles at their placement diameter
-  inside the unchanged nodes, Archipelago islands at their placement rectangles in the 709 × 660 map (one uniform
-  scale, centred; TV keeps its 4 units off the left edge; Car uses its final 310.25 × 233.75 box once). Place *i* takes
+  inside the unchanged nodes, Archipelago islands at their placement rectangles in the 709 × 660 map (through the
+  stage's own width/height fractions, like the Plus anchors; a picture keeps its proportions when your order puts it
+  on another place, and every tap box is at least 48 dp; TV keeps its 4 units off the left edge; Car uses its final 310.25 × 233.75 box once). Place *i* takes
   the reference's *i*-th place (your order decides which moment stands where, as before); Kobo keeps its current art.
   Labels, halo, routes, frames, tap targets, TalkBack and Undo stay live and separate.
 - **Homes.** Arena: roof apertures, the painted torches, wet-floor reflections and ripples (clipped to the floor),
   rain left of the rail, mapped through the hall picture's own bottom crop (reference stage 709 × 930), replacing the
   Mythic weather while it runs; tile lights (stereo bars, page-turn atlas, Deck snow and screen sweep, TV spill,
-  bedtime moonlight and tablet sweep). Archipelago (Study 04): page turns (45-pose sheet, two windows, 4-frame
+  bedtime moonlight and tablet sweep). Archipelago (reference map): page turns (45-pose sheet, two windows, 4-frame
   smoothstep fades, shadow kept on the book), pink petals, Deck snow and screen streak, TV warm spill and its falls,
   Bedtime drapes (sheet, 0.99 opacity), falls curtain, amber windows and purple leaves, the Car's lit falls (screen
   blend over the shaded ledge), two boats crossing once a loop with wakes and hull shadows (behind the islands),
@@ -43,15 +44,15 @@ artwork. **Gate:** no auto-merge label; the owner approves the look and the merg
 
 ## Unavoidable deviations (D875; also in DEFERRED)
 1. Sample-bound glints left out: the reference's star on the sample boss's buckle and the warm spot on its headband
-   (Arena), and the star on the sample figure (Orbit), belong to that sample's art ("no light on an absent prop"). The
+   (Arena), and the star on the sample figure (Orbit), belong to that sample's art. The
    ambient warm halos are kept.
 2. Archipelago water: the offline per-pixel swell, foam and tide renderer is replaced by inexpensive local motion
    (sun glitter column, swell highlights, existing route flow), as the brief allows. No per-pixel shoreline foam.
-3. Page sheet: the warm paper tint on partly transparent page edges (islands.hpp `page` flag) is not reproduced.
+3. Page sheet: the warm paper tint on partly transparent page edges is not reproduced.
 4. Petals/leaves are tumbling two-tone ellipses, not the per-pixel notched petal shape.
 5. The Car falls' full-strength lower-right corner is approximated by a second, clipped screen pass.
 6. Stats day columns: during the 1 s entry growth the top-edge light sits at the column's final top.
-7. Calm and Off draw no VI.2 light at all (the brief: "Motion Off … shows the approved artwork still").
+7. Calm and Off draw no VI.2 light at all (pictures stay still there).
 
 ## Evidence
 - Unit tests: see the PR (full `testDebugUnitTest` on the final code) and `Vi2FxTest` (loop seam, recipe order, the

@@ -167,7 +167,7 @@ fun MythicCompanionsScreen(state: AppState, padding: PaddingValues, onBack: () -
             val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
             val still = motion == MotionLevel.OFF || com.hobbies.tracker.ui.fx.Motion.driving(d.prefs)
             val idle = remember { mutableStateOf(0f) }
-            val sec = if (still) idle else rememberMythicSeconds() // a still page asks for no frames (big test part 1)
+            val sec = if (still) idle else (LocalVi2Clock.current ?: rememberMythicSeconds()) // a still page asks for no frames (big test part 1)
             val enter = MythicMotion.entry()
             list.take(4).chunked(2).forEachIndexed { r, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Mythic.GAP.dp)) {

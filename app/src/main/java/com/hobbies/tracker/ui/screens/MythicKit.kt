@@ -408,6 +408,7 @@ fun MythicBar(fill: () -> Float, color: Brush, modifier: Modifier = Modifier, tr
     val unit = vi2Unit()
     val k = LocalMythic.current.index
     val pen = remember { Vi2Fx.Pen() }
+    val clip = remember { androidx.compose.ui.graphics.Path() }
     Canvas(modifier.height(7.dp).clearAndSetSemantics { }) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
@@ -416,7 +417,7 @@ fun MythicBar(fill: () -> Float, color: Brush, modifier: Modifier = Modifier, tr
             val fw = w.coerceAtLeast(size.height)
             drawRoundRect(color, size = size.copy(width = fw), cornerRadius = r)
             if (sec != null && vi2Id != null) {
-                val clip = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, fw, size.height, r)) }
+                clip.reset(); clip.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, fw, size.height, r))
                 clipPath(clip) {
                     scale(unit, unit, Offset.Zero) { with(Vi2Fx) { panel(pen, k, Vi2Fx.Panel.METER, vi2Id, loop(sec.value), (fw / unit).toDouble(), (size.height / unit).toDouble()) } }
                 }

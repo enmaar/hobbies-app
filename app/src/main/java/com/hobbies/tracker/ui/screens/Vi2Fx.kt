@@ -29,7 +29,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Motion VI.2 (D873): the owner's supplied light recipes (guide/effects.js "Daydream": the Home stages, the moment
+ * Motion VI.2 (D873): the owner's supplied light recipes (the reference: the Home stages, the moment
  * tiles and the nine pages) drawn natively on a DrawScope. Every recipe draws in the reference's own units (plate px of
  * the 709 × 1536 reference, or a panel's local units at that scale); the caller sets the transform. Time t is seconds in
  * the 8 s loop (the shared Mythic clock mod 8, so the loop seam is exact). Decorative only: never touches input,
@@ -50,6 +50,21 @@ internal object Vi2Fx {
     fun pulse(x: Double) = 0.5 + 0.5 * cos(x)
     fun sat(x: Double) = min(1.0, max(0.0, x))
 
+    // Fixed recipe numbers, built once (not per frame).
+    private val K0 = doubleArrayOf(33.0, 39.0, 70.0, 36.0, 66.0, 60.0, 27.0, 63.0)
+    private val K1 = doubleArrayOf(22.0, 40.0, 75.0, 35.0, 80.0, 56.0, 28.0, 63.0)
+    private val K2 = doubleArrayOf(17.0, 23.0, 94.0, 21.0, 95.0, 63.0, 17.0, 61.0)
+    private val K3 = doubleArrayOf(20.0, 22.0, 92.0, 14.0, 92.0, 55.0, 20.0, 56.0)
+    private val K4 = doubleArrayOf(45.0, 57.0, 68.0, 55.0, 77.0, 74.0, 54.0, 78.0)
+    private val K5 = doubleArrayOf(46.0, 58.0, 71.0, 56.0, 78.0, 76.0, 53.0, 80.0)
+    private val K6 = intArrayOf(51, 286, 160, 397, 522)
+    private val K7 = doubleArrayOf(0.16, 0.22, 0.74, 0.88)
+    private val K8 = doubleArrayOf(0.32, 0.42, 0.71, 0.83)
+    private val K9 = doubleArrayOf(0.53, 0.39, 0.65, 0.26)
+    private val K10 = intArrayOf(131, 231, 0, 210, 235, 1, 68, 218, 2)
+    private val K11 = intArrayOf(218, 159, 0, 274, 177, 1, 163, 207, 2)
+    private val K12 = intArrayOf(29, 112, 278, 373)
+
     /** Seconds in the 8 s loop. */
     fun loop(sec: Float): Float = ((sec % LOOP) + LOOP) % LOOP
 
@@ -67,6 +82,7 @@ internal object Vi2Fx {
         lateinit var d: DrawScope
         var ga = 1.0
         private val flame = Path()
+        private val strokes = HashMap<Float, Stroke>()
         private val poly = Path()
 
         fun halo(x: Double, y: Double, w: Double, h: Double, tint: Color, q: Double, rot: Double = 0.0) {
@@ -151,12 +167,12 @@ internal object Vi2Fx {
             d.translate(x.toFloat(), y.toFloat()) {
                 rotateRad(rot.toFloat(), Offset.Zero) {
                     drawOval(col, Offset((-rx).toFloat(), (-ry).toFloat()), Size((2 * rx).toFloat(), (2 * ry).toFloat()), alpha = (sat(alpha) * ga).toFloat(),
-                        style = if (stroke != null) Stroke(stroke) else androidx.compose.ui.graphics.drawscope.Fill)
+                        style = if (stroke != null) strokes.getOrPut(stroke) { Stroke(stroke) } else androidx.compose.ui.graphics.drawscope.Fill)
                 }
             }
         }
 
-        // ---- panel helpers (effects.js panel())
+        // ---- panel helpers (reference panel())
         fun glow(a: Double, x: Double, y: Double, n: Int = 0, r: Double = 13.0, col: Color = GOLD) {
             val l = 0.36 + 0.27 * sin(a * 3 + 1.4 * n) + 0.12 * sin(a * 7 + n * 0.74)
             halo(x, y, r, r * 1.14, col, l); halo(x, y, r * 0.28, r * 0.33, WHITE, 0.16 + 0.65 * l)
@@ -208,7 +224,7 @@ internal object Vi2Fx {
     val RINGS = arrayOf(doubleArrayOf(353.0, 172.0, 65.0), doubleArrayOf(592.0, 377.0, 69.0), doubleArrayOf(501.0, 651.0, 66.0), doubleArrayOf(206.0, 650.0, 65.0), doubleArrayOf(116.0, 377.0, 66.0))
 
     /**
-     * effects.js moment(): the light inside one Arena (k = 0) or Orbit (k = 2) moment picture, recipe index [i] (0 car,
+     * reference moment(): the light inside one Arena (k = 0) or Orbit (k = 2) moment picture, recipe index [i] (0 car,
      * 1 manga, 2 deck, 3 tv, 4 bedtime). The scope's size is the picture's drawn box (already clipped to its frame or
      * circle). [atlas] = the curved page sheet (9 × 5 cells of 200 px) for the manga page turn.
      */
@@ -247,7 +263,7 @@ internal object Vi2Fx {
                     if (o) { halo(75.0, 16.0, 20.0, 16.0, SUN, 0.16 + 0.55 * pulse(3 * a)); star(72.0, 12.0, 4.0, GOLD, pulse(3 * a).pow(4)) }
                     else { halo(53.0, 16.0, 20.0, 18.0, SUN, 0.22 + 0.55 * pulse(3 * a)); halo(51.0, 47.0, 10.0, 20.0, ICE, 0.23 + 0.58 * pulse(a * 2)); torch(96.0, 30.0, 3.5, a) }
                     if (atlas != null && n <= 44) {
-                        // Back to plate units at the picture's corner, then the sheet's own offset (timing.json rect).
+                        // Back to plate units at the picture's corner, then the sheet's own offset.
                         scale((100 / w).toFloat(), (100 / h).toFloat(), Offset.Zero) {
                             translate(if (o) -3f else -8f, if (o) -3f else -14f) {
                                 pen.d = this
@@ -263,14 +279,14 @@ internal object Vi2Fx {
                     if (o) halo(36 + 6 * cos(a), 18 + 4 * sin(2 * a), 39.0, 9.0, DECK_WARM, 0.57 * pulse(2 * a), -0.53)
                     else { torch(51.0, 21.0, 3.5, a); torch(62.0, 21.0, 2.7, a); reflections(21.0, 77.0, 68.0, 12.0, a, 17, ICE) }
                     snow(7.0, 1.0, 86.0, 37.0, a, if (o) 33 else 22)
-                    clip(if (o) doubleArrayOf(33.0, 39.0, 70.0, 36.0, 66.0, 60.0, 27.0, 63.0) else doubleArrayOf(22.0, 40.0, 75.0, 35.0, 80.0, 56.0, 28.0, 63.0)) {
+                    clip(if (o) K0 else K1) {
                         halo(48.0, 53.0, 35.0, 17.0, ICE, 0.07 + 0.34 * pulse(4 * a)); band(4 + 97 * fract(2 * a / T + 0.46), 48.0, 7.0, 37.0, WHITE, 0.66, 0.28); snow(24.0, 30.0, 54.0, 34.0, a, 24)
                     }
                 }
                 3 -> {
                     val l = 0.47 + 0.35 * cos(3 * a) + 0.16 * sin(5 * a)
                     halo(55.0, 50.0, 48.0, 31.0, SUN, l * 0.64); halo(54.0, 73.0, 22.0, 8.0, GOLD, l * 0.65)
-                    clip(if (o) doubleArrayOf(17.0, 23.0, 94.0, 21.0, 95.0, 63.0, 17.0, 61.0) else doubleArrayOf(20.0, 22.0, 92.0, 14.0, 92.0, 55.0, 20.0, 56.0)) {
+                    clip(if (o) K2 else K3) {
                         halo(31 + 17 * cos(a), 40.0, 33.0, 23.0, TV_LIGHT, l * 0.93); band(-8 + 134 * fract(2 * a / T + 0.05), 41.0, 11.0, 45.0, TV_BAND, 0.52, 0.38)
                     }
                     if (o) { lamp(8.0, 33.0, 1); lamp(90.0, 11.0, 5) } else torch(8.0, 48.0, 2.4, a)
@@ -282,7 +298,7 @@ internal object Vi2Fx {
                     for (j in 0 until 6) star(51 + 42 * rnd(j), 10 + 28 * rnd(j + 18), 1.2 + rnd(j) * 1.5, ICE, pulse(3 * a + j * 2).pow(4))
                     val p = 0.14 + 0.74 * pulse(a * 3 + 0.4)
                     halo(62.0, 67.0, 26.0, 17.0, if (o) SUN else ICE, 0.59 * p); halo(57.0, 78.0, 25.0, 8.0, if (o) SUN else ICE, 0.48 * p, -0.23)
-                    clip(if (o) doubleArrayOf(45.0, 57.0, 68.0, 55.0, 77.0, 74.0, 54.0, 78.0) else doubleArrayOf(46.0, 58.0, 71.0, 56.0, 78.0, 76.0, 53.0, 80.0)) {
+                    clip(if (o) K4 else K5) {
                         band(31 + 66 * fract(2 * a / T), 66.0, 5.0, 21.0, if (o) GOLD else ICE, 0.68, -0.32)
                     }
                 }
@@ -299,7 +315,7 @@ internal object Vi2Fx {
     private val ROOF = Color(0xFFC7EEFF); private val RIPPLE = Color(0xFFB3E0FF)
 
     /**
-     * effects.js stage(), Arena: roof apertures, the painted torches, wet-floor reflections and ripples (clipped to the
+     * reference stage(), Arena: roof apertures, the painted torches, wet-floor reflections and ripples (clipped to the
      * floor), rain. Drawn in the reference stage's plate px (the caller maps them onto the hall picture). The boss-bound
      * glints of the sample (its buckle and headband) are left out: they belong to the sample's figure, not the stage.
      */
@@ -315,7 +331,7 @@ internal object Vi2Fx {
             for (tr in ARENA_TORCHES) torch(tr[0], tr[1], tr[2], a)
             clip(ARENA_FLOOR) {
                 reflections(0.0, 687.0, 537.0, 143.0, a, 155, ICE)
-                for (x in intArrayOf(51, 286, 160, 397, 522)) { halo(x.toDouble(), 751.0, 19.0, 107.0, SUN, 0.09 + 0.31 * pulse(2 * a + x)); reflections(x - 13.0, 692.0, 30.0, 127.0, a, 22, GOLD) }
+                for (x in K6) { halo(x.toDouble(), 751.0, 19.0, 107.0, SUN, 0.09 + 0.31 * pulse(2 * a + x)); reflections(x - 13.0, 692.0, 30.0, 127.0, a, 22, GOLD) }
                 for (i in 0 until 34) {
                     val f = fract(t * (2 + i % 4) / 8.0 + rnd(i)); val x = 540 * rnd(i + 27); val y = 695 + 126 * rnd(i + 56)
                     ellipse(x, y, 1 + f * 22, 0.25 + f * 4, 0.0, RIPPLE, 0.73 * (1 - f) * (1 - f), 1.25f)
@@ -338,7 +354,7 @@ internal object Vi2Fx {
     private val NEBULA_BLUE = Color(0xFF5788FB)
 
     /**
-     * effects.js stage(), Orbit: stars travelling with short trails along the approved constellation arcs, a glint
+     * reference stage(), Orbit: stars travelling with short trails along the approved constellation arcs, a glint
      * circling each (stationary) node, amber on the picked one ([picked] = recipe index or -1), and the drifting nebula
      * light. The sample boss's own glint is left out (it belongs to the sample's figure).
      */
@@ -395,7 +411,7 @@ internal object Vi2Fx {
     )
 
     /**
-     * effects.js panel(): skin [k] (0 Arena, 1 Archipelago, 2 Orbit), the panel's own [w] × [h] in reference units (the
+     * reference panel(): skin [k] (0 Arena, 1 Archipelago, 2 Orbit), the panel's own [w] × [h] in reference units (the
      * caller scales device px to the reference's 709-wide screen). [id] = which of its kind (tile, row, card, bar).
      */
     fun DrawScope.panel(pen: Pen, k: Int, type: Panel, id: Int, t: Float, w: Double, h: Double) {
@@ -409,7 +425,7 @@ internal object Vi2Fx {
                     when (k) {
                         0 -> {
                             for (i in 0 until 4) halo(w * (0.43 + 0.06 * i + 0.08 * sin(a)), 0.0, 12.0, 105.0, ICE, 0.18 + 0.13 * pulse(a * 2 + i), 0.16 * (1.6 - i))
-                            val gx = doubleArrayOf(0.16, 0.22, 0.74, 0.88)
+                            val gx = K7
                             for (j in 0 until 4) glow(a, w * gx[j], h * 0.82, j, 7.0, SUN)
                         }
                         1 -> { halo(w * 0.32, 7.0, 56.0, 31.0, SUN, 0.18 + 0.26 * pulse(a * 2)); reflections(w * 0.17, h * 0.21, w * 0.61, h * 0.75, a, 27, GOLD) }
@@ -420,7 +436,7 @@ internal object Vi2Fx {
                 Panel.SHORTCUT -> when (id) {
                     0 -> { halo(w * 0.77, 33.0, 44.0, 32.0, warm, 0.16 + 0.3 * pulse(2 * a)); star(w * 0.64, 52.0, 4.0, GOLD, pulse(3 * a).pow(6)) }
                     1 -> {
-                        val xs = doubleArrayOf(0.32, 0.42, 0.71, 0.83); val ys = doubleArrayOf(0.53, 0.39, 0.65, 0.26)
+                        val xs = K8; val ys = K9
                         for (j in 0 until 4) glow(a, w * xs[j], h * ys[j], j, 11.0)
                         if (k == 2) stars(a, 8.0, 3.0, w - 20, 55.0, 7)
                     }
@@ -461,7 +477,7 @@ internal object Vi2Fx {
                         1 -> { glow(a, 60.0, 70.0, 1, 33.0, SUN); glow(a, 12.0, 98.0, 2, 20.0); sakura(tt, 222.0, 0.0, 131.0, 109.0, 14); halo(324.0, 107.0, 36.0, 33.0, GOLD, 0.46 * pulse(a * 2)); reflections(308.0, 119.0, 34.0, 49.0, a, 27, GOLD) }
                         else -> { stars(a, 4.0, 8.0, 105.0, 104.0, 14); stars(a, 261.0, 7.0, 91.0, 157.0, 12); halo(43.0, 60.0, 78.0, 15.0, ICE, 0.43 * pulse(2 * a), -0.56) }
                     }
-                    val glints = if (k == 2) intArrayOf(131, 231, 0, 210, 235, 1, 68, 218, 2) else intArrayOf(218, 159, 0, 274, 177, 1, 163, 207, 2)
+                    val glints = if (k == 2) K10 else K11
                     for (g in 0 until 3) star(glints[3 * g].toDouble(), glints[3 * g + 1].toDouble(), 6.6, GOLD, pulse(a * 2 + glints[3 * g + 2] * 1.45).pow(7))
                 }
                 Panel.ITEM -> metal(tt, 9.0, h * 0.44, w * 0.88, h * 0.62, 0.16 * id)
@@ -496,7 +512,7 @@ internal object Vi2Fx {
                     when (k) {
                         0 -> {
                             halo(237.0, 22.0, 38.0, 30.0, ICE, 0.08 + 0.29 * pulse(a * 2))
-                            val xs = intArrayOf(29, 112, 278, 373)
+                            val xs = K12
                             for (i in 0 until 4) { glow(a, xs[i].toDouble(), 178.0, i, 24.0); reflections(xs[i] - 22.0, 222.0, 45.0, 177.0, a + 2 * i, 34, GOLD) }
                             for (i in 0 until 4) halo(91.0 + i * 73 + 12 * sin(a + i), 108.0, 17.0, 93.0, GOLD, 0.11 + 0.23 * pulse(a * 2 + i), 0.23 - i * 0.15)
                             reflections(19.0, 251.0, 350.0, 253.0, a, 82, ICE)

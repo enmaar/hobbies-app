@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlinx.coroutines.launch
@@ -74,7 +75,7 @@ object Vi2 {
 /** The page's one VI.2 clock (the shared Mythic seconds), or null when VI.2 is off. */
 val LocalVi2Clock = staticCompositionLocalOf<State<Float>?> { null }
 
-/** The VI.2 picture placements (assets/placements.json): plate px of the 709 × 1536 reference, recipe order. */
+/** The VI.2 picture placements (the supplied placements): plate px of the 709 × 1536 reference, recipe order. */
 internal object Vi2Place {
     /** Archipelago islands: x, y, w, h (map units; the map is the plate's top 709 × 660). */
     val ISLES = arrayOf(
@@ -85,17 +86,31 @@ internal object Vi2Place {
     val LABEL_DY = doubleArrayOf(22.0, 9.0, 3.0, 4.0, 7.0)
     const val MAP_W = 709.0
     const val MAP_H = 660.0
+    /**
+     * Place [slot]'s picture box in dp (left, top, width, height) for the moment with recipe index [vi] (-1 = no VI.2
+     * picture): the picture keeps its own proportions, fits inside the slot, stands centred on the slot's base line.
+     * x and y follow the map's width and height ([sx], [sy] dp per unit); sizes follow the width only (never stretched).
+     */
+    fun fit(slot: DoubleArray, vi: Int, sx: Float, sy: Float): FloatArray {
+        val aspect = if (vi in ISLES.indices) ISLES[vi][2] / ISLES[vi][3] else slot[2] / slot[3]
+        var w = slot[2]; var h = w / aspect
+        if (h > slot[3]) { h = slot[3]; w = h * aspect }
+        val cx = (slot[0] + slot[2] / 2) * sx; val bottom = (slot[1] + slot[3]) * sy
+        val pw = (w * sx).toFloat(); val ph = (h * sx).toFloat()
+        return floatArrayOf((cx - pw / 2).toFloat(), (bottom - ph).toFloat(), pw, ph)
+    }
     /** Arena rail rectangles (w, h) and Orbit circle diameters, per recipe index. */
     fun arena(i: Int) = Vi2Fx.RECTS[i]
     fun orbitD(i: Int) = Vi2Fx.RINGS[i][2] * 2
 }
 
 /**
- * The VI.2 overlay sheets (timing.json): decoded off the main thread on first use, kept in their own memory cache; only
- * the active sheet and the next one are asked for. Missing sheets simply leave the still picture.
+ * The VI.2 overlay sheets: decoded off the main thread on first use, kept in their own memory cache while the Home is
+ * on screen (the cache holds one Home's full set, about 46 MB for Archipelago, so a loop never decodes a sheet twice)
+ * and emptied when the Home leaves ([release]). Missing or undecodable sheets simply leave the still picture.
  */
 internal object Vi2Sheets {
-    private val cache = object : android.util.LruCache<String, ImageBitmap>(40 * 1024 * 1024) {
+    private val cache = object : android.util.LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val loading = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -103,22 +118,28 @@ internal object Vi2Sheets {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     /** Bumped when a sheet arrives (read while drawing, so the next frame shows it). */
     val arrived = mutableIntStateOf(0)
+    /** After an out-of-memory decode no sheet is tried again for a while (never a retry every frame). */
+    @Volatile private var pauseUntil = 0L
 
     fun get(ctx: Context, name: String): ImageBitmap? {
         cache.get(name)?.let { return it }
-        if (name in missing || !loading.add(name)) return null
+        if (name in missing || android.os.SystemClock.uptimeMillis() < pauseUntil || !loading.add(name)) return null
         val app = ctx.applicationContext
         scope.launch {
             try {
                 val o = android.graphics.BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
                 val bmp = app.assets.open("skins/$name.webp").use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
                 if (bmp == null) missing += name else cache.put(name, bmp.asImageBitmap())
-            } catch (e: java.io.IOException) { missing += name } catch (e: OutOfMemoryError) { /* tried again later */ }
-            loading.remove(name)
+            } catch (e: java.io.IOException) { missing += name } catch (e: RuntimeException) { missing += name } catch (e: OutOfMemoryError) {
+                cache.evictAll(); pauseUntil = android.os.SystemClock.uptimeMillis() + 30_000L // tried again in 30 s, with room
+            } finally { loading.remove(name) }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { arrived.intValue++ }
         }
         return null
     }
+
+    /** Frees every decoded sheet (the Home left the screen). */
+    fun release() = cache.evictAll()
 }
 
 /** Draws a VI.2 panel recipe over this element (clipped to it). Nothing when VI.2 is off or motion isn't Full. */
@@ -143,6 +164,10 @@ internal fun Modifier.vi2Panel(type: Vi2Fx.Panel, id: Int = 0, skinIndex: Int? =
 @Composable
 fun vi2Lights(): Boolean = LocalVi2Clock.current != null && LocalMotion.current == MotionLevel.FULL
 
+/** Clips to [shape] only while a VI.2 light is drawn (the fallback look keeps its own edges, glow and ripple). */
+@Composable
+internal fun Modifier.vi2Clip(shape: androidx.compose.ui.graphics.Shape): Modifier = if (vi2Lights()) clip(shape) else this
+
 /** VI.2 panel when on, else the page's existing light sweep (never both). */
 @Composable
 internal fun Modifier.vi2OrSweep(type: Vi2Fx.Panel, id: Int, phase: State<Float>, color: Color, strength: Float): Modifier =
@@ -158,7 +183,7 @@ fun vi2Unit(): Float {
 // ------------------------------------------------------------------------------------------ Archipelago island life
 
 /**
- * islands.hpp islandLife() and coast.cpp lit(), per island, drawn in the island's own box (the moment's placement
+ * The reference island life and lighting, per island, drawn in the island's own box (the moment's placement
  * rectangle mapped onto wherever this place's island stands). Recipe index [i]; frame f = floor(24 t) mod 192.
  */
 internal object Vi2Isles {
@@ -210,12 +235,20 @@ internal object Vi2Isles {
         }
     }
 
+    // One unit spot brush per colour, built once (no shader per call).
+    private val spots = HashMap<ULong, Brush>()
+    private fun spotBrush(col: Color): Brush = spots.getOrPut(col.value) {
+        Brush.radialGradient(0f to col, 0.35f to col.copy(alpha = 0.6f), 0.7f to col.copy(alpha = 0.12f), 1f to col.copy(alpha = 0f), center = Offset.Zero, radius = 1f)
+    }
+    private val ARMS = intArrayOf(-1, 1, 0)
+    private val LEDGE = doubleArrayOf(111.4, 293.33, 173.4, 285.6, 173.4, 319.4, 111.4, 319.4)
+
     /** A soft gaussian spot (the recipes' gs()) as an ellipse of radii rx, ry. */
     private fun DrawScope.spot(x: Double, y: Double, rx: Double, ry: Double, col: Color, alpha: Double, blend: BlendMode = BlendMode.SrcOver) {
         if (alpha <= 0.003) return
         translate(x.toFloat(), y.toFloat()) {
             scale(rx.toFloat() * 2f, ry.toFloat() * 2f, Offset.Zero) {
-                drawCircle(Brush.radialGradient(0f to col, 0.35f to col.copy(alpha = 0.6f), 0.7f to col.copy(alpha = 0.12f), 1f to col.copy(alpha = 0f), center = Offset.Zero, radius = 1f), 1f, Offset.Zero, alpha = Vi2Fx.sat(alpha).toFloat(), blendMode = blend)
+                drawCircle(spotBrush(col), 1f, Offset.Zero, alpha = Vi2Fx.sat(alpha).toFloat(), blendMode = blend)
             }
         }
     }
@@ -272,7 +305,7 @@ internal object Vi2Isles {
         val light = 0.48 + 0.37 * cos(3 * a - 0.16) + 0.115 * sin(5 * a + 0.6)
         spot(141.0, 306.0, 38.0, 22.0, TV_ADD, 0.86 * light * 2.0, BlendMode.Plus)
         spot(141.0, 330.0, 33.0, 6.0, TV_ADD, 0.76 * light * 2.0, BlendMode.Plus)
-        pen.polyOf(doubleArrayOf(111.4, 293.33, 173.4, 285.6, 173.4, 319.4, 111.4, 319.4))
+        pen.polyOf(LEDGE)
         clipPath(pen.polyPath()) {
             drawRect(TV_SCREEN, Offset(111f, 284f), Size(63f, 36f), alpha = (light * 0.21).toFloat().coerceIn(0f, 1f))
             spot(128 + 6 * sin(3 * a), 304.0, 18.0, 8.0, TV_SCREEN, light * 0.34)
@@ -337,7 +370,7 @@ internal object Vi2Isles {
     private val WAKE = Color(0xFFD1FFFF); private val HULL_SHADOW = Color(0xFF053444)
 
     /**
-     * coast.cpp sail(): the two boats cross the open channel once a loop and reset only behind cliffs; each draws its
+     * The reference boats: the two boats cross the open channel once a loop and reset only behind cliffs; each draws its
      * wake (a churned V of white water) and hull shadow. Map units; [draw] puts the boat picture at its (x, y, roll).
      */
     fun DrawScope.boats(t: Float, draw: DrawScope.(x: Float, y: Float, roll: Float) -> Unit) {
@@ -349,7 +382,7 @@ internal object Vi2Isles {
             val roll = sin(7 * a + k * 0.7); by += 1.05 * roll - 3 * sin(u * 2 * PI)
             val slope = if (k == 1) 0.5 else 0.13
             // The wake: two arms opening behind the hull (its trailing side is +x), churning as it fades out.
-            for (arm in intArrayOf(-1, 1, 0)) {
+            for (arm in ARMS) {
                 var px = bx; var py = by
                 for (s in 1..12) {
                     val dx = s * 4.0
@@ -381,13 +414,18 @@ internal object Vi2Isles {
         pen.ga = 1.0
     }
 
-    /** The light travelling round the picked island's halo (coast.cpp: s.halo sweep). */
+    private val sweepBrush = HashMap<ULong, Brush>()
+
+    /** The light travelling round the picked island's halo. */
     fun DrawScope.haloSweep(center: Offset, size: Size, t: Float, gold: Color) {
         val a = 2 * PI * (t / 8.0)
         val x = center.x + (size.width / 2f * 0.88f) * sin(2 * a).toFloat()
         val dy = (size.height / 2f) * kotlin.math.sqrt((1 - ((x - center.x) / (size.width / 2f)).let { it * it }).coerceAtLeast(0f))
-        for (y in floatArrayOf(center.y - dy, center.y + dy)) {
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFFFDB), gold.copy(alpha = 0.4f), Color.Transparent), center = Offset(x, y), radius = 14f * density), 14f * density, Offset(x, y), alpha = 0.85f)
+        val b = sweepBrush.getOrPut(gold.value) { Brush.radialGradient(listOf(Color(0xFFFFFFDB), gold.copy(alpha = 0.4f), Color.Transparent), center = Offset.Zero, radius = 1f) }
+        val r = 14f * density
+        for (k in 0..1) {
+            val y = if (k == 0) center.y - dy else center.y + dy
+            translate(x, y) { scale(r, r, Offset.Zero) { drawCircle(b, 1f, Offset.Zero, alpha = 0.85f) } }
         }
     }
 }

@@ -206,6 +206,8 @@ fun CardFrame(
     /** Media cards C1 (D655): the painted picture of an owned media card, when the picture library has it. */
     painted: String? = null,
     onOpen: (() -> Unit)? = null,
+    /** Motion VI.2 (D873): a light drawn over the card face only, clipped to the card's own shape (replaces the sparkles). */
+    overlay: Modifier = Modifier,
 ) {
     val col = Color(e.rarity.color)
     val tier = tierOf(e.rarity)
@@ -225,13 +227,14 @@ fun CardFrame(
     LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CardArt.load(ctx) } }
     val arts by CardArt.files.collectAsState()
     val art = painted?.takeIf { e.owned && !e.locked } ?: CardArt.shows(e.owned, e.locked, e.sticker?.set != null, e.id, arts)
-    if (art != null) { PaintedCard(e, art, col, tier, time, modifier, big, onOpen, spoken); return }
+    if (art != null) { PaintedCard(e, art, col, tier, time, modifier, big, onOpen, spoken, overlay); return }
     Column(
         modifier.aspectRatio(0.72f)
             .drawBehind { if (lit) glow(col, tier, time?.value ?: 0f) }
             .clip(shape)
+            .then(overlay)
             .background(Brush.verticalGradient(listOf(if (lit) col.copy(alpha = 0.20f) else C.Surface, C.Bg)))
-            .drawWithContent { drawContent(); frame(col, tier, lit, big); if (time != null) sparkles(col, tier, time.value, e.id.hashCode()) }
+            .drawWithContent { drawContent(); frame(col, tier, lit, big); if (time != null && overlay == Modifier) sparkles(col, tier, time.value, e.id.hashCode()) }
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button) { onOpen() } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
             .padding(if (big) 18.dp else 7.dp),
@@ -260,7 +263,7 @@ fun CardFrame(
 
 /** D566: the imported painted card, whole (its own frame, plates and gem), with the tier glow behind and the copy count. */
 @Composable
-private fun PaintedCard(e: CardShelf.Entry, art: String, col: Color, tier: Int, time: State<Float>?, modifier: Modifier, big: Boolean, onOpen: (() -> Unit)?, spoken: String) {
+private fun PaintedCard(e: CardShelf.Entry, art: String, col: Color, tier: Int, time: State<Float>?, modifier: Modifier, big: Boolean, onOpen: (() -> Unit)?, spoken: String, overlay: Modifier = Modifier) {
     val ctx = LocalContext.current
     LaunchedEffect(art) { CardArt.drawnForTest++ }
     Box(
@@ -274,7 +277,7 @@ private fun PaintedCard(e: CardShelf.Entry, art: String, col: Color, tier: Int, 
             model = remember(art) { coil.request.ImageRequest.Builder(ctx).data(java.io.File(art)).crossfade(false).build() },
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(if (big) 16.dp else 6.dp)),
+            modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(if (big) 16.dp else 6.dp)).then(overlay),
         )
         if (e.count > 1) Text("×${e.count}", color = Color.White, fontSize = if (big) 14.sp else 10.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.BottomEnd).padding(if (big) 10.dp else 4.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp))

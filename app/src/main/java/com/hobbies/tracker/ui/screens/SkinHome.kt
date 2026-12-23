@@ -195,6 +195,8 @@ internal fun SkinHome(
     onQueue: (Moment) -> Unit,
     optional: LazyListScope.() -> Unit,
 ) {
+    // Motion VI.2: the overlay sheets are held only while this Home is on screen.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Vi2Sheets.release() } }
     val items = snap?.items.orEmpty()
     val ui = settings.ui
     val places = if (loaded) SkinHomeRules.places(ui) else emptyList()
@@ -385,7 +387,7 @@ private fun MomentPicture(m: Moment, item: Item?, modifier: Modifier) {
 
 /**
  * Motion VI.2 (D873): the supplied moment picture drawn whole into its placement box (FillBounds: no crop, fit or
- * trim) with its own lights on top (effects.js moment()). False when VI.2 is off or has no picture for [m] (Kobo):
+ * trim) with its own lights on top (reference moment()). False when VI.2 is off or has no picture for [m] (Kobo):
  * the caller then draws the current picture.
  */
 @Composable
@@ -507,7 +509,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                 val it = a.active(m)
                 val sel = m == a.focus
                 Column(Modifier.momentTab(m, it, sel, a.select).widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // VI.2 (D873): the supplied picture's own box (placements.json, plate px x the reference scale, never
+                    // VI.2 (D873): the supplied picture's own box (supplied placements, plate px x the reference scale, never
                     // larger than the rail's slot allows) with the 13-unit corner radius; the frame and halo stay live.
                     val vi = if (Vi2.on && Vi2.pack) Vi2Fx.index(m) else -1
                     val vk = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 709f, tile.value / 125f)
@@ -707,8 +709,9 @@ private fun IsleLabel(m: Moment, sel: Boolean, gold: Color) {
 }
 
 /**
- * Motion VI.2 (D873): the Study 04 map. The five supplied islands at their placement rectangles (plate units of the
- * reference's 709 × 660 map, one uniform scale, centred), place i taking the i-th reference place (your order decides
+ * Motion VI.2 (D873): the reference Archipelago map. The five supplied islands at their placement rectangles (plate units of the
+ * reference's 709 × 660 map, through the stage's own width and height fractions; each picture keeps its proportions
+ * and stands on its place's base line), place i taking the i-th reference place (your order decides
  * which moment stands where, exactly like the Plus anchors), each island's own life inside its box (page turn and pink
  * petals on Manga, snow and screen light on Deck, warm TV light and its falls, moving drapes, falls, amber windows and
  * purple leaves at Bedtime, the Car's lit waterfall), two boats crossing with wakes behind the islands, the sun's
@@ -717,34 +720,35 @@ private fun IsleLabel(m: Moment, sel: Boolean, gold: Color) {
 @Composable
 private fun Vi2ArchipelagoMap(a: StageArgs, places: List<Moment>, sec: androidx.compose.runtime.State<Float>, mapW: Dp, mapH: Dp, fallback: Map<Moment, androidx.compose.ui.graphics.ImageBitmap?>) {
     val gold = C.Selection
-    val u = minOf(mapW.value / Vi2Place.MAP_W.toFloat(), mapH.value / 640f) // dp per map unit
-    val ox = (mapW.value - Vi2Place.MAP_W.toFloat() * u) / 2f
+    // The current stage transform (fractions of the map, like the Plus anchors): x by the width, y by the height; each
+    // picture keeps its own proportions (sized by the width), standing on its place's base line, never stretched.
+    val sx = mapW.value / Vi2Place.MAP_W.toFloat(); val sy = mapH.value / Vi2Place.MAP_H.toFloat() // dp per map unit
     val art = places.associateWith { SkinArt.remember(Vi2.art(Skin.ARCHIPELAGO, it)) }
     val boat = SkinArt.remember("archipelago_sailboat")
     val moving = vi2Moving()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // The sixth place (Kobo, when on) keeps the middle of the map, between the routes.
     fun slot(i: Int): DoubleArray = if (i < 5) Vi2Place.ISLES[i] else doubleArrayOf(286.0, 250.0, 137.0, 100.0)
+    // Place i's picture box in dp: left, top, width, height.
+    val boxes = remember(places, sx, sy) { places.mapIndexed { i, m -> Vi2Place.fit(slot(i), Vi2Fx.index(m), sx, sy) } }
     Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val px = u * density
-        translate(ox * density, 0f) { scale(px, px, Offset.Zero) {
+        scale(sx * density, sy * density, Offset.Zero) {
             if (moving) with(Vi2Isles) { water(Vi2Fx.loop(sec.value)) }
             if (boat != null) with(Vi2Isles) { boats(Vi2Fx.loop(sec.value)) { x, y, roll ->
-                translate(x, y) { rotate(roll * 3f, Offset.Zero) { scale(18f / boat.width, 18f / boat.width, Offset.Zero) {
+                translate(x, y) { rotate(roll * 3f, Offset.Zero) { scale(18f / boat.width, 18f / boat.width * sx / sy, Offset.Zero) {
                     drawImage(boat, Offset(-boat.width / 2f, -boat.height * 0.88f))
                 } } }
             } }
-        } }
+        }
     }
     // Routes, the island shadows and the picked island's harbour light, halo and its travelling light.
     Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val px = u * density; val o = ox * density
-        fun base(i: Int) = slot(i).let { r -> Offset(o + ((r[0] + r[2] / 2) * px).toFloat(), ((r[1] + r[3] * 0.86) * px).toFloat()) }
-        val pts = places.indices.map { base(it) }
+        fun base(i: Int, f: Float) = boxes[i].let { b -> Offset((b[0] + b[2] / 2) * density, (b[1] + b[3] * f) * density) }
+        val pts = places.indices.map { base(it, 0.86f) }
         places.indices.drop(1).forEach { i -> with(SkinScenes) { route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus, t = sec.value) } }
         places.forEachIndexed { i, m ->
-            val r = slot(i); val w = (r[2] * px).toFloat(); val h = (r[3] * px).toFloat()
-            val c = Offset(o + ((r[0] + r[2] / 2) * px).toFloat(), ((r[1] + r[3] * 0.90) * px).toFloat())
+            val w = boxes[i][2] * density; val h = boxes[i][3] * density
+            val c = base(i, 0.90f)
             drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), center = c, radius = w * 0.46f), Offset(c.x - w * 0.46f, c.y - h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.2f))
             if (m == a.focus) {
                 val ring = androidx.compose.ui.geometry.Size(w * 1.03f, h * 0.27f)
@@ -757,22 +761,26 @@ private fun Vi2ArchipelagoMap(a: StageArgs, places: List<Moment>, sec: androidx.
         }
     }
     for (labels in listOf(false, true)) places.forEachIndexed { i, m ->
-        val r = slot(i)
+        val b = boxes[i]
         val sel = m == a.focus
-        val bx = (ox + r[0] * u).dp; val bw = (r[2] * u).dp
+        val cx = b[0] + b[2] / 2; val bottom = b[1] + b[3]
         if (!labels) {
             val vi = Vi2Fx.index(m)
             val own = art[m]
-            Box(Modifier.offset(x = bx, y = (r[1] * u).dp).size(width = bw, height = (r[3] * u).dp).zIndex(if (sel) 1f else 0f).momentTab(m, a.active(m), sel, a.select)) {
-                if (own != null) {
-                    androidx.compose.foundation.Image(own, null, Modifier.fillMaxSize().clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
-                    if (moving && vi >= 0) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { Vi2Sheets.arrived.intValue; with(Vi2Isles) { life(ctx, vi, Vi2Fx.loop(sec.value)) } }
-                } else fallback[m]?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize().clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
-                    ?: MomentPicture(m, a.active(m), Modifier.align(Alignment.Center).fillMaxSize(0.45f).clip(RoundedCornerShape(6.dp)))
+            // The tap target: the whole picture, at least 48 dp each way (centred on it, on its base line).
+            val tw = maxOf(b[2], 48f); val th = maxOf(b[3], 48f)
+            Box(Modifier.offset(x = (cx - tw / 2).dp, y = (bottom - th).dp).size(width = tw.dp, height = th.dp).zIndex(if (sel) 1f else 0f).momentTab(m, a.active(m), sel, a.select)) {
+                Box(Modifier.align(Alignment.BottomCenter).size(width = b[2].dp, height = b[3].dp)) {
+                    if (own != null) {
+                        androidx.compose.foundation.Image(own, null, Modifier.fillMaxSize().clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+                        if (moving && vi >= 0) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { Vi2Sheets.arrived.intValue; with(Vi2Isles) { life(ctx, vi, Vi2Fx.loop(sec.value)) } }
+                    } else fallback[m]?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize().clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
+                        ?: MomentPicture(m, a.active(m), Modifier.align(Alignment.Center).fillMaxSize(0.45f).clip(RoundedCornerShape(6.dp)))
+                }
             }
         } else {
             val dy = if (i < 5) Vi2Place.LABEL_DY[i] else 6.0
-            Box(Modifier.offset(x = bx, y = ((r[1] + r[3] + dy) * u).dp - 13.dp).width(bw).zIndex(if (sel) 3f else 2f).clearAndSetSemantics { }, contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.offset(x = b[0].dp, y = (bottom + (dy * sy).toFloat()).dp - 13.dp).width(b[2].dp).zIndex(if (sel) 3f else 2f).clearAndSetSemantics { }, contentAlignment = Alignment.TopCenter) {
                 IsleLabel(m, sel, gold)
             }
         }
@@ -951,8 +959,9 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                     }
                 }
             }
-            if (vi2) Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) {
-                // VI.2: a glint circling each stationary node, amber on the picked one (node centres as laid out above).
+            if (vi2) Canvas(Modifier.matchParentSize().zIndex(2.5f).clearAndSetSemantics { }) {
+                // VI.2: a glint circling each stationary node, amber on the picked one (node centres as laid out above;
+                // drawn above the node discs, which sit on zIndex 1 and 2).
                 val n = a.places.size.coerceAtLeast(1)
                 val ux = size.width / SkinPlusRules.C_W; val uy = size.height / SkinPlusRules.C_H; val u = minOf(ux, uy)
                 a.places.forEachIndexed { i, m ->

@@ -164,7 +164,7 @@ private fun WardrobeBody(d: MythicHeroData, state: AppState) {
         worn.armor > MythicWardrobeRules.PORTRAIT_ARMOUR -> SkinHeroRules.knight(h.level)
         else -> heroPortrait(t, h.level)
     }
-    MythicPicture(SkinArt.remember(art), Modifier.fillMaxWidth().height(294.dp).clip(RoundedCornerShape(Mythic.PIC_RADIUS.dp)).vi2OrSweep(Vi2Fx.Panel.GEAR, 0, sweep, Color.White, 0.14f)
+    MythicPicture(SkinArt.remember(art), Modifier.fillMaxWidth().height(294.dp).vi2Clip(RoundedCornerShape(Mythic.PIC_RADIUS.dp)).vi2OrSweep(Vi2Fx.Panel.GEAR, 0, sweep, Color.White, 0.14f)
         .semantics { contentDescription = "Your hero" + if (tab == MythicWardrobeRules.Tab.HOME) "'s home" else "" }, alignment = BiasAlignmentTop)
     Spacer(Modifier.height(29.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -161,7 +161,7 @@ fun MythicVillageScreen(state: AppState, padding: PaddingValues, onBack: () -> U
 @Composable
 private fun PaintedMap(art: androidx.compose.ui.graphics.ImageBitmap, skin: Skin, chosen: String, onPick: (String) -> Unit) {
     val t = LocalMythic.current
-    val sec = rememberMythicSeconds()
+    val sec = (LocalVi2Clock.current ?: rememberMythicSeconds()) // VI.2: reuse the page's one clock (no second frame loop)
     BoxWithConstraints(Modifier.fillMaxWidth().height(449.dp).clip(RoundedCornerShape(Mythic.PIC_RADIUS.dp)).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(Mythic.PIC_RADIUS.dp))
         .semantics { contentDescription = "Village map. Every place is also in the list (compass button)." }) {
         Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

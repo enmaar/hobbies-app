@@ -252,7 +252,7 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
     val garden = SkinArt.remember(Mythic.art("garden${t.index}", SkinHeroRules.backdrop(skin)))
     // Only Arena's rain reads this clock: other skins (and a still or paused field) ask for no frames (big test part 1).
     val idle = remember { mutableStateOf(0f) }
-    val sec = if (skin == Skin.ARENA && !still && !paused) rememberMythicSeconds() else idle
+    val sec = if (skin == Skin.ARENA && !still && !paused) (LocalVi2Clock.current ?: rememberMythicSeconds()) else idle
     BoxWithConstraints(Modifier.fillMaxSize()) {
         fieldW = maxWidth.value
         Box(Modifier.fillMaxSize().pointerInput(world) {
@@ -263,7 +263,7 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
             // stops with the pause button and in the car, like the animals.
             val vi2 = vi2Lights()
             if (vi2 && !still && !paused) Box(Modifier.fillMaxSize().clearAndSetSemantics { }.vi2Panel(Vi2Fx.Panel.FIELD))
-            if (skin == Skin.ARENA) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(if (still || paused) 0f else sec.value, floor = 1.2f, rain = true, light = !vi2) }
+            if (skin == Skin.ARENA) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(if (still || paused) 0f else sec.value, floor = 1.2f, rain = true, light = !(vi2 && !still && !paused)) }
         }
         roamers.forEachIndexed { i, r ->
             val sz = SanctuaryWorld.SIZE[i % 3].dp

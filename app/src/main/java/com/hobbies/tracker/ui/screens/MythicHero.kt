@@ -219,7 +219,7 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
             // Identity row.
             Row(Modifier.fillMaxWidth().mythicEnter(enter, 0), verticalAlignment = Alignment.CenterVertically) {
                 val pic = SkinArt.remember(heroPortrait(t, h.level))
-                MythicPicture(pic, Modifier.size(91.dp).border(1.dp, t.line, RoundedCornerShape(11.dp)).clip(RoundedCornerShape(11.dp)).vi2Panel(Vi2Fx.Panel.PORTRAIT), radius = 11.dp, alignment = BiasAlignment(0f, -0.55f))
+                MythicPicture(pic, Modifier.size(91.dp).border(1.dp, t.line, RoundedCornerShape(11.dp)).vi2Clip(RoundedCornerShape(11.dp)).vi2Panel(Vi2Fx.Panel.PORTRAIT), radius = 11.dp, alignment = BiasAlignment(0f, -0.55f))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) {
                     Text(d.st.name, color = t.text, style = Mythic.h2, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -288,7 +288,7 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
                         val phase = remember(light, i) { derivedLoop(light, i * 0.21f) }
                         MythicPicture(
                             img,
-                            Modifier.weight(1f).height(135.dp).mythicEnter(enter, 3 + i).clip(RoundedCornerShape(Mythic.PIC_RADIUS.dp)).vi2OrSweep(Vi2Fx.Panel.SHORTCUT, i, phase, Color.White, 0.14f)
+                            Modifier.weight(1f).height(135.dp).mythicEnter(enter, 3 + i).vi2Clip(RoundedCornerShape(Mythic.PIC_RADIUS.dp)).vi2OrSweep(Vi2Fx.Panel.SHORTCUT, i, phase, Color.White, 0.14f)
                                 .clickable(role = Role.Button, onClickLabel = "Open $label") { onOpen(route) }
                                 .semantics(mergeDescendants = true) { contentDescription = label },
                             scrim = true,
