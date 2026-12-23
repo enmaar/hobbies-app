@@ -227,4 +227,11 @@ class MythicRulesTest {
         // The real state is untouched (the preview is a copy).
         assertTrue(st.stickers.isEmpty())
     }
+
+    // D861 character cards: text right of the hero (left ~38 %), lighter fade so the scene stays visible.
+    @Test fun characterCardsKeepTheFaceAndTheScene() {
+        assertTrue(SkinPlusRules.textStart(true) >= 0.39f && SkinPlusRules.textStart(false) == 0.35f)
+        assertTrue(SkinPlusRules.FADE_PANO.last().second < SkinPlusRules.FADE.last().second)
+        assertTrue(SkinPlusRules.FADE_PANO.filter { it.first <= 0.30f }.all { it.second == 0f })
+    }
 }
