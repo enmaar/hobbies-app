@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import * as heroes from "../lab-p5-04b.mjs";
-import { RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, SKIN_R2_FIGURE, PRIVATE_JOBS_ENV, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
+import { MEDIA_HERO_REF, RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, SKIN_R2_FIGURE, PRIVATE_JOBS_ENV, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries", skinR2: "Yes, full round 2, max €8", mediaPano: "Max 150" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1", skinR2: "p8-r2-1", mediaPano: "p8-mp-1" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries", skinR2: "Yes, full round 2, max €8", mediaPano: "Max 150", mediaHero: "Max 150" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1", skinR2: "p8-r2-1", mediaPano: "p8-mp-1", mediaHero: "p8-mh-a" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -807,6 +807,57 @@ test("D860 media banners: 15 from a private list only; wide full scenes, invente
       eq(`${r2.filter((x) => x.status === "already_done").length}/${f2.calls.length}`, "15/0", "nothing paid twice");
       const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_media_pano' = any(a.categories)")).rows[0].s;
       ok(spent > 0 && spent <= 300, "the banners stay within EUR 3: " + spent);
+    } finally { await j.close(); }
+  } finally { if (old === undefined) delete process.env[PRIVATE_JOBS_ENV]; else process.env[PRIVATE_JOBS_ENV] = old; }
+});
+
+test("D861 hero media cards: 3 private variants (one per hero choice), pinned reference, no panels, EUR 10 / 80, one envelope", async () => {
+  eq(`${RUNS.mediaHero.amountCents}/${RUNS.mediaHero.requests}`, "1000/80", "EUR 10 cap");
+  for (const x of ["a", "b", "c"]) {
+    ok(readFileSync(`lab/p8-mh/jobs-${x}.json.age`).subarray(0, 21).toString() === "age-encryption.org/v1", "list " + x + " is age-encrypted");
+    ok(!existsSync(`lab/p8-mh/jobs-${x}.json`), "no plain list " + x);
+  }
+  for (const x of ["a", "b"]) ok(readFileSync(`lab/p8-mh/ref-${x}.png.age`).subarray(0, 21).toString() === "age-encryption.org/v1", "reference " + x + " is age-encrypted");
+  ok(!RUNS.mediaHero.variants["p8-mh-c"].refFile, "the title's own lead needs no reference");
+  const old = process.env[PRIVATE_JOBS_ENV];
+  const dir = out(), priv = join(dir, "private-jobs.json");
+  const mk = (p, t, k, ref) => ({ key: `mh${p}-t${t}-${k}`, model: MODEL, size: "1536x1024", quality: "medium", background: "opaque", refs: ref ? ["@output:" + MEDIA_HERO_REF] : [],
+    prompt: `A wide banner. One continuous scene from edge to edge: no panels, no boxes, no rectangles. ${SKIN_NO_TEXT} Original artwork, not a copy of any existing game. Never a likeness of a real person, actor or celebrity.` });
+  const T = (p, ref) => [1, 2, 3, 4, 5, 6].flatMap((t) => ["ar", "ap", "or"].map((k) => mk(p, t, k, ref)));
+  try {
+    for (const [why, bad, v] of [["a 19th", [...T("a", 1), mk("a", 1, "ar", 1)], "p8-mh-a"], ["b keys in a", T("b", 1), "p8-mh-a"], ["a without its reference", T("a", 0), "p8-mh-a"],
+      ["c with a reference", T("c", 1), "p8-mh-c"], ["panels allowed", T("a", 1).map((x, i) => i === 0 ? { ...x, prompt: x.prompt.replace("no panels", "panels ok") } : x), "p8-mh-a"],
+      ["a real person allowed", T("b", 1).map((x, i) => i === 0 ? { ...x, prompt: x.prompt.replace("Never a likeness of a real person", "") } : x), "p8-mh-b"],
+      ["square", T("c", 0).map((x, i) => i === 0 ? { ...x, size: "1024x1024" } : x), "p8-mh-c"]]) {
+      let threw = false; try { checkJobs(bad, v); } catch { threw = true; }
+      ok(threw, "accepted " + why);
+    }
+    checkJobs(T("a", 1), "p8-mh-a"); checkJobs(T("c", 0), "p8-mh-c");
+    writeFileSync(priv, JSON.stringify({ jobs: T("a", 1) }));
+    process.env[PRIVATE_JOBS_ENV] = priv;
+    const pin = createHash("sha256").update(readFileSync(priv)).digest("hex");
+    await rejects(Promise.resolve().then(() => loadJobs(".", undefined, { variant: "p8-mh-a" })), /isn't the reviewed one/, "a list other than the reviewed one is refused");
+    const jobs = loadJobs(".", undefined, { variant: "p8-mh-a", privateSha256: pin });
+    const { j, gw } = await labJournal();
+    try {
+      await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.skinR2, source: "test", variant: "p8-mh-a" }), /D861 words/, "other words don't open it");
+      await approveEnvelope(j.admin, { ownerWords: WORDS.mediaHero, source: "test", variant: "p8-mh-b" });
+      await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaHero, source: "again", variant: "p8-mh-a" }), /already written/, "one envelope for all three");
+      const d0 = out(), f0 = fakeOpenAI();
+      await rejects(generate(gw, { jobs, variant: "p8-mh-a", apiKey: KEY, fetchImpl: f0, fx: FX, outDir: d0, env: LAB_ENV }), /hero reference isn't on this runner/, "no reference: nothing sent");
+      writeFileSync(join(d0, MEDIA_HERO_REF + ".png"), PNG);
+      await rejects(generate(gw, { jobs, variant: "p8-mh-a", apiKey: KEY, fetchImpl: f0, fx: FX, outDir: d0, env: LAB_ENV }), /isn't the pinned one/, "another picture: nothing sent");
+      eq(f0.calls.length, 0, "nothing sent");
+      eq(cacheOut(d0, out(), KEY), 0, "the hero reference is never sealed into the cache");
+      // With the pinned picture (test: patch the pin to the fake's hash through a copy of the run entry is not possible: frozen), so prove the send path on variant c.
+      const C = T("c", 0);
+      writeFileSync(priv, JSON.stringify({ jobs: C }));
+      const pinC = createHash("sha256").update(readFileSync(priv)).digest("hex");
+      const f1 = fakeOpenAI();
+      const r = await generate(gw, { jobs: loadJobs(".", undefined, { variant: "p8-mh-c", privateSha256: pinC }), variant: "p8-mh-c", apiKey: KEY, fetchImpl: f1, fx: FX, outDir: out(), env: LAB_ENV });
+      eq(r.filter((x) => x.status === "settled").length, 18, "18 cards made");
+      const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_media_hero' = any(a.categories)")).rows[0].s;
+      ok(spent > 0 && spent <= 1000, "within EUR 10: " + spent);
     } finally { await j.close(); }
   } finally { if (old === undefined) delete process.env[PRIVATE_JOBS_ENV]; else process.env[PRIVATE_JOBS_ENV] = old; }
 });

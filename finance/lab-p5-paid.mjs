@@ -50,6 +50,10 @@ const SKIN_R2_TITLE_KEY = /^r2-ts-t[1-6]-(ar|ap|or)$/;
 export const SKIN_R2_FIGURE = /^r2-(ap-i-[a-z]+|kn-t[12]-pieces|ts-t[1-6]-ap)$/;
 /** Media banners (D860): private keys, slot t1..t6 x skin (t2 has an official banner already); which title is which stays private. */
 const MEDIA_PANO_KEY = /^mp-t[13-6]-(ar|ap|or)$/;
+/** Hero media cards (D861): the hero (or, in variant c, the title's own lead) in each title's own art style; private keys. */
+const MEDIA_HERO_KEY = { "p8-mh-a": /^mha-t[1-6]-(ar|ap|or)$/, "p8-mh-b": /^mhb-t[1-6]-(ar|ap|or)$/, "p8-mh-c": /^mhc-t[1-6]-(ar|ap|or)$/ };
+/** The hero reference picture of a variant: decrypted by the workflow onto the runner only, under this output name. */
+export const MEDIA_HERO_REF = "mh-ref";
 /** The private job list of a variant: decrypted by the workflow onto the runner only, path in LAB_PRIVATE_JOBS. */
 export const PRIVATE_JOBS_ENV = "LAB_PRIVATE_JOBS";
 /** Words every skin-pilot picture carries: no lettering or interface inside the art (the app draws all text live). */
@@ -238,6 +242,23 @@ export const RUNS = Object.freeze({
       "p8-mp-1": { file: null, privateFile: "lab/p8-mp/media-panos.json.age", sha256: "53a5b6987b4881b82e39975713265732e9200a9d8476a7360f07579c03a525b2", count: 15, key: MEDIA_PANO_KEY, cache: true },
     }),
   }),
+  // Hero media cards (D861; owner 2026-12-23 12:28 UTC: "The media cards should always be a version of the hero in the style
+  // of the media itself with a contextual background of that media ... You have all aprovals"; money = D829 "Max 150").
+  // 6 titles x 3 skins. Three variants for the owner's choice of hero, only one is run: a = the hero of the current skin
+  // art, b = the hero-creator look (D197), c = each title's own lead (no reference). The list and the reference picture
+  // are committed only age-encrypted (same secret as D830/D860) and pinned by sha256; a variant whose reference isn't
+  // the pinned one sends nothing. Own envelope EUR 10 / 80 requests, written once ever, so redos need no new envelope.
+  mediaHero: Object.freeze({
+    decision: Object.freeze({ id: "D861", words: "Max 150" }),
+    category: "lab_media_hero", requests: 80, amountCents: 1000, lock: 508861, tag: "p8-mh",
+    variants: Object.freeze({
+      "p8-mh-a": { file: null, privateFile: "lab/p8-mh/jobs-a.json.age", sha256: "3b81c744013fc991c14e0f0e46c2d76cd8e25b95570abdc7fbd6fa3977b72af3", count: 18, key: MEDIA_HERO_KEY["p8-mh-a"], cache: true,
+        refFile: "lab/p8-mh/ref-a.png.age", refSha256: "42cca86db16d1a4d11f815cb8f5182d5c5f394cfd832a522ea9e2781745c5786" },
+      "p8-mh-b": { file: null, privateFile: "lab/p8-mh/jobs-b.json.age", sha256: "f66ca09e7db897d32727bb3a7140c80c73d7466f3c8a5b182164eddb9a4eb4a1", count: 18, key: MEDIA_HERO_KEY["p8-mh-b"], cache: true,
+        refFile: "lab/p8-mh/ref-b.png.age", refSha256: "9c4559f3d2b1d0bfe128afcf0bcd6853cefb8d4de1aced968d3aa0302056d19c" },
+      "p8-mh-c": { file: null, privateFile: "lab/p8-mh/jobs-c.json.age", sha256: "6c4b8f69bf05043dabc2363880ae28150f7feae985266032fb893049f9faf5fa", count: 18, key: MEDIA_HERO_KEY["p8-mh-c"], cache: true },
+    }),
+  }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
   // synthetic scene (the made-up Lantern Road) in 4 manga styles (the kit's 3 + the app's own HD-2D look, D151), so the
   // owner can pick style and layout (D251). Per style one character line-up on flat grey (a figure: cut out afterwards,
@@ -323,6 +344,18 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
       if (/Background: one flat/.test(j.prompt)) throw new Error("jobs: a media banner is a full scene, in " + j.key);
       if (j.size !== "1536x1024") throw new Error("jobs: a media banner is landscape 1536x1024, in " + j.key);
       if (refs.length !== 0) throw new Error("jobs: a media banner draws on no picture, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
+    if (name === "mediaHero") {
+      // D861: a full wide scene; no lettering, original, never a real person, never a panel; draws only on the pinned hero.
+      if (!j.prompt.includes(SKIN_NO_TEXT) || !/Original artwork, not a copy of any existing/.test(j.prompt) || !/Never a likeness of a real person/.test(j.prompt))
+        throw new Error("jobs: a hero media card asks for no text, original art and no real person, in " + j.key);
+      if (!/One continuous scene from edge to edge: no panels, no boxes, no rectangles/.test(j.prompt)) throw new Error("jobs: a hero media card forbids panels, in " + j.key);
+      if (/Background: one flat/.test(j.prompt)) throw new Error("jobs: a hero media card is a full scene, in " + j.key);
+      if (j.size !== "1536x1024") throw new Error("jobs: a hero media card is landscape 1536x1024, in " + j.key);
+      const want = v.refFile ? [`@output:${MEDIA_HERO_REF}`] : [];
+      if (refs.length !== want.length || refs.some((r, i) => r !== want[i])) throw new Error("jobs: a hero media card draws only on the pinned hero, in " + j.key);
       keys.add(j.key);
       continue;
     }
@@ -450,6 +483,12 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       if (r === `@output:hero-${HERO_PICK}` && sha(join(outDir, `hero-${HERO_PICK}.png`)) !== pickSha256)
         throw new Error("the look on this runner isn't the approved one (D197); nothing was sent. Tell Claude.");
     }
+    // D861: the hero reference must be on this runner and be the pinned picture before anything is reserved.
+    if (v.refSha256) {
+      const f = join(outDir ?? "", MEDIA_HERO_REF + ".png");
+      if (!existsSync(f)) throw new Error("the hero reference isn't on this runner (secret missing?); nothing was sent. Tell Claude.");
+      if (sha(f) !== v.refSha256) throw new Error("the hero reference on this runner isn't the pinned one; nothing was sent. Tell Claude.");
+    }
     const blocked = new Set();
     const approval = await approvalId(gwDb, run.category);
     for (const job of jobs) {
@@ -517,7 +556,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[13-6]-(ar|ap|or))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[13-6]-(ar|ap|or)|mh[abc]-t[1-6]-(ar|ap|or))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
