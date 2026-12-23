@@ -567,19 +567,31 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
             val mapW = maxWidth; val mapH = maxHeight
             val boxOf = { i: Int -> if (plus) mapW * geo[i].third else (mapW * geo[i].third).coerceAtMost(mapH * geo[i].third * 1.0f).coerceAtLeast(56.dp) }
             boat?.let {
-                for ((bx, by, bw) in listOf(Triple(0.40f, 0.19f, 0.055f), Triple(0.66f, 0.46f, 0.045f))) androidx.compose.foundation.Image(
-                    it, null, Modifier.offset(x = mapW * bx, y = mapH * by).width(mapW * bw).clearAndSetSemantics { }, contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
-                )
+                // Owner 2026-12-23 (1366: the boats never moved): the two supplied boats sail slowly to and fro across the
+                // open water, bobbing and rocking on the swell (translation only, never a zoom).
+                listOf(Triple(0.40f, 0.19f, 0.055f), Triple(0.66f, 0.46f, 0.045f)).forEachIndexed { k, (bx, by, bw) -> androidx.compose.foundation.Image(
+                    it, null,
+                    Modifier.offset(x = mapW * bx, y = mapH * by).width(mapW * bw).clearAndSetSemantics { }.graphicsLayer {
+                        val t = sec.value
+                        val two = 2f * Math.PI.toFloat()
+                        val sail = kotlin.math.sin(t * two / (24f + 5f * k) + k * 2.1f)
+                        translationX = sail * mapW.toPx() * (if (k == 0) 0.07f else 0.05f)
+                        translationY = kotlin.math.sin(t * two / 3.4f + k) * 1.6.dp.toPx()
+                        rotationZ = kotlin.math.sin(t * two / 4.1f + k * 1.3f) * 3f
+                    },
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                ) }
             }
             // The water layer: routes, shadows and the picked island's harbour light and gold shoreline (decorative).
             Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
                 val pts = places.indices.map { i -> Offset(size.width * geo[i].first, size.height * geo[i].second) }
-                places.indices.drop(1).forEach { i -> route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus) }
+                places.indices.drop(1).forEach { i -> route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus, t = sec.value) }
                 places.forEachIndexed { i, m ->
                     val bw = boxOf(i).toPx()
                     val c = if (plus) Offset(pts[i].x, pts[i].y - bw * 0.12f) else pts[i]
                     if (m == a.focus) {
-                        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.42f), Color.Transparent), center = c, radius = bw * 0.75f), bw * 0.75f, c)
+                        val breath = if (sec.value == 0f) 1f else 0.78f + 0.22f * kotlin.math.sin(sec.value * 2f * Math.PI.toFloat() / 3.4f)
+                        drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.42f * breath), Color.Transparent), center = c, radius = bw * 0.75f), bw * 0.75f, c)
                         val ring = androidx.compose.ui.geometry.Size(bw * 1.04f, bw * (if (plus) 0.22f else 0.34f))
                         val tl = Offset(c.x - ring.width / 2, c.y - ring.height * (if (plus) 0.5f else 0.45f))
                         drawOval(gold.copy(alpha = 0.30f), tl, ring, style = Stroke(9.dp.toPx()))

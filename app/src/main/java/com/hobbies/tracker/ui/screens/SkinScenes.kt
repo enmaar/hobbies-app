@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -172,7 +173,7 @@ object SkinScenes {
     }
 
     /** A dotted gold path between two islands (the archipelago's routes). */
-    fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false) {
+    fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false, t: Float = 0f) {
         // D826: a gently curved sea route (the mockup's arcs), bending away from the straight line.
         // D828: the arc bows toward the map's middle (B3+), so a route never runs behind a side island.
         val mx = (a.x + b.x) / 2f
@@ -181,7 +182,22 @@ object SkinScenes {
         // D825: a soft golden glow under the dotted sea route; the picked island's route shines brighter.
         val d = density
         drawPath(p, gold.copy(alpha = if (bright) 0.30f else 0.12f), style = Stroke(width = (if (bright) 7f else 5f) * d, cap = StrokeCap.Round))
-        drawPath(p, gold.copy(alpha = if (bright) 1f else 0.8f), style = Stroke(width = (if (bright) 2.6f else 2f) * d, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.5f * d, 6f * d))))
+        drawPath(p, gold.copy(alpha = if (bright) 1f else 0.8f), style = Stroke(width = (if (bright) 2.6f else 2f) * d, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.5f * d, 6f * d), -t * (if (bright) 14f else 8f) * d)))
+        // Owner 2026-12-23 (1366: "no movement between the islands"): the route's own dots travel out from the harbour,
+        // faster on the picked island's route, and a soft light glides along it ([t] = 0: still, for reduced motion).
+        if (t != 0f) {
+            val m = PathMeasure().apply { setPath(p, false) }
+            val lap = if (bright) 3.6f else 6f
+            for (k in 0 until (if (bright) 2 else 1)) {
+                val f = (t / lap + k * 0.5f) % 1f
+                val at = m.getPosition(m.length * f)
+                val r = (if (bright) 18f else 12f) * d
+                val fade = kotlin.math.sin(f * Math.PI.toFloat()).coerceIn(0f, 1f)
+                val a = (if (bright) 1f else 0.7f) * fade
+                drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.75f * a), gold.copy(alpha = 0.22f * a), Color.Transparent), center = at, radius = r), r, at)
+                drawCircle(Color(0xFFFFF6DA).copy(alpha = a), 3f * d, at)
+            }
+        }
     }
 
     private fun DrawScope.smoke() {
