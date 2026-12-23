@@ -78,6 +78,14 @@ android {
             manifestPlaceholders["loginScheme"] = "hobbies-test"
             // Android's own Google backup stays off for test data.
             manifestPlaceholders["allowBackup"] = "false"
+            // -Phobbies.smallTest=true (owner 2026-12-23): a phone-downloadable build (about 35 MB instead of 57 MB).
+            // Drops unused library code only (app/small-test.pro keeps every app class, no renaming or optimising)
+            // and leaves out debugger data. Off by default, so CI and the emulator runs build the usual APK.
+            if (providers.gradleProperty("hobbies.smallTest").orNull == "true") {
+                isMinifyEnabled = true
+                isDebuggable = false
+                proguardFiles("small-test.pro")
+            }
         }
         release {
             buildConfigField("boolean", "IS_TEST", "false")
