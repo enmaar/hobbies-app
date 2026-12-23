@@ -38,3 +38,11 @@ supplied art in Hobbies Test; both reviewers read rule 16 as not covering a reco
 (D828 as is) or move to the private-art route. History stays public either way (no force push).
 
 **Owner decision (2026-12-23 14:55 UTC): "keep"** — these pictures stay in the public Hobbies Test assets under D828.
+
+## Part 2 (D864): big text and small screens
+
+- Smoke section `BIG2` (`scripts/smoke-sections/0860-BIG2.sh`): every skin page x 3 looks, small screen + 200 % text, Homes also at 130 % with long titles; layout findings printed as `B2ISSUE` lines (informational), hard checks = app alive + page title shown. Run 51368352872 (on 6ed7de0): 0 failed, 0 app crashes.
+- Found and fixed (5701811, Build APK 51375973391 green): Orbit node labels cut to 2 letters (small phone / big text), Arena rail labels, HP numbers, Archipelago media card line, card names split mid-word and card book pockets cut at 200 %. Normal text size unchanged (cap 1.3x, B11 rule).
+- Part-1 leftovers fixed: D863 deferred rows 1-3 (boss keyed to title, tab bar, travelBorder); silhouetteLight kept (the light needs its layer).
+- Re-test of the fixes: BIG2 run 51375973260 only (owner asked for speed); MYTHIC / P1-SKIN not re-run on the final head.
+- Risk: LOW-RISK, no save/sync/IDs.
