@@ -237,8 +237,18 @@ internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, 
     // used at every stage on the skins' Home (the approved Plus targets show it at a damaged stage; the older pack's stage
     // pictures look coarse at this size). The boss view's stage gallery keeps the stage pictures.
     val own = com.hobbies.tracker.ui.screens.SkinArt.remember("bossfig_" + SkinPlusRules.key(homeBossName(hb, ownBossName(b))))
+    // Boss Motion 03 (D880): an ending still playing owns the slot (never drawn over the next boss); a bound,
+    // verified pose of this boss moves; anything else is the still figure below, unchanged.
+    val fin = com.hobbies.tracker.ui.bossmotion.BossMotion.final
+    if (fin != null) {
+        if (fin.itemId != b.item.id) fin.swapped = true
+        else if (fin.swapped && !b.dead) com.hobbies.tracker.ui.bossmotion.BossMotion.cancelAll() // the finish was undone
+    }
+    val actor = if (own == null && fin == null) rememberBossActor(hb) else null
     Box(modifier) {
+        com.hobbies.tracker.ui.bossmotion.BossMotion.final?.let { BossFinal(it, crop, Modifier.fillMaxSize()); return@Box }
         if (own != null) { FittedFigure(own, crop, Modifier.fillMaxSize()); return@Box }
+        if (actor != null) { BossActor(actor, hb, crop, Modifier.fillMaxSize()); return@Box }
         when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop != FigureCrop.BUST)) {
             is BossPic.Art -> FittedFigure(p.img, crop, Modifier.fillMaxSize())
             BossPic.Pending -> Unit

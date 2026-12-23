@@ -154,6 +154,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     suspend fun finishNow(item: Item, at: Long? = null): com.hobbies.tracker.data.FinishResult? {
         val r = repo.finish(item.id, at)
         if (r == null) { toast("${item.title} is already finished"); return null }
+        // Boss Motion 03 (D883): the confirmed completion, for the Home actor's final hit and ending (display only).
+        com.hobbies.tracker.ui.bossmotion.BossMotion.finished(item.id)
         val settings = repo.prefs.get()
         when {
             item.moment == Moment.BEDTIME || com.hobbies.tracker.system.QuietHours.isQuiet() -> toast("🌙 Saved. Goodnight.")
