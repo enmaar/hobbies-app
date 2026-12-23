@@ -17,7 +17,9 @@ case "$cmd" in
     chmod +x gradlew
     rm -f "$status"
     # setsid: the background build keeps running after this step ends (the runner cleans it up at the end of the job).
-    setsid bash -c 'l=$1; s=$2; shift 2; ./gradlew "$@" > "$l" 2>&1; echo $? > "$s"' _ "$log" "$status" "$@" < /dev/null > /dev/null 2>&1 &
+    # nice (D872): the compile now overlaps the older build's update test on the emulator; the emulator and its test
+    # hooks get the CPU first, so the compile can't starve them into hook timeouts.
+    setsid nice -n 10 bash -c 'l=$1; s=$2; shift 2; ./gradlew "$@" > "$l" 2>&1; echo $? > "$s"' _ "$log" "$status" "$@" < /dev/null > /dev/null 2>&1 &
     echo "Started in the background: ./gradlew $* (log: $log)"
     ;;
   wait)
