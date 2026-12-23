@@ -135,6 +135,21 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
         else state.moveTo(i, Place.ABANDONED)
     }
 
+    // P4-03 (D102): a switched-off moment (Kobo) gets no current pick or Up next: those actions wait until it is on.
+    val canPick = i.moment !in settings.ui.offMoments
+    val statusActs = detailStatusActs(i, canPick, state, repo, scope, abandon = { abandon() }, replay = { confirmReplay = true })
+
+    // Screen fix 2 (D892): in a new skin the title page is one screen (picture, progress, boss, Details), with +1, timer
+    // and the app in a fixed bottom bar and the rare actions behind the three dots. Same actions, same dialogs.
+    if (Mythic.on) MythicDetailBody(
+        i, settings, state, statusActs, canPick, onBack, onFindInfo,
+        onMoveMoment = { m -> scope.launch { repo.changeMoment(i.id, m) } },
+        onSwapType = { other -> scope.launch { repo.save(i.copy(type = other)) } },
+        onLink = { linkDialog = true }, onDelete = { confirmDelete = true }, onMemories = { memories = true },
+        onMihon = { mihonSheet = true }, onSave = { scope.launch { repo.save(it) } },
+        onFavorite = { scope.launch { repo.toggleFavorite(i.id) } },
+        records = heroState.stable.runs[i.id.toString()].let { r -> r?.records.orEmpty().filter { !it.withdrawn } to (r?.run ?: 1) },
+    ) else
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // Hero
@@ -225,64 +240,11 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                 }
 
                 // P4-03 (D102): a switched-off moment (Kobo) gets no current pick or Up next: those actions wait until it is on.
-                val canPick = i.moment !in settings.ui.offMoments
                 if (!canPick) Text(com.hobbies.tracker.data.MomentSwitch.offText(i.moment), color = C.Faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
                 Surface(shape = RoundedCornerShape(22.dp), color = C.Surface) {
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        when (i.status) {
-                            Status.ACTIVE -> {
-                                ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
-                                ActionRow(Icons.Filled.Pause, "Pause (put on hold, keep your place)", C.Text) { state.hold(i) }
-                                // B18: stopping on purpose is not the same as pausing; progress and history stay.
-                                ActionRow(Icons.Filled.Block, "Stop playing (abandon)", C.Text) { abandon() }
-                                // B21 (D66): a manga or show that is still running: wait for more instead of finishing.
-                                if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
-                            }
-                            Status.ON_HOLD -> when (i.place) {
-                                Place.SOMEDAY -> {
-                                    if (canPick) ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Move to Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
-                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
-                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
-                                }
-                                Place.CAUGHT_UP -> {
-                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Resume (top of Up next)", C.Text) { state.resume(i) }
-                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
-                                    ActionRow(Icons.Filled.Pause, "Pause instead", C.Text) { state.moveTo(i, Place.PAUSED) }
-                                    ActionRow(Icons.Filled.Check, "It's really finished", C.Text) { state.finish(i) }
-                                }
-                                Place.ABANDONED -> {
-                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Give it another go (make it the current pick)", C.Text) { state.moveTo(i, Place.NOW) }
-                                    if (canPick) ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Put back in Up next", C.Text) { state.moveTo(i, Place.UP_NEXT) }
-                                    ActionRow(Icons.Filled.AutoAwesome, "Move to Someday", C.Text) { state.moveTo(i, Place.SOMEDAY) }
-                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
-                                }
-                                // P4-03 (D101): archived while Kobo is off. It comes back by itself when Kobo is switched on.
-                                Place.ARCHIVED -> {
-                                    ActionRow(Icons.Filled.AutoAwesome, "Move to Someday", C.Text) { state.moveTo(i, Place.SOMEDAY) }
-                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
-                                }
-                                else -> {
-                                    if (canPick) ActionRow(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
-                                    if (canPick) ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
-                                    ActionRow(Icons.Filled.Block, "Stop for good (abandon)", C.Text) { abandon() }
-                                    if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
-                                    ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
-                                }
-                            }
-                            Status.UP_NEXT -> {
-                                ActionRow(Icons.Filled.PlayArrow, "Start now (make it the current pick)", C.Text) { scope.launch { repo.makeActive(i.id); state.toast("Now the current ${i.moment.label.lowercase()} pick") } }
-                                ActionRow(Icons.Filled.VerticalAlignTop, "Move to top of queue", C.Text) { scope.launch { repo.moveToTop(i.id) } }
-                                ActionRow(Icons.Filled.AutoAwesome, "Move to Someday (not now)", C.Text) { state.moveTo(i, Place.SOMEDAY) }
-                                if (com.hobbies.tracker.data.CaughtUp.applies(i)) ActionRow(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)", C.Text) { state.moveTo(i, Place.CAUGHT_UP) }
-                                ActionRow(Icons.Filled.Check, "Mark as finished", C.Text) { state.finish(i) }
-                            }
-                            Status.FINISHED -> {
-                                // B21 (D67): a new run is its own explicit action; reopening (a correction) keeps the same run.
-                                if (canPick) ActionRow(Icons.Filled.Replay, "${com.hobbies.tracker.ui.replayWord(i).replaceFirstChar { it.uppercase() }} from the start", C.Text) { confirmReplay = true }
-                                if (canPick) ActionRow(Icons.Filled.PlayArrow, "Not finished yet (reopen)", C.Text) { scope.launch { repo.makeActive(i.id) } }
-                                if (canPick) ActionRow(Icons.AutoMirrored.Filled.Undo, "Put back in the queue", C.Text) { scope.launch { repo.backToQueue(i.id) } }
-                            }
-                        }
+                        // Screen fix 2 (D892): the same actions as a list, shared with the new skins' three-dots menu.
+                        statusActs.forEach { ActionRow(it.icon, it.label, it.tint, it.onClick) }
                         Box {
                             ActionRow(Icons.Filled.SwapHoriz, "Move to another moment", C.Text) { momentMenu = true }
                             DropdownMenu(expanded = momentMenu, onDismissRequest = { momentMenu = false }) {
@@ -299,7 +261,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                         }
                         ActionRow(Icons.Filled.ImageSearch, "Find cover & info", C.Text) { onFindInfo(i.id) }
                         if (com.hobbies.tracker.sync.SyncLinks.sourcesFor(i).isNotEmpty())
-                            ActionRow(Icons.Filled.Link, i.linkSource?.let { "Linked to ${com.hobbies.tracker.sync.SyncLinks.label(it)} · change" } ?: "Link to your app (Steam, PlayStation…)", C.Text) { linkDialog = true }
+                            ActionRow(Icons.Filled.Link, linkLabel(i), C.Text) { linkDialog = true }
                         ActionRow(Icons.Filled.Delete, "Delete", C.Error) { confirmDelete = true }
                     }
                 }
@@ -317,7 +279,6 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                         }
                     }
                 }
-                if (memories) MemoriesDialog(i) { memories = false }
                 // B21 (D67): every finished run of this title, kept for good (B38's Trophy Room builds on it).
                 val runs = heroState.stable.runs[i.id.toString()]
                 val records = runs?.records.orEmpty().filter { !it.withdrawn }
@@ -341,6 +302,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
         }
     }
 
+    if (memories) MemoriesDialog(i) { memories = false }
     if (linkDialog) com.hobbies.tracker.sync.LinkDialog(i, onDismiss = { linkDialog = false })
     if (mihonSheet) MihonSheet(i, settings, state, onDismiss = { mihonSheet = false })
 
@@ -387,9 +349,85 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
     }
 }
 
+/** One title-page action (a row in the current look, a menu entry in the new skins). */
+internal class DetailAct(val icon: ImageVector, val label: String, val tint: Color, val onClick: () -> Unit)
+
+/** Screen fix 2 (D892): "Stop playing", "Stop reading", "Stop listening" or "Stop watching", by kind of title. */
+internal fun stopWord(t: MediaType): String = when (t) {
+    MediaType.GAME -> "Stop playing"
+    MediaType.MANGA, MediaType.EBOOK -> "Stop reading"
+    MediaType.AUDIOBOOK -> "Stop listening"
+    MediaType.ANIME, MediaType.SERIES -> "Stop watching"
+}
+
+/** Screen fix 2 (D892): the link row names only the apps this kind of title can link to ("Link to AniList (Mihon)"). */
+internal fun linkLabel(i: Item): String = i.linkSource?.let { "Linked to ${com.hobbies.tracker.sync.SyncLinks.label(it)} · change" }
+    ?: "Link to " + com.hobbies.tracker.sync.SyncLinks.sourcesFor(i).joinToString(" or ") { com.hobbies.tracker.sync.SyncLinks.label(it) }
+
+/** The status actions of a title (what the current look lists first), in the same order as before. */
+private fun detailStatusActs(i: Item, canPick: Boolean, state: AppState, repo: com.hobbies.tracker.data.Repository, scope: kotlinx.coroutines.CoroutineScope, abandon: () -> Unit, replay: () -> Unit): List<DetailAct> {
+    val out = mutableListOf<DetailAct>()
+    fun add(icon: ImageVector, label: String, onClick: () -> Unit) { out += DetailAct(icon, label, C.Text, onClick) }
+    when (i.status) {
+        Status.ACTIVE -> {
+            add(Icons.Filled.Check, "Mark as finished") { state.finish(i) }
+            add(Icons.Filled.Pause, "Pause (put on hold, keep your place)") { state.hold(i) }
+            // B18: stopping on purpose is not the same as pausing; progress and history stay.
+            add(Icons.Filled.Block, "${stopWord(i.type)} (abandon)") { abandon() }
+            // B21 (D66): a manga or show that is still running: wait for more instead of finishing.
+            if (com.hobbies.tracker.data.CaughtUp.applies(i)) add(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)") { state.moveTo(i, Place.CAUGHT_UP) }
+        }
+        Status.ON_HOLD -> when (i.place) {
+            Place.SOMEDAY -> {
+                if (canPick) add(Icons.AutoMirrored.Filled.PlaylistAdd, "Move to Up next") { state.moveTo(i, Place.UP_NEXT) }
+                if (canPick) add(Icons.Filled.PlayArrow, "Start now (make it the current pick)") { state.moveTo(i, Place.NOW) }
+                add(Icons.Filled.Check, "Mark as finished") { state.finish(i) }
+            }
+            Place.CAUGHT_UP -> {
+                if (canPick) add(Icons.Filled.PlayArrow, "Resume (top of Up next)") { state.resume(i) }
+                if (canPick) add(Icons.Filled.PlayArrow, "Start now (make it the current pick)") { state.moveTo(i, Place.NOW) }
+                add(Icons.Filled.Pause, "Pause instead") { state.moveTo(i, Place.PAUSED) }
+                add(Icons.Filled.Check, "It's really finished") { state.finish(i) }
+            }
+            Place.ABANDONED -> {
+                if (canPick) add(Icons.Filled.PlayArrow, "Give it another go (make it the current pick)") { state.moveTo(i, Place.NOW) }
+                if (canPick) add(Icons.AutoMirrored.Filled.PlaylistAdd, "Put back in Up next") { state.moveTo(i, Place.UP_NEXT) }
+                add(Icons.Filled.AutoAwesome, "Move to Someday") { state.moveTo(i, Place.SOMEDAY) }
+                add(Icons.Filled.Check, "Mark as finished") { state.finish(i) }
+            }
+            // P4-03 (D101): archived while Kobo is off. It comes back by itself when Kobo is switched on.
+            Place.ARCHIVED -> {
+                add(Icons.Filled.AutoAwesome, "Move to Someday") { state.moveTo(i, Place.SOMEDAY) }
+                add(Icons.Filled.Check, "Mark as finished") { state.finish(i) }
+            }
+            else -> {
+                if (canPick) add(Icons.Filled.PlayArrow, "Pick it back up (make it the current pick)") { scope.launch { repo.makeActive(i.id); state.toast("Welcome back to ${i.title}") } }
+                if (canPick) add(Icons.AutoMirrored.Filled.Undo, "Put back in the queue") { scope.launch { repo.backToQueue(i.id) } }
+                add(Icons.Filled.Block, "Stop for good (abandon)") { abandon() }
+                if (com.hobbies.tracker.data.CaughtUp.applies(i)) add(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)") { state.moveTo(i, Place.CAUGHT_UP) }
+                add(Icons.Filled.Check, "Mark as finished") { state.finish(i) }
+            }
+        }
+        Status.UP_NEXT -> {
+            add(Icons.Filled.PlayArrow, "Start now (make it the current pick)") { scope.launch { repo.makeActive(i.id); state.toast("Now the current ${i.moment.label.lowercase()} pick") } }
+            add(Icons.Filled.VerticalAlignTop, "Move to top of queue") { scope.launch { repo.moveToTop(i.id) } }
+            add(Icons.Filled.AutoAwesome, "Move to Someday (not now)") { state.moveTo(i, Place.SOMEDAY) }
+            if (com.hobbies.tracker.data.CaughtUp.applies(i)) add(Icons.Filled.HourglassEmpty, "I'm caught up (wait for more)") { state.moveTo(i, Place.CAUGHT_UP) }
+            add(Icons.Filled.Check, "Mark as finished") { state.finish(i) }
+        }
+        Status.FINISHED -> {
+            // B21 (D67): a new run is its own explicit action; reopening (a correction) keeps the same run.
+            if (canPick) add(Icons.Filled.Replay, "${com.hobbies.tracker.ui.replayWord(i).replaceFirstChar { it.uppercase() }} from the start") { replay() }
+            if (canPick) add(Icons.Filled.PlayArrow, "Not finished yet (reopen)") { scope.launch { repo.makeActive(i.id) } }
+            if (canPick) add(Icons.AutoMirrored.Filled.Undo, "Put back in the queue") { scope.launch { repo.backToQueue(i.id) } }
+        }
+    }
+    return out
+}
+
 /** B21 (D67): the finished runs of one title, newest first. */
 @Composable
-private fun HistoryCard(records: List<com.hobbies.tracker.rpg.CompletionRecord>, currentRun: Int, i: Item) {
+internal fun HistoryCard(records: List<com.hobbies.tracker.rpg.CompletionRecord>, currentRun: Int, i: Item) {
     val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy") }
     fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(fmt)
     Surface(shape = RoundedCornerShape(22.dp), color = C.Surface) {
@@ -440,7 +478,7 @@ private fun ActionRow(icon: ImageVector, label: String, tint: Color, onClick: ()
 /** Steppers and fields tailored to each type of hobby. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProgressEditor(i: Item, onChange: (Item) -> Unit) {
+internal fun ProgressEditor(i: Item, onChange: (Item) -> Unit) {
     val accent = i.moment.accent
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (i.type) {

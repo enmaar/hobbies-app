@@ -82,7 +82,9 @@ class HeroSectionsTest {
             .map { File(it) }.first { it.exists() }.readText()
         assertFalse("the clipped chip row is gone", src.contains("HeroTab.entries"))
         assertFalse("sticker book games wrap instead of scrolling sideways", src.contains(".horizontalScroll("))
-        assertTrue("Back returns to the overview first", src.contains("BackHandler(enabled = tab != HeroSection.OVERVIEW)"))
-        assertTrue("the open part survives leaving the tab and a restart", src.contains("rememberSaveable { mutableStateOf(HeroSection.OVERVIEW.key) }"))
+        // The current look: Back returns to the overview first. Screen fix 5 (D890): the Mythic tools leave in one step.
+        assertTrue("Back returns to the overview first", src.contains("BackHandler(enabled = tab != HeroSection.OVERVIEW && !mythicTools)"))
+        assertTrue("the open part survives leaving the tab and a restart", src.contains("rememberSaveable { mutableStateOf(if (mythicTools && !details) HeroSection.QUESTS.key else HeroSection.OVERVIEW.key) }"))
+        assertTrue("the Mythic tools exist only in a new skin, on the tools route", src.contains("val mythicTools = onBack != null && Mythic.on"))
     }
 }

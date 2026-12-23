@@ -89,7 +89,7 @@ fun AddScreen(initialMoment: Moment, attachTo: Long?, state: AppState, onBack: (
     var job by remember { mutableStateOf<Job?>(null) }
     // B18: add to the actionable Up next queue (default) or to the Someday list.
     var someday by remember { mutableStateOf(false) }
-    val accent = moment.accent
+    val accent = com.hobbies.tracker.ui.theme.skinTint(moment.accent) // small fix (D892): the skin's primary in a new skin, never pink
 
     LaunchedEffect(attachTo) {
         if (attachTo != null) repo.get(attachTo)?.let { moment = it.moment; type = it.type; query = it.title }
@@ -200,7 +200,7 @@ fun AddScreen(initialMoment: Moment, attachTo: Long?, state: AppState, onBack: (
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (searched && results.isEmpty() && !loading) Text("No matches found online.", color = C.Muted)
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { pick(null) }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg)) {
+                        Button(onClick = { pick(null) }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) C.Bg else C.OnPrimary)) {
                             Text("Add \"${query.trim()}\" without info", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -221,7 +221,7 @@ fun BulkScreen(initialMoment: Moment, initialText: String, state: AppState, onBa
     var text by remember { mutableStateOf(initialText) }
     var someday by remember { mutableStateOf(false) }
     val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    val accent = moment.accent
+    val accent = com.hobbies.tracker.ui.theme.skinTint(moment.accent) // small fix (D892): the skin's primary in a new skin, never pink
 
     Scaffold(
         containerColor = C.Bg,
@@ -277,7 +277,7 @@ fun BulkScreen(initialMoment: Moment, initialText: String, state: AppState, onBa
                     }
                 },
                 enabled = lines.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) C.Bg else C.OnPrimary),
                 modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
                 shape = RoundedCornerShape(16.dp),
             ) { Text(if (lines.isEmpty()) "Add titles" else "Add ${lines.size} title${if (lines.size == 1) "" else "s"}", fontWeight = FontWeight.Bold) }

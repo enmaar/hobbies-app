@@ -273,7 +273,7 @@ fun QuickAddScreen(token: Int, state: AppState, onOpenItem: (Long) -> Unit, onDo
                 Button(
                     onClick = { if (saving) Unit else if (chosen.size > 1) confirmMany = true else save() },
                     enabled = canAdd,
-                    colors = ButtonDefaults.buttonColors(containerColor = (chosen.firstOrNull()?.moment?.accent ?: C.Violet), contentColor = C.Bg, disabledContainerColor = C.Surface2, disabledContentColor = C.Faint),
+                    colors = ButtonDefaults.buttonColors(containerColor = com.hobbies.tracker.ui.theme.skinTint(chosen.firstOrNull()?.moment?.accent ?: C.Violet), contentColor = if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) C.Bg else C.OnPrimary, disabledContainerColor = C.Surface2, disabledContentColor = C.Faint),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(16.dp),
                 ) {
@@ -336,7 +336,7 @@ private fun DraftCard(
     d: QuickDraft, multi: Boolean, dups: List<DupHit>, repeatOf: Set<Int>, enabled: Boolean, current: String?,
     onChange: ((QuickDraft) -> QuickDraft) -> Unit, onFind: () -> Unit, onPasteLink: (ShareInput) -> Unit, onOpen: (Long) -> Unit,
 ) {
-    val accent = d.moment.accent
+    val accent = com.hobbies.tracker.ui.theme.skinTint(d.moment.accent) // small fix (D892): the skin's primary in a new skin
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).padding(12.dp)
             .semantics { contentDescription = "Quick add draft" },

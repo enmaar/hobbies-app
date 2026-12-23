@@ -140,7 +140,7 @@ fun MythicLibraryScreen(
             MythicIconButton(Icons.Outlined.MoreHoriz, "More library options", { menu = true })
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Full list and Up next order") }, onClick = { menu = false; onFullList(moment) })
-                DropdownMenuItem({ Text("Paste a list") }, onClick = { menu = false; onBulk(moment ?: Moment.CAR) })
+                DropdownMenuItem({ Text("Paste a list") }, onClick = { menu = false; onBulk(moment ?: MythicLibraryRules.addMoment(all)) })
                 DropdownMenuItem({ Text("New releases") }, onClick = { menu = false; onReleases() })
                 HorizontalDivider()
                 DropdownMenuItem({ Text((if (momentIdx == -1) "✓ " else "") + "All moments") }, onClick = { menu = false; momentIdx = -1 })
@@ -190,7 +190,7 @@ fun MythicLibraryScreen(
             }
             // Add title (primary, two lines like the V layout), Discover, Museum.
             Row(Modifier.fillMaxWidth().padding(horizontal = Mythic.SIDE.dp).padding(top = 4.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                MythicPrimary("Add\ntitle", { onAdd(moment ?: Moment.CAR) }, Modifier.width(100.dp).semantics { contentDescription = "Add a title" }, icon = Icons.Outlined.Add, minHeight = 64.dp)
+                MythicPrimary("Add\ntitle", { onAdd(moment ?: MythicLibraryRules.addMoment(all)) }, Modifier.width(100.dp).semantics { contentDescription = "Add a title" }, icon = Icons.Outlined.Add, minHeight = 64.dp)
                 MythicSecondary("Discover", onDiscover, Modifier.weight(1f), icon = Icons.Outlined.Explore)
                 if (com.hobbies.tracker.museum.Museum.enabled) MythicSecondary("Museum", onMuseum, Modifier.weight(1f), icon = Icons.Outlined.AccountBalance)
             }
@@ -278,6 +278,12 @@ private fun StoryStrip(item: Item, modifier: Modifier, light: androidx.compose.r
 
 /** Library E's pure rules. */
 internal object MythicLibraryRules {
+    /**
+     * Small fix (D892): Add (and Paste a list) with "All moments" starts on the moment of the title you added last (the
+     * newest id), never always on In the car; Quick moments without any title. The add screen still lets you change it.
+     */
+    fun addMoment(items: List<com.hobbies.tracker.data.Item>): Moment = items.maxByOrNull { it.id }?.moment ?: Moment.QUICK
+
     /** The painted picture of a moment for a strip without its own: the study's moment art, then the bundled skin art. */
     fun momentArt(m: Moment, skin: Int): String {
         val study = when (m) { Moment.CAR -> "car"; Moment.QUICK -> "manga"; Moment.DECK -> "deck"; Moment.BIG_SCREEN -> "tv"; Moment.BEDTIME -> "bedtime"; else -> "" }

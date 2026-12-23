@@ -157,8 +157,10 @@ fun LazyListScope.regionsMapItems(p: RegionsWalker, title: String, subtitle: Str
                 drawCircle(Color(0xFFFFF1C9), size.minDimension * 0.025f, Offset(p.hero.first * size.width, p.hero.second * size.height))
             }
             p.card?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = C.Text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                shortcuts.forEach { (label, route) -> SecondaryButton(label, { route?.let(open) }, Modifier.weight(1f)) }
+            // Small fix (D892): the shortcuts wrap onto a new row instead of breaking their words at normal text size.
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                shortcuts.forEach { (label, route) -> SecondaryButton(label, { route?.let(open) }) }
             }
             Note("Walking and visiting never change your progress. The shortcuts stay here, so you never have to walk anywhere to log.")
         }

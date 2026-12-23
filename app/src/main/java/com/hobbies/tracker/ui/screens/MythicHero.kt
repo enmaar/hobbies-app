@@ -98,14 +98,16 @@ object MythicRoutes {
     const val SANCTUARY = "m/sanctuary"
     /** The full Hero tools (the current look's Hero page: every part, quests, bosses, shop, skills…). */
     const val TOOLS = "herotools"
+    /** Screen fix 5 (D890): the quiet Hero details page (your hero, imports, vault, titles, stats, loot log, break). */
+    const val DETAILS = "herodetails"
     /** The full statistics and settings lists (the current look's pages) under the Stats and Settings tabs. */
     const val STATS_ALL = "m/statsall"
     const val SETTINGS_ALL = "m/settingsall"
     const val LIBRARY_ALL = "m/libraryall"
     /** Hobbies Test only: the Mythic screens a test script may open directly (open_route). */
-    val TEST_OPEN = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, TOOLS, STATS_ALL, SETTINGS_ALL, LIBRARY_ALL)
+    val TEST_OPEN = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, TOOLS, DETAILS, STATS_ALL, SETTINGS_ALL, LIBRARY_ALL)
     /** Routes that belong to the Hero tab (its tab stays lit; the dock and tabs stay). */
-    val HERO = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, VILLAGE, TOOLS)
+    val HERO = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, VILLAGE, TOOLS, DETAILS)
 
     /** A village place or shortcut ("hero:wardrobe") in the Mythic skins: its Mythic screen, else null (the usual way). */
     /** The tab a Mythic route lights up: Hero for its sub-screens, Stats and Settings for their full lists. */
@@ -154,9 +156,9 @@ fun MythicHeroScreen(padding: PaddingValues, state: AppState, onOpen: (String) -
         Box {
             MythicIconButton(Icons.Outlined.MoreHoriz, "More hero tools", { menu = true })
             DropdownMenu(menu, { menu = false }) {
-                listOf(null to "All tools", HeroSection.QUESTS to "Quests and goals", HeroSection.BOSSES to "Bosses", HeroSection.SHOP to "Shop",
-                    HeroSection.SKILLS to "Skills").forEach { (s, l) ->
-                    DropdownMenuItem({ Text(l) }, onClick = { menu = false; onTools(s) })
+                listOf(HeroSection.QUESTS to "Quests and goals", HeroSection.BOSSES to "Bosses", HeroSection.SKILLS to "Skills", HeroSection.SHOP to "Shop",
+                    HeroSection.OVERVIEW to "Hero details").forEach { (s, l) ->
+                    DropdownMenuItem({ Text(l) }, onClick = { menu = false; if (s == HeroSection.OVERVIEW) onOpen(MythicRoutes.DETAILS) else onTools(s) })
                 }
             }
         }

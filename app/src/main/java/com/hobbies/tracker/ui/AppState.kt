@@ -142,8 +142,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     /**
      * B17: finishes [item] (at [at], default now) through the one completion transaction. The Boss defeated recap
      * ([com.hobbies.tracker.ui.screens.CompletionRecaps]) then follows from the library, as for a finish on the web or
-     * in Claude. At bedtime (the Bedtime moment, or quiet hours) only "Saved. Goodnight." shows; the recap and the
-     * rating wait for the next day. While driving: just "Saved."; the recap waits until you've parked.
+     * in Claude. At bedtime (the Bedtime moment, or quiet hours) the recap and the rating wait for the next day; the
+     * toast says "Saved. Goodnight." only in quiet hours (a Bedtime title by day: "Saved.", D892). While driving: just "Saved."; the recap waits until you've parked.
      */
     fun finish(item: Item, at: Long? = null) = scope.launch { finishNow(item, at) }
 
@@ -158,7 +158,9 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         com.hobbies.tracker.ui.bossmotion.BossMotion.finished(item.id)
         val settings = repo.prefs.get()
         when {
-            item.moment == Moment.BEDTIME || com.hobbies.tracker.system.QuietHours.isQuiet() -> toast("🌙 Saved. Goodnight.")
+            // Small fix (D892): "Goodnight" only in the quiet hours; a Bedtime title finished by day stays just as calm.
+            com.hobbies.tracker.system.QuietHours.isQuiet() -> toast("🌙 Saved. Goodnight.")
+            item.moment == Moment.BEDTIME -> toast("🌙 Saved.")
             com.hobbies.tracker.ui.fx.Motion.driving(settings) -> toast("✓ Saved.")
         }
         return r
