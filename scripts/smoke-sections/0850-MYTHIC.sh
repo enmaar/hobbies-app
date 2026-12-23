@@ -40,6 +40,30 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     case $route in m/libraryall|m/statsall|m/settingsall|herotools) ;; *) my_shot "my-$s-$n" ;; esac
   done
 done
+# The way to every full current list stays one tap away on the Mythic screens (no feature lost, D850): Stats' "All stats",
+# Settings' menu "All settings (list)", Library's menu "Full list and Up next order", each tapped like a person would.
+my_bounds() { grep -o "$2[^>]*bounds=\"[^\"]*\"" "smoke/$1-ui.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '; }
+my_tap() { local b; b=$(my_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); sleep 3; }
+for s in ARENA ARCHIPELAGO ORBIT; do
+  hook --es test_skin "set:$s" > /dev/null; my_restart
+  my_open stats; dump_ui "my-e-$s-stats" > /dev/null
+  if my_tap "my-e-$s-stats" 'text="All stats"'; then dump_ui "my-e-$s-statsall" > /dev/null
+    my "$s Stats: All stats opens the full statistics" "$(grep -c 'text="Your stats"' "smoke/my-e-$s-statsall-ui.xml")" "1"
+  else my "$s Stats shows All stats" "no" "yes"; fi
+  my_open settings; dump_ui "my-e-$s-settings" > /dev/null
+  if my_tap "my-e-$s-settings" 'content-desc="More settings options"'; then dump_ui "my-e-$s-setmenu" > /dev/null
+    if my_tap "my-e-$s-setmenu" 'text="All settings (list)"'; then dump_ui "my-e-$s-settingsall" > /dev/null
+      my "$s Settings: All settings opens the full list (Backup and sync row)" "$([ "$(grep -c 'Backup' "smoke/my-e-$s-settingsall-ui.xml")" -ge 1 ] && echo yes || echo no)" "yes"
+    else my "$s Settings menu has All settings (list)" "no" "yes"; fi
+  else my "$s Settings has its menu" "no" "yes"; fi
+  my_open library; dump_ui "my-e-$s-library" > /dev/null
+  if my_tap "my-e-$s-library" 'content-desc="More library options"'; then dump_ui "my-e-$s-libmenu" > /dev/null
+    if my_tap "my-e-$s-libmenu" 'text="Full list and Up next order"'; then dump_ui "my-e-$s-libraryall" > /dev/null
+      my "$s Library: the full list opens (its search field)" "$([ "$(grep -c 'Search\|search' "smoke/my-e-$s-libraryall-ui.xml")" -ge 1 ] && echo yes || echo no)" "yes"
+    else my "$s Library menu has Full list and Up next order" "no" "yes"; fi
+  else my "$s Library has its menu" "no" "yes"; fi
+  my "$s: still running after the full lists" "$(my_alive)" "yes"
+done
 # A skin switch while a Mythic screen is open (the Sanctuary's animals roam): the screen follows, the app keeps running.
 hook --es test_skin set:ARENA > /dev/null; my_restart; my_open m/sanctuary
 for s in ORBIT ARCHIPELAGO CLASSIC ARENA; do
@@ -50,6 +74,7 @@ dump_ui my-switch > /dev/null
 my "after the switches the Sanctuary is on screen" "$([ "$(grep -c 'text="Sanctuary"' smoke/my-switch-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
 my_shot my-switch
 # 200 % text: the busiest screens stay usable (no crash; the title is still read out).
+my_scale=$(timeout 20 adb shell settings get system font_scale | tr -d '\r'); case $my_scale in ''|null) my_scale=1.0 ;; esac
 timeout 20 adb shell settings put system font_scale 2.0 > /dev/null 2>&1; sleep 2; my_restart
 for e in "hero|Hero" "library|Library" "m/cards|Card book" "m/sanctuary|Sanctuary" "settings|Settings" "m/wardrobe|Wardrobe"; do
   route=${e%%|*}; want=${e#*|}; n=$(echo "$route" | tr '/' '-')
@@ -58,7 +83,7 @@ for e in "hero|Hero" "library|Library" "m/cards|Card book" "m/sanctuary|Sanctuar
   my "200 % text, $route: shows \"$want\"" "$([ "$(grep -c "text=\"$want\"" "smoke/my-big-$n-ui.xml")" -ge 1 ] && echo yes || echo no)" "yes"
   my_shot "my-big-$n"
 done
-timeout 20 adb shell settings put system font_scale 1.0 > /dev/null 2>&1; sleep 2
+timeout 20 adb shell settings put system font_scale "$my_scale" > /dev/null 2>&1; sleep 2
 # A denser screen (fewer dp: like a small phone), drawn at 1.35 x the density.
 DEN=$(adb shell wm density | grep -o '[0-9]*' | tail -1); [ -z "$DEN" ] && DEN=420
 adb shell wm density "$((DEN * 135 / 100))"; sleep 3; my_restart

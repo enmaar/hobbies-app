@@ -165,14 +165,14 @@ fun MythicStatsScreen(padding: PaddingValues, onHall: () -> Unit, onRecap: () ->
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (bars.isEmpty()) Text("Log a moment and your time per moment shows here.", color = t.muted, style = Mythic.body)
                     // Each bar is that hobby's share of the time shown (the V layout: Reading 3 h 30 of 8 h 30 ≈ 41 %).
-                    val top4 = bars.sumOf { it.second }.coerceAtLeast(1)
+                    val shown = bars.sumOf { it.second }.coerceAtLeast(1)
                     val colors = listOf(t.accent, Color(0xFFA9D8F5), Color(0xFF7FE3C1), Color(0xFFE6B8F2))
                     bars.forEachIndexed { i, (m, v) ->
                         Column(Modifier.semantics(mergeDescendants = true) { contentDescription = "$m, ${Progress.duration(v)}" }) {
                             Row { Text(m, color = t.text, style = Mythic.bodyBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text(Progress.duration(v), color = t.text, style = Mythic.bodyBold) }
                             Spacer(Modifier.height(8.dp))
                             val grow = MythicMotion.smooth(((enter.value - 0.12f * i) / 0.7f).coerceIn(0f, 1f))
-                            MythicBar(v.toFloat() / top4 * grow, SolidColor(colors[i % colors.size]), Modifier.fillMaxWidth())
+                            MythicBar(v.toFloat() / shown * grow, SolidColor(colors[i % colors.size]), Modifier.fillMaxWidth())
                         }
                     }
                 }

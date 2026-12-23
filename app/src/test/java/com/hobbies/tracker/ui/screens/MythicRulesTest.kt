@@ -156,4 +156,28 @@ class MythicRulesTest {
         assertTrue(MythicVillageRules.PINS.all { it.fx in 0f..1f && it.fy in 0f..1f })
         assertEquals("YOUR HOME", MythicVillageRules.eyebrow("bld:home"))
     }
+
+    @Test fun sanctuarySpacingKeepsBoundsAndNoNaN() {
+        val w = SanctuaryWorld(6, calm = false)
+        repeat(600) { w.step(1f / 60f) { 0.12f } }
+        assertTrue(w.animals.all { !it.x.isNaN() && !it.y.isNaN() && it.x in 0.06f..0.94f && it.y in 0.40f..SanctuaryWorld.MAX_Y })
+        // A called animal that arrived is not pushed off its spot while it stays.
+        val c = SanctuaryWorld(2, calm = false)
+        c.call(); repeat(30) { c.step(1f / 60f) { 0.12f } }
+        val x = c.animals[0].x; c.animals[1].x = x; c.animals[1].y = c.animals[0].y
+        repeat(30) { c.step(1f / 60f) { 0.12f } }
+        assertEquals(x, c.animals[0].x, 1e-4f)
+    }
+
+    @Test fun libraryMomentArtUsesTheSkinsOwnPicture() {
+        val ap = MythicLibraryRules.momentArt(com.hobbies.tracker.data.Moment.CAR, 1).split('|')
+        assertEquals("my_car", ap[0]); assertEquals("island_car", ap[1])
+        val ar = MythicLibraryRules.momentArt(com.hobbies.tracker.data.Moment.KOBO, 0).split('|')
+        assertFalse(ar.any { it.startsWith("my_") }); assertEquals("moment_kobo", ar.last())
+    }
+
+    @Test fun twoCardsLeanTheWayTheySit() {
+        for (pos in listOf(-1, 1)) assertTrue(MythicCardRules.shift(2, pos) > 0f)
+        assertTrue(MythicCardRules.shift(3, -1) < 0f && MythicCardRules.shift(3, 1) > 0f)
+    }
 }

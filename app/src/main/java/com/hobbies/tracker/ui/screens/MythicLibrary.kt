@@ -283,6 +283,8 @@ internal object MythicLibraryRules {
         val study = when (m) { Moment.CAR -> "car"; Moment.QUICK -> "manga"; Moment.DECK -> "deck"; Moment.BIG_SCREEN -> "tv"; Moment.BEDTIME -> "bedtime"; else -> "" }
         val word = when (m) { Moment.CAR -> "car"; Moment.QUICK -> "quick"; Moment.KOBO -> "kobo"; Moment.DECK -> "deck"; Moment.BIG_SCREEN -> "tv"; Moment.BEDTIME -> "bedtime" }
         val bundled = if (skin == 1) "island_$word" else "moment_$word"
-        return listOfNotNull(study.takeIf { it.isNotEmpty() }?.let { "my_$it" }, "pmoment_$word".takeIf { word != "kobo" }, "moment_$word", bundled).distinct().joinToString("|")
+        // Archipelago has its own islands; Arena and Orbit share the moment paintings (Plus art first in Hobbies Test).
+        val skinArt = if (skin == 1) listOf(bundled) else listOfNotNull("pmoment_$word".takeIf { word != "kobo" }, "moment_$word")
+        return (listOfNotNull(study.takeIf { it.isNotEmpty() }?.let { "my_$it" }) + skinArt + "moment_$word").distinct().joinToString("|")
     }
 }

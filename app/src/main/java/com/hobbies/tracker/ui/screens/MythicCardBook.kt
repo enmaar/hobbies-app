@@ -182,7 +182,7 @@ private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui
                 Box(Modifier.width(w).height(h).graphicsLayer {
                     translationX = MythicCardRules.shift(cards.size, pos) * maxWidth.toPx()
                     translationY = (1f - arrive) * 120.dp.toPx() + (if (pos != 0) 18.dp.toPx() else 0f)
-                    rotationZ = pos * 9f
+                    rotationZ = kotlin.math.sign(MythicCardRules.shift(cards.size, pos)) * (if (pos == 0) 0f else 9f) // leans the way it sits
                     alpha = arrive * (if (pos == 0) 1f else 0.82f)
                     if (pos == 0) {
                         rotationY = if (motionOn) 10f * sin(2.0 * PI * (sec.value / 3.88f)).toFloat() else 0f

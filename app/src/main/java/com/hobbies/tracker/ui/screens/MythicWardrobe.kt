@@ -78,10 +78,10 @@ object MythicWardrobeRules {
         return (start until start + 3).toList()
     }
 
-    /** The line under the row: what the next tier needs (or that every tier is yours). */
     /** The armour tier the study portrait wears (Studded Leather). */
     const val PORTRAIT_ARMOUR = 2
 
+    /** The line under the row: what the next tier needs (or that every tier is yours). */
     fun nextLine(tab: Tab, names: List<String>, owned: Int, level: Int, gold: Int, home: Int): String? = when (tab) {
         Tab.ARMOUR -> if (owned >= names.lastIndex) "Every armour is yours." else "${names[owned + 1]} unlocks at level ${3 * (owned + 1) + 1} (you are level $level)."
         Tab.WEAPONS -> if (owned >= names.lastIndex) "Every weapon is yours." else "${names[owned + 1]} unlocks with more gear pieces from loot."

@@ -133,14 +133,15 @@ class SanctuaryWorld(n: Int, private val calm: Boolean) {
         }
         // Keep their own space (the study spreads them out): a wandering animal steps away from one that is too close.
         if (dt > 0f) for (i in animals.indices) for (j in animals.indices) {
+            val e = edge(i).coerceIn(0.06f, 0.45f)
             if (i == j) continue
             val a = animals[i]; val b = animals[j]
-            if (a.goal != null || a.until > clock) continue
+            if (a.goal != null || a.until > clock || a.stay > clock) continue // only a wandering animal steps aside
             val dx = a.x - b.x; val dy = (a.y - b.y) * 1.6f; val r = hypot(dx, dy)
             if (r < SPACE && r > 0f) {
-                a.x = (a.x + dx / r * dt * 0.18f).coerceIn(0.06f, 0.94f)
+                a.x = (a.x + dx / r * dt * 0.18f).coerceIn(e, 1f - e)
                 a.y = (a.y + dy / r * dt * 0.10f).coerceIn(0.40f, MAX_Y)
-            } else if (r == 0f) a.x = (a.x + dt * 0.18f * (if (i < j) -1 else 1)).coerceIn(0.06f, 0.94f)
+            } else if (r == 0f) a.x = (a.x + dt * 0.18f * (if (i < j) -1 else 1)).coerceIn(e, 1f - e)
         }
     }
 
