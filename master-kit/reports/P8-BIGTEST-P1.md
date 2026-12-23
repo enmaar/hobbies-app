@@ -36,3 +36,5 @@ title in public debug assets, see below). Rest → DEFERRED ("P8 big test part 1
 `bossmedia_27c2…_archipelago.webp` are pictures for the owner's own current title in the public repo (D828 allowed
 supplied art in Hobbies Test; both reviewers read rule 16 as not covering a recognisable personal title). Options: keep
 (D828 as is) or move to the private-art route. History stays public either way (no force push).
+
+**Owner decision (2026-12-23 14:55 UTC): "keep"** — these pictures stay in the public Hobbies Test assets under D828.
