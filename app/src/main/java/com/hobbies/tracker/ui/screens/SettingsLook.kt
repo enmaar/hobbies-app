@@ -177,6 +177,10 @@ private fun LookSkin() {
             "Skin", "Colors, letters and corners of the three new looks. Only on this phone; the new layouts come later.",
             skins.map { it.label }, skins.indexOf(com.hobbies.tracker.ui.theme.Skins.current),
         ) { i -> com.hobbies.tracker.ui.theme.Skins.set(ctx, skins[i]) }
+        SwitchRow(
+            "Show a third of the cards", "Test only: about one card in three of every rarity shows as yours in the card book. Nothing is saved or earned.",
+            TestCards.on,
+        ) { TestCards.set(ctx, it) }
     }
 }
 

@@ -123,7 +123,7 @@ fun MythicCardBookScreen(state: AppState, padding: PaddingValues, onBack: () -> 
 @Composable
 private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui.unit.Dp, padding: PaddingValues) {
     val t = LocalMythic.current
-    val all = remember(st) { CardShelf.entries(st) }
+    val all = remember(st, TestCards.on) { TestCards.entries(st) }
     val cabinet = remember(st) { CardShelf.cabinet(st) }
     var pocketIdx by rememberSaveable { mutableStateOf(if (cabinet.isEmpty()) 1 else 0) }
     var index by rememberSaveable(pocketIdx) { mutableStateOf(0) }

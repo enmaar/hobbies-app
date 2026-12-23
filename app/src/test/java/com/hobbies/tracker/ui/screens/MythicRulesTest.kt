@@ -210,4 +210,21 @@ class MythicRulesTest {
             prev = p
         }
     }
+
+    // Owner 2026-12-23: Hobbies Test shows about a third of every rarity as owned, display only.
+    @Test fun testPreviewShowsAThirdOfEachRarityAndKeepsOwnedOnes() {
+        val st = com.hobbies.tracker.rpg.RpgState()
+        val all = CardShelf.entries(st)
+        val shown = CardShelf.preview(all)
+        assertEquals(all.map { it.id }, shown.map { it.id })
+        for ((r, g) in shown.filter { it.sticker != null }.groupBy { it.rarity }) {
+            val n = g.count { it.preview }
+            val want = (g.size + 2) / 3
+            assertEquals("rarity $r", want, n)
+        }
+        assertTrue(shown.filter { it.preview }.all { it.count == 1 && !it.locked })
+        assertTrue(Rarity.values().count { r -> shown.any { it.preview && it.rarity == r } } >= 3)
+        // The real state is untouched (the preview is a copy).
+        assertTrue(st.stickers.isEmpty())
+    }
 }
