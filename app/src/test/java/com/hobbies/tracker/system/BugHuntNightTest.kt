@@ -81,6 +81,8 @@ class BugHuntNightTest {
         assertTrue(Timer.mayReplace(true) { stops++; 0 })
         assertFalse(Timer.mayReplace(true) { stops++; null })
         assertEquals(3, stops)
+        // Review: the Home card's timer button only says "Timer started" when it did.
+        assertTrue(src("ui/screens/Home.kt").contains("state.toast(if (Timer.start(state.context, item.id)) \"Timer started. It keeps running in your notifications.\" else com.hobbies.tracker.ui.NOT_SAVED)"))
     }
 
     // D925: "Did you finish it?" once, when a +1 reaches the end; not again at each +1 past a too-short listed length.
@@ -91,6 +93,8 @@ class BugHuntNightTest {
         assertTrue(PlusAsk.finish(at99, at100, reachedEnd = true))
         assertFalse(PlusAsk.finish(at100, at101, reachedEnd = true))
         assertFalse(PlusAsk.finish(at99, at100, reachedEnd = false))
+        // Review: the double-tap answer never asks again.
+        assertTrue(src("data/Repository.kt").contains("ProgressRules.Reason.DUPLICATE -> r.current?.let { PlusResult(it, false, CaughtUp.atLatest(it)) }"))
     }
 
     // D926: title edits read and write inside the progress lock, so a +1 at the same moment is never overwritten.
@@ -129,6 +133,12 @@ class BugHuntNightTest {
         val app = ScrollOpens.step(own, "com.hobbies.tracker.MainActivity", ig, own)
         assertEquals(own, app.lastPkg); assertFalse(app.opened)
         assertTrue(ScrollOpens.step(ig, "x.Feed", app.lastPkg, own).opened)
+        // Review: unlocking back into Instagram counts as opening it; a tile action used inside it doesn't.
+        val lock = ScrollOpens.step("com.android.systemui", "x.Keyguard", ig, own, locked = true)
+        assertNull(lock.lastPkg); assertFalse(lock.opened)
+        assertTrue(ScrollOpens.step(ig, "x.Feed", lock.lastPkg, own).opened)
+        val tile = ScrollOpens.step(own, "com.hobbies.tracker.system.QuickActionActivity", ig, own)
+        assertEquals(ig, tile.lastPkg)
     }
 
     // D928: the open-app card scrolls (big text), and "Something else" / "Find something better" open the normal app task.

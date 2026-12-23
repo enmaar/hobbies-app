@@ -309,7 +309,8 @@ class ScrollCatcherService : AccessibilityService() {
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         // Bug hunt D927: the shade, the keyboard and our own pop-up don't count as leaving the app (see [ScrollOpens]).
-        val step = ScrollOpens.step(pkg, event.className?.toString(), lastPkg, packageName)
+        val locked = runCatching { getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked }.getOrDefault(false)
+        val step = ScrollOpens.step(pkg, event.className?.toString(), lastPkg, packageName, locked)
         lastPkg = step.lastPkg
         if (!step.opened) return
         val ctx = applicationContext
@@ -484,10 +485,14 @@ object ScrollOpens {
     /** Overlays that sit on top of an app without leaving it (same rule as the Shorts watchdog). */
     fun transient(pkg: String): Boolean = pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg == "com.android.systemui"
 
-    /** Our own pop-ups (the open-app card and the Shorts card) sit on top of the app they caught. */
-    fun ownPopup(className: String?): Boolean = className != null && (className.endsWith(".InterceptActivity") || className.endsWith(".BlockActivity"))
+    /** Our own pop-ups (the open-app card, the Shorts card) and see-through helpers (a tile or shortcut action, the
+     *  blocker switch) sit on top of the app they were used in. */
+    private val OWN_OVERLAYS = listOf(".InterceptActivity", ".BlockActivity", ".QuickActionActivity", ".BlockerToggleActivity")
+    fun ownPopup(className: String?): Boolean = className != null && OWN_OVERLAYS.any { className.endsWith(it) }
 
-    fun step(pkg: String, className: String?, lastPkg: String?, ownPkg: String): Step = when {
+    /** [locked]: the lock screen is showing. Unlocking back into the app then counts as opening it again. */
+    fun step(pkg: String, className: String?, lastPkg: String?, ownPkg: String, locked: Boolean = false): Step = when {
+        transient(pkg) && locked -> Step(null, false)
         transient(pkg) -> Step(lastPkg, false)
         pkg == ownPkg && ownPopup(className) -> Step(lastPkg, false)
         pkg == ownPkg || pkg == lastPkg -> Step(pkg, false)

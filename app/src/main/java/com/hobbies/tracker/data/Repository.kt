@@ -210,7 +210,10 @@ class Repository(
         return edits.run(null) {
         when (val r = ops.plus(id, amount, opId, tapAt)) {
             is ProgressOps.Result.Refused -> when (r.reason) {
-                ProgressRules.Reason.DUPLICATE, ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it) && !CaughtUp.ongoing(it), CaughtUp.atLatest(it)) }
+                // D925 review: a double tap answers like the first tap did (that one asked only if it reached the end, so
+                // the second one never asks); a +1 refused at the end (e-book at 100 %) still asks.
+                ProgressRules.Reason.DUPLICATE -> r.current?.let { PlusResult(it, false, CaughtUp.atLatest(it)) }
+                ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it) && !CaughtUp.ongoing(it), CaughtUp.atLatest(it)) }
                 else -> null
             }
             is ProgressOps.Result.Done -> {

@@ -158,14 +158,13 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         // P7-02: a ritual nudge was tapped: counts as answered (never as ignored). Only a well-formed local key, and only
         // for a real tap: not when Android re-creates the screen or reopens it from Recents with the old intent (review).
-        val replay = restored || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         // Bug hunt D929: the same for EVERY one-time launch action. After Android stopped the app in the background and
         // brings it back (or Recents reopens it), the old launch intent is handed in again: it no longer opens that title,
         // page, Quick Add or What now on top of where you were, and an already used sign-in link isn't tried again.
         if (LaunchReplay.skip(restored, intent.flags)) { setIntent(Intent(this, MainActivity::class.java)); return }
         val id = intent.getLongExtra(EXTRA_ITEM, -1)
         if (id > 0) pendingItem = id
-        intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)?.takeIf { !replay && com.hobbies.tracker.rituals.Rituals.KEY.matches(it) }?.let { k ->
+        intent.getStringExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)?.takeIf { com.hobbies.tracker.rituals.Rituals.KEY.matches(it) }?.let { k ->
             intent.removeExtra(com.hobbies.tracker.rituals.RitualEngine.EXTRA_KEY)
             lifecycleScope.launch { runCatching { com.hobbies.tracker.rituals.RitualEngine.opened(applicationContext, k) } }
         }
