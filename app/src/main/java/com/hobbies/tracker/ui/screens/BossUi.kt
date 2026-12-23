@@ -574,7 +574,7 @@ fun HomeBossStrip(hb: HomeBoss, inPanel: Boolean, onOpen: () -> Unit, modifier: 
     var played by remember { mutableStateOf<BossHit.Hit?>(null) }
     LaunchedEffect(hit, fightKey, b.hp) {
         val h = hit
-        val go = h != played && BossHit.plays(h, fightKey, b.hp, motion, b.item.moment == com.hobbies.tracker.data.Moment.BEDTIME, System.currentTimeMillis(), BossHit.homeShownAt)
+        val go = h != played && BossHit.plays(h, fightKey, b.hp, motion, false /* D884: the Bedtime boss reacts too */, System.currentTimeMillis(), BossHit.homeShownAt)
         if (com.hobbies.tracker.BuildConfig.IS_TEST && h != null && h.key == fightKey) android.util.Log.i("P8Hit", "hit=$h hp=${b.hp} motion=$motion shownAt=${BossHit.homeShownAt} play=$go")
         if (go) {
             played = h

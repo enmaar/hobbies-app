@@ -100,7 +100,7 @@ internal fun BossActor(a: BossMotion.Assets, hb: HomeBoss, crop: FigureCrop, mod
         if (size == IntSize.Zero) return@Box
         val pl = remember(a, size, crop) { place(a, size, crop) }
         val res = resFor(pl.k)
-        val bedtime = hb.boss.item.moment == com.hobbies.tracker.data.Moment.BEDTIME
+        val bedtime = false // D884 (owner): the Bedtime boss moves, is hit and falls like every other boss
         val prev = remember { arrayOfNulls<Player>(1) }
         val player = remember(a, res) {
             Player(a, res, BossMotion.fixtureEnding?.takeIf { it in 0..3 } ?: a.actor.ending).also {
