@@ -1364,9 +1364,9 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-P1 last pass (D824) | Label layer: labels can overlap each other at narrow widths, and a label lying over a neighbour island sends its tap to that island; Orbit/Archipelago backdrop crop and figure size to check on the S26 pictures | Tier 1 Home/Hero family batch | Open |
 | P8-P1 look round 2 (D826) | Package B: Library spacing, Discover/Museum consolidation, richer per-skin differentiation of shared screens | Package B | Open |
 | P8-P1 look round 2 (D826) | Orbit Library decorative arc may cross the header controls | Package B | Open |
-| P8 big test part 1 (D863) | `rememberHomeBoss` keeps the previous place's boss (name, TalkBack, tap target) until the new one is worked out after a place tap; a fast tap can open the old boss (reviews A7/B5) | Part 2 | Open |
-| P8 big test part 1 (D863) | After "Back to the current look", a tab with a saved Mythic sub-page can reopen it without the tab bar (Back recovers; Hobbies Test only) (review A6) | Part 2 | Open |
-| P8 big test part 1 (D863) | Arena `silhouetteLight`: stage-sized Offscreen layer redrawn per frame; `travelBorder`/`orbits` allocate Paths per frame (A5/B2/B6) | Part 2 perf | Open |
+| P8 big test part 1 (D863) | `rememberHomeBoss` keeps the previous place's boss (name, TalkBack, tap target) until the new one is worked out after a place tap; a fast tap can open the old boss (reviews A7/B5) | Part 2 | Fixed D864 |
+| P8 big test part 1 (D863) | After "Back to the current look", a tab with a saved Mythic sub-page can reopen it without the tab bar (Back recovers; Hobbies Test only) (review A6) | Part 2 | Fixed D864 |
+| P8 big test part 1 (D863) | Arena `silhouetteLight`: stage-sized Offscreen layer redrawn per frame; `travelBorder`/`orbits` allocate Paths per frame (A5/B2/B6) | Part 2 perf | travelBorder fixed D864; silhouetteLight layer kept (needed for the mask); orbits Paths open |
 | P8 big test part 1 (D863) | Hobbies Test card preview (TestCards) is ON by default and hides crafting for preview cards; no guard test that its pref stays out of backups (B4) | Mythic thread | Open |
 | P8 big test part 1 (D863) | 0 % bars lost their sliver in the current look too (D826 applied app-wide); titleboss pack re-pin (D824) not named in the P1 report's scope (B8/A8) | Owner/report | Open |
 | P8 big test part 1 (D863) | Small-test APK minify uses `-dontwarn **`/`-ignorewarnings`: run `[small-test]` smoke before handing one out (A9) | Each small build | Open |
