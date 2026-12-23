@@ -104,7 +104,8 @@ done
 dump_ui my-switch > /dev/null
 my "after the switches the Sanctuary is on screen" "$([ "$(grep -c 'text="Sanctuary"' smoke/my-switch-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
 my_shot my-switch
-fatal=$(timeout 15 adb logcat -b crash -d 2> /dev/null | grep -c "FATAL EXCEPTION")
+# Only this app's crashes count (as in BIG2): the emulator's own launcher can crash when the text size changes.
+fatal=$(timeout 15 adb logcat -b crash -d 2> /dev/null | grep -A1 "FATAL EXCEPTION" | grep -c "Process: $PKG")
 my "no app crash recorded during the section" "$fatal" "0"
 [ "$fatal" != 0 ] && timeout 15 adb logcat -b crash -d 2> /dev/null | head -60
 hook --es test_skin set:CLASSIC > /dev/null

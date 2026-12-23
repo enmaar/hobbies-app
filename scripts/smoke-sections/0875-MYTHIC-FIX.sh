@@ -13,6 +13,7 @@ mf_restart() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n
 mf_bounds() { grep -o "$2[^>]*bounds=\"[^\"]*\"" "smoke/$1-ui.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '; }
 mf_tap() { local b; b=$(mf_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
 T="P8 Sanctuary manga"
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
 r=$(hook --es test_create_hero KNIGHT); echo "$r" | head -1
 r=$(hook --es test_p8home wyrm); echo "$r" | head -2
 for s in ARENA ARCHIPELAGO ORBIT; do
@@ -29,13 +30,16 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     mf "$s title: the app is still running" "$(mf_alive)" "yes"
     mf_has "$s title: +1 in the bottom bar" "content-desc=\"Add 1 chapter to $T\"" "mf-$s-title"
     mf_has "$s title: the timer in the bottom bar" 'content-desc="Start timer"' "mf-$s-title"
-    mf_has "$s title: Details in one row" 'text="Details"' "mf-$s-title"
     if mf_tap "mf-$s-title" 'content-desc="More actions"'; then
       sleep 2; dump_ui "mf-$s-menu" > /dev/null
       mf_has "$s title menu: Delete is behind the dots" 'text="Delete"' "mf-$s-menu"
       mf_has "$s title menu: a manga says Stop reading" 'text="Stop reading (abandon)"' "mf-$s-menu"
       adb shell input keyevent 4; sleep 1
     else echo "FAILED: $s title: no three dots"; mf_fail=$((mf_fail + 1)); fi
+    # The Details row sits below the picture and progress: scroll once, then look for it.
+    adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 30 / 100)) 800; sleep 2; dump_ui "mf-$s-title2" > /dev/null
+    mf_has "$s title: Details in one row" 'text="Details"' "mf-$s-title2"
+    mf_has "$s title: +1 stays in the fixed bottom bar" "content-desc=\"Add 1 chapter to $T\"" "mf-$s-title2"
   else echo "FAILED: $s title: $T not in the Library"; mf_fail=$((mf_fail + 1)); fi
   # 3. What now: the answer first, one Start.
   timeout 60 adb shell am start -W -n $ACT -a com.hobbies.tracker.WHAT_NOW > /dev/null; sleep 5
@@ -53,7 +57,8 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   mf_has "$s tools: one Back lands on the new Hero page" 'text="Your world"' "mf-$s-back"
   # 5. The scroll pop-up in the skin (the D116 test card): the title, one big button, the two small choices.
   r=$(hook --es test_p404 card); sleep 5; dump_ui "mf-$s-card" > /dev/null
-  mf_has "$s pop-up: its small choices" 'text="5 more minutes"\|text="Something else"' "mf-$s-card"
+  mf_has "$s pop-up: Something else" 'text="Something else"' "mf-$s-card"
+  mf_has "$s pop-up: 5 more minutes" 'text="5 more minutes"' "mf-$s-card"
   adb shell input keyevent 4; sleep 1
   mf "$s: the app is still running at the end" "$(mf_alive)" "yes"
 done
