@@ -22,13 +22,23 @@ step() { echo "===== [$(date -u +%H:%M:%S)] $*"; }
 source "$(dirname "$0")/smoke-select.sh"
 smoke_select "${HEAD_MSG:-}" || exit 2
 if [ "$SMOKE_MODE" = targeted ]; then
-  echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)"
+  echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)$([ "$SMOKE_PART" != 0 ] && echo "; part $SMOKE_PART of $SMOKE_PARTS (D871)")"
 elif [ "$SMOKE_SHARD" != 0 ]; then
   # D164 (D435: six shards): one shard of a FULL run on this commit; the full run is all shards green on the same commit.
   echo "SMOKE MODE: FULL (shard $SMOKE_SHARD/$SMOKE_SHARDS): core set + sections $(smoke_shard_sections)"
 else
   echo "SMOKE MODE: FULL (every section)"
 fi
+# D872: this build's APK is first needed at the update step. In CI, smoke.yml starts smoke.sh while Gradle still builds
+# it (SMOKE_APK_WAIT = the wait for that background build and the Room schema check), so the older build's part of the
+# update test runs during the compile instead of after it. Waits once; a failed build or schema check stops the run.
+apk_ready() {
+  [ -n "${SMOKE_APK_WAIT:-}" ] || return 0
+  [ -n "${apk_waited:-}" ] && return 0
+  echo "[$(date -u +%H:%M:%S)] Waiting for this build's APK (D872)"
+  bash -c "$SMOKE_APK_WAIT" || { echo "FAILED: this build's APK or its Room schema check (see above); stopping"; exit 1; }
+  apk_waited=1
+}
 # Prints what every thread of Hobbies Test is doing (shows where it hangs).
 traces() {
   local pid f
@@ -126,10 +136,12 @@ fi
 # must contain the P4-11 commit that added the picture library and its hooks: GitHub's compare says "ahead" or
 # "identical" for that. "behind"/"diverged" = lab line, skipped. If the API can't answer, keep the old behaviour.
 # [smoke-from:…] skips this filter on purpose: it must name a build of the app's own line.
+# D872: only releases whose Hobbies-Test.apk is already uploaded. A build still running has its release but no APK yet
+# (CI run 51377838533: hobbies-test-1384 was picked 5 minutes before its APK arrived, so the update test said NOT RUN).
 P411_COMMIT=33aabfe51fc277cd5f14fd51b67ce91563957e20
 prev_lab_skipped=0
 if [ -z "$prev_tag" ]; then
-  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
+  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | select(any(.assets[]; .name == \"Hobbies-Test.apk\" and .state == \"uploaded\")) | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
   while read -r cand_tag cand_sha; do
     printf '%s' "$cand_tag" | grep -Eq '^hobbies-test-[0-9]+$' || continue
     if cand_rel=$(gh api "repos/$GITHUB_REPOSITORY/compare/$P411_COMMIT...$cand_sha?per_page=1" --jq .status 2>/dev/null < /dev/null); then
@@ -235,6 +247,7 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
       echo "FAILED: P4-13 update: the older build's library.db could not be copied for the fingerprint"; crashes=$((crashes + 1))
     fi
   fi
+  apk_ready
   # Captured after the older build's last run (P4-07 final review B-F1), right before the update.
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "Before update: $before"
@@ -385,6 +398,7 @@ else
   echo "NOT RUN: update test (no earlier hobbies-test-* build from another commit yet)"
 fi
 
+apk_ready
 adb install -r "$APK"
 media_auto_off
 
