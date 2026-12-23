@@ -160,7 +160,8 @@ internal fun SkinMediaCard(
         // The picture layer (decorative).
         Box(Modifier.matchParentSize().clearAndSetSemantics { }) {
             when {
-                pano != null -> Image(pano, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterStart)
+                // Owner 2026-12-23: the title character cards put the face in the upper part; crop mostly from the bottom so heads stay.
+                pano != null -> Image(pano, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = androidx.compose.ui.BiasAlignment(-1f, -0.6f))
                 item?.bannerUrl?.isNotEmpty() == true -> coil.compose.AsyncImage(
                     item.bannerUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.CenterStart,
                 )
