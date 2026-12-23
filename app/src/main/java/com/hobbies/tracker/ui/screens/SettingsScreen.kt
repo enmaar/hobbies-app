@@ -212,38 +212,7 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
             }
         }
 
-        val bedtime = if (s.bedtimeEnabled) "Reminder %02d:%02d · %d episode%s".format(s.bedtimeHour, s.bedtimeMinute, s.bedtimeEpisodes, if (s.bedtimeEpisodes == 1) "" else "s") else "Reminder off · ${s.bedtimeEpisodes} episodes"
-        val groups = listOf(
-            "You" to listOf(
-                SettingsPage.PROFILE to when {
-                    cloud.isTestServer -> "Isolated test server"
-                    session.signedIn -> "Signed in · sync, web version and Claude"
-                    else -> "Not signed in · sync, web version and Claude"
-                },
-                SettingsPage.APPEARANCE to appearanceSummary(s.ui),
-                SettingsPage.HOME to homeSummary(s.ui),
-                SettingsPage.HABITS to "Private habits, only on this phone",
-                SettingsPage.GOALS to "${s.dailyGoal} moments a day · streak freeze ${if (s.streakFreeze) "on" else "off"} · weekly recap ${if (s.weeklyRecap) "on" else "off"}",
-            ),
-            "Moments" to listOf(
-                SettingsPage.CAR to ((if (s.carBtAddress != null) "Car is set" else "No car chosen yet") + " · open Listen ${if (s.autoOpenListen) "on" else "off"}"),
-                SettingsPage.BEDTIME to bedtime,
-                SettingsPage.SCROLL to (if (ScrollCatcherService.isEnabled(ctx)) "On" else "Off") + " · Shorts blocker ${if (s.shortsBlock) "on" else "off"}",
-                SettingsPage.NOTIFICATIONS to releasesSummary(releases),
-            ),
-            "Apps" to listOf(
-                SettingsPage.APPS to "Listen, Mihon, Nuvio, AniList, Trakt, Steam, PlayStation, game info",
-                SettingsPage.WIDGETS to "Home screen widgets, shortcuts and the +1 tile",
-            ),
-            "Data" to listOfNotNull(
-                // P4-13b (D160): only where the generation queue exists (Hobbies Test today).
-                (SettingsPage.WORKSHOP to "Personal pictures for what you earned").takeIf { com.hobbies.tracker.generation.Generation.enabled },
-                SettingsPage.CARD_PACKS to "Your own card sets from a pack file",
-                SettingsPage.HISTORY to "Goodreads, MyAnimeList, Steam; your history as a file",
-                SettingsPage.BACKUP to if (s.lastBackupAt > 0) "Last checked copy " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.lastBackupAt)) else "Backups, history and restore",
-                SettingsPage.ABOUT to if (BuildConfig.IS_TEST) "Version, crash reports, design system" else "Version, updates and crash reports",
-            ),
-        )
+        val groups = settingsGroups(ctx, s, cloud.isTestServer, session.signedIn, releases)
         groups.forEach { (label, pages) ->
             item { Spacer(Modifier.height(Space.xs)); GroupLabel(label) }
             item {
@@ -260,6 +229,44 @@ fun SettingsScreen(padding: PaddingValues, state: AppState, onOpen: (SettingsPag
             }
         }
     }
+}
+
+/** The Settings categories in their four groups with a live summary each (shared by the current look and Settings L). */
+internal fun settingsGroups(
+    ctx: android.content.Context, s: Settings, isTestServer: Boolean, signedIn: Boolean, releases: com.hobbies.tracker.data.ReleaseFile?,
+): List<Pair<String, List<Pair<SettingsPage, String>>>> {
+    val bedtime = if (s.bedtimeEnabled) "Reminder %02d:%02d · %d episode%s".format(s.bedtimeHour, s.bedtimeMinute, s.bedtimeEpisodes, if (s.bedtimeEpisodes == 1) "" else "s") else "Reminder off · ${s.bedtimeEpisodes} episodes"
+    return listOf(
+        "You" to listOf(
+            SettingsPage.PROFILE to when {
+                isTestServer -> "Isolated test server"
+                signedIn -> "Signed in · sync, web version and Claude"
+                else -> "Not signed in · sync, web version and Claude"
+            },
+            SettingsPage.APPEARANCE to appearanceSummary(s.ui),
+            SettingsPage.HOME to homeSummary(s.ui),
+            SettingsPage.HABITS to "Private habits, only on this phone",
+            SettingsPage.GOALS to "${s.dailyGoal} moments a day · streak freeze ${if (s.streakFreeze) "on" else "off"} · weekly recap ${if (s.weeklyRecap) "on" else "off"}",
+        ),
+        "Moments" to listOf(
+            SettingsPage.CAR to ((if (s.carBtAddress != null) "Car is set" else "No car chosen yet") + " · open Listen ${if (s.autoOpenListen) "on" else "off"}"),
+            SettingsPage.BEDTIME to bedtime,
+            SettingsPage.SCROLL to (if (ScrollCatcherService.isEnabled(ctx)) "On" else "Off") + " · Shorts blocker ${if (s.shortsBlock) "on" else "off"}",
+            SettingsPage.NOTIFICATIONS to releasesSummary(releases),
+        ),
+        "Apps" to listOf(
+            SettingsPage.APPS to "Listen, Mihon, Nuvio, AniList, Trakt, Steam, PlayStation, game info",
+            SettingsPage.WIDGETS to "Home screen widgets, shortcuts and the +1 tile",
+        ),
+        "Data" to listOfNotNull(
+            // P4-13b (D160): only where the generation queue exists (Hobbies Test today).
+            (SettingsPage.WORKSHOP to "Personal pictures for what you earned").takeIf { com.hobbies.tracker.generation.Generation.enabled },
+            SettingsPage.CARD_PACKS to "Your own card sets from a pack file",
+            SettingsPage.HISTORY to "Goodreads, MyAnimeList, Steam; your history as a file",
+            SettingsPage.BACKUP to if (s.lastBackupAt > 0) "Last checked copy " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.lastBackupAt)) else "Backups, history and restore",
+            SettingsPage.ABOUT to if (BuildConfig.IS_TEST) "Version, crash reports, design system" else "Version, updates and crash reports",
+        ),
+    )
 }
 
 /** One Settings category on its own page. */

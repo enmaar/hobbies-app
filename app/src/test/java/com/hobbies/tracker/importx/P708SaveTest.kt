@@ -366,6 +366,9 @@ class P708SaveTest {
             "cloud/HeroToday.kt",
             // Phase 8 P1 (D820): the skins' Home reads the same snapshot as Home.kt (current and Up next titles, the Home boss via Rpg.hero)
             "ui/screens/SkinHome.kt",
+            // D850 Mythic screens: Hero C through rememberHero / Rpg.hero like Hero.kt; Library E the same list and query as
+            // Library.kt; Stats C the same Wellbeing summary (finishes via finishedBy) and logged minutes as Stats.kt
+            "ui/screens/MythicHero.kt", "ui/screens/MythicLibrary.kt", "ui/screens/MythicStatsSettings.kt",
             "rpg/SanctuaryScene.kt", "ui/screens/SanctuaryProof.kt", "story/Story.kt", "story/SceneEvents.kt", "ui/screens/StoryReader.kt",
             // finishes: Wellbeing.finishedBy / YearReview / Completions leave imported finishes out
             "data/Weekly.kt", "ui/screens/Fame.kt", "ui/screens/Stats.kt", "ui/screens/YearReviewScreen.kt",

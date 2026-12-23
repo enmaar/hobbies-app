@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -209,6 +210,8 @@ internal fun SkinHome(
         onDispose { state.homeFocusItemId = -1L; state.homeTopMoment = null; state.focusTitleReadable = true }
     }
     val hb = rememberHomeBoss(snap, rpg, settings, prefer = focusId).takeIf { loaded }
+    // D850 (Mythic): one HP fill from zero on each Home entry; real values at once on a change (stale fill cancelled).
+    val hpEntry = rememberHpEntry(hb?.let { Triple(it.boss.item.id, it.boss.run, it.boss.hp) })
     var bossOpen by remember { mutableStateOf<HomeBoss?>(null) }
     bossOpen?.let { b -> BossOverview(b.boss, b.fight, rpg, snap?.logs.orEmpty()) { bossOpen = null } }
     // The week's golden day, as the current look shows it (double surprise chance for one hobby today).
@@ -264,6 +267,7 @@ internal fun SkinHome(
     val share = when (skin) { Skin.ARENA -> 0.61f; Skin.ARCHIPELAGO -> 0.49f; else -> 0.61f }
     val stageH = SkinHomeRules.fitStage(view.value, lower.value, minH = if (skin == Skin.ORBIT) 330f else 280f, maxH = maxHeight.value * share).dp
     val inset = conf.screenWidthDp.dp * 0.035f
+    androidx.compose.runtime.CompositionLocalProvider(LocalHpEntry provides hpEntry) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 24.dp),
@@ -300,6 +304,52 @@ internal fun SkinHome(
         }
     }
     }
+    }
+}
+
+/** D850: the Home HP entry's progress (1 = real values), provided by [SkinHome]. */
+internal val LocalHpEntry = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Float>> { androidx.compose.runtime.mutableStateOf(1f) }
+
+private object NoBoss
+
+/**
+ * D850: every real Home entry with a boss runs one fill and count from zero to the current HP (max unchanged): 170 ms
+ * delay, 1460 ms smoothstep. Never again on an ordinary recomposition (remembered for this entry); a change of boss or
+ * HP while it runs (or later) shows the real values at once. Motion Off: real values at once.
+ */
+@Composable
+internal fun rememberHpEntry(key: Any?): androidx.compose.runtime.State<Float> {
+    val off = com.hobbies.tracker.ui.fx.LocalMotion.current == com.hobbies.tracker.ui.fx.MotionLevel.OFF
+    val a = remember { androidx.compose.animation.core.Animatable(if (off) 1f else 0f) }
+    val first = remember { arrayOf<Any?>(NoBoss) }
+    LaunchedEffect(key) {
+        if (key == null) return@LaunchedEffect
+        if (first[0] === NoBoss && !off) {
+            first[0] = key
+            kotlinx.coroutines.delay(HpEntryRules.DELAY_MS.toLong())
+            a.animateTo(1f, androidx.compose.animation.core.tween(HpEntryRules.FILL_MS, easing = { MythicMotion.smooth(it) }))
+        } else { first[0] = key; a.snapTo(1f) }
+    }
+    return a.asState()
+}
+
+object HpEntryRules {
+    const val DELAY_MS = 170
+    const val FILL_MS = 1460
+    /** The HP shown at entry progress [t] (whole HP, never above the real value). */
+    fun shown(hp: Int, t: Float): Int = if (t >= 1f) hp else (hp * t.coerceIn(0f, 1f)).toInt().coerceIn(0, hp.coerceAtLeast(0))
+}
+
+/** The boss HP numbers, counting with the entry fill; TalkBack always hears the real values. */
+@Composable
+private fun HpCount(hb: HomeBoss, color: Color, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
+    val t by LocalHpEntry.current
+    val real = homeBossHp(hb.boss)
+    val f = java.text.NumberFormat.getIntegerInstance()
+    Text(
+        if (t >= 1f) real else "${f.format(HpEntryRules.shown(hb.boss.hp, t))} / ${f.format(hb.boss.maxHp)} HP", color = color, style = style, maxLines = 1,
+        modifier = modifier.clearAndSetSemantics { contentDescription = real },
+    )
 }
 
 /** What every stage needs: the fixed moment places, the focus, the Home boss and where the status bar ends. */
@@ -351,6 +401,7 @@ private fun Modifier.momentTab(m: Moment, item: Item?, selected: Boolean, onPick
 @Composable
 private fun ArenaStage(a: StageArgs, height: Dp) {
     val ramp = SkinType.current
+    val sec = rememberMythicSeconds() // D850 Mythic: rain, breathing roof light, floor reflections, light on the figure
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.ArenaHall()
         val hb = a.boss
@@ -373,10 +424,12 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                 hb,
                 // The figure may stand partly behind the rail (as in the mockup); it is centred left of the rail's middle.
                 Modifier.padding(start = 0.dp, end = rail * 0.75f, top = a.statusTop + 4.dp, bottom = feet).fillMaxSize()
+                    .silhouetteLight(sec, Color(0xFFCFE8FF), 7.8f)
                     // A painted figure is silent (the name below speaks); the honest stand-in says "No boss picture yet".
                     .clickable(onClickLabel = "Open the boss", role = Role.Button) { a.openBoss(hb) },
                 FigureCrop.FULL,
             ) { CoverStandIn(hb, Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp).fillMaxWidth(0.5f)) }
+            Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(sec.value) }
             // Name and HP on the floor (live text; the floor is shaded for AA).
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = rail + 8.dp, bottom = 12.dp)
@@ -389,7 +442,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HpBar(hb, Modifier.weight(1f).height(12.dp), outlined = true)
                     Spacer(Modifier.width(10.dp))
-                    Text(homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                    HpCount(hb, color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"))
                 }
             }
         }
@@ -449,11 +502,13 @@ private fun CoverStandIn(hb: HomeBoss, modifier: Modifier) {
 /** The boss's HP bar in the skin's HP colour on its track: exactly the HP numbers shown beside it, never a % of the title. */
 @Composable
 private fun HpBar(hb: HomeBoss, modifier: Modifier, outlined: Boolean) {
-    val f = (hb.boss.hp / hb.boss.maxHp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    val entry = LocalHpEntry.current
+    val real = (hb.boss.hp / hb.boss.maxHp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val hp = C.Hp; val track = C.Track; val edge = C.Outline
     Canvas(modifier.clearAndSetSemantics { }) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
+        val f = real * entry.value // D850: the entry fill (read while drawing: no recomposition per frame)
         if (f > 0f) drawRoundRect(hp, size = size.copy(width = (size.width * f).coerceAtLeast(size.height)), cornerRadius = r)
         if (outlined) drawRoundRect(edge.copy(alpha = 0.8f), cornerRadius = r, style = Stroke(1.5.dp.toPx()))
     }
@@ -493,8 +548,11 @@ private const val WATERLINE = 0.74f
 @Composable
 private fun ArchipelagoStage(a: StageArgs, height: Dp) {
     val gold = C.Selection
+    val sec = rememberMythicSeconds()
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.Sea()
+        // D850 Mythic: water shimmer (small glints drifting on the sea, behind the islands).
+        Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { seaShimmer(sec.value) }
         val places = a.places.take(ISLES.size)
         // Plus (D828): the supplied transparent islands at the approved anchors; the pilot's islands otherwise.
         val plusArt = places.associateWith { SkinArt.remember("isle_" + SkinHomeRules.asset(it)) }
@@ -619,6 +677,7 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
     val coast = if (pano == null) SkinArt.remember("archipelago_sea|archipelago_map") else null
     Box(
         Modifier.fillMaxWidth().heightIn(min = 129.dp).clip(shape).background(C.Surface).border(1.dp, C.Selection.copy(alpha = 0.55f), shape)
+            .travelBorder(rememberMythicSeconds(), Color(0xFFFF616C), 6.42f, 17.dp) // D850: the red light round the boss card
             .clickable(onClickLabel = "Open the boss", role = Role.Button) { onOpen(hb) }
             .then(ownBossName(hb.boss).let { own -> Modifier.semantics(mergeDescendants = true) { contentDescription = homeBossSpoken(hb, hb.boss.item.id == focusId, own) } }),
     ) {
@@ -646,7 +705,7 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
                 fightFor(hb, focusId)?.let { Text(it, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Text(name, color = Color.White, style = (ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading).copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
-                Text(homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                HpCount(hb, color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"))
                 Spacer(Modifier.height(8.dp))
                 HpBar(hb, Modifier.fillMaxWidth().height(12.dp), outlined = true)
             }
@@ -679,9 +738,16 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                 customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Show the moments as a list") { onList(); true })
             },
         ) {
-            SkinScenes.Smoke(Modifier.matchParentSize())
-            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { constellationSky(a.statusTop.toPx()) }
-            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = false) }
+            val sec = rememberMythicSeconds()
+            // D850 Mythic: the nebula translates slowly (13.1 s, never a zoom); an overscan keeps its edges off screen.
+            Box(Modifier.matchParentSize().clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+                SkinScenes.Smoke(Modifier.fillMaxHeight().requiredWidth(width + 40.dp).graphicsLayer {
+                    translationX = kotlin.math.sin(sec.value * 2f * Math.PI.toFloat() / 13.1f) * 18.dp.toPx()
+                    translationY = kotlin.math.cos(sec.value * 2f * Math.PI.toFloat() / 13.1f) * 4.dp.toPx()
+                })
+            }
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { constellationSky(a.statusTop.toPx(), sec.value) }
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = false, t = sec.value) }
             val hb = a.boss
             if (hb != null) {
                 // The boss, waist-up and large, placed by its painted bounds (any shape of creature); it fades into the sky.
@@ -689,7 +755,7 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                     Cover(hb.boss.item, Modifier.align(Alignment.Center).size(s * 300f).clip(CircleShape), emojiSize = 48)
                 }
             }
-            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = true) }
+            Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = true, t = sec.value) }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.16f).background(Brush.verticalGradient(listOf(Color.Transparent, C.Bg))).clearAndSetSemantics { })
             // Tapping the boss (the middle of the stage, under the nodes) opens it.
             if (hb != null) Box(
@@ -746,8 +812,8 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
             // The wide recessed bar with the numbers on an opaque plate in its middle (AA over any fill).
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
                 HpBar(hb, Modifier.fillMaxSize(), outlined = true)
-                Text(
-                    homeBossHp(hb.boss), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"), maxLines = 1,
+                HpCount(
+                    hb, color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(C.Bg.copy(alpha = 0.82f)).padding(horizontal = 10.dp, vertical = 0.dp),
                 )
             }
@@ -761,26 +827,35 @@ private val ICE = Color(0xFFA9DDF5)
 private val BLOOM = Color(0xFF4F8DFF)
 
 /** The sky over the star plate: soft sapphire haze, a few fine constellations, near-black under the status bar. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.constellationSky(statusTop: Float) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.constellationSky(statusTop: Float, t: Float = 0f) {
     val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
     // Sapphire haze, brightest behind the shoulders (1354 polish: ~20 % brighter).
     drawRect(Brush.radialGradient(listOf(Color(0x4D2C64D8), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 210f, sy * 330f), radius = size.width * 0.62f))
     drawRect(Brush.radialGradient(listOf(Color(0x5C3A78F0), Color(0x1F2A5CD0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 360f, sy * 390f), radius = size.width * 0.58f))
     drawRect(Brush.radialGradient(listOf(Color(0x3D2050C0), Color.Transparent), center = androidx.compose.ui.geometry.Offset(sx * 540f, sy * 560f), radius = size.width * 0.55f))
-    CONSTELLATIONS.forEach { line ->
-        val pts = line.map { (x, y) -> androidx.compose.ui.geometry.Offset(sx * x, sy * y) }
+    CONSTELLATIONS.forEachIndexed { li, line ->
+        // D850 Mythic: three constellation groups drift on their own loops (7.8 / 8.52 / 9.24 s); stars twinkle.
+        val period = CONSTELLATION_PERIODS[CONSTELLATION_GROUP[li]]
+        val ph = t * 2f * Math.PI.toFloat() / period
+        val d = androidx.compose.ui.geometry.Offset(kotlin.math.sin(ph) * 7.dp.toPx(), kotlin.math.cos(ph) * 4.dp.toPx())
+        val pts = line.map { (x, y) -> androidx.compose.ui.geometry.Offset(sx * x, sy * y) + d }
         pts.zipWithNext().forEach { (p, q) -> drawLine(Color(0x66BFDDFF), p, q, strokeWidth = 0.8.dp.toPx()) }
         pts.forEachIndexed { k, p ->
+            val tw = if (t == 0f) 1f else 0.55f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(t * 2.3f + k * 1.7f + li))
             // Varied brightness: every third star is a small four-point glint.
-            if (k % 3 == 1) glint(p, 6.dp.toPx(), 0.85f)
+            if (k % 3 == 1) glint(p, 6.dp.toPx(), 0.85f * tw)
             else {
-                drawCircle(Brush.radialGradient(listOf(Color(0x80DDEEFF), Color.Transparent), center = p, radius = 4.dp.toPx()), 4.dp.toPx(), p)
-                drawCircle(Color.White.copy(alpha = if (k % 2 == 0) 0.95f else 0.65f), 1.1.dp.toPx(), p)
+                drawCircle(Brush.radialGradient(listOf(Color(0x80DDEEFF), Color.Transparent), center = p, radius = 4.dp.toPx()), 4.dp.toPx(), p, alpha = tw)
+                drawCircle(Color.White.copy(alpha = (if (k % 2 == 0) 0.95f else 0.65f) * tw), 1.1.dp.toPx(), p)
             }
         }
     }
     drawRect(Brush.verticalGradient(0f to Color(0xF2040710), 1f to Color.Transparent, startY = 0f, endY = statusTop + 36.dp.toPx()))
 }
+
+/** D850: which drift loop each constellation line follows (lines 0 and 1 are one figure), and the loops in seconds. */
+private val CONSTELLATION_GROUP = intArrayOf(0, 0, 1, 2)
+private val CONSTELLATION_PERIODS = floatArrayOf(7.8f, 8.52f, 9.24f)
 
 /** Fixed constellation figures (reference units), kept to the sky's edges where the boss and nodes are not. */
 private val CONSTELLATIONS = listOf(
@@ -802,7 +877,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.glint(c: androidx.c
     drawCircle(Color.White.copy(alpha = alpha), 1.2.dp.toPx(), c)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boolean) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boolean, t: Float = 0f) {
     val sx = size.width / SkinPlusRules.C_W; val sy = size.height / SkinPlusRules.C_H
     SkinPlusRules.C_ORBITS.forEach { o ->
         val halves = if (front) listOf(true).filter { o.front } else listOfNotNull(false, if (o.front) null else true)
@@ -812,14 +887,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boole
                 pts.forEachIndexed { k, (x, y) -> if (k == 0) moveTo(sx * x, sy * y) else lineTo(sx * x, sy * y) }
             }
             // Soft sapphire bloom (~4 dp) round an icy white core (~1 dp); the far paths are fainter than the sweep in front.
-            val k = if (near && o.front) 1f else 0.6f
+            // D850 Mythic: a continuous soft glow breathing along the paths.
+            val k = (if (near && o.front) 1f else 0.6f) * (if (t == 0f) 1f else 0.86f + 0.14f * kotlin.math.sin(t * 2f * Math.PI.toFloat() / 4.6f))
             val round = androidx.compose.ui.graphics.StrokeCap.Round
             drawPath(path, BLOOM.copy(alpha = 0.16f * k), style = Stroke(10.dp.toPx(), cap = round))
             drawPath(path, BLOOM.copy(alpha = 0.34f * k), style = Stroke(5.dp.toPx(), cap = round))
             drawPath(path, ICE.copy(alpha = 0.55f * k), style = Stroke(2.2.dp.toPx(), cap = round))
             drawPath(path, Color(0xFFF2F9FF).copy(alpha = 0.95f * k), style = Stroke(1.dp.toPx(), cap = round))
             // A few glints riding the path, of varied size.
-            listOf(0.22f to 7f, 0.58f to 10f, 0.84f to 6f).forEach { (f, arm) ->
+            listOf(0.22f to 7f, 0.58f to 10f, 0.84f to 6f).forEach { (f0, arm) ->
+                // The glints ride slowly along the path (the nodes and touch places never move).
+                val f = (f0 + t / 40f) % 1f
                 val (x, y) = pts[(f * (pts.size - 1)).toInt()]
                 glint(androidx.compose.ui.geometry.Offset(sx * x, sy * y), arm.dp.toPx(), 0.9f * k)
             }
@@ -932,5 +1010,20 @@ private fun SkinButton(label: String?, icon: androidx.compose.ui.graphics.vector
             Spacer(Modifier.width(6.dp))
             Text(label, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.action)
         }
+    }
+}
+
+
+/** D850 (Archipelago): light glinting on the water, drifting slowly; small soft sparks, never a sweep over the islands. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.seaShimmer(t: Float) {
+    if (t == 0f) return
+    val w = size.width; val h = size.height
+    for (i in 0 until 46) {
+        val bx = ((i * 0.6180339f) % 1f) * w
+        val by = (((i * 0.381966f) % 1f) * 0.85f + 0.12f) * h
+        val ph = t * (0.8f + (i % 5) * 0.17f) + i
+        val a = (kotlin.math.sin(ph) * 0.5f + 0.5f).let { it * it }
+        val x = bx + kotlin.math.sin(t * 0.25f + i) * 6.dp.toPx()
+        drawLine(Color(0xFFFFF2C8).copy(alpha = 0.35f * a), androidx.compose.ui.geometry.Offset(x - 4.dp.toPx(), by), androidx.compose.ui.geometry.Offset(x + 4.dp.toPx(), by), strokeWidth = 1.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }

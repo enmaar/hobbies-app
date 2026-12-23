@@ -167,9 +167,12 @@ class SkinsTest {
             val t = f.readText()
             assertFalse("${f.name} must not touch the skin store", "skin_local" in t || "Skins.set(" in t)
         }
-        // Only the theme and the Hobbies Test switch on the Look page change it.
-        root.resolve("ui/screens").walkTopDown().filter { it.isFile && "Skins.set(" in it.readText() }.map { it.name }.toList()
-            .let { assertEquals(listOf("SettingsLook.kt"), it) }
+        // Only the theme and the Hobbies Test switches change it: the Look page and Settings L's Appearance panel (D850),
+        // each behind BuildConfig.IS_TEST.
+        root.resolve("ui/screens").walkTopDown().filter { it.isFile && "Skins.set(" in it.readText() }.map { it.name }.sorted().toList()
+            .let { assertEquals(listOf("MythicStatsSettings.kt", "SettingsLook.kt"), it) }
+        root.resolve("ui/screens/MythicStatsSettings.kt").readText().lines().filter { "Skins.set(" in it }
+            .forEach { assertTrue("every skin change in Settings L is Hobbies Test only: $it", "IS_TEST" in it) }
     }
 
     @Test fun noScreenFreezesASkinColor() {

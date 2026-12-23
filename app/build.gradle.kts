@@ -124,6 +124,21 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Phase 8 Mythic (D850): two LOCAL-only switches, never set in CI (build.yml passes neither):
+//  - hobbies.privateArt=<dir>: adds a private folder of Hobbies Test pictures (owner-supplied study art that must stay out
+//    of this public repository) to the debug assets. Without it the screens use the bundled generic art.
+//  - hobbies.shots=true: JVM screen captures (Robolectric, native graphics) of the Mythic screens, from src/testShots.
+val privateArt = providers.gradleProperty("hobbies.privateArt").orNull?.let { file(it) }?.takeIf { it.isDirectory }
+val shots = providers.gradleProperty("hobbies.shots").orNull == "true"
+android {
+    sourceSets.getByName("debug").assets.srcDirs(listOfNotNull(privateArt))
+    if (shots) {
+        sourceSets.getByName("test").java.srcDir("src/testShots/java")
+        testOptions.unitTests.isIncludeAndroidResources = true
+        testOptions.unitTests.all { it.systemProperty("robolectric.graphicsMode", "NATIVE"); it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"); it.maxHeapSize = "4g"; it.systemProperty("shots.out", providers.gradleProperty("hobbies.shotsOut").orNull ?: "/tmp/shots") }
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -158,6 +173,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // B04b: the sync engine tests talk to a throwaway PostgreSQL (CI service container); test-only, never in the app.
     testImplementation("org.postgresql:postgresql:42.7.4")
+    if (shots) {
+        testImplementation("org.robolectric:robolectric:4.14.1")
+        testImplementation(composeBom)
+        testImplementation("androidx.compose.ui:ui-test-junit4")
+        debugImplementation("androidx.compose.ui:ui-test-manifest")
+    }
 }
 
 // Show the full message of a failing unit test in the CI log (the reports aren't downloadable from the review sandbox).

@@ -143,6 +143,8 @@ internal fun SkinMediaCard(
     Box(
         Modifier.fillMaxWidth().heightIn(min = height).clip(shape).background(C.Surface)
             .border(1.dp, C.Violet.copy(alpha = 0.55f), shape)
+            // D850 Mythic: Archipelago's fine green light travelling round the media card.
+            .let { if (skin == Skin.ARCHIPELAGO) it.travelBorder(rememberMythicSeconds(), Color(0xFF53FFAD), 6f, 17.dp) else it }
             .let { mod -> if (onOpenItem != null && item != null) mod.clickable(onClickLabel = "Open ${item.title}", onClick = onOpenItem) else mod },
     ) {
         // The picture layer (decorative).

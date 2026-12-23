@@ -513,7 +513,7 @@ private fun tagOf(item: Item, queuePos: Int?, releases: com.hobbies.tracker.data
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FiltersSheet(
+internal fun FiltersSheet(
     accent: Color, all: List<Item>,
     sort: Sort, onSort: (Sort) -> Unit,
     types: Set<MediaType>, onTypes: (Set<MediaType>) -> Unit,
