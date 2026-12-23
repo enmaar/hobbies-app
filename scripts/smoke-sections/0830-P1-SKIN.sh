@@ -55,7 +55,8 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_has "$s: the dock's +1 for the focus title" "content-desc=\"Add 1 chapter to $T\"" "p1-$s-home"
   p1_has "$s: the dock's timer for the focus title" "Start a session timer for $T" "p1-$s-home"
   for tab in Home Hero Library Stats Settings; do p1_has "$s: the $tab tab" "text=\"$tab\"" "p1-$s-home"; done
-  if p1_find "p1-$s-low" 'moments done today'; then echo "OK: $s: Today's fraction"; else echo "FAILED: $s: Today's fraction"; p1_fail=$((p1_fail + 1)); fi
+  # Plus (D828): the quiet row's Today cell says "Today, N of M moments" (was "moments done today").
+  if p1_find "p1-$s-low" 'moments done today\|Today, [0-9]* of [0-9]* moments'; then echo "OK: $s: Today's fraction"; else echo "FAILED: $s: Today's fraction"; p1_fail=$((p1_fail + 1)); fi
   p1_has "$s: What now? (words, or its icon on narrow screens)" 'What now?"' "p1-$s-low"
   if p1_find "p1-$s-low" 'text="Up next"\|text="Add next"'; then echo "OK: $s: Up next or Add next"; else echo "FAILED: $s: Up next or Add next"; p1_fail=$((p1_fail + 1)); fi
   # A tap on another moment only moves the focus: the dock follows it, nothing is written (logs, operations, rewards).
@@ -113,20 +114,27 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_has "$s: a running session shows its Save" "Session running: $T" "p1-$s-timer"
   hook --es test_skin untimer > /dev/null
   # Hero and Library in the skin: Hero keeps its parts below the frame (XP and the scene choices are not part of the frame).
-  for route in hero library; do
+  # D850 (Mythic): Hero is the Hero C page; the hero overview with the still Knight and Scene options is "All tools"
+  # (route herotools), one tap from it.
+  for route in hero herotools library; do
     timeout 60 adb shell am start -W -n $ACT --es open_route "$route" > /dev/null; sleep 6
     dump_ui "p1-$s-$route" > /dev/null; p1_shot "p1-$s-$route"
   done
   p1_has "$s: Hero keeps its level below the frame" 'text="Level [0-9]' "p1-$s-hero"
-  p1_has "$s: Hero shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-hero"
+  p1_has "$s: All tools shows the still Knight on the skin backdrop" 'content-desc="Your hero"' "p1-$s-herotools"
   # D825: the scene's test choices fold into "Scene options" (one tap), so the hero's status leads the overview.
+  timeout 60 adb shell am start -W -n $ACT --es open_route herotools > /dev/null; sleep 5
   if p1_find "p1-$s-heroso" 'Scene options' && p1_tap "p1-$s-heroso" 'Scene options'; then
     sleep 1; dump_ui "p1-$s-scene" > /dev/null
     p1_has "$s: Hero keeps its scene choices (inside Scene options)" 'text="Still picture"' "p1-$s-scene"
   else echo "FAILED: $s: no Scene options on Hero"; p1_fail=$((p1_fail + 1)); fi
+  timeout 60 adb shell am start -W -n $ACT --es open_route library > /dev/null; sleep 5
   p1_has "$s: Library keeps its filters" 'Filters and sort' "p1-$s-library"
   p1_has "$s: Library's Add sits in the header (never over a title)" 'Add a title\|content-desc="Add"\|text="Add"' "p1-$s-library"
-  p1_has "$s: Library keeps Paste a list" 'Paste a list' "p1-$s-library"
+  # D850: Paste a list sits in the Library's menu (one tap).
+  if p1_tap "p1-$s-library" 'content-desc="More library options"'; then sleep 2; dump_ui "p1-$s-libmenu" > /dev/null
+    p1_has "$s: Library keeps Paste a list (its menu)" 'Paste a list' "p1-$s-libmenu"; adb shell input keyevent 4; sleep 1
+  else p1_has "$s: Library keeps Paste a list" 'Paste a list' "p1-$s-library"; fi
 done
 # The benchmark phone's layout (Samsung S26 Ultra at default text: 411 x 891 dp, D818), as 720 x 1560 px at 280 dpi (the
 # emulator can't show more than 1920 px in height, so the dp size is matched, not the pixels). Per skin: the first view

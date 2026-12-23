@@ -25,12 +25,13 @@ r=$(hook --es test_create_hero KNIGHT); echo "$r" | head -1
 r=$(hook --es test_p8home wyrm); echo "$r" | head -2
 timeout 15 adb logcat -b crash -c > /dev/null 2>&1
 # route | words the screen must show (its title)
-MY_SCREENS="home|Home hero|Hero m/companions|Companions world|Village m/wardrobe|Wardrobe library|Library m/cards|Card book stats|Stats settings|Settings m/sanctuary|Sanctuary m/libraryall|Library m/statsall|Your stats m/settingsall|Settings herotools|Hero"
+# (a space inside the words is written "_": the list is split on spaces; big test part 1 found "Card book" split in two)
+MY_SCREENS="home|Home hero|Hero m/companions|Companions world|Village m/wardrobe|Wardrobe library|Library m/cards|Card_book stats|Stats settings|Settings m/sanctuary|Sanctuary m/libraryall|Library m/statsall|Your_stats m/settingsall|Settings herotools|Hero"
 for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
   my_restart
   for e in $MY_SCREENS; do
-    route=${e%%|*}; want=${e#*|}; n=$(echo "$route" | tr '/' '-')
+    route=${e%%|*}; want=${e#*|}; want=${want//_/ }; n=$(echo "$route" | tr '/' '-')
     [ "$route" = home ] && my_restart || my_open "$route"
     a=$(my_alive); my "$s $route: the app is still running" "$a" "yes"
     [ "$a" = yes ] || { traces "MYTHIC-$s-$n"; my_restart; continue; }
@@ -68,7 +69,7 @@ done
 my_scale=$(timeout 20 adb shell settings get system font_scale | tr -d '\r'); case $my_scale in ''|null) my_scale=1.0 ;; esac
 timeout 20 adb shell settings put system font_scale 2.0 > /dev/null 2>&1; sleep 2; my_restart
 for e in "hero|Hero" "library|Library" "m/cards|Card book" "m/sanctuary|Sanctuary" "settings|Settings" "m/wardrobe|Wardrobe"; do
-  route=${e%%|*}; want=${e#*|}; n=$(echo "$route" | tr '/' '-')
+  route=${e%%|*}; want=${e#*|}; want=${want//_/ }; n=$(echo "$route" | tr '/' '-')
   my_open "$route"; my "200 % text, $route: still running" "$(my_alive)" "yes"
   dump_ui "my-big-$n" > /dev/null
   my "200 % text, $route: shows \"$want\"" "$([ "$(grep -c "text=\"$want\"" "smoke/my-big-$n-ui.xml")" -ge 1 ] && echo yes || echo no)" "yes"

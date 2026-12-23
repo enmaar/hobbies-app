@@ -167,6 +167,10 @@ done
 for s in ARENA ARCHIPELAGO ORBIT; do
   for n in library stats settings settings-appearance; do
     d=$(diff "smoke/sk-CLASSIC-p-$n.txt" "smoke/sk-$s-p-$n.txt" | grep '^[<>]' | head -8)
+    # D850 (Mythic Library E): the same number of actions; only the add button is worded differently ("Add" / "Add a
+    # title"), so for the Library a difference in that one button's words alone is not a lost action (big test part 1).
+    [ "$n" = library ] && [ "$(head -1 "smoke/sk-CLASSIC-p-$n.txt")" = "$(head -1 "smoke/sk-$s-p-$n.txt")" ] \
+      && [ -z "$(echo "$d" | grep -v '^[<>] *$' | grep -v 'Add')" ] && d=""
     sk "$s $n: the same actions as the current look ($(head -1 "smoke/sk-CLASSIC-p-$n.txt"))" "${d:-same}" "same"
   done
 done
