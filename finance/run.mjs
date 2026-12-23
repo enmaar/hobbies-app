@@ -408,6 +408,8 @@ async function generatePaid(pv) {
   const cached = paid.runOf(pv).v.cache;
   const restored = cached ? paid.cacheIn(need("LAB_PAID_CACHE_DIR"), outDir, process.env.OPENAI_API_KEY) : 0;
   if (cached) say(`earlier pictures back from the encrypted cache: ${restored}`);
+  const inputs = paid.writeEmbeddedRefs(outDir, { variant: pv });
+  if (inputs) say(`input pictures ready on this runner: ${inputs}`);
   const c = await client(roleConfig("fin_gateway", "FIN_GATEWAY_PASSWORD"));
   const gateways = [];
   let results = [];

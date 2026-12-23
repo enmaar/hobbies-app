@@ -21,11 +21,11 @@ on:
         type: choice
         options: [selfcheck, export, install, approve, generate, reconcile_total, upgrade]
       variant:
-        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313), p5-08p-epic (the epic repaint, D315), or the hero pictures (D196): p5-04b-c1/c2/c3 = 4 looks each, p5-04b-s1/s2 = the 6-picture sheet of your pick; p5-05b-r1/r2 = wardrobe looks (D204), p5-07b = boss stages (D330), p5-07b-r2 = stage-2 repaint (D332), p5-08b-1/2 = companions 1-3 and 4-6 (D331), p5-12s = sample sticker card remakes (D510), p5-12c-1..9 = all 164 sticker cards in nine parts (D511), p5-12c-r1..r4 = the first 76 redone with their own scene (D512), p5-12p-1 = repaint 4 media test cards with their web-checked tier, EUR 1 limit (D548/D549; the D538/D545/D546 parts are retired); p6-02a-1/2 = the manga style sample, styles 1-2 and 3-4 (D515); p5-picb-rehearsal = the in-app picture route's EUR 0.50 test run (D527); media-c3b-rehearsal = the AI card-list text test, EUR 3 limit (D680; part 1 done), media-c3b-rehearsal-2 = its part 2; p6-01b-pilot = the AI story writer pilot, 15 beats, EUR 2 limit (D699); p8-ta-1/2 = title bosses 1-3 and 4-6, 4 stages each, p8-ta-3/4 = title companions 1-3 and 4-6 (D800, EUR 15 limit; p8-ta-4 retired, p8-ta-5 = its retry); p8-sp-1 = the three-skin art pilot, 18 pictures, hard cap EUR 5 incl. retries (D817); p8-r2-1 = round 2 generic (10), p8-r2-2 = round 2 title scenes (18, private list, needs the LAB_PRIVATE_AGE_KEY secret), EUR 8 limit (D830); p8-mp-1 = 15 media banners (private list, same secret), EUR 3 limit (D860); p8-mh-a/b/c = 18 hero media cards, one variant per hero choice, private list + reference, EUR 10 limit (D861)"
+        description: "approve and generate only: main (the 18 test images), compare (the cheaper comparison run), p5-08p (the companion pieces, D313), p5-08p-epic (the epic repaint, D315), or the hero pictures (D196): p5-04b-c1/c2/c3 = 4 looks each, p5-04b-s1/s2 = the 6-picture sheet of your pick; p5-05b-r1/r2 = wardrobe looks (D204), p5-07b = boss stages (D330), p5-07b-r2 = stage-2 repaint (D332), p5-08b-1/2 = companions 1-3 and 4-6 (D331), p5-12s = sample sticker card remakes (D510), p5-12c-1..9 = all 164 sticker cards in nine parts (D511), p5-12c-r1..r4 = the first 76 redone with their own scene (D512), p5-12p-1 = repaint 4 media test cards with their web-checked tier, EUR 1 limit (D548/D549; the D538/D545/D546 parts are retired); p6-02a-1/2 = the manga style sample, styles 1-2 and 3-4 (D515); p5-picb-rehearsal = the in-app picture route's EUR 0.50 test run (D527); media-c3b-rehearsal = the AI card-list text test, EUR 3 limit (D680; part 1 done), media-c3b-rehearsal-2 = its part 2; p6-01b-pilot = the AI story writer pilot, 15 beats, EUR 2 limit (D699); p8-ta-1/2 = title bosses 1-3 and 4-6, 4 stages each, p8-ta-3/4 = title companions 1-3 and 4-6 (D800, EUR 15 limit; p8-ta-4 retired, p8-ta-5 = its retry); p8-sp-1 = the three-skin art pilot, 18 pictures, hard cap EUR 5 incl. retries (D817); p8-r2-1 = round 2 generic (10), p8-r2-2 = round 2 title scenes (18, private list, needs the LAB_PRIVATE_AGE_KEY secret), EUR 8 limit (D830); p8-mp-1 = 15 media banners (private list, same secret), EUR 3 limit (D860); p8-mh-a/b/c = 18 hero media cards, one variant per hero choice, private list + reference, EUR 10 limit (D861); p8-bg-1 = 12 body-guide test pictures (private list, same secret), EUR 2 limit (D900)"
         required: false
         type: choice
         default: main
-        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2, p5-05b-r1, p5-05b-r2, p5-07b, p5-07b-r2, p5-08b-1, p5-08b-2, p5-12s, p5-12c-1, p5-12c-2, p5-12c-3, p5-12c-4, p5-12c-5, p5-12c-6, p5-12c-7, p5-12c-8, p5-12c-9, p5-12c-r1, p5-12c-r2, p5-12c-r3, p5-12c-r4, p5-12p-1, p6-02a-1, p6-02a-2, p8-ta-1, p8-ta-2, p8-ta-3, p8-ta-4, p8-ta-5, p8-sp-1, p8-r2-1, p8-r2-2, p8-mp-1, p8-mh-a, p8-mh-b, p8-mh-c, p5-picb-rehearsal, media-c3b-rehearsal, media-c3b-rehearsal-2, p6-01b-pilot]
+        options: [main, compare, p5-08p, p5-08p-epic, p5-04b-c1, p5-04b-c2, p5-04b-c3, p5-04b-s1, p5-04b-s2, p5-05b-r1, p5-05b-r2, p5-07b, p5-07b-r2, p5-08b-1, p5-08b-2, p5-12s, p5-12c-1, p5-12c-2, p5-12c-3, p5-12c-4, p5-12c-5, p5-12c-6, p5-12c-7, p5-12c-8, p5-12c-9, p5-12c-r1, p5-12c-r2, p5-12c-r3, p5-12c-r4, p5-12p-1, p6-02a-1, p6-02a-2, p8-ta-1, p8-ta-2, p8-ta-3, p8-ta-4, p8-ta-5, p8-sp-1, p8-r2-1, p8-r2-2, p8-mp-1, p8-mh-a, p8-mh-b, p8-mh-c, p8-bg-1, p5-picb-rehearsal, media-c3b-rehearsal, media-c3b-rehearsal-2, p6-01b-pilot]
       hero_pick:
         description: "p5-04b-s1/s2 only: the look you picked, like c2-r1"
         required: false
@@ -233,7 +233,7 @@ jobs:
       # P5-07b / P5-08b (review A1/B1): settled pictures kept between runs only in an encrypted cache (same scheme as
       # P5-04b, own key label), so a re-run resumes where a stop left off and later pictures can still draw on them.
       - name: P5-07b/08b earlier pictures (encrypted cache)
-        if: startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp') || startsWith(inputs.variant, 'p8-mh')
+        if: startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp') || startsWith(inputs.variant, 'p8-mh') || startsWith(inputs.variant, 'p8-bg')
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/paid-cache
@@ -246,8 +246,8 @@ jobs:
             ${{ startsWith(inputs.variant, 'p5-07b') && 'p5-paid-p5-07b-' || startsWith(inputs.variant, 'p8-r2') && 'p5-paid-p8-sp-1-' || format('p5-paid-{0}-', inputs.variant) }}
       # D830: the title-scene job list is title-fitted, so it is committed only age-encrypted; this runner decrypts it with the
       # owner's secret into its temp folder (never printed, never cached, gone with the runner). No secret: nothing is sent.
-      - name: D830/D860/D861 private job list (decrypted on this runner only)
-        if: inputs.variant == 'p8-r2-2' || inputs.variant == 'p8-mp-1' || startsWith(inputs.variant, 'p8-mh')
+      - name: D830/D860/D861/D900 private job list (decrypted on this runner only)
+        if: inputs.variant == 'p8-r2-2' || inputs.variant == 'p8-mp-1' || startsWith(inputs.variant, 'p8-mh') || inputs.variant == 'p8-bg-1'
         env:
           LAB_PRIVATE_AGE_KEY: ${{ secrets.LAB_PRIVATE_AGE_KEY }}
           VARIANT: ${{ inputs.variant }}
@@ -259,7 +259,7 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/private.agekey"' EXIT
           printf '%s\n' "$LAB_PRIVATE_AGE_KEY" > "$RUNNER_TEMP/private.agekey"
           # D860: the media banners use the same secret, own committed list.
-          case "$VARIANT" in p8-mp-1) LIST=lab/p8-mp/media-panos.json.age;; p8-mh-[abc]) LIST="lab/p8-mh/jobs-${VARIANT#p8-mh-}.json.age";; *) LIST=lab/p8-r2/title-scenes.json.age;; esac
+          case "$VARIANT" in p8-mp-1) LIST=lab/p8-mp/media-panos.json.age;; p8-bg-1) LIST=lab/p8-bg/jobs.json.age;; p8-mh-[abc]) LIST="lab/p8-mh/jobs-${VARIANT#p8-mh-}.json.age";; *) LIST=lab/p8-r2/title-scenes.json.age;; esac
           age -d -i "$RUNNER_TEMP/private.agekey" -o "$RUNNER_TEMP/private-jobs.json" "$LIST"
           # D861: the hero reference picture (variants a/b) goes straight to the run's output folder; its hash is checked in Node.
           case "$VARIANT" in p8-mh-a|p8-mh-b) mkdir -p "$LAB_OUT_DIR" && age -d -i "$RUNNER_TEMP/private.agekey" -o "$LAB_OUT_DIR/mh-ref.png" "lab/p8-mh/ref-${VARIANT#p8-mh-}.png.age";; esac
@@ -292,7 +292,7 @@ jobs:
             echo "=====PNG $n"; base64 -w 4000 "$f"; echo "=====END $n"
           done
       - name: P5-07b/08b (and D8xx) save the cache
-        if: always() && (startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp') || startsWith(inputs.variant, 'p8-mh'))
+        if: always() && (startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp') || startsWith(inputs.variant, 'p8-mh') || startsWith(inputs.variant, 'p8-bg'))
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/paid-cache
@@ -304,7 +304,7 @@ jobs:
           path: ${{ runner.temp }}/hero-cache
           key: p5-04b-hero-${{ github.run_id }}-${{ github.run_attempt }}
       - name: P5-04b/05b/07b/08b/12s/12c/12m/P6-02a/P5-PICb1 pictures and C3b/P6-01b texts into the log, encrypted to Claude's lab viewing key (never readable in public)
-        if: always() && (startsWith(inputs.variant, 'p5-04b') || startsWith(inputs.variant, 'p5-05b') || startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p5-12') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp') || startsWith(inputs.variant, 'p8-mh') || startsWith(inputs.variant, 'p5-picb') || startsWith(inputs.variant, 'media-c3b') || startsWith(inputs.variant, 'p6-01b'))
+        if: always() && (startsWith(inputs.variant, 'p5-04b') || startsWith(inputs.variant, 'p5-05b') || startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p5-12') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp') || startsWith(inputs.variant, 'p8-mh') || startsWith(inputs.variant, 'p8-bg') || startsWith(inputs.variant, 'p5-picb') || startsWith(inputs.variant, 'media-c3b') || startsWith(inputs.variant, 'p6-01b'))
         env:
           OUT: ${{ runner.temp }}/p4-10-images
           VARIANT: ${{ inputs.variant }}
@@ -313,7 +313,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq age > /dev/null
           # Closeout F05: hero-provenance.json (keys and hashes of what this run made, and of the pick) travels with them.
-          for f in "$OUT"/hero-*.png "$OUT"/hero-provenance.json "$OUT"/w-*.png "$OUT"/b-*.png "$OUT"/c[1-6]-*.png "$OUT"/s-*.png "$OUT"/k-*.png "$OUT"/m-*.png "$OUT"/paid-provenance.json "$OUT"/r-*.png "$OUT"/t-*.json "$OUT"/tb[1-6]-*.png "$OUT"/tp[1-7]-*.png "$OUT"/sp-*.png "$OUT"/r2-*.png "$OUT"/mp-*.png "$OUT"/mh[abc]-*.png; do
+          for f in "$OUT"/hero-*.png "$OUT"/hero-provenance.json "$OUT"/w-*.png "$OUT"/b-*.png "$OUT"/c[1-6]-*.png "$OUT"/s-*.png "$OUT"/k-*.png "$OUT"/m-*.png "$OUT"/paid-provenance.json "$OUT"/r-*.png "$OUT"/t-*.json "$OUT"/tb[1-6]-*.png "$OUT"/tp[1-7]-*.png "$OUT"/sp-*.png "$OUT"/r2-*.png "$OUT"/mp-*.png "$OUT"/mh[abc]-*.png "$OUT"/bg-*.png; do
             # The chosen look (D197) is only an input of a wardrobe run; P5-04b delivered it already.
             case "$VARIANT:$(basename "$f")" in p5-05b*:hero-*) continue;; esac
             # The repaint only prints its own 6 pictures (the restored stage 1 pictures were delivered by p5-07b).
@@ -327,7 +327,7 @@ jobs:
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # P5-04b/05b/07b/08b/12s, P6-02a: no artifact (anyone signed in could download plain pictures from a public repository).
-        if: always() && !startsWith(inputs.variant, 'p5-04b') && !startsWith(inputs.variant, 'p5-05b') && !startsWith(inputs.variant, 'p5-07b') && !startsWith(inputs.variant, 'p5-08b') && !startsWith(inputs.variant, 'p5-12') && !startsWith(inputs.variant, 'p6-02a') && !startsWith(inputs.variant, 'p8-ta') && !startsWith(inputs.variant, 'p8-sp') && !startsWith(inputs.variant, 'p8-r2') && !startsWith(inputs.variant, 'p8-mp') && !startsWith(inputs.variant, 'p8-mh') && !startsWith(inputs.variant, 'p5-picb') && !startsWith(inputs.variant, 'media-c3b') && !startsWith(inputs.variant, 'p6-01b')
+        if: always() && !startsWith(inputs.variant, 'p5-04b') && !startsWith(inputs.variant, 'p5-05b') && !startsWith(inputs.variant, 'p5-07b') && !startsWith(inputs.variant, 'p5-08b') && !startsWith(inputs.variant, 'p5-12') && !startsWith(inputs.variant, 'p6-02a') && !startsWith(inputs.variant, 'p8-ta') && !startsWith(inputs.variant, 'p8-sp') && !startsWith(inputs.variant, 'p8-r2') && !startsWith(inputs.variant, 'p8-mp') && !startsWith(inputs.variant, 'p8-mh') && !startsWith(inputs.variant, 'p8-bg') && !startsWith(inputs.variant, 'p5-picb') && !startsWith(inputs.variant, 'media-c3b') && !startsWith(inputs.variant, 'p6-01b')
         with:
           name: p4-10-images
           path: ${{ runner.temp }}/p4-10-images

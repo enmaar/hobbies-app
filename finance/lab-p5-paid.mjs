@@ -54,6 +54,12 @@ const MEDIA_PANO_KEY = /^mp-t[13-6]-(ar|ap|or)$/;
 const MEDIA_HERO_KEY = { "p8-mh-a": /^mha-t[1-6]-(ar|ap|or)$/, "p8-mh-b": /^mhb-t[1-6]-(ar|ap|or)$/, "p8-mh-c": /^mhc-t[1-6]-(ar|ap|or)$/ };
 /** The hero reference picture of a variant: decrypted by the workflow onto the runner only, under this output name. */
 export const MEDIA_HERO_REF = "mh-ref";
+/** Body guides (D900): one of three sheet kinds x the guide drawn as clay, ink or flat, or "stranger" = another creature on the clay body. */
+const BODY_GUIDE_KEY = /^bg-(pet|boss|parts)-(clay|ink|flat|stranger)$/;
+/** The run's own input pictures: 9 guides and 2 style cards. Never sealed into the cache and never printed. */
+const BODY_GUIDE_REF = /^bgr-(pet|boss|parts)-(clay|ink|flat)$|^bgr-style-[ab]$/;
+/** An independent run (pictures that don't need each other) goes on after a miss, but stops at this many misses in one pass. */
+export const MAX_MISSES = 3;
 /** The private job list of a variant: decrypted by the workflow onto the runner only, path in LAB_PRIVATE_JOBS. */
 export const PRIVATE_JOBS_ENV = "LAB_PRIVATE_JOBS";
 /** Words every skin-pilot picture carries: no lettering or interface inside the art (the app draws all text live). */
@@ -259,6 +265,20 @@ export const RUNS = Object.freeze({
       "p8-mh-c": { file: null, privateFile: "lab/p8-mh/jobs-c.json.age", sha256: "6c4b8f69bf05043dabc2363880ae28150f7feae985266032fb893049f9faf5fa", count: 18, key: MEDIA_HERO_KEY["p8-mh-c"], cache: true },
     }),
   }),
+  // Body guides (D900; owner card 2026-12-23 21:16 UTC, word for word "Yes, 12 pictures, max €2"): one test of "body first,
+  // painting second". The model paints over a neutral 3D body so that a new creature fits ready-made movements. 9 pictures
+  // compare three ways to draw the body (clay, ink, flat) for three sheets (pet, whole boss, boss in parts); 3 more put a
+  // different creature on the same body with the other style card. The list and its input pictures (the owner's private
+  // art) are one file, committed only age-encrypted (same secret as D830) and pinned by sha256; every job also pins its two
+  // input pictures. The pictures don't need each other, so a refused one doesn't stop the rest (MAX_MISSES does).
+  // EUR 2 on 12 requests (a retry is a 2nd attempt of the same request), written once ever.
+  bodyGuide: Object.freeze({
+    decision: Object.freeze({ id: "D900", words: "Yes, 12 pictures, max €2" }),
+    category: "lab_body_guide", requests: 12, amountCents: 200, lock: 508900, tag: "p8-bg",
+    variants: Object.freeze({
+      "p8-bg-1": { file: null, privateFile: "lab/p8-bg/jobs.json.age", sha256: "b1e6c049633ee55b9bfc57b246ef787a777d0711bd98ebf5b5a2a36222ae9f1b", count: 12, key: BODY_GUIDE_KEY, cache: true, independent: true, embedded: true },
+    }),
+  }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
   // synthetic scene (the made-up Lantern Road) in 4 manga styles (the kit's 3 + the app's own HD-2D look, D151), so the
   // owner can pick style and layout (D251). Per style one character line-up on flat grey (a figure: cut out afterwards,
@@ -284,19 +304,36 @@ export function runOf(variant) {
 }
 export const usesPick = (variant) => runOf(variant).name === "wardrobe";
 
+/**
+ * D830: a private list is read only from the runner's decrypted copy, must be byte-for-byte the reviewed list, and no
+ * error ever quotes it (the run log is public).
+ */
+function readPrivateList(v, privateSha256) {
+  const path = process.env[PRIVATE_JOBS_ENV];
+  if (!path || !existsSync(path)) throw new Error("this run's private job list isn't on this runner (secret missing?); nothing was sent. Tell Claude.");
+  const buf = readFileSync(path);
+  if (createHash("sha256").update(buf).digest("hex") !== (privateSha256 ?? v.sha256))
+    throw new Error("this run's private job list isn't the reviewed one; nothing was sent. Tell Claude.");
+  try { return JSON.parse(buf.toString("utf8")) ?? {}; } catch { throw new Error("this run's private job list is unreadable; nothing was sent. Tell Claude."); }
+}
+
+/** D900: the input pictures inside the private list go onto this runner (output folder only); returns how many. */
+export function writeEmbeddedRefs(outDir, { variant, privateSha256 } = {}) {
+  const { v } = runOf(variant);
+  if (!v.embedded) return 0;
+  const images = Object.entries(readPrivateList(v, privateSha256).images ?? {});
+  if (images.some(([name, b64]) => !BODY_GUIDE_REF.test(name) || typeof b64 !== "string"))
+    throw new Error("an input picture in this run's private list has a wrong name; nothing was sent. Tell Claude.");
+  mkdirSync(outDir, { recursive: true });
+  for (const [name, b64] of images) writeFileSync(join(outDir, name + ".png"), Buffer.from(b64, "base64"));
+  return images.length;
+}
+
 export function loadJobs(repoRoot = ".", file, { variant, privateSha256 } = {}) {
   const { v } = runOf(variant);
   let jobs;
-  if (!file && v.privateFile) {
-    // D830: the private list is read only from the runner's decrypted copy, must be byte-for-byte the reviewed list,
-    // and no error ever quotes it (the run log is public).
-    const path = process.env[PRIVATE_JOBS_ENV];
-    if (!path || !existsSync(path)) throw new Error("this run's private job list isn't on this runner (secret missing?); nothing was sent. Tell Claude.");
-    const buf = readFileSync(path);
-    if (createHash("sha256").update(buf).digest("hex") !== (privateSha256 ?? v.sha256))
-      throw new Error("this run's private job list isn't the reviewed one; nothing was sent. Tell Claude.");
-    try { jobs = JSON.parse(buf.toString("utf8")).jobs; } catch { throw new Error("this run's private job list is unreadable; nothing was sent. Tell Claude."); }
-  } else jobs = JSON.parse(readFileSync(join(repoRoot, file ?? v.file), "utf8")).jobs;
+  if (!file && v.privateFile) jobs = readPrivateList(v, privateSha256).jobs;
+  else jobs = JSON.parse(readFileSync(join(repoRoot, file ?? v.file), "utf8")).jobs;
   checkJobs(jobs, variant, repoRoot);
   return jobs.map((j) => ({ ...j, refs: (j.refs ?? []).map((r) => (r === "@pick" ? `@output:hero-${HERO_PICK}` : r)) }));
 }
@@ -317,7 +354,9 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
     if (j.model !== MODEL) throw new Error("jobs: model outside the plan in " + j.key);
     if (!SIZES.includes(j.size)) throw new Error("jobs: size outside the plan in " + j.key);
     if (j.quality !== "medium") throw new Error("jobs: quality outside the plan in " + j.key);
-    if ((j.background ?? "opaque") !== "opaque") throw new Error("jobs: background must be opaque in " + j.key);
+    // D900 asks the model itself for the cut-out (the app's own picture route does the same); every other run is opaque.
+    const background = name === "bodyGuide" ? "transparent" : "opaque";
+    if ((j.background ?? "opaque") !== background) throw new Error(`jobs: background must be ${background} in ${j.key}`);
     if (!promptFits(j.prompt)) throw new Error("jobs: prompt empty or too long in " + j.key);
     const refs = j.refs ?? [];
     if (v.only && !v.only.includes(j.key)) throw new Error("jobs: key outside this run's exact list " + j.key);
@@ -344,6 +383,20 @@ export function checkJobs(jobs, variant, repoRoot = ".") {
       if (/Background: one flat/.test(j.prompt)) throw new Error("jobs: a media banner is a full scene, in " + j.key);
       if (j.size !== "1536x1024") throw new Error("jobs: a media banner is landscape 1536x1024, in " + j.key);
       if (refs.length !== 0) throw new Error("jobs: a media banner draws on no picture, in " + j.key);
+      keys.add(j.key);
+      continue;
+    }
+    if (name === "bodyGuide") {
+      // D900: exactly two pinned input pictures, the body guide first and a style card second; a stranger uses the clay guide.
+      const [, kind, look] = v.key.exec(j.key);
+      if (!/^The first image is an exact placement template only\./.test(j.prompt) || !/no text, no letters, no numbers, no logos, no watermark, no frame/.test(j.prompt)
+        || !/An original creature, not a copy of any existing character\.$/.test(j.prompt)) throw new Error("jobs: a body-guide picture follows the template, asks for no text and is original, in " + j.key);
+      if (j.prompt.length > 1500) throw new Error("jobs: a body-guide recipe has at most 1500 characters, in " + j.key);
+      if (j.size !== (kind === "pet" ? "1536x1024" : "1024x1024")) throw new Error("jobs: size doesn't match the guide, in " + j.key);
+      const style = (kind === "pet") !== (look === "stranger") ? "a" : "b"; // a stranger gets the other style card
+      const want = [`@output:bgr-${kind}-${look === "stranger" ? "clay" : look}`, `@output:bgr-style-${style}`];
+      if (refs.length !== 2 || refs.some((r, i) => r !== want[i])) throw new Error("jobs: a body-guide picture draws on its guide first and its style card second, in " + j.key);
+      if (!Array.isArray(j.refSha256) || j.refSha256.length !== 2 || j.refSha256.some((h) => !/^[0-9a-f]{64}$/.test(h))) throw new Error("jobs: both input pictures must be pinned, in " + j.key);
       keys.add(j.key);
       continue;
     }
@@ -489,7 +542,14 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       if (!existsSync(f)) throw new Error("the hero reference isn't on this runner (secret missing?); nothing was sent. Tell Claude.");
       if (sha(f) !== v.refSha256) throw new Error("the hero reference on this runner isn't the pinned one; nothing was sent. Tell Claude.");
     }
+    // D900: both input pictures of every job must be on this runner and be the pinned ones before anything is reserved.
+    for (const j of jobs) for (const [i, h] of (v.embedded ? j.refSha256 : []).entries()) {
+      const f = join(outDir ?? "", safeName(j.refs[i].slice(8)) + ".png");
+      if (!existsSync(f)) throw new Error("an input picture isn't on this runner; nothing was sent. Tell Claude.");
+      if (sha(f) !== h) throw new Error("an input picture on this runner isn't the pinned one; nothing was sent. Tell Claude.");
+    }
     const blocked = new Set();
+    let misses = 0;
     const approval = await approvalId(gwDb, run.category);
     for (const job of jobs) {
       const key = logicalKey(job, variant);
@@ -498,7 +558,7 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       if (intent && intent.status !== "ACTIVE") {
         results.push({ key: job.key, status: "stopped", reason: "intent " + intent.status });
         // Review B1 (D511): an independent card that has used its tries stays as it is; the other cards still run.
-        if (runOf(variant).v.card) { log(`${job.key}: not retried (intent ${intent.status}); tell Claude`); continue; }
+        if (v.card || v.independent) { log(`${job.key}: not retried (intent ${intent.status}); tell Claude`); continue; }
         break;
       }
       // Review A1/B1: a job whose earlier picture isn't on this runner (not settled, or not in the cache) is skipped
@@ -537,7 +597,10 @@ export async function generate(gwDb, { jobs, variant, apiKey, fetchImpl = global
       // Review B1 (D511): sticker cards don't depend on each other, so a refused or unclear card is left held (the journal
       // keeps its worst case until the total is reconciled) and the next card still runs; every send stays inside the
       // one envelope, which refuses further reservations once it is used up.
-      if (status !== "settled" && !runOf(variant).v.card) break;
+      if (status === "settled" || v.card) continue;
+      // D900: independent pictures go on after a miss too, but MAX_MISSES of them mean something is wrong for all: stop.
+      if (!v.independent) break;
+      if (++misses >= MAX_MISSES) { log(`${misses} pictures without a clean answer: stopped, nothing more is sent. Tell Claude.`); break; }
     }
   } finally {
     if (outDir) {
@@ -556,7 +619,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[13-6]-(ar|ap|or)|mh[abc]-t[1-6]-(ar|ap|or))\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[13-6]-(ar|ap|or)|mh[abc]-t[1-6]-(ar|ap|or)|bg-(pet|boss|parts)-(clay|ink|flat|stranger))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {

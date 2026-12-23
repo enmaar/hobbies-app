@@ -1,12 +1,12 @@
 // P5-05b / P5-07b / P5-08b lab part (D204, D330, D331): the first real paid pictures, each run in its own category and
 // envelope written once ever, against a FAKE fetch on a disposable journal. No key, no network.
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { freshJournal, test, run, eq, ok, rejects } from "./harness.mjs";
 import * as heroes from "../lab-p5-04b.mjs";
-import { MEDIA_HERO_REF, RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, SKIN_R2_FIGURE, PRIVATE_JOBS_ENV, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
+import { MEDIA_HERO_REF, MAX_MISSES, writeEmbeddedRefs, RUNS, NO_WORDS, VARIANT_NAMES, MODEL, HERO_PICK, HERO_PICK_SHA256, SKIN_NO_TEXT, SKIN_PILOT_FIGURE, SKIN_R2_FIGURE, PRIVATE_JOBS_ENV, loadJobs, checkJobs, approveEnvelope, generate, logicalKey, runOf, seal, open, cacheIn, cacheOut } from "../lab-p5-paid.mjs";
 
 const LAB_ENV = { HOBBIES_PAID_LAB: "1", GITHUB_REF: "refs/heads/lab", GITHUB_ACTIONS: "true", OPENAI_API_KEY: "test-key-not-real-0123456789" };
 const KEY = LAB_ENV.OPENAI_API_KEY;
@@ -17,8 +17,8 @@ let dbN = 0;
 const dbName = () => `p5paid_${process.pid}_${++dbN}`;
 const out = () => mkdtempSync(join(tmpdir(), "p5paid-"));
 const WORDS = { wardrobe: "A: up to EUR 2, 8 pictures", boss: "A: up to EUR 3, 12 pictures", companion: "A: up to EUR 7, 30 pictures", bossRedo: "A: up to EUR 2, 8 pictures",
-  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries", skinR2: "Yes, full round 2, max €8", mediaPano: "Max 150", mediaHero: "Max 150" };
-const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1", skinR2: "p8-r2-1", mediaPano: "p8-mp-1", mediaHero: "p8-mh-a" };
+  stickerSample: "you may use openai api to show me a few examples of the card remakes", manga: "the euro limit for the manga is 12", stickerCards: "A: up to EUR 8, 220 pictures", stickerCardsRedo: "A: Redo all 76, limit EUR 10", mediaCards: "Yes, up to EUR 2 (30 cards)", mediaCardsMore: "Yes, new limit up to €3", mediaCardsLast: "Yes, up to €2 more", mediaCardsFix: "Yes, limit €1 for the 4 repaints", titleArt: "Yes, as described (max €15)", skinPilot: "I pre-approve the three-skin artwork pilot with a HARD TOTAL CAP of €5, including retries", skinR2: "Yes, full round 2, max €8", mediaPano: "Max 150", mediaHero: "Max 150", bodyGuide: "Yes, 12 pictures, max €2" };
+const FIRST = { wardrobe: "p5-05b-r1", boss: "p5-07b", companion: "p5-08b-1", bossRedo: "p5-07b-r2", stickerSample: "p5-12s", manga: "p6-02a-1", stickerCards: "p5-12c-1", stickerCardsRedo: "p5-12c-r4", mediaCards: "p5-12m-1", mediaCardsMore: "p5-12n-1", mediaCardsLast: "p5-12o-1", mediaCardsFix: "p5-12p-1", titleArt: "p8-ta-1", skinPilot: "p8-sp-1", skinR2: "p8-r2-1", mediaPano: "p8-mp-1", mediaHero: "p8-mh-a", bodyGuide: "p8-bg-1" };
 
 function fakeOpenAI(script = []) {
   const calls = [];
@@ -859,6 +859,86 @@ test("D861 hero media cards: 3 private variants (one per hero choice), pinned re
       const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_media_hero' = any(a.categories)")).rows[0].s;
       ok(spent > 0 && spent <= 1000, "within EUR 10: " + spent);
     } finally { await j.close(); }
+  } finally { if (old === undefined) delete process.env[PRIVATE_JOBS_ENV]; else process.env[PRIVATE_JOBS_ENV] = old; }
+});
+
+test("D900 body guides: 12 pictures from a private list that carries its own pinned input pictures; transparent; a refused one doesn't stop the rest; EUR 2, one envelope", async () => {
+  const V = "p8-bg-1", { run: r0, v } = runOf(V);
+  eq(`${r0.amountCents}/${r0.requests}/${v.count}`, "200/12/12", "EUR 2, 12 pictures");
+  ok(readFileSync("lab/p8-bg/jobs.json.age").subarray(0, 21).toString() === "age-encryption.org/v1", "the list is age-encrypted");
+  eq(readdirSync("lab/p8-bg").join(), "jobs.json.age", "nothing readable next to it");
+  const yml = readFileSync(".github/workflows/lab.yml", "utf8");
+  ok(/!startsWith\(inputs\.variant, 'p8-bg'\)/.test(yml.split("actions/upload-artifact@").at(-1)), "never a plain artifact");
+  ok(yml.includes('"$OUT"/bg-*.png') && !yml.includes("bgr-"), "only the results reach the (encrypted) log, never the input pictures");
+  const h = (b) => createHash("sha256").update(b).digest("hex");
+  const pic = Object.fromEntries([...["pet", "boss", "parts"].flatMap((k) => ["clay", "ink", "flat"].map((l) => `bgr-${k}-${l}`)), "bgr-style-a", "bgr-style-b"].map((n) => [n, Buffer.concat([PNG, randomBytes(8)])]));
+  const mk = (kind, look) => {
+    const refs = [`bgr-${kind}-${look === "stranger" ? "clay" : look}`, (kind === "pet") !== (look === "stranger") ? "bgr-style-a" : "bgr-style-b"];
+    return { key: `bg-${kind}-${look}`, model: MODEL, size: kind === "pet" ? "1536x1024" : "1024x1024", quality: "medium", background: "transparent", refs: refs.map((x) => "@output:" + x), refSha256: refs.map((x) => h(pic[x])),
+      prompt: "The first image is an exact placement template only. A test creature. no text, no letters, no numbers, no logos, no watermark, no frame. An original creature, not a copy of any existing character." };
+  };
+  const T = () => ["clay", "ink", "flat", "stranger"].flatMap((l) => ["pet", "boss", "parts"].map((k) => mk(k, l)));
+  const first = (o) => T().map((x, i) => (i === 0 ? { ...x, ...o(x) } : x));
+  checkJobs(T(), V);
+  for (const [why, bad] of [["a 13th", [...T(), mk("pet", "clay")]], ["11", T().slice(1)], ["a key outside the run", first(() => ({ key: "bg-hero-clay" }))], ["opaque", first(() => ({ background: "opaque" }))], ["no background", first(() => ({ background: undefined }))],
+    ["high quality", first(() => ({ quality: "high" }))], ["another model", first(() => ({ model: "gpt-image-2.6-sunburst" }))], ["another size", first(() => ({ size: "1024x1024" }))],
+    ["style card first", first((x) => ({ refs: [...x.refs].reverse() }))], ["another body's guide", first((x) => ({ refs: ["@output:bgr-boss-clay", x.refs[1]] }))], ["the other style card", first((x) => ({ refs: [x.refs[0], "@output:bgr-style-b"] }))],
+    ["only the guide", first((x) => ({ refs: x.refs.slice(0, 1) }))], ["an unpinned picture", first((x) => ({ refSha256: x.refSha256.slice(0, 1) }))], ["lettering allowed", first((x) => ({ prompt: x.prompt.replace("no text, ", "") }))],
+    ["not original", first((x) => ({ prompt: x.prompt.replace("An original creature, ", "") }))], ["a long recipe", first((x) => ({ prompt: x.prompt.replace("A test", "A" + "a".repeat(1500) + " test") }))]]) {
+    let threw = false; try { checkJobs(bad, V); } catch { threw = true; }
+    ok(threw, "accepted " + why);
+  }
+  const old = process.env[PRIVATE_JOBS_ENV];
+  try {
+    delete process.env[PRIVATE_JOBS_ENV];
+    await rejects(Promise.resolve().then(() => writeEmbeddedRefs(out(), { variant: V })), /private job list isn't on this runner/, "no private list: nothing written");
+    eq(writeEmbeddedRefs(out(), { variant: "p8-mh-a" }), 0, "other runs carry no pictures");
+    const priv = join(out(), "private-jobs.json");
+    const put = (o) => { writeFileSync(priv, JSON.stringify(o)); return h(readFileSync(priv)); };
+    process.env[PRIVATE_JOBS_ENV] = priv;
+    const images = Object.fromEntries(Object.entries(pic).map(([n, b]) => [n, b.toString("base64")]));
+    const evil = put({ jobs: T(), images: { ...images, "../x": "AAAA" } });
+    await rejects(Promise.resolve().then(() => writeEmbeddedRefs(out(), { variant: V, privateSha256: evil })), /wrong name/, "a picture can't be written anywhere else");
+    const pin = put({ jobs: T(), images });
+    await rejects(Promise.resolve().then(() => writeEmbeddedRefs(out(), { variant: V })), /isn't the reviewed one/, "another list writes nothing");
+    await rejects(Promise.resolve().then(() => loadJobs(".", undefined, { variant: V })), /isn't the reviewed one/, "another list loads nothing");
+    const jobs = loadJobs(".", undefined, { variant: V, privateSha256: pin });
+    const { j, gw } = await labJournal();
+    const go = (f, dir) => generate(gw, { jobs, variant: V, apiKey: KEY, fetchImpl: f, fx: FX, outDir: dir, env: LAB_ENV });
+    try {
+      await rejects(approveEnvelope(j.admin, { ownerWords: WORDS.mediaHero, source: "test", variant: V }), /D900 words/, "other words don't open it");
+      await approveEnvelope(j.admin, { ownerWords: WORDS.bodyGuide, source: "test", variant: V });
+      const d = out(), f0 = fakeOpenAI();
+      await rejects(go(f0, d), /an input picture isn't on this runner/, "no input pictures: nothing sent");
+      eq(writeEmbeddedRefs(d, { variant: V, privateSha256: pin }), 11, "11 input pictures on the runner");
+      writeFileSync(join(d, "bgr-style-b.png"), PNG);
+      await rejects(go(f0, d), /isn't the pinned one/, "a changed input picture: nothing sent");
+      eq(f0.calls.length, 0, "nothing sent yet");
+      writeEmbeddedRefs(d, { variant: V, privateSha256: pin });
+      eq(cacheOut(d, out(), KEY), 0, "input pictures are never sealed into the cache");
+      // The 2nd picture is refused: the other 11 are still made; the re-run sends only the refused one.
+      const f1 = fakeOpenAI([{ status: 200 }, { status: 400 }]);
+      const r1 = await go(f1, d);
+      eq(`${r1.filter((x) => x.status === "settled").length}/${r1.length}/${f1.calls.length}`, "11/12/12", "a refused picture doesn't stop the others");
+      const c = f1.calls[0];
+      ok(c.url.endsWith("/v1/images/edits") && sent(c, "background") === "transparent" && sent(c, "output_format") === "png" && sent(c, "model") === MODEL && sent(c, "quality") === "medium", "transparent PNG through the edit route");
+      const got = c.form.getAll("image[]");
+      eq((await Promise.all(got.map(async (x) => h(Buffer.from(await x.arrayBuffer()))))).join(), jobs[0].refSha256.join(), "the guide first, the style card second, byte for byte");
+      eq(cacheOut(d, out(), KEY), 11, "the 11 results are cached");
+      const f2 = fakeOpenAI();
+      const r2 = await go(f2, d);
+      eq(`${r2.filter((x) => x.status === "already_done").length}/${f2.calls.length}`, `11/${r2.find((x) => x.key === jobs[1].key).status === "settled" ? 1 : 0}`, "nothing paid twice");
+      const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_body_guide' = any(a.categories)")).rows[0].s;
+      ok(spent > 0 && spent <= 200, "within EUR 2: " + spent);
+    } finally { await j.close(); }
+    const two = await labJournal();
+    try {
+      await approveEnvelope(two.j.admin, { ownerWords: WORDS.bodyGuide, source: "test", variant: V });
+      const d = out(); writeEmbeddedRefs(d, { variant: V, privateSha256: pin });
+      const f = fakeOpenAI(Array.from({ length: 12 }, () => ({ status: 400, code: "invalid_request" })));
+      const r = await generate(two.gw, { jobs, variant: V, apiKey: KEY, fetchImpl: f, fx: FX, outDir: d, env: LAB_ENV });
+      eq(`${f.calls.length}/${r.length}`, `${MAX_MISSES}/${MAX_MISSES}`, "everything refused: stopped after 3, not 12");
+    } finally { await two.j.close(); }
   } finally { if (old === undefined) delete process.env[PRIVATE_JOBS_ENV]; else process.env[PRIVATE_JOBS_ENV] = old; }
 });
 
