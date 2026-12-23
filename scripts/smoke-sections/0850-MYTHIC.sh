@@ -64,15 +64,6 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   else my "$s Library has its menu" "no" "yes"; fi
   my "$s: still running after the full lists" "$(my_alive)" "yes"
 done
-# A skin switch while a Mythic screen is open (the Sanctuary's animals roam): the screen follows, the app keeps running.
-hook --es test_skin set:ARENA > /dev/null; my_restart; my_open m/sanctuary
-for s in ORBIT ARCHIPELAGO CLASSIC ARENA; do
-  hook --es test_skin "set:$s" > /dev/null; sleep 3
-  my "switch to $s on the open Sanctuary: still running" "$(my_alive)" "yes"
-done
-dump_ui my-switch > /dev/null
-my "after the switches the Sanctuary is on screen" "$([ "$(grep -c 'text="Sanctuary"' smoke/my-switch-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
-my_shot my-switch
 # 200 % text: the busiest screens stay usable (no crash; the title is still read out).
 my_scale=$(timeout 20 adb shell settings get system font_scale | tr -d '\r'); case $my_scale in ''|null) my_scale=1.0 ;; esac
 timeout 20 adb shell settings put system font_scale 2.0 > /dev/null 2>&1; sleep 2; my_restart
@@ -99,6 +90,16 @@ for route in home hero m/cards stats m/sanctuary; do
   my_open "$route" 3
   echo "SPEED $route: $(timeout 15 adb shell dumpsys gfxinfo $PKG | grep -E 'Total frames rendered|Janky frames|90th percentile' | tr -d '\r' | tr '\n' ' ')"
 done
+# Last (a skin switch has made the CI emulator's graphics host exit before, D840 / F1-SKIN): a switch while a Mythic
+# screen is open (the Sanctuary's animals roam): the screen follows, the app keeps running.
+hook --es test_skin set:ARENA > /dev/null; my_restart; my_open m/sanctuary
+for s in ORBIT ARCHIPELAGO CLASSIC ARENA; do
+  hook --es test_skin "set:$s" > /dev/null; sleep 3
+  my "switch to $s on the open Sanctuary: still running" "$(my_alive)" "yes"
+done
+dump_ui my-switch > /dev/null
+my "after the switches the Sanctuary is on screen" "$([ "$(grep -c 'text="Sanctuary"' smoke/my-switch-ui.xml)" -ge 1 ] && echo yes || echo no)" "yes"
+my_shot my-switch
 fatal=$(timeout 15 adb logcat -b crash -d 2> /dev/null | grep -c "FATAL EXCEPTION")
 my "no app crash recorded during the section" "$fatal" "0"
 [ "$fatal" != 0 ] && timeout 15 adb logcat -b crash -d 2> /dev/null | head -60

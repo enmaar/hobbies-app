@@ -4,6 +4,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import com.hobbies.tracker.MainActivity
 import com.hobbies.tracker.repo
 import com.hobbies.tracker.data.Moment as M
@@ -52,6 +54,19 @@ class MythicShots {
         n[0].performClick()
         settle(1800)
     }
+
+    /** Clears a celebration that a seeded log brought up (media card reveal, "Something is coming"), like a person would. */
+    private fun dismiss() {
+        repeat(4) {
+            val n = listOf("Tap to continue", "Skip").firstNotNullOfOrNull { t ->
+                runCatching { rule.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().takeIf { it.isNotEmpty() }?.let { t } }.getOrNull()
+            } ?: return
+            runCatching { rule.onAllNodesWithText(n, substring = true)[0].performTouchInput { click() } }
+            settle(1500)
+        }
+    }
+
+    private fun shot(name: String) { dismiss(); ShotKit.save(activity, name) }
 
     private fun prop(k: String): String? = System.getProperty(k) ?: System.getenv(k.uppercase().replace('.', '_'))
 
@@ -110,24 +125,24 @@ class MythicShots {
             Skins.set(app, s)
             settle(1500)
             val k = s.name.lowercase()
-            safe("home") { if (want("home")) { tap("Home"); settle(2500); ShotKit.save(activity, "01_home_$k") } }
-            safe("hero") { tap("Hero"); settle(2000); if (want("hero")) ShotKit.save(activity, "02_hero_$k") }
+            safe("home") { if (want("home")) { tap("Home"); settle(2500); shot("01_home_$k") } }
+            safe("hero") { tap("Hero"); settle(2000); if (want("hero")) shot("02_hero_$k") }
             if (legacy) {
-                safe("companions") { if (want("companions")) { open("hero/companions"); ShotKit.save(activity, "03_companions_$k") } }
-                safe("wardrobe") { if (want("wardrobe")) { open("hero/wardrobe"); ShotKit.save(activity, "05_wardrobe_$k") } }
-                safe("cards") { if (want("cards")) { open("hero/stickers"); ShotKit.save(activity, "07_cardbook_$k") } }
-                safe("village") { if (want("village")) { open("world"); ShotKit.save(activity, "04_village_$k"); back() } }
+                safe("companions") { if (want("companions")) { open("hero/companions"); shot("03_companions_$k") } }
+                safe("wardrobe") { if (want("wardrobe")) { open("hero/wardrobe"); shot("05_wardrobe_$k") } }
+                safe("cards") { if (want("cards")) { open("hero/stickers"); shot("07_cardbook_$k") } }
+                safe("village") { if (want("village")) { open("world"); shot("04_village_$k"); back() } }
             } else safe("companions") { if (want("companions") || want("sanctuary")) {
-                tap("Companions"); settle(1500); ShotKit.save(activity, "03_companions_$k")
-                if (want("sanctuary")) { tap("Visit Sanctuary"); settle(2500); ShotKit.save(activity, "10_sanctuary_$k"); back() }
+                tap("Companions"); settle(1500); shot("03_companions_$k")
+                if (want("sanctuary")) { tap("Visit Sanctuary"); settle(2500); shot("10_sanctuary_$k"); back() }
                 back()
             } }
-            if (!legacy) safe("village") { if (want("village")) { tap("Village"); settle(2500); ShotKit.save(activity, "04_village_$k"); back() } }
-            if (!legacy) safe("wardrobe") { if (want("wardrobe")) { tap("Wardrobe"); settle(2000); ShotKit.save(activity, "05_wardrobe_$k"); back() } }
-            if (!legacy) safe("cards") { if (want("cards")) { tap("Card book"); settle(2500); ShotKit.save(activity, "07_cardbook_$k"); back() } }
-            safe("library") { if (want("library")) { tap("Library"); settle(2000); ShotKit.save(activity, "06_library_$k") } }
-            safe("stats") { if (want("stats")) { tap("Stats"); settle(2500); ShotKit.save(activity, "08_stats_$k") } }
-            safe("settings") { if (want("settings")) { tap("Settings"); settle(2000); ShotKit.save(activity, "09_settings_$k") } }
+            if (!legacy) safe("village") { if (want("village")) { tap("Village"); settle(2500); shot("04_village_$k"); back() } }
+            if (!legacy) safe("wardrobe") { if (want("wardrobe")) { tap("Wardrobe"); settle(2000); shot("05_wardrobe_$k"); back() } }
+            if (!legacy) safe("cards") { if (want("cards")) { tap("Card book"); settle(2500); shot("07_cardbook_$k"); back() } }
+            safe("library") { if (want("library")) { tap("Library"); settle(2000); shot("06_library_$k") } }
+            safe("stats") { if (want("stats")) { tap("Stats"); settle(2500); shot("08_stats_$k") } }
+            safe("settings") { if (want("settings")) { tap("Settings"); settle(2000); shot("09_settings_$k") } }
         }
     }
 }
