@@ -12,6 +12,8 @@ bb_home() { adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $A
 r=$(hook --es test_p8home wyrm); echo "$r" | head -2
 T="P8 Sanctuary manga"
 hook --es test_ui set: > /dev/null
+# The focus is Home's top moment: pin Quick moments on top, so Smart order can't put Bedtime first at night (restored below).
+hook --es test_ui "'set:homeOrder=PINNED,momentOrder=QUICK|CAR|KOBO|DECK|BIG_SCREEN|BEDTIME'" > /dev/null
 hook --es test_bar set: > /dev/null
 bb_home b1b-dock
 bb "default: one timer start on screen" "$(grep -c 'content-desc="Start a session timer' smoke/b1b-dock-ui.xml)" "1"
@@ -29,6 +31,7 @@ for c in "onHome=false" "small=true" "hiddenOn=today"; do
   bb "$c: the focus title's +1 once (the panel's)" "$(grep -cF "content-desc=\"Add 1 chapter to $T\"" smoke/b1b-off-ui.xml)" "1"
   hook --es test_bar set: > /dev/null
 done
+hook --es test_ui set: > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -1
 check b1b-dock
 echo "W1-B1B device checks failed: $bb_fail"
