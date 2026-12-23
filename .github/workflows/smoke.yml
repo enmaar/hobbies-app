@@ -113,6 +113,9 @@ jobs:
           disable-animations: true
           disk-size: 3000M
           ram-size: 3072M
+          # Big test part 1 (2026-12-23): "[gpu-swangle]" in the commit message runs the emulator's graphics on ANGLE over
+          # SwiftShader instead of the older SwiftShader GL path (whose host renderer hangs on the skin Homes).
+          emulator-options: ${{ contains(github.event.head_commit.message, '[gpu-swangle]') && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           # First the debug APK (built in the background above) and the schema check, then the smoke test itself.
           script: |
             bash scripts/ci-gradle-bg.sh wait build strict
