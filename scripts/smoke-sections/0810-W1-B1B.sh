@@ -14,6 +14,8 @@ T="P8 Sanctuary manga"
 hook --es test_ui set: > /dev/null
 hook --es test_bar set: > /dev/null
 bb_home b1b-dock
+echo "PROBE dock labels:"; grep -oE '(content-desc|text)="[^"]*(Add|timer|chapter|Continue|\+1)[^"]*"' smoke/b1b-dock-ui.xml | head -20
+echo "PROBE skin: $(hook --es test_skin get 2>/dev/null | head -1)"
 bb "default: one timer start on screen" "$(grep -c 'content-desc="Start a session timer' smoke/b1b-dock-ui.xml)" "1"
 bb "default: the focus title's +1 once" "$(grep -cF "content-desc=\"Add 1 chapter to $T\"" smoke/b1b-dock-ui.xml)" "1"
 more_t=$(bb_top b1b-dock-ui.xml 'content-desc="Continue bar options"')

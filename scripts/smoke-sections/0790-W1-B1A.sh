@@ -46,6 +46,7 @@ if grep -q 'text="Up next · ' smoke/b1a-home-ui.xml; then
   echo "first queued title: $next_title"
   if b1a_tap_text "Up next · "; then
     sleep 4; dump_ui b1a-queue > /dev/null
+    echo "PROBE queue texts:"; grep -oE 'text="[^"]+"' smoke/b1a-queue-ui.xml | head -25 | tr '\n' ' '; echo
     b1a "Up next opens the moment's queue (Library, Now & up next)" "$(grep -c 'text="Now & up next"' smoke/b1a-queue-ui.xml)" "1"
     b1a "the queue shows that queued title" "$([ -n "$next_title" ] && grep -qF "$next_title" smoke/b1a-queue-ui.xml && echo yes || echo no)" "yes"
     adb shell input keyevent BACK; sleep 4; dump_ui b1a-back > /dev/null
