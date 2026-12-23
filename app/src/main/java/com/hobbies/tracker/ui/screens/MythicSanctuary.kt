@@ -263,7 +263,7 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
                 }
                 if (r.actor != null) SheetFrame(r.actor, { @Suppress("UNUSED_EXPRESSION") frame; world.frame(i) }, Modifier.fillMaxSize())
                 else if (r.companion != null) Box(Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-                    CompanionView(r.companion, if (world.paused) 0f else 1f, sleep = false, signature = 0, clipFrom = -1) {}
+                    CompanionView(r.companion, if (paused || still) 0f else 1f, sleep = false, signature = 0, clipFrom = -1) {}
                 }
             }
         }

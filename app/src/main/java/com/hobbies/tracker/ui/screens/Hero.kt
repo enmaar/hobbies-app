@@ -122,6 +122,10 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val s = snap
     // P7-09 PERF-5: the full hero derivation runs off the main thread; the screen keeps the last hero while a new one is worked out.
     val computed = rememberHero(s, st, prefs.unlocked, prefs.streakFreeze, "hero screen")
+    // A deep-link request ("hero/stickers") is taken at once, also while loading or on an error, so a later Back never
+    // finds it again (D850 review: the Mythic Hero C hands parts over through it).
+    var requested by remember { mutableStateOf<HeroSection?>(null) }
+    LaunchedEffect(state.heroSection) { state.heroSection?.let { requested = it; state.heroSection = null } }
     if (st.cls == null) { ClassPicker(padding); return }
     if (s == null) return
     val result = computed ?: return
@@ -206,11 +210,11 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     // A deep link ("hero/stickers") opens that part once and brings it into view, like tapping its tile.
     // (Two steps: clearing the request restarts the first effect, so the scroll runs in its own effect.)
     var jumps by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(state.heroSection) {
-        val part = state.heroSection ?: return@LaunchedEffect
+    LaunchedEffect(requested) {
+        val part = requested ?: return@LaunchedEffect
         sectionKey = part.key
         jumps++
-        state.heroSection = null
+        requested = null
     }
     LaunchedEffect(jumps) {
         if (jumps == 0) return@LaunchedEffect

@@ -73,7 +73,11 @@ class MythicHeroData(val hero: Hero, val st: RpgState, val snap: Snapshot, val p
  * before a hero exists, or on an error (the caller shows the current look's answer then).
  */
 @Composable
-fun rememberMythicHero(): State<MythicHeroData?> {
+fun rememberMythicHero(): State<MythicHeroData?> = rememberMythicHeroResult().first
+
+/** The hero for the Mythic screens and this caller's own last derivation error (shown as the current look's error card). */
+@Composable
+fun rememberMythicHeroResult(): Pair<State<MythicHeroData?>, Throwable?> {
     val ctx = LocalContext.current
     val st by ctx.rpgStore.state.collectAsState()
     val ro by ctx.rpgStore.readOnly.collectAsState()
@@ -82,12 +86,8 @@ fun rememberMythicHero(): State<MythicHeroData?> {
     val r = rememberHero(snap, st, prefs.unlocked, prefs.streakFreeze, "mythic")
     val h = r?.getOrNull()
     val s = snap
-    MythicHeroFailure.last = r?.exceptionOrNull()
-    return remember(h, st, s, prefs, ro) { mutableStateOf(if (h != null && s != null && st.cls != null) MythicHeroData(h, st, s, prefs, ro) else null) }
+    return remember(h, st, s, prefs, ro) { mutableStateOf(if (h != null && s != null && st.cls != null) MythicHeroData(h, st, s, prefs, ro) else null) } to r?.exceptionOrNull()
 }
-
-/** The last hero derivation error, so Hero C shows the current look's error card instead of an empty page. */
-internal object MythicHeroFailure { var last: Throwable? by mutableStateOf(null) }
 
 /** Where the Hero C shortcuts lead (the NavHost routes of the Mythic screens). */
 object MythicRoutes {
@@ -130,7 +130,8 @@ object MythicRoutes {
  */
 @Composable
 fun MythicHeroScreen(padding: PaddingValues, state: AppState, onOpen: (String) -> Unit, onTools: (HeroSection?) -> Unit) {
-    val data by rememberMythicHero()
+    val (dataState, failure) = rememberMythicHeroResult()
+    val data by dataState
     val ctx = LocalContext.current
     val st by ctx.rpgStore.state.collectAsState()
     if (st.cls == null) { HeroScreen(padding, state); return } // the first-run class picker stays as it is
@@ -142,7 +143,7 @@ fun MythicHeroScreen(padding: PaddingValues, state: AppState, onOpen: (String) -
         when {
             mythic != null -> { state.heroSection = null; onOpen(mythic) }
             part == HeroSection.OVERVIEW -> state.heroSection = null
-            else -> onTools(part)
+            else -> onTools(part) // the tools page takes the request at once (Hero.kt), so Back here finds none
         }
     }
     var menu by remember { mutableStateOf(false) }
@@ -158,7 +159,7 @@ fun MythicHeroScreen(padding: PaddingValues, state: AppState, onOpen: (String) -
             }
         }
     }) { top ->
-        val d = data ?: run { MythicHeroFailure.last?.let { HeroError(padding, it) }; return@MythicPage }
+        val d = data ?: run { failure?.let { HeroError(PaddingValues(top = top, bottom = padding.calculateBottomPadding()), it) }; return@MythicPage }
         HeroPasses(d)
         if (rewards) MythicRewardsSheet(d) { rewards = false }
         HeroBody(d, top, padding.calculateBottomPadding(), onOpen, onTools) { rewards = true }

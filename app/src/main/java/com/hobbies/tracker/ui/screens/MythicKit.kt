@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -233,8 +234,11 @@ fun MythicPage(
         Box(Modifier.fillMaxSize().background(t.canvas)) {
             MythicSky(t)
             val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            content(status + 54.dp)
-            MythicHeader(title, onBack, status, actions, titleEnd)
+            // The content starts under the header as measured (it grows past 54 dp with large text).
+            var header by remember { mutableStateOf(54.dp) }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            content(status + header)
+            MythicHeader(title, onBack, status, actions, titleEnd) { px -> with(density) { px.toDp() }.let { if (it != header) header = it } }
         }
     }
 }
@@ -287,10 +291,10 @@ fun MythicSky(t: Mythic.Tokens = LocalMythic.current, height: Dp = 300.dp) {
 }
 
 @Composable
-private fun MythicHeader(title: String, onBack: (() -> Unit)?, status: Dp, actions: @Composable RowScope.() -> Unit, titleEnd: (@Composable () -> Unit)?) {
+private fun MythicHeader(title: String, onBack: (() -> Unit)?, status: Dp, actions: @Composable RowScope.() -> Unit, titleEnd: (@Composable () -> Unit)?, onHeight: (Int) -> Unit) {
     val t = LocalMythic.current
     Row(
-        Modifier.fillMaxWidth().padding(top = status).heightIn(min = 54.dp).padding(start = if (onBack != null) 6.dp else Mythic.SIDE.dp, end = 6.dp),
+        Modifier.fillMaxWidth().padding(top = status).heightIn(min = 54.dp).onSizeChanged { onHeight(it.height) }.padding(start = if (onBack != null) 6.dp else Mythic.SIDE.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) MythicIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
