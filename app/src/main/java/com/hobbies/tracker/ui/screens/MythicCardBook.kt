@@ -178,8 +178,9 @@ private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui
             val h = 291.dp
             MythicCardRules.fan(cards.size, i).forEachIndexed { order, (pos, ci) ->
                 val e = cards[ci]
-                val arrive = MythicCardRules.deal(dealMs.value, order)
+                // Read inside the layer only (big test part 1): the deal moves the cards without recomposing the page.
                 Box(Modifier.width(w).height(h).graphicsLayer {
+                    val arrive = MythicCardRules.deal(dealMs.value, order)
                     translationX = MythicCardRules.shift(cards.size, pos) * maxWidth.toPx()
                     translationY = (1f - arrive) * 120.dp.toPx() + (if (pos != 0) 18.dp.toPx() else 0f)
                     rotationZ = kotlin.math.sign(MythicCardRules.shift(cards.size, pos)) * (if (pos == 0) 0f else 9f) // leans the way it sits

@@ -243,7 +243,8 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
             // XP and HP side by side (fills grow on entry).
             val xpF = if (h.xpForNext > 0) h.xpThisLevel / h.xpForNext.toFloat() else 1f
             val hpF = h.hp / h.maxHp.coerceAtLeast(1).toFloat()
-            val fill = MythicMotion.smooth(((enter.value * 1400f - 250f) / 900f).coerceIn(0f, 1f))
+            // Read while drawing only (big test part 1): the entry no longer recomposes the whole Hero page every frame.
+            val fill = { MythicMotion.smooth(((enter.value * 1400f - 250f) / 900f).coerceIn(0f, 1f)) }
             Row(Modifier.fillMaxWidth().mythicEnter(enter, 1), horizontalArrangement = Arrangement.spacedBy(Mythic.GAP.dp)) {
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${h.xpThisLevel} of ${h.xpForNext} XP to level ${h.level + 1}" }) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -255,7 +256,7 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
                         Text("Level ${h.level + 1}", color = t.muted, style = Mythic.small, maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.height(7.dp))
-                    MythicBar(xpF * fill, Brush.horizontalGradient(listOf(t.accent, lerpColor(t.accent, Color.White, 0.25f))), Modifier.fillMaxWidth())
+                    MythicBar({ xpF * fill() }, Brush.horizontalGradient(listOf(t.accent, lerpColor(t.accent, Color.White, 0.25f))), Modifier.fillMaxWidth())
                 }
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${h.hp} of ${h.maxHp} hit points" }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -263,7 +264,7 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
                         Icon(Icons.Outlined.FavoriteBorder, null, tint = t.text, modifier = Modifier.size(17.dp))
                     }
                     Spacer(Modifier.height(7.dp))
-                    MythicBar(hpF * fill, Brush.horizontalGradient(listOf(Color(0xFFFF6B7A), Color(0xFFFF8E8E))), Modifier.fillMaxWidth())
+                    MythicBar({ hpF * fill() }, Brush.horizontalGradient(listOf(Color(0xFFFF6B7A), Color(0xFFFF8E8E))), Modifier.fillMaxWidth())
                 }
             }
             Spacer(Modifier.height(gap))

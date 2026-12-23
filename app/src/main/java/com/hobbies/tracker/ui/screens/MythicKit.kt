@@ -386,11 +386,19 @@ fun MythicPicture(img: ImageBitmap?, modifier: Modifier, radius: Dp = Mythic.PIC
 
 /** A thin track with a fill (XP, HP, hobby bars), 7 high, radius 9. [fill] 0..1 (already animated by the caller). */
 @Composable
-fun MythicBar(fill: Float, color: Brush, modifier: Modifier = Modifier, track: Color = Color(0x33FFFFFF)) {
+fun MythicBar(fill: Float, color: Brush, modifier: Modifier = Modifier, track: Color = Color(0x33FFFFFF)) =
+    MythicBar({ fill }, color, modifier, track)
+
+/**
+ * The same bar with its fill read while drawing (big test part 1): an entry animation then redraws only the bar, not the
+ * whole screen around it, on every frame.
+ */
+@Composable
+fun MythicBar(fill: () -> Float, color: Brush, modifier: Modifier = Modifier, track: Color = Color(0x33FFFFFF)) {
     Canvas(modifier.height(7.dp).clearAndSetSemantics { }) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        val w = size.width * fill.coerceIn(0f, 1f)
+        val w = size.width * fill().coerceIn(0f, 1f)
         if (w > 0f) drawRoundRect(color, size = size.copy(width = w.coerceAtLeast(size.height)), cornerRadius = r)
     }
 }
@@ -420,15 +428,19 @@ fun dpPx(v: Dp): Float = with(LocalDensity.current) { v.toPx() }
 fun rememberMythicSeconds(): State<Float> {
     val m = LocalMotion.current
     val s = remember { mutableStateOf(0f) }
-    LaunchedEffect(m) {
-        if (m == MotionLevel.OFF) { s.value = 0f; return@LaunchedEffect }
-        val speed = if (m == MotionLevel.CALM) 0.6f else 1f
+    val saver = com.hobbies.tracker.ui.fx.PowerSave.on
+    LaunchedEffect(m, saver) {
+        // Big test part 1 (rule 10): in the car and at bedtime (CALM) the ambient scenes stand still where they are, like
+        // the current look's boss and Sanctuary; no frames are asked for. Battery saver: half the frames (PowerSave).
+        if (m != MotionLevel.FULL) { if (m == MotionLevel.OFF) s.value = 0f; return@LaunchedEffect }
+        val gapMs = if (saver) 1000L / com.hobbies.tracker.rpg.SceneMotion.SAVER_FPS else 0L
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
-                if (last != 0L) s.value += ((now - last).coerceAtMost(100_000_000L)) / 1e9f * speed
+                if (last != 0L) s.value += ((now - last).coerceAtMost(100_000_000L)) / 1e9f
                 last = now
             }
+            if (gapMs > 0) kotlinx.coroutines.delay(gapMs)
         }
     }
     return s

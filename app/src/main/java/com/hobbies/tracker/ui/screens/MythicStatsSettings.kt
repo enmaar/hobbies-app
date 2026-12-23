@@ -171,8 +171,8 @@ fun MythicStatsScreen(padding: PaddingValues, onHall: () -> Unit, onRecap: () ->
                         Column(Modifier.semantics(mergeDescendants = true) { contentDescription = "$m, ${Progress.duration(v)}" }) {
                             Row { Text(m, color = t.text, style = Mythic.bodyBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text(Progress.duration(v), color = t.text, style = Mythic.bodyBold) }
                             Spacer(Modifier.height(8.dp))
-                            val grow = MythicMotion.smooth(((enter.value - 0.12f * i) / 0.7f).coerceIn(0f, 1f))
-                            MythicBar(v.toFloat() / shown * grow, SolidColor(colors[i % colors.size]), Modifier.fillMaxWidth())
+                            val grow = { MythicMotion.smooth(((enter.value - 0.12f * i) / 0.7f).coerceIn(0f, 1f)) }
+                            MythicBar({ v.toFloat() / shown * grow() }, SolidColor(colors[i % colors.size]), Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -200,13 +200,16 @@ private fun DayColumns(days: List<LocalDate>, minutes: List<Int>, enter: android
     Row(Modifier.fillMaxWidth().height(118.dp).clearAndSetSemantics { contentDescription = desc }, horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Bottom) {
         days.forEachIndexed { i, d ->
             val m = minutes[i]
-            val grow = MythicMotion.smooth(((enter.value - 0.3f - 0.05f * i) / 0.6f).coerceIn(0f, 1f))
             val f = m.toFloat() / max
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                 Text(MythicStatsRules.short(m), color = t.text.copy(alpha = 0.85f), style = Mythic.small, maxLines = 1)
                 Spacer(Modifier.height(3.dp))
-                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f, fill = false).height((60f * f * grow).coerceAtLeast(if (m > 0) 4f else 0f).dp)) {
-                    drawRoundRect(lerpColor(t.surface, t.accent, 0.35f + 0.5f * f), Offset.Zero, Size(size.width, size.height), CornerRadius(4.dp.toPx()))
+                // The column keeps its final height; the growth is drawn from the floor (big test part 1: no relayout of
+                // the row on every entry frame). The value above it sits where it always ends.
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f, fill = false).height((60f * f).coerceAtLeast(if (m > 0) 4f else 0f).dp)) {
+                    val grow = MythicMotion.smooth(((enter.value - 0.3f - 0.05f * i) / 0.6f).coerceIn(0f, 1f))
+                    val hgt = if (size.height <= 0f) 0f else (size.height * grow).coerceAtLeast(if (m > 0 && grow > 0f) minOf(4.dp.toPx(), size.height) else 0f)
+                    if (hgt > 0f) drawRoundRect(lerpColor(t.surface, t.accent, 0.35f + 0.5f * f), Offset(0f, size.height - hgt), Size(size.width, hgt), CornerRadius(4.dp.toPx()))
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), color = t.text, style = Mythic.label, textAlign = TextAlign.Center)

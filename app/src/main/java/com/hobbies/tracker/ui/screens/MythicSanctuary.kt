@@ -250,7 +250,9 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
     }
     fun sync() { statusText = world.status; sel = world.selected; frame++ }
     val garden = SkinArt.remember(Mythic.art("garden${t.index}", SkinHeroRules.backdrop(skin)))
-    val sec = rememberMythicSeconds()
+    // Only Arena's rain reads this clock: other skins (and a still or paused field) ask for no frames (big test part 1).
+    val idle = remember { mutableStateOf(0f) }
+    val sec = if (skin == Skin.ARENA && !still && !paused) rememberMythicSeconds() else idle
     BoxWithConstraints(Modifier.fillMaxSize()) {
         fieldW = maxWidth.value
         Box(Modifier.fillMaxSize().pointerInput(world) {
