@@ -286,7 +286,11 @@ internal fun SkinHome(
         item(key = "focus") {
             Column(measured.padding(horizontal = inset).padding(top = if (skin == Skin.ARCHIPELAGO) 0.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 focusBlock()
-                if (skin == Skin.ARCHIPELAGO) hb?.let { ArchipelagoBossCard(it, focusId) { bossOpen = it } }
+                if (skin == Skin.ARCHIPELAGO) {
+                    if (hb != null) ArchipelagoBossCard(hb, focusId) { bossOpen = it }
+                    // No boss card left to play a completion in: an ending never waits for a later boss (D883).
+                    else LaunchedEffect(Unit) { if (com.hobbies.tracker.ui.bossmotion.BossMotion.final != null) com.hobbies.tracker.ui.bossmotion.BossMotion.cancelAll() }
+                }
                 row()
             }
         }
@@ -435,19 +439,25 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
     val sec = rememberMythicSeconds() // D850 Mythic: rain, breathing roof light, floor reflections, light on the figure
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         SkinScenes.ArenaHall()
+        // Boss Motion 03 (D883): during a hit the hall shakes with the boss inside this clipped stage; the still hall
+        // stays underneath, so no edge opens. The rail, name, HP and controls never move.
+        if (com.hobbies.tracker.ui.bossmotion.BossMotion.kickPx != Offset.Zero) SkinScenes.ArenaHall(Modifier.bossShake())
         val hb = a.boss
         val rail = 104.dp
+        val fin = com.hobbies.tracker.ui.bossmotion.BossMotion.final
+        if (hb == null && fin != null) BossFinal(fin, FigureCrop.FULL, Modifier.padding(end = rail * 0.75f, top = a.statusTop + 4.dp, bottom = 86.dp).fillMaxSize())
         // The figure: feet on the floor line, standing left of the rail (full-body cut-out, never a box; placed by its
         // painted bounds, D825), clear of the status bar and the name block.
         val feet = 86.dp
         if (hb != null) {
             // Plus: a soft contact shadow on the wet floor under the figure's feet (it stands, it doesn't float).
-            Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+            Canvas(Modifier.fillMaxSize().bossShake().clearAndSetSemantics { }) {
                 val cx = (size.width - (rail * 0.75f).toPx()) / 2
                 val cy = size.height - feet.toPx()
                 val w = size.width * 0.36f
                 drawOval(
-                    Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent), center = Offset(cx, cy), radius = w / 2),
+                    // Boss Motion 03: the contact shadow belongs to the actor; it fades while an ending takes it away.
+                    Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.62f * com.hobbies.tracker.ui.bossmotion.BossMotion.shadow), Color.Transparent), center = Offset(cx, cy), radius = w / 2),
                     topLeft = Offset(cx - w / 2, cy - w * 0.09f), size = androidx.compose.ui.geometry.Size(w, w * 0.18f),
                 )
             }
@@ -466,14 +476,14 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                 // reflections and ripples, rain; drawn in the reference stage's units (709 × 930 over the same hall
                 // picture, cropped from the bottom like the hall itself) so every light sits on its painted source.
                 val pen = remember { Vi2Fx.Pen() }
-                Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+                Canvas(Modifier.fillMaxSize().bossShake().clearAndSetSemantics { }) {
                     val iw = hall.width.toFloat(); val ih = hall.height.toFloat()
                     val sRef = maxOf(709f / iw, 930f / ih); val oxR = (709f - iw * sRef) / 2; val oyR = 930f - ih * sRef
                     val sD = maxOf(size.width / iw, size.height / ih); val oxD = (size.width - iw * sD) / 2; val oyD = size.height - ih * sD
                     val k = sD / sRef
                     translate(oxD - k * oxR, oyD - k * oyR) { scale(k, k, Offset.Zero) { with(Vi2Fx) { arenaStage(pen, loop(sec.value)) } } }
                 }
-            } else Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(sec.value) }
+            } else Canvas(Modifier.fillMaxSize().bossShake().clearAndSetSemantics { }) { arenaWeather(sec.value) }
             // Name and HP on the floor (live text; the floor is shaded for AA).
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = rail + 8.dp, bottom = 12.dp)
@@ -833,6 +843,8 @@ private fun ArchipelagoBossCard(hb: HomeBoss, focusId: Long, onOpen: (HomeBoss) 
             if (pano != null) androidx.compose.foundation.Image(pano, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.CenterStart)
             else {
                 coast?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.Center) }
+                // Boss Motion 03: the coast shakes with the boss inside the card (the still coast underneath; text stays).
+                if (coast != null && com.hobbies.tracker.ui.bossmotion.BossMotion.kickPx != Offset.Zero) androidx.compose.foundation.Image(coast, null, Modifier.fillMaxSize().bossShake(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.Center)
                 SkinBossFigure(
                     hb,
                     Modifier.fillMaxHeight().fillMaxWidth(0.52f)
@@ -898,6 +910,8 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
             val vi2Back = vi2Moving()
             Canvas(Modifier.matchParentSize().clearAndSetSemantics { }) { orbits(front = false, t = sec.value, glints = !vi2Back) }
             val hb = a.boss
+            val fin = com.hobbies.tracker.ui.bossmotion.BossMotion.final
+            if (hb == null && fin != null) BossFinal(fin, FigureCrop.WAIST, Modifier.matchParentSize().clipToBounds())
             if (hb != null) {
                 // The boss, waist-up and large, placed by its painted bounds (any shape of creature); it fades into the sky.
                 SkinBossFigure(hb, Modifier.matchParentSize().clipToBounds().clearAndSetSemantics { }, FigureCrop.WAIST) {

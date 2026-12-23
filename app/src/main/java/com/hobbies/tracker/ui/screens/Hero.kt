@@ -200,7 +200,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     PaidPicturesPass(st, companionsWithHero, calmNow, heroReadOnly)
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = companionsWithHero
-        CompanionScene.driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
+        CompanionScene.driving = false // D884 (owner): scenes move while driving too
     }
     val onBreak = prefs.pausedSince.isNotEmpty()
     // Where the chosen part starts in the list: hero card, optional read-only note, then either the break card (on a

@@ -186,6 +186,11 @@ private fun LookSkin() {
             "Motion VI.2 look", "Test only: the new moment pictures and their lights on the three skins. Off shows the current look.",
             Vi2.on,
         ) { Vi2.set(ctx, it) }
+        // Boss Motion 03 (D880): the moving bosses; off = the still boss pictures exactly. Only with the private pack.
+        if (com.hobbies.tracker.ui.bossmotion.BossMotion.pack) SwitchRow(
+            "Boss Motion 03", "Test only: the Home boss fights back, reacts to your progress and falls when you finish. Off shows the still boss.",
+            com.hobbies.tracker.ui.bossmotion.BossMotion.on,
+        ) { com.hobbies.tracker.ui.bossmotion.BossMotion.set(ctx, it) }
     }
 }
 

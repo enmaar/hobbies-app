@@ -214,7 +214,7 @@ fun MythicSanctuaryScreen(state: AppState, padding: PaddingValues, onBack: () ->
                 Box(Modifier.padding(16.dp)) { MythicPanel(Modifier.fillMaxWidth()) { Text(if (d == null) "Reading your companions…" else "No companions here yet. Start a title and one joins you.", color = t.muted, style = Mythic.body) } }
                 return@Box
             }
-            Field(roamers, t.skin, d?.prefs?.let { com.hobbies.tracker.ui.fx.Motion.driving(it) } ?: false)
+            Field(roamers, t.skin, false) // D884 (owner): the roamers move while driving too
         }
     }
 }
