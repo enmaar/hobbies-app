@@ -103,6 +103,9 @@ object Motion {
         else -> MotionLevel.FULL
     }
 
+    /** D884: what moving scenes and effects follow (LocalMotion): Android's "Remove animations" only, never night or driving. */
+    fun sceneLevel(c: Context): MotionLevel = if (systemOff(c)) MotionLevel.OFF else MotionLevel.FULL
+
     /** B12-C01: night (quiet hours) or driving, whatever Android's animation setting says. */
     fun nightOrDriving(s: Settings): Boolean = QuietHours.isQuiet() || driving(s)
 
@@ -185,7 +188,10 @@ fun ProvideMotion(content: @Composable () -> Unit) {
     val pref = settings.ui.motionPref
     // P6-03 review: the Hobbies Test clock (null in use) is a key too, so a test clock change is seen at once.
     val testClock by QuietHours.clockForTestFlow.collectAsState()
-    val level = remember(settings.driveStart, tick, pref, testClock) { Motion.withPref(Motion.level(ctx, settings), pref) }
+    // D884 (owner 2026-12-23 21:34 Brussels, "always move, even when driving"): scenes, page effects and the boss keep
+    // moving at night and while driving; only Android's "Remove animations" and the app's own Motion setting calm them.
+    // Celebrations, reward banners and talk still wait at night and in the car (they read Motion.level / nightOrDriving).
+    val level = remember(settings.driveStart, tick, pref, testClock) { Motion.withPref(Motion.sceneLevel(ctx), pref) }
     PowerSave.Observe() // P6-12 (D711): battery saver -> calmer living scenes
     CompositionLocalProvider(LocalMotion provides level, content = content)
 }

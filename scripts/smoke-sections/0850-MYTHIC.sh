@@ -48,6 +48,10 @@ my_tap() { local b; b=$(my_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b
 for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null; my_restart
   my_open stats; dump_ui "my-e-$s-stats" > /dev/null
+  # "All stats" sits in the Reviews row at the foot of the page; on the CI emulator's small screen (and with the big-text
+  # fixes, D864) it can be below the first view: scroll down up to 3 times, like the Backup row below.
+  for k in 1 2 3; do grep -q 'text="All stats"' "smoke/my-e-$s-stats-ui.xml" && break
+    adb shell input swipe 160 500 160 160 400; sleep 1; dump_ui "my-e-$s-stats" > /dev/null; done
   if my_tap "my-e-$s-stats" 'text="All stats"'; then dump_ui "my-e-$s-statsall" > /dev/null
     my "$s Stats: All stats opens the full statistics" "$(grep -c 'text="Your stats"' "smoke/my-e-$s-statsall-ui.xml")" "1"
   else my "$s Stats shows All stats" "no" "yes"; fi

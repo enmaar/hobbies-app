@@ -165,7 +165,7 @@ fun MythicCompanionsScreen(state: AppState, padding: PaddingValues, onBack: () -
                 return@Column
             }
             val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
-            val still = motion == MotionLevel.OFF || com.hobbies.tracker.ui.fx.Motion.driving(d.prefs)
+            val still = motion == MotionLevel.OFF // D884: companions move while driving too
             val idle = remember { mutableStateOf(0f) }
             val sec = if (still) idle else (LocalVi2Clock.current ?: rememberMythicSeconds()) // a still page asks for no frames (big test part 1)
             val enter = MythicMotion.entry()

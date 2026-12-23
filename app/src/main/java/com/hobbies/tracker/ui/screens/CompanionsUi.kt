@@ -299,7 +299,7 @@ private fun CompanionRow(c: CompanionRec, item: Item?, state: AppState, prefs: S
     val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
     val pending = Companions.pendingClips(c)
     val still = motion == MotionLevel.OFF
-    val driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs)
+    val driving = false // D884 (owner): companions move while driving too
     // Review r2: the rename dialog lives with the row that opened it, so it shows even when the header is scrolled away.
     if (CompanionRename.who?.first?.id == c.id) CompanionRenameDialog(state, readOnly)
     // P5-15 low: observe the Hobbies Test clock (the paint loop reads it every frame), so a test hook that moves it into or

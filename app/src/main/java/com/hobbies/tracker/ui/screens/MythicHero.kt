@@ -190,7 +190,7 @@ private fun HeroPasses(d: MythicHeroData) {
     }
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = shown
-        CompanionScene.driving = com.hobbies.tracker.ui.fx.Motion.driving(d.prefs)
+        CompanionScene.driving = false // D884 (owner): scenes move while driving too
     }
     LaunchedEffect(d.st.wardrobe.peak, d.st.wardrobe.v, d.st.identity.shown, calm, strengthStages) {
         if (com.hobbies.tracker.generation.Generation.enabled && !calm && com.hobbies.tracker.rpg.Wardrobe.active(d.st) && !d.readOnly)
