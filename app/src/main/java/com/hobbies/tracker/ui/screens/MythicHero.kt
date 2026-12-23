@@ -176,22 +176,13 @@ private fun HeroPasses(d: MythicHeroData) {
     }
     PaidPicturesPass(d.st, shown, calm, d.readOnly)
     // The rest of what the Hero tab runs on each visit (Hero.kt): private habit view, media card lists, private levels.
-    val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
-    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.habit.Habits.refresh(ctx) } }
-    val strengthStages = remember(habitView) { (1..5).count { habitView.claims.containsKey(com.hobbies.tracker.fitness.FitnessIds.muscle(it)) } }
+    val strengthStages = HeroPrivatePasses(d.hero) // private habits stay behind Hero.kt (check-private-boundary.sh)
     LaunchedEffect(calm) {
         if (com.hobbies.tracker.generation.Generation.textOn && !calm && !d.readOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try { if (!com.hobbies.tracker.generation.MediaListJobs.autoOff(ctx)) com.hobbies.tracker.generation.MediaListJobs.pass(ctx) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { com.hobbies.tracker.system.CrashLog.error(ctx, "media lists", e) }
             }
-    }
-    val privateXp = if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) habitView.privateXp else 0L
-    val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(d.hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), com.hobbies.tracker.rpg.Rpg::xpFor).level else d.hero.level
-    LaunchedEffect(shownLevel, d.hero.level) {
-        if (shownLevel > d.hero.level) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.hobbies.tracker.habit.Habits.recordLevels(ctx, d.hero.level, d.hero.xp, com.hobbies.tracker.rpg.Rpg::xpFor)
-        }
     }
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = shown
@@ -200,7 +191,7 @@ private fun HeroPasses(d: MythicHeroData) {
     LaunchedEffect(d.st.wardrobe.peak, d.st.wardrobe.v, d.st.identity.shown, calm, strengthStages) {
         if (com.hobbies.tracker.generation.Generation.enabled && !calm && com.hobbies.tracker.rpg.Wardrobe.active(d.st) && !d.readOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx, com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)) }
+                runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx, heroLooksBridge(ctx)) }
                     .onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "wardrobe pump", it) }
             }
     }

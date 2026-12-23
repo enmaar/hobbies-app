@@ -1138,3 +1138,25 @@ internal object SkinHeroRules {
     /** The still Knight: the plain look first, the gold-trimmed one from level 10 (when the painted hero also changes). */
     fun knight(level: Int): String = if (level >= 10) "hero_knight_t2" else "hero_knight_t1"
 }
+
+/**
+ * D850: what the Hero tab runs for private habits on each visit (view refresh, private level cards), for the Mythic Hero C,
+ * which may not name the private packages itself. Returns the strength stages (the wardrobe pump's key). Display only.
+ */
+@Composable
+internal fun HeroPrivatePasses(hero: Hero): Int {
+    val ctx = LocalContext.current
+    val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.habit.Habits.refresh(ctx) } }
+    val privateXp = if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) habitView.privateXp else 0L
+    val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), Rpg::xpFor).level else hero.level
+    LaunchedEffect(shownLevel, hero.level) {
+        if (shownLevel > hero.level) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.hobbies.tracker.habit.Habits.recordLevels(ctx, hero.level, hero.xp, Rpg::xpFor)
+        }
+    }
+    return remember(habitView) { (1..5).count { habitView.claims.containsKey(com.hobbies.tracker.fitness.FitnessIds.muscle(it)) } }
+}
+
+/** D850: the strength-look bridge for the wardrobe pump, for screens outside the private-habit allowlist. */
+internal fun heroLooksBridge(ctx: android.content.Context) = com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)
