@@ -290,7 +290,7 @@ fun MythicSky(t: Mythic.Tokens = LocalMythic.current, height: Dp = 300.dp) {
 private fun MythicHeader(title: String, onBack: (() -> Unit)?, status: Dp, actions: @Composable RowScope.() -> Unit, titleEnd: (@Composable () -> Unit)?) {
     val t = LocalMythic.current
     Row(
-        Modifier.fillMaxWidth().padding(top = status).height(54.dp).padding(start = if (onBack != null) 6.dp else Mythic.SIDE.dp, end = 6.dp),
+        Modifier.fillMaxWidth().padding(top = status).heightIn(min = 54.dp).padding(start = if (onBack != null) 6.dp else Mythic.SIDE.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) MythicIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
@@ -316,16 +316,17 @@ fun MythicIconButton(icon: ImageVector, label: String, onClick: () -> Unit, tint
 fun MythicTabs(labels: List<String>, selected: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalMythic.current
     Row(
-        modifier.fillMaxWidth().heightIn(min = 42.dp).clip(RoundedCornerShape(13.dp)).background(t.surface.copy(alpha = 0.78f))
-            .border(1.dp, t.line, RoundedCornerShape(13.dp)).padding(4.dp),
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(13.dp)).background(t.surface.copy(alpha = 0.78f))
+            .border(1.dp, t.line, RoundedCornerShape(13.dp)).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         labels.forEachIndexed { i, l ->
             val on = i == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 34.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (on) Brush.verticalGradient(listOf(t.accent, t.accent.copy(alpha = 0.86f))) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
-                    .clickable(role = Role.Tab, onClickLabel = l) { onPick(i) }.semantics { this.selected = on },
+                // The whole 48 dp height is the touch target; the lit segment is drawn 4 dp inside it.
+                Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Tab, onClickLabel = l) { onPick(i) }.semantics { this.selected = on }
+                    .padding(vertical = 4.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (on) Brush.verticalGradient(listOf(t.accent, t.accent.copy(alpha = 0.86f))) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(l, color = if (on) t.onAccent else t.text.copy(alpha = 0.86f), style = Mythic.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),

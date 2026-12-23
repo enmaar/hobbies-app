@@ -82,8 +82,12 @@ fun rememberMythicHero(): State<MythicHeroData?> {
     val r = rememberHero(snap, st, prefs.unlocked, prefs.streakFreeze, "mythic")
     val h = r?.getOrNull()
     val s = snap
+    MythicHeroFailure.last = r?.exceptionOrNull()
     return remember(h, st, s, prefs, ro) { mutableStateOf(if (h != null && s != null && st.cls != null) MythicHeroData(h, st, s, prefs, ro) else null) }
 }
+
+/** The last hero derivation error, so Hero C shows the current look's error card instead of an empty page. */
+internal object MythicHeroFailure { var last: Throwable? by mutableStateOf(null) }
 
 /** Where the Hero C shortcuts lead (the NavHost routes of the Mythic screens). */
 object MythicRoutes {
@@ -97,6 +101,7 @@ object MythicRoutes {
     /** The full statistics and settings lists (the current look's pages) under the Stats and Settings tabs. */
     const val STATS_ALL = "m/statsall"
     const val SETTINGS_ALL = "m/settingsall"
+    const val LIBRARY_ALL = "m/libraryall"
     /** Routes that belong to the Hero tab (its tab stays lit; the dock and tabs stay). */
     val HERO = setOf(COMPANIONS, WARDROBE, CARDS, SANCTUARY, VILLAGE, TOOLS)
 
@@ -106,6 +111,7 @@ object MythicRoutes {
         in HERO -> "hero"
         STATS_ALL -> "stats"
         SETTINGS_ALL -> "settings"
+        LIBRARY_ALL -> "library"
         else -> route
     }
 
@@ -128,6 +134,17 @@ fun MythicHeroScreen(padding: PaddingValues, state: AppState, onOpen: (String) -
     val ctx = LocalContext.current
     val st by ctx.rpgStore.state.collectAsState()
     if (st.cls == null) { HeroScreen(padding, state); return } // the first-run class picker stays as it is
+    // A deep link or a village shortcut ("hero/stickers", "Open bosses") opens the part it names (review D850): the
+    // Mythic screen for wardrobe / card book / companions, else that part of the full Hero tools page.
+    LaunchedEffect(state.heroSection) {
+        val part = state.heroSection ?: return@LaunchedEffect
+        val mythic = MythicRoutes.forWorld("hero:" + part.key)
+        when {
+            mythic != null -> { state.heroSection = null; onOpen(mythic) }
+            part == HeroSection.OVERVIEW -> state.heroSection = null
+            else -> onTools(part)
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     var rewards by remember { mutableStateOf(false) }
     MythicPage("Hero", onBack = null, actions = {
@@ -141,7 +158,7 @@ fun MythicHeroScreen(padding: PaddingValues, state: AppState, onOpen: (String) -
             }
         }
     }) { top ->
-        val d = data ?: return@MythicPage
+        val d = data ?: run { MythicHeroFailure.last?.let { HeroError(padding, it) }; return@MythicPage }
         HeroPasses(d)
         if (rewards) MythicRewardsSheet(d) { rewards = false }
         HeroBody(d, top, padding.calculateBottomPadding(), onOpen, onTools) { rewards = true }
@@ -157,11 +174,29 @@ private fun HeroPasses(d: MythicHeroData) {
         if (com.hobbies.tracker.rpg.Companions.active(d.st.stable)) com.hobbies.tracker.rpg.Companions.withHero(d.st.stable, d.snap.items).map { it.first } else emptyList()
     }
     PaidPicturesPass(d.st, shown, calm, d.readOnly)
+    // The rest of what the Hero tab runs on each visit (Hero.kt): private habit view, media card lists, private levels.
+    val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hobbies.tracker.habit.Habits.refresh(ctx) } }
+    val strengthStages = remember(habitView) { (1..5).count { habitView.claims.containsKey(com.hobbies.tracker.fitness.FitnessIds.muscle(it)) } }
+    LaunchedEffect(calm) {
+        if (com.hobbies.tracker.generation.Generation.textOn && !calm && !d.readOnly)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try { if (!com.hobbies.tracker.generation.MediaListJobs.autoOff(ctx)) com.hobbies.tracker.generation.MediaListJobs.pass(ctx) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { com.hobbies.tracker.system.CrashLog.error(ctx, "media lists", e) }
+            }
+    }
+    val privateXp = if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) habitView.privateXp else 0L
+    val shownLevel = if (privateXp > 0) com.hobbies.tracker.habit.HeroDisplay.combined(d.hero.xp, privateXp.coerceAtMost(1_000_000_000L).toInt(), com.hobbies.tracker.rpg.Rpg::xpFor).level else d.hero.level
+    LaunchedEffect(shownLevel, d.hero.level) {
+        if (shownLevel > d.hero.level) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.hobbies.tracker.habit.Habits.recordLevels(ctx, d.hero.level, d.hero.xp, com.hobbies.tracker.rpg.Rpg::xpFor)
+        }
+    }
     androidx.compose.runtime.SideEffect {
         CompanionScene.shown = shown
         CompanionScene.driving = com.hobbies.tracker.ui.fx.Motion.driving(d.prefs)
     }
-    LaunchedEffect(d.st.wardrobe.peak, d.st.wardrobe.v, d.st.identity.shown, calm) {
+    LaunchedEffect(d.st.wardrobe.peak, d.st.wardrobe.v, d.st.identity.shown, calm, strengthStages) {
         if (com.hobbies.tracker.generation.Generation.enabled && !calm && com.hobbies.tracker.rpg.Wardrobe.active(d.st) && !d.readOnly)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { com.hobbies.tracker.generation.WardrobeJobs.pump(ctx, com.hobbies.tracker.fitness.FitnessLooks.bridge(ctx)) }
@@ -197,10 +232,12 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
                     Text("Level ${h.level} · ${h.streak}-day streak", color = t.muted, style = Mythic.small, maxLines = 2)
                 }
                 Row(
-                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xCC060B14)).border(1.dp, t.text.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Open the shop") { onTools(HeroSection.SHOP) }
-                        .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 5.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = "${nf.format(h.state.gold)} gold" },
+                    // 48 dp touch target around the 30 dp gold chip.
+                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Open the shop") { onTools(HeroSection.SHOP) }
+                        .semantics(mergeDescendants = true) { contentDescription = "${nf.format(h.state.gold)} gold" }
+                        .padding(vertical = 9.dp)
+                        .clip(RoundedCornerShape(20.dp)).background(Color(0xCC060B14)).border(1.dp, t.text.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                        .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Outlined.Toll, null, tint = t.text, modifier = Modifier.size(15.dp))

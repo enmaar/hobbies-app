@@ -173,6 +173,7 @@ object MythicSanctuaryState { var samples by mutableStateOf(false) }
 @Composable
 fun MythicSanctuaryScreen(state: AppState, padding: PaddingValues, onBack: () -> Unit, onTools: (HeroSection?) -> Unit) {
     val data by rememberMythicHero()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
     MythicPage("Sanctuary", onBack, actions = {
         Box {
@@ -186,10 +187,11 @@ fun MythicSanctuaryScreen(state: AppState, padding: PaddingValues, onBack: () ->
     }) { top ->
         val t = LocalMythic.current
         val d = data
-        val roamers = remember(d?.st?.stable, d?.snap?.items, MythicSanctuaryState.samples) {
+        val roamers = remember(d?.st?.stable, d?.snap?.items, MythicSanctuaryState.samples) { // review D850: keyed lists
             val real = d?.let { h -> if (!Companions.active(h.st.stable)) emptyList() else (Companions.withHero(h.st.stable, h.snap.items) + Companions.sanctuary(h.st.stable, h.snap.items)).map { it.first } } ?: emptyList()
-            val samples = if (MythicSanctuaryState.samples) MythicActors.samples.mapIndexed { i, a -> Roamer(MythicActors.sampleNames[i], null, a) } else emptyList()
-            (samples + real.take(6 - samples.size).map { Roamer(it.name, it, MythicActors.actorFor(it)) })
+            // Sprite actors only when their sheets are bundled (the private study art is local-only).
+            val samples = if (MythicSanctuaryState.samples) MythicActors.samples.mapIndexedNotNull { i, a -> Roamer(MythicActors.sampleNames[i], null, a).takeIf { SkinArt.exists(ctx, a.walk) } } else emptyList()
+            (samples + real.take(6 - samples.size).map { Roamer(it.name, it, MythicActors.actorFor(it)?.takeIf { a -> SkinArt.exists(ctx, a.walk) }) })
         }
         Box(Modifier.fillMaxSize().padding(top = top + 6.dp, bottom = padding.calculateBottomPadding() + 10.dp)) {
             if (roamers.isEmpty()) {
@@ -208,10 +210,10 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
     val still = motion == MotionLevel.OFF || driving
     val world = remember(roamers.map { it.name }, motion) { SanctuaryWorld(roamers.size, calm = motion == MotionLevel.CALM) }
     var paused by rememberSaveable { mutableStateOf(false) }
-    world.paused = paused || still
+    androidx.compose.runtime.SideEffect { world.paused = paused || still }
     var frame by remember { mutableIntStateOf(0) }
-    var statusText by remember { mutableStateOf(world.status) }
-    var sel by remember { mutableIntStateOf(world.selected) }
+    var statusText by remember(world) { mutableStateOf(world.status) }
+    var sel by remember(world) { mutableIntStateOf(world.selected) } // a rebuilt world starts on its own choice
     var fieldW by remember { mutableFloatStateOf(1f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // The frame loop runs only while the screen is shown (resumed) and something can move.
@@ -239,7 +241,7 @@ private fun Field(roamers: List<Roamer>, skin: Skin, driving: Boolean) {
             detectTapGestures { o -> world.move(o.x / size.width, o.y / size.height); sync() }
         }.semantics { contentDescription = "Sanctuary field. Tap the ground to send ${roamers.getOrNull(sel)?.name ?: "your companion"} there, or use Call." }) {
             if (garden != null) Image(garden, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.Center)
-            if (skin == Skin.ARENA) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(if (still) 0f else sec.value, floor = 1.2f, rain = true) }
+            if (skin == Skin.ARENA) Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) { arenaWeather(if (still || paused) 0f else sec.value, floor = 1.2f, rain = true) }
         }
         roamers.forEachIndexed { i, r ->
             val sz = SanctuaryWorld.SIZE[i % 3].dp
@@ -312,7 +314,8 @@ private fun SheetFrame(actor: MythicActors.Sprite, frame: () -> SanctuaryWorld.F
         val f = frame()
         val img = (if (f.idle) idle else walk) ?: walk ?: return@Canvas
         val fs = img.height
-        val i = if (f.idle && idle == null) 12 else f.index
+        val i = (if (f.idle && idle == null) 12 else f.index).let { if (fs > 0 && (it + 1) * fs <= img.width) it else 0 }
+        if (fs <= 0 || fs > img.width) return@Canvas
         val side = minOf(size.width, size.height)
         drawImage(img, srcOffset = androidx.compose.ui.unit.IntOffset(i * fs, 0), srcSize = androidx.compose.ui.unit.IntSize(fs, fs),
             dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - side) / 2).toInt(), (size.height - side).toInt()), dstSize = androidx.compose.ui.unit.IntSize(side.toInt(), side.toInt()))

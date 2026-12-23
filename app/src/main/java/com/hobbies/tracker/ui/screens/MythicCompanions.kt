@@ -234,7 +234,9 @@ private fun CompanionPortrait(c: CompanionRec, chosen: Boolean, still: Boolean, 
     val t = LocalMythic.current
     val shape = RoundedCornerShape(Mythic.PIC_RADIUS.dp)
     val scene = SkinArt.remember(Mythic.art("garden${t.index}", SkinHeroRules.backdrop(t.skin)))
-    val actor = remember(c.id, c.name) { MythicActors.actorFor(c) }
+    val ctx = LocalContext.current
+    // A sprite actor only when its sheets are bundled (the private study art is local-only): else the companion's own art.
+    val actor = remember(c.id, c.name) { MythicActors.actorFor(c)?.takeIf { SkinArt.exists(ctx, it.walk) } }
     BoxWithConstraints(
         modifier.height(155.dp).clip(shape).background(t.surface)
             .border(if (chosen) 2.dp else 1.dp, if (chosen) t.accent else Color.White.copy(alpha = 0.10f), shape)
@@ -295,6 +297,7 @@ internal fun SpriteActor(actor: MythicActors.Sprite, sec: State<Float>, still: B
         }
         val img = sheet ?: return@Canvas
         val fs = img.height
+        if (fs <= 0 || (frame + 1) * fs > img.width) return@Canvas // a sheet without that frame draws nothing rather than a strip
         val side = minOf(size.width, size.height)
         drawImage(img, srcOffset = androidx.compose.ui.unit.IntOffset(frame * fs, 0), srcSize = androidx.compose.ui.unit.IntSize(fs, fs),
             dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - side) / 2).toInt(), (size.height - side).toInt()), dstSize = androidx.compose.ui.unit.IntSize(side.toInt(), side.toInt()))

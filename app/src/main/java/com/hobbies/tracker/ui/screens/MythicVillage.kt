@@ -185,11 +185,13 @@ private fun PaintedMap(art: androidx.compose.ui.graphics.ImageBitmap, skin: Skin
             val p = WorldLive.place(pin.id) ?: return@forEach
             val on = pin.id == chosen
             Row(
-                Modifier.offset(x = maxWidth * pin.fx, y = maxHeight * pin.fy).heightIn(min = 29.dp).clip(RoundedCornerShape(20.dp))
-                    .background(if (on) t.accent else Color(0xE6081220)).border(1.dp, if (on) t.accent else Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                // 48 dp touch target; the 29 dp pin is drawn in its middle (same place as the V layout).
+                Modifier.offset(x = maxWidth * pin.fx, y = maxHeight * pin.fy - 9.5.dp).heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClickLabel = "Show") { onPick(pin.id); WorldLive.select(pin.id) }
                     .semantics { selected = on }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(vertical = 9.5.dp).clip(RoundedCornerShape(20.dp))
+                    .background(if (on) t.accent else Color(0xE6081220)).border(1.dp, if (on) t.accent else Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                    .heightIn(min = 29.dp).padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!p.open) { Icon(Icons.Outlined.Lock, null, tint = if (on) t.onAccent else Color.White, modifier = Modifier.size(13.dp)); Spacer(Modifier.size(4.dp)) }

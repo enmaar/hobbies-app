@@ -213,6 +213,10 @@ object SkinArt {
      * The picture assets/skins/<name>.webp, or null while loading or when there is none. "a|b" = the first of these that
      * exists (Plus art in Hobbies Test, D828, with the bundled pilot art as its fallback).
      */
+    /** True when assets/skins/<name>.webp is bundled (a cheap open; used to fall back before drawing nothing). */
+    fun exists(ctx: android.content.Context, name: String): Boolean =
+        name.split('|').any { n -> try { ctx.assets.open("skins/$n.webp").close(); true } catch (e: java.io.IOException) { false } }
+
     @Composable
     fun remember(name: String): ImageBitmap? {
         val ctx = LocalContext.current

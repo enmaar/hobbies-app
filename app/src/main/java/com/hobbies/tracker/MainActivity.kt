@@ -424,7 +424,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // D850 (Mythic): the Hero tab's own screens in the three skins; the current look never routes here.
                 fun heroTools(part: com.hobbies.tracker.ui.screens.HeroSection?) {
-                    state.heroSection = part ?: com.hobbies.tracker.ui.screens.HeroSection.OVERVIEW
+                    state.heroSection = part // null: the tools page opens at its top (review D850)
                     nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.TOOLS) { launchSingleTop = true }
                 }
                 fun mythicBack() { if (!nav.popBackStack()) nav.navigate("hero") }
@@ -436,11 +436,18 @@ class MainActivity : ComponentActivity() {
                 composable("library?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
                     val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
                     androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
-                        if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicLibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } })
+                        if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicLibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } }, onFullList = { nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.LIBRARY_ALL + (m?.let { "?moment=${it.name}" } ?: "")) { launchSingleTop = true } })
                         else LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } })
                     }
                 }
                 // P7-01: Library › Discover (new titles from free sources, ranked on the phone).
+                // D850 review: the current look's full library (Up next order, Resume, every row button) one tap from Library E.
+                composable(com.hobbies.tracker.ui.screens.MythicRoutes.LIBRARY_ALL + "?moment={moment}", arguments = listOf(navArgument("moment") { type = NavType.StringType; nullable = true; defaultValue = null })) {
+                    val m = it.arguments?.getString("moment")?.let { n -> runCatching { Moment.valueOf(n) }.getOrNull() }
+                    androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalCoverAnim provides this) {
+                        LibraryScreen(pad, m, ::openItem, ::add, ::bulk, onReleases = { nav.navigate("releases") { launchSingleTop = true } }, onDiscover = { nav.navigate("discover") { launchSingleTop = true } }, onMuseum = { nav.navigate("hall") { launchSingleTop = true } })
+                    }
+                }
                 composable("discover") { com.hobbies.tracker.ui.screens.DiscoverScreen(onBack = { if (!nav.popBackStack()) nav.navigate("library") }) }
                 composable("stats") {
                     if (com.hobbies.tracker.ui.screens.Mythic.on) com.hobbies.tracker.ui.screens.MythicStatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") }, onAll = { nav.navigate(com.hobbies.tracker.ui.screens.MythicRoutes.STATS_ALL) { launchSingleTop = true } })

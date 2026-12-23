@@ -387,7 +387,7 @@ private fun BreakDialog(prefs: Settings, freezes: Int, onShop: () -> Unit, onClo
 
 /** Shown instead of closing the app when the hero can't be worked out. */
 @Composable
-private fun HeroError(padding: PaddingValues, e: Throwable?) {
+internal fun HeroError(padding: PaddingValues, e: Throwable?) {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 24.dp)) {
         Text("🐞 Your hero couldn't load", style = MaterialTheme.typography.headlineSmall, color = C.Text)
         Spacer(Modifier.height(6.dp))

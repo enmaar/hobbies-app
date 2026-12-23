@@ -107,6 +107,8 @@ enum class MythicShelf(val label: String, val places: Set<Place>) {
 fun MythicLibraryScreen(
     padding: PaddingValues, initialMoment: Moment?, onOpenItem: (Long) -> Unit, onAdd: (Moment) -> Unit, onBulk: (Moment) -> Unit,
     onReleases: () -> Unit, onDiscover: () -> Unit, onMuseum: () -> Unit,
+    /** The current look's full list (Up next order by drag or menu, Resume, every row button); review D850. */
+    onFullList: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val repo = ctx.repo
@@ -137,6 +139,7 @@ fun MythicLibraryScreen(
         Box {
             MythicIconButton(Icons.Outlined.MoreHoriz, "More library options", { menu = true })
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Full list and Up next order") }, onClick = { menu = false; onFullList() })
                 DropdownMenuItem({ Text("Paste a list") }, onClick = { menu = false; onBulk(moment ?: Moment.CAR) })
                 DropdownMenuItem({ Text("New releases") }, onClick = { menu = false; onReleases() })
                 HorizontalDivider()
@@ -155,6 +158,9 @@ fun MythicLibraryScreen(
                 SearchField(text, { text = it }, "Find a title", filter.count - shelf.places.size > 0 || sort != Sort.SMART, onFilters = { filtersOpen = true })
                 Spacer(Modifier.height(12.dp))
                 if (!filter.searching) MythicTabs(MythicShelf.TABS.map { it.label }, MythicShelf.TABS.indexOf(shelf), { shelf = MythicShelf.TABS[it] })
+                // Up next is an ordered queue: its order is changed on the full list (drag, Move up / down / top / bottom).
+                if (shelf == MythicShelf.UP_NEXT && !filter.searching && list.size > 1)
+                    MythicSecondary("Change the order", onFullList, Modifier.padding(top = 8.dp).fillMaxWidth(), icon = Icons.AutoMirrored.Outlined.ViewList)
                 if (moment != null || shelf !in MythicShelf.TABS) Text(
                     listOfNotNull(moment?.label, shelf.takeIf { it !in MythicShelf.TABS }?.label).joinToString(" · ") + " · ${list.size} title" + (if (list.size == 1) "" else "s"),
                     color = t.muted, style = Mythic.small, modifier = Modifier.padding(top = 6.dp),

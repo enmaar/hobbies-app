@@ -35,6 +35,8 @@ class MythicRulesTest {
         assertEquals("hero", MythicRoutes.tabOf(MythicRoutes.COMPANIONS))
         assertEquals("hero", MythicRoutes.tabOf(MythicRoutes.SANCTUARY))
         assertEquals("hero", MythicRoutes.tabOf("world"))
+        assertEquals("library", MythicRoutes.tabOf(MythicRoutes.LIBRARY_ALL)) // review D850: the full list keeps Library lit
+        assertEquals(null, MythicRoutes.forWorld("hero:bosses")) // bosses open the tools page at that part (MythicHeroScreen)
         assertEquals("stats", MythicRoutes.tabOf(MythicRoutes.STATS_ALL))
         assertEquals("settings", MythicRoutes.tabOf(MythicRoutes.SETTINGS_ALL))
         assertEquals("library", MythicRoutes.tabOf("library"))
