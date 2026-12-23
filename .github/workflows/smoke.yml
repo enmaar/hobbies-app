@@ -113,9 +113,10 @@ jobs:
           disable-animations: true
           disk-size: 3000M
           ram-size: 3072M
-          # Big test part 1 (2026-12-23): "[gpu-swangle]" in the commit message runs the emulator's graphics on ANGLE over
-          # SwiftShader instead of the older SwiftShader GL path (whose host renderer hangs on the skin Homes).
-          emulator-options: ${{ contains(github.event.head_commit.message, '[gpu-swangle]') && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
+          # Big test part 1 (2026-12-23): the older SwiftShader GL host renderer freezes the whole emulator ~10 s after a skin
+          # Home opens (runs 51325489203 vs 51329192847: same app, ANGLE stays up on all three skins). So ANGLE over SwiftShader
+          # ("swangle") is used for full runs, any skin section and "[gpu-swangle]"; other targeted runs keep the old path.
+          emulator-options: ${{ (contains(github.event.head_commit.message, '[gpu-swangle]') || contains(github.event.head_commit.message, 'F1-SKIN') || contains(github.event.head_commit.message, 'P1-SKIN') || contains(github.event.head_commit.message, 'P1-LOOK') || contains(github.event.head_commit.message, 'P1-ORBITC') || contains(github.event.head_commit.message, 'MYTHIC') || contains(github.event.head_commit.message, 'DIAG-SKIN') || !contains(github.event.head_commit.message, '[smoke-only:')) && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           # First the debug APK (built in the background above) and the schema check, then the smoke test itself.
           script: |
             bash scripts/ci-gradle-bg.sh wait build strict

@@ -77,9 +77,11 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     sleep 1; dump_ui "p1-$s-undo" > /dev/null; p1_shot "p1-$s-undo"
     r1=$(hook --es test_skin snap)
     p1 "$s: +1 wrote one log" "$(val "$r1" LOGS)" "$(( $(val "$r0" LOGS) + 1 ))"
+    p1 "$s: the +1 landed on the focus title" "$(val "$r1" LAST_LOG_TITLE)" "$T"
     if p1_tap "p1-$s-undo" 'text="Undo"'; then
       sleep 3; r=$(hook --es test_skin snap)
       p1 "$s: Undo takes the +1 back" "$(val "$r" LOGS)" "$(val "$r0" LOGS)"
+      p1 "$s: Undo pays nothing extra" "$([ "$(val "$r" CLAIMED)" -le "$(val "$r1" CLAIMED)" ] && echo yes || echo no)" "yes"
     else echo "FAILED: $s: no Undo after +1"; p1_fail=$((p1_fail + 1)); fi
   else echo "FAILED: $s: no +1 to tap"; p1_fail=$((p1_fail + 1)); fi
   # The amount sheet (hold the +1): its exact-number field for the manga.
