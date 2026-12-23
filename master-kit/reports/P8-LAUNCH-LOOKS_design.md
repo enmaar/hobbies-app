@@ -1,6 +1,6 @@
 # P8 launch: how the new looks reach the real app (design, D895–D899)
 
-*Design only, 2026-12-23. No code, no spending, nothing released. Owner picks the privacy option on one card first.*
+*Design only, 2026-12-23. No code, no spending, nothing released. **Parked (owner 2026-12-23 20:32 UTC: launch "After Blender").** Nothing is built from it now; the owner picks the privacy option on a card when launch comes closer. Re-check the pack limits after the Blender wave (the pack will grow).*
 
 ## Why this is needed
 - The real app is locked to the old look: `Skins.canSwitch` = `BuildConfig.IS_TEST` (`ui/theme/Skins.kt`). Other look
@@ -60,7 +60,7 @@
 
 ## D898 — order of the work
 1. The 5 screen fixes (own thread) and this switch-on + importer are separate builds; this one is about one small
-   LOW-RISK build (Skins gate, `SkinArt` second root, importer + checks + Settings rows, `look-pack.py`, unit tests, one
+   LOW-RISK build, started only after the Blender wave (launch "After Blender"), (Skins gate, `SkinArt` second root, importer + checks + Settings rows, `look-pack.py`, unit tests, one
    targeted smoke section with a synthetic pack made by the script's `--fixture` mode). It waits until PRs 286 → 288 → 294
    are merged, because it edits the same files.
 2. The owner imports the real pack once on Hobbies Test to try it (private link), then the full check runs on the final look.
@@ -68,6 +68,7 @@
 ## D899 — what still stands between now and launch (who does it)
 | # | Item | Who |
 |---|---|---|
+| 0 | Blender wave (Wave 2) finished and approved (owner order 2026-12-23 20:32 UTC: launch after Blender) | Owner + ChatGPT + Claude |
 | 1 | 5 screen fixes (thread "Build the 5 screen fixes before launch") | Claude |
 | 2 | Merge the Phase 8 stack PR 286 → 288 → 294 (they touch `.github` / `app/build.gradle.kts`) | Owner taps |
 | 3 | D895/D896 build (after the card) + owner imports the pack on Hobbies Test once | Claude, then owner |
