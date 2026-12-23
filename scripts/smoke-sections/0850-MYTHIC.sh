@@ -54,6 +54,9 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   my_open settings; dump_ui "my-e-$s-settings" > /dev/null
   if my_tap "my-e-$s-settings" 'content-desc="More settings options"'; then dump_ui "my-e-$s-setmenu" > /dev/null
     if my_tap "my-e-$s-setmenu" 'text="All settings (list)"'; then dump_ui "my-e-$s-settingsall" > /dev/null
+      # The Backup row can sit below the first view on the CI emulator's small screen: scroll down up to 3 times.
+      for k in 1 2 3; do grep -q 'Backup' "smoke/my-e-$s-settingsall-ui.xml" && break
+        adb shell input swipe 160 500 160 160 400; sleep 1; dump_ui "my-e-$s-settingsall" > /dev/null; done
       my "$s Settings: All settings opens the full list (Backup and sync row)" "$([ "$(grep -c 'Backup' "smoke/my-e-$s-settingsall-ui.xml")" -ge 1 ] && echo yes || echo no)" "yes"
     else my "$s Settings menu has All settings (list)" "no" "yes"; fi
   else my "$s Settings has its menu" "no" "yes"; fi
