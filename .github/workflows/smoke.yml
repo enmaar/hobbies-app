@@ -91,6 +91,9 @@ jobs:
       # CI speed-up (2026-12-16): the debug APK compiles in the background while the emulator is downloaded and boots;
       # the emulator step first waits for it (a failed build stops the run there, with its errors).
       - name: Debug APK (started in the background)
+        # "[small-test]" in the commit message: the APK with unused library code removed (app/small-test.pro, owner 2026-12-23).
+        env:
+          HOBBIES_SMALL_TEST: ${{ contains(github.event.head_commit.message, '[small-test]') && 'debuggable' || '' }}
         run: bash scripts/ci-gradle-bg.sh start build assembleDebug
 
       - name: Free disk space and enable KVM

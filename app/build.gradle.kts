@@ -81,9 +81,13 @@ android {
             // -Phobbies.smallTest=true (owner 2026-12-23): a phone-downloadable build (about 35 MB instead of 57 MB).
             // Drops unused library code only (app/small-test.pro keeps every app class, no renaming or optimising)
             // and leaves out debugger data. Off by default, so CI and the emulator runs build the usual APK.
-            if (providers.gradleProperty("hobbies.smallTest").orNull == "true") {
+            // CI check of the same code removal: "[small-test]" in a commit message makes smoke.yml set
+            // HOBBIES_SMALL_TEST=debuggable (same small-test.pro, but still debuggable, because the emulator checks use run-as).
+            val small = providers.gradleProperty("hobbies.smallTest").orNull
+                ?: providers.environmentVariable("HOBBIES_SMALL_TEST").orNull
+            if (small == "true" || small == "debuggable") {
                 isMinifyEnabled = true
-                isDebuggable = false
+                isDebuggable = small == "debuggable"
                 proguardFiles("small-test.pro")
             }
         }
