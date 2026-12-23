@@ -116,7 +116,7 @@ class CardInfo(
  * changes; leaving the screen (scrolled out of the list) reports "not readable".
  */
 @Composable
-private fun Modifier.titleWatch(info: CardInfo): Modifier {
+internal fun Modifier.titleWatch(info: CardInfo): Modifier {
     val report = info.onTitleSeen ?: return this
     val density = androidx.compose.ui.platform.LocalDensity.current
     val shade = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.toPx() }
@@ -245,12 +245,12 @@ private fun EmptyMoment(moment: Moment, onOpen: () -> Unit, onAdd: () -> Unit, p
 }
 
 /** The line about tonight's episodes on the Bedtime card at night. */
-private fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
+internal fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
     if (t >= info.episodesGoal) "✓ $t of ${info.episodesGoal} tonight. Sleep well 🌙" else "Episode ${t + 1} of ${info.episodesGoal} tonight"
 }
 
 @Composable
-private fun TimerButton(item: Item, info: CardInfo, actions: CardActions) {
+internal fun TimerButton(item: Item, info: CardInfo, actions: CardActions) {
     IconButton(onClick = { actions.toggleTimer(item, info.timerRunning) }) {
         Icon(if (info.timerRunning) Icons.Filled.Stop else Icons.Filled.Timer, if (info.timerRunning) "Stop the session timer" else "Start a session timer", tint = if (info.timerRunning) C.Violet else C.Muted)
     }
@@ -366,7 +366,7 @@ internal fun homeCaption(v: ProgressView): String? {
  * hears the full step and title. [quiet] = the tinted secondary style (only the leading +1 on Home is filled).
  */
 @Composable
-private fun Plus(item: Item, actions: CardActions, short: Boolean, quiet: Boolean = short) {
+internal fun Plus(item: Item, actions: CardActions, short: Boolean, quiet: Boolean = short) {
     PlusButton(
         if (short) dockPlus(item.type.plusLabel) else item.type.plusLabel, C.Violet,
         onLongClick = { actions.amount(item) }, title = item.title, step = item.type.plusLabel, quiet = quiet,

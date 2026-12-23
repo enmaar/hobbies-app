@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -64,6 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.launch
 import com.hobbies.tracker.data.CardDensity
 import com.hobbies.tracker.data.LogEntry
 import com.hobbies.tracker.data.Moment
@@ -163,23 +167,7 @@ internal object BundledBossArt {
  */
 @Composable
 private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: Alignment = Alignment.TopCenter, stage: Int = v.stage, kind: String? = null, full: Boolean = false, open: Boolean = false) {
-    val ctx = LocalContext.current
-    val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
-    val pn0 = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
-    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
-    // D801: a title with its own imported boss shows that boss in all four stage pictures instead of its creature kind.
-    val own = ownBossKey(b)
-    val k = own ?: kind?.takeIf { it.isNotEmpty() }
-    val pn = if (own != null) n else pn0
-    val pic = remember(b.item.id, k, n, pn, full, imported) {
-        mutableStateOf(startPic(k, n, pn, full))
-    }
-    LaunchedEffect(b.item.id, k, n, pn, full, imported) {
-        if (k == null) return@LaunchedEffect
-        val art = PaidBossArt.load(ctx, k, pn) ?: BundledBossArt.load(ctx, k, n, full)
-        pic.value = art?.let { BossPic.Art(it) } ?: BossPic.Fallback
-    }
-    when (val p = pic.value) {
+    when (val p = rememberBossPic(b, v, stage, kind, full)) {
         // A painted cut-out stands on a lifted plane with a soft warm glow behind it, so dark ink still separates.
         is BossPic.Art -> if (open) {
             // B1b round 2 (Art Director B1b-F03, Home only): the cut-out stands free in the panel, no tile, with one soft
@@ -203,6 +191,194 @@ private fun BossPicture(b: Boss, v: BossStages.View, modifier: Modifier, crop: A
         }
     }
 }
+
+/**
+ * The one loader behind every boss picture ([BossPicture], P1's skin figures): the owner's own title boss (D801), else
+ * the paid or bundled picture of the creature kind and stage, else [BossPic.Fallback]; [BossPic.Pending] while one may
+ * still load. Every key names this title, kind and stage, so another boss's picture never shows.
+ */
+@Composable
+private fun rememberBossPic(b: Boss, v: BossStages.View, stage: Int, kind: String?, full: Boolean): BossPic {
+    val ctx = LocalContext.current
+    val n = BossStages.mockPicture(stage, v.stages, b.dead && stage >= v.stages)
+    val pn0 = com.hobbies.tracker.generation.PaidImport.bossStage(stage, v.stages, b.dead && stage >= v.stages)
+    val imported by com.hobbies.tracker.generation.PaidImport.revision.collectAsState()
+    // D801: a title with its own imported boss shows that boss in all four stage pictures instead of its creature kind.
+    val own = ownBossKey(b)
+    val k = own ?: kind?.takeIf { it.isNotEmpty() }
+    val pn = if (own != null) n else pn0
+    val pic = remember(b.item.id, k, n, pn, full, imported) {
+        mutableStateOf(startPic(k, n, pn, full))
+    }
+    LaunchedEffect(b.item.id, k, n, pn, full, imported) {
+        if (k == null) return@LaunchedEffect
+        val art = PaidBossArt.load(ctx, k, pn) ?: BundledBossArt.load(ctx, k, n, full)
+        pic.value = art?.let { BossPic.Art(it) } ?: BossPic.Fallback
+    }
+    return pic.value
+}
+
+/** P1 (D820): how a skin frames a boss cut-out: the whole figure standing on its floor, or its head and shoulders. */
+/** FULL = the whole figure on its floor; BUST = head and shoulders; WAIST = Orbit Constellation's large waist-up figure (D840). */
+enum class FigureCrop { FULL, BUST, WAIST }
+
+/**
+ * Phase 8 P1 (D820): a boss as a skin's stage shows it. The painted cut-out stands free (no tile, no box: rule 30) on
+ * the skin's own scene: [FigureCrop.FULL] = the whole figure, feet on the floor line at the bottom (Arena, Archipelago
+ * encounter); [FigureCrop.BUST] = head and shoulders filling the frame (Orbit's ring, Archipelago's portrait). While a
+ * picture may still load nothing is drawn (the scene stays clear, never a spinner or another boss); without any picture
+ * [fallback] draws the skin's honest stand-in (the title's cover in the skin's frame). Display only.
+ */
+@Composable
+internal fun SkinBossFigure(hb: HomeBoss, modifier: Modifier, crop: FigureCrop, fallback: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    val b = hb.boss
+    val v = hb.view
+    // D828: a supplied clean full-body figure for exactly this boss (Hobbies Test art, found by a hash of its name) is
+    // used at every stage on the skins' Home (the approved Plus targets show it at a damaged stage; the older pack's stage
+    // pictures look coarse at this size). The boss view's stage gallery keeps the stage pictures.
+    val own = com.hobbies.tracker.ui.screens.SkinArt.remember("bossfig_" + SkinPlusRules.key(homeBossName(hb, ownBossName(b))))
+    Box(modifier) {
+        if (own != null) { FittedFigure(own, crop, Modifier.fillMaxSize()); return@Box }
+        when (val p = rememberBossPic(b, v, v.stage, hb.fight?.boss?.kind, full = crop != FigureCrop.BUST)) {
+            is BossPic.Art -> FittedFigure(p.img, crop, Modifier.fillMaxSize())
+            BossPic.Pending -> Unit
+            BossPic.Fallback -> fallback()
+        }
+    }
+}
+
+/**
+ * P1 refinement (D825): a cut-out placed by what is actually painted (its non-transparent bounds), not by its canvas:
+ * FULL = the whole figure as large as the frame allows, feet on the frame's bottom (the floor line), centred; BUST = the
+ * figure's head and shoulders, centred on the head. The same rule for all four stages, so every stage stands on the same
+ * floor at the largest size that is never clipped. Bounds are read once per picture, off the main thread.
+ */
+@Composable
+private fun FittedFigure(img: ImageBitmap, crop: FigureCrop, modifier: Modifier) {
+    // D826: the bounds belong to this exact picture. (produceState keeps its old value when the half-size picture is
+    // replaced by the sharp one, which drew the sharp picture with the half-size bounds: a 2x zoom cut at a straight edge.)
+    val bounds = androidx.compose.runtime.remember(img) { mutableStateOf(FigureBounds.peek(img)) }
+    LaunchedEffect(img) { if (bounds.value == null) bounds.value = withContext(Dispatchers.Default) { FigureBounds.of(img) } }
+    val fb = bounds.value?.takeIf { it.w == img.width && it.h == img.height } ?: return
+    // D826: a painting without transparency (some bundled kinds) gets soft, faded edges instead of a hard rectangle.
+    val opaque = fb.opaque
+    // Full figures stand on the floor, so a foot painted to the picture's bottom edge is not faded.
+    val cut = !opaque && (fb.cutLeft || fb.cutTop || fb.cutRight || (fb.cutBottom && crop != FigureCrop.FULL))
+    val waist = crop == FigureCrop.WAIST
+    androidx.compose.foundation.Canvas(modifier.let { if (opaque || cut || waist) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
+        val (src, dst) = FigureBounds.place(fb, size.width, size.height, crop)
+        drawImage(
+            img,
+            srcOffset = androidx.compose.ui.unit.IntOffset(src[0], src[1]), srcSize = androidx.compose.ui.unit.IntSize(src[2], src[3]),
+            dstOffset = androidx.compose.ui.unit.IntOffset(dst[0], dst[1]), dstSize = androidx.compose.ui.unit.IntSize(dst[2], dst[3]),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+        )
+        if (opaque) {
+            val c = androidx.compose.ui.geometry.Offset(dst[0] + dst[2] / 2f, dst[1] + dst[3] / 2f)
+            drawRect(
+                Brush.radialGradient(0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent, center = c, radius = maxOf(dst[2], dst[3]) / 2f * 1.05f),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        } else if (cut) {
+            // A side the painting cuts off fades out (no straight edge where the picture ends).
+            val x0 = dst[0].toFloat(); val y0 = dst[1].toFloat(); val x1 = x0 + dst[2]; val y1 = y0 + dst[3]
+            val fx = dst[2] * 0.18f; val fy = dst[3] * 0.18f
+            val dstIn = androidx.compose.ui.graphics.BlendMode.DstIn
+            if (fb.cutRight) drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = x1 - fx, endX = x1), blendMode = dstIn)
+            if (fb.cutLeft) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = x0, endX = x0 + fx), blendMode = dstIn)
+            if (fb.cutBottom && crop != FigureCrop.FULL) drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = y1 - fy, endY = y1), blendMode = dstIn)
+            if (fb.cutTop) drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = y0, endY = y0 + fy), blendMode = dstIn)
+        }
+        // D840: the waist-up figure dissolves into the sky at the frame's bottom (no straight cut where the frame ends).
+        if (waist) drawRect(
+            Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent, startY = size.height * 0.80f, endY = size.height),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+}
+
+/** D825: where a cut-out's painted part is, and how it is placed in a frame (pure, unit-tested). */
+internal object FigureBounds {
+    const val WAIST_TOP = 0.21f
+    const val WAIST_SHOW = 0.58f
+    const val WAIST_MAX_W = 1.40f
+    /** Painted bounds in picture pixels (left, top, right, bottom exclusive) and the head's centre x; the picture's size. */
+    data class B(val l: Int, val t: Int, val r: Int, val b: Int, val headX: Int, val w: Int, val h: Int) {
+        /** Sides where the painting itself cuts the figure off (painted up to the picture's edge). */
+        val cutLeft get() = l <= 3
+        val cutTop get() = t <= 3
+        val cutRight get() = r >= w - 3
+        val cutBottom get() = b >= h - 3
+        val opaque get() = cutLeft && cutTop && cutRight && cutBottom
+    }
+
+    private val cache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<ImageBitmap, B>())
+    fun peek(img: ImageBitmap): B? = cache[img]
+
+    /** Scans the alpha (every 2nd pixel); a picture that can't be read counts as fully painted (the old placement). */
+    fun of(img: ImageBitmap): B {
+        cache[img]?.let { return it }
+        val w = img.width; val h = img.height
+        val px = IntArray(w * h)
+        val ok = runCatching { img.readPixels(px) }.isSuccess
+        val r = if (!ok) B(0, 0, w, h, w / 2, w, h) else scan(px, w, h)
+        cache[img] = r
+        return r
+    }
+
+    /** The painted bounds of ARGB pixels (alpha over 24 counts), with the head centre from the top fifth of the figure. */
+    fun scan(px: IntArray, w: Int, h: Int): B {
+        var l = w; var t = h; var r = -1; var b = -1
+        var y = 0
+        while (y < h) { var x = 0; while (x < w) { if ((px[y * w + x] ushr 24) > 24) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y }; x += 2 }; y += 2 }
+        if (r < 0) return B(0, 0, w, h, w / 2, w, h)
+        val headEnd = t + ((b - t) / 5).coerceAtLeast(1)
+        var hl = w; var hr = -1
+        y = t
+        while (y <= headEnd) { var x = l; while (x <= r) { if ((px[y * w + x] ushr 24) > 24) { if (x < hl) hl = x; if (x > hr) hr = x }; x += 2 }; y += 2 }
+        val headX = if (hr >= 0) (hl + hr) / 2 else (l + r) / 2
+        return B(l, t, (r + 2).coerceAtMost(w), (b + 2).coerceAtMost(h), headX, w, h)
+    }
+
+    /** Source and destination rects (x, y, width, height) for a [fw] x [fh] frame. */
+    fun place(fb: B, fw: Float, fh: Float, crop: FigureCrop): Pair<IntArray, IntArray> {
+        val bw = (fb.r - fb.l).coerceAtLeast(1); val bh = (fb.b - fb.t).coerceAtLeast(1)
+        if (crop == FigureCrop.FULL) {
+            val k = minOf(fw / bw, fh / bh)
+            val dw = (bw * k).toInt(); val dh = (bh * k).toInt()
+            // D826: a figure the painting cuts off at one side (a head reaching in) comes in from that side of the frame.
+            val x = when {
+                fb.cutRight && !fb.cutLeft -> (fw - dw).toInt()
+                fb.cutLeft && !fb.cutRight -> 0
+                else -> ((fw - dw) / 2).toInt()
+            }
+            return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(x, (fh - dh).toInt(), dw, dh)
+        }
+        if (crop == FigureCrop.WAIST) {
+            // D840 (Orbit Constellation): the figure's top WAIST_SHOW part fills the frame below WAIST_TOP, just right of centre, with
+            // its head kept within 30-70 % of the width; a very wide creature is shrunk to WAIST_MAX_W of the frame. The frame clips what reaches past its bottom (and fades it there).
+            val top = fh * WAIST_TOP
+            val k = minOf((fh - top) / (bh * WAIST_SHOW), fw * WAIST_MAX_W / bw)
+            val dw = bw * k
+            var x = (fw - dw) / 2 + fw * 0.05f // a touch right of centre: the raised fists frame the face, as in the approved picture
+            val head = x + (fb.headX - fb.l) * k
+            x += head.coerceIn(fw * 0.30f, fw * 0.70f) - head
+            return intArrayOf(fb.l, fb.t, bw, bh) to intArrayOf(x.toInt(), top.toInt(), dw.toInt(), (bh * k).toInt())
+        }
+        // BUST: a close-up window with the frame's shape (~45 % of the figure's height: face and shoulders), from just above the head.
+        val aspect = (fw / fh.coerceAtLeast(1f))
+        var sw = minOf(bw.toFloat(), bh * 0.45f).coerceAtLeast(8f)
+        var sh = sw / aspect
+        if (sh > bh) { sh = bh.toFloat(); sw = sh * aspect }
+        val sx = (fb.headX - sw / 2).coerceIn(0f, (fb.w - sw).coerceAtLeast(0f))
+        val sy = (fb.t - sh * 0.12f).coerceAtLeast(0f).coerceAtMost((fb.h - sh).coerceAtLeast(0f))
+        return intArrayOf(sx.toInt(), sy.toInt(), sw.toInt().coerceAtLeast(1), sh.toInt().coerceAtLeast(1)) to intArrayOf(0, 0, fw.toInt(), fh.toInt())
+    }
+}
+
+/** P1: the stage label of a fight that is not the focus title's ("Fight for <title>"), else null. */
+internal fun fightFor(hb: HomeBoss, focusItemId: Long): String? =
+    if (hb.boss.item.id == focusItemId) null else "Fight for ${hb.boss.item.title}"
 
 /**
  * D801: a title's own made-up boss (imported from the owner's private picture pack): its picture key ("own:<title id>"),
@@ -274,9 +450,11 @@ private fun cached(rpg: RpgState): HomeBoss? = if (rpg.cls == null) null else Ho
  * Starts from the last result; null without a hero or a fighting title in a moment Home shows.
  */
 @Composable
-fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings): HomeBoss? {
+fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings, prefer: Long = -1L): HomeBoss? {
     val ctx = LocalContext.current
-    val h by produceState(cached(rpg), snap, rpg, settings) {
+    // P1 (D820): a skin's Home asks for the boss of the moment you picked ([prefer] = its title id) first; the start value
+    // is the kept one only when it is that very title's boss (never another boss's picture for a frame).
+    val h by produceState(cached(rpg)?.takeIf { prefer <= 0L || it.boss.item.id == prefer }, snap, rpg, settings, prefer) {
         val s = snap ?: return@produceState
         if (rpg.cls == null) { value = null; HomeBossCache.last = null; return@produceState }
         value = withContext(Dispatchers.Default) {
@@ -284,10 +462,11 @@ fun rememberHomeBoss(snap: Snapshot?, rpg: RpgState, settings: Settings): HomeBo
                 val hero = Rpg.hero(s, rpg, settings.unlocked, settings.streakFreeze)
                 val now = nowPick(s, settings.ui, com.hobbies.tracker.data.WhatNow.bedtimeOf(settings))?.moment
                 val visible = com.hobbies.tracker.data.HomeOrder.visible(settings.ui, now).toSet()
-                BossStages.homeBoss(hero.bosses, s.logs, now, visible)?.let { b -> fightOf(rpg, b, hero.asOf).let { f -> HomeBoss(b, f, BossStages.view(b, f), s.logs, rpg.seed) } }
+                val preferred = hero.bosses.firstOrNull { prefer > 0L && it.item.id == prefer && it.fighting && it.item.status == com.hobbies.tracker.data.Status.ACTIVE && it.item.moment in visible }
+                (preferred ?: BossStages.homeBoss(hero.bosses, s.logs, now, visible))?.let { b -> fightOf(rpg, b, hero.asOf).let { f -> HomeBoss(b, f, BossStages.view(b, f), s.logs, rpg.seed) } }
             }.onFailure { com.hobbies.tracker.system.CrashLog.error(ctx, "home boss", it) }.getOrNull()
         }
-        HomeBossCache.last = value
+        if (prefer <= 0L) HomeBossCache.last = value
     }
     return h
 }
@@ -497,6 +676,8 @@ private fun mediaLine(b: Boss): String {
  */
 @Composable
 fun BossOverview(b: Boss, fight: Encounter?, rpg: RpgState, logs: List<LogEntry>, onClose: () -> Unit) {
+    // Phase 8 P1 (D820): the skins' own encounter stage (Arena kept, revised Archipelago and Orbit, S0-A Revision 1).
+    if (com.hobbies.tracker.ui.theme.Skins.current != com.hobbies.tracker.ui.theme.Skin.CLASSIC) { SkinEncounter(b, fight, rpg, onClose); return }
     val v = BossStages.view(b, fight)
     val own = ownBossName(b)
     var artOnly by remember { mutableStateOf(false) }
@@ -582,3 +763,129 @@ private fun LockedCover(modifier: Modifier) {
  */
 internal fun loreArticle(lore: String): String =
     if (lore.length > 2 && lore.startsWith("A ") && lore[2].lowercaseChar() in "aeiou") "An " + lore.substring(2) else lore
+
+
+/**
+ * Phase 8 P1 (D820): the boss encounter in a skin (Tier 1). One structure, the skin's own stage: Arena = the full figure
+ * standing in the hall (kept from S0-A), Archipelago = the full figure on open water (Revision 1 p. 4), Orbit = the
+ * figure inside a single copper rim, no moment satellites in combat (Revision 1 p. 5). Below: name and tier, the real HP
+ * and its bar, the media position and loot rows, the length note, then everything the current view shows (line, lore,
+ * stage, fights, stage gallery) on scroll; "Fight history" jumps there. Inspection only: nothing here deals damage or
+ * saves anything. Tap the stage = the picture alone (as before).
+ */
+@Composable
+private fun SkinEncounter(b: Boss, fight: Encounter?, rpg: RpgState, onClose: () -> Unit) {
+    val skin = com.hobbies.tracker.ui.theme.Skins.current
+    val ramp = com.hobbies.tracker.ui.theme.SkinType.current
+    val v = BossStages.view(b, fight)
+    val own = ownBossName(b)
+    val hb = HomeBoss(b, fight, v)
+    var artOnly by remember { mutableStateOf(false) }
+    val still = com.hobbies.tracker.ui.fx.LocalMotion.current == com.hobbies.tracker.ui.fx.MotionLevel.OFF
+    val scroll = rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var historyAt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Where the scrolling view starts on screen: the history's place in the scrolled content is measured against it.
+    var viewTop by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            if (still) (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setWindowAnimations(0)
+        }
+        Surface(color = C.Bg, modifier = Modifier.fillMaxSize()) {
+            if (artOnly) {
+                Box(Modifier.fillMaxSize().clickable(onClickLabel = "Show the details") { artOnly = false }
+                    .semantics { contentDescription = "Boss picture, ${BossStages.label(v)}" }) {
+                    BossPicture(b, v, Modifier.fillMaxSize().then(breathing()), crop = Alignment.Center, kind = fight?.boss?.kind, full = true)
+                }
+                return@Surface
+            }
+            Column(Modifier.fillMaxSize().onGloballyPositioned { viewTop = it.positionInRoot().y }.verticalScroll(scroll)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "Back", role = Role.Button, onClick = onClose).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("‹  " + b.item.title, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("Close", color = C.Violet, style = com.hobbies.tracker.ui.theme.W1.action, modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onClose).semantics { role = Role.Button }.padding(12.dp))
+                }
+                val stage = Modifier.fillMaxWidth().aspectRatio(if (skin == com.hobbies.tracker.ui.theme.Skin.ORBIT) 1f else 0.95f)
+                    .clickable(onClickLabel = "Show the picture only") { artOnly = true }
+                val fallback: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
+                    Cover(b.item, Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.55f).aspectRatio(0.7f).clip(RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.card)), emojiSize = 40)
+                }
+                when (skin) {
+                    com.hobbies.tracker.ui.theme.Skin.ORBIT -> Box(stage.background(Color.Black)) {
+                        val plate = SkinArt.remember("orbit_encounter")
+                        if (plate != null) {
+                            // The painted ring stage (D830 pilot): its ring centre sits at 49 % x and 53 % of the width down.
+                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                                androidx.compose.foundation.Image(plate, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
+                                val d = maxWidth * 0.70f
+                                SkinBossFigure(hb, Modifier.offset(x = maxWidth * 0.49f - d / 2, y = maxWidth * 0.53f - d / 2).size(d).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
+                            }
+                        } else {
+                            SkinScenes.Smoke()
+                            SkinBossFigure(hb, Modifier.align(Alignment.Center).fillMaxSize(0.80f).clip(androidx.compose.foundation.shape.CircleShape), FigureCrop.BUST, fallback)
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+                                drawCircle(C.Selection, size.minDimension * 0.405f, style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx()))
+                                drawCircle(C.Outline.copy(alpha = 0.5f), size.minDimension * 0.44f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                            }
+                        }
+                    }
+                    com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> Box(stage) {
+                        SkinScenes.Sea(horizon = 0.30f, plate = "archipelago_encounter", align = Alignment.BottomCenter)
+                        SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 16.dp, bottom = 10.dp), FigureCrop.FULL, fallback)
+                    }
+                    else -> Box(stage) {
+                        SkinScenes.ArenaHall(floor = 0.88f, plate = "arena_encounter")
+                        SkinBossFigure(hb, Modifier.fillMaxSize().padding(top = 8.dp, bottom = 6.dp), FigureCrop.FULL, fallback)
+                    }
+                }
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(own ?: fight?.boss?.name?.ifEmpty { null } ?: homeBossName(hb), color = C.Text, style = ramp?.section ?: com.hobbies.tracker.ui.theme.W1.heading, modifier = Modifier.weight(1f))
+                        Text("${homeBossStars(b)} ${b.tierName}", color = C.Selection, style = com.hobbies.tracker.ui.theme.W1.meta)
+                    }
+                    Text(homeBossHp(b), color = C.Text, style = (ramp?.hp ?: com.hobbies.tracker.ui.theme.W1.secondary).copy(fontFeatureSettings = "tnum"))
+                    GlowBar(b.hp / b.maxHp.coerceAtLeast(1).toFloat(), C.Hp, height = 10.dp, track = C.Track)
+                    EncounterRow(b.item.type.label, mediaLine(b).removePrefix("📖 "))
+                    EncounterRow("Loot", if (b.dead) "Defeated · ${b.drops} of 9 drops" else "${b.drops} of ${b.dropCap} drops")
+                    if (!b.dead) Text("A drop every 10% · finishing is a kill with a big loot drop", color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta)
+                    Text(BossStages.label(v) + if (v.stages > 0 && !v.locked) " (preview until fights start)" else "", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+                    // D826: the unknown-length note is said once (not again when the media line or the boss's line says it).
+                    val quote = BossStages.line(BossStages.slot(v, b), b, v.stage)
+                    if (!BossStages.exactProgress(b.item) && !BossStages.label(v).contains("nknown") && !mediaLine(b).contains("nknown") && !quote.contains("nknown"))
+                        Text("Length unknown. Finish the title to win this fight.", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+                    Text("“$quote”", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary)
+                    if (own == null) fight?.boss?.lore?.takeIf { it.isNotEmpty() }?.let { Text(loreArticle(it), color = C.Faint, style = com.hobbies.tracker.ui.theme.W1.meta) }
+                    val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(C.Violet)
+                            .clickable(onClickLabel = "Show the fight history", role = Role.Button) { scope.launch { scroll.animateScrollTo(historyAt) } },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Fight history  ›", color = C.OnPrimary, style = ramp?.button ?: com.hobbies.tracker.ui.theme.W1.dock) }
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.onGloballyPositioned { historyAt = (it.positionInRoot().y - viewTop + scroll.value).toInt().coerceAtLeast(0) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Fights", color = C.Text, fontWeight = FontWeight.Bold)
+                        history(rpg, b, own).ifEmpty { listOf("No fights recorded yet.") }.forEach { Text(it, color = C.Muted, fontSize = 12.sp) }
+                    }
+                    StageGallery(b, v, fight?.boss?.kind)
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EncounterRow(label: String, value: String) {
+    Column {
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(label, color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.secondary, modifier = Modifier.weight(1f))
+            Text(value, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.secondary.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
+    }
+}

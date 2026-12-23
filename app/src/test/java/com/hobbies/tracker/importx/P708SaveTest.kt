@@ -364,6 +364,8 @@ class P708SaveTest {
             "widget/WidgetData.kt", "ui/screens/Home.kt", "ui/AppState.kt", "rpg/SanctuaryFromSave.kt", "rpg/SanctuaryLayout.kt",
             // P7-06 C1: today's display row, through RewardRound.prepare / Rpg.streakView / Rpg.hero like the Hero screen
             "cloud/HeroToday.kt",
+            // Phase 8 P1 (D820): the skins' Home reads the same snapshot as Home.kt (current and Up next titles, the Home boss via Rpg.hero)
+            "ui/screens/SkinHome.kt",
             "rpg/SanctuaryScene.kt", "ui/screens/SanctuaryProof.kt", "story/Story.kt", "story/SceneEvents.kt", "ui/screens/StoryReader.kt",
             // finishes: Wellbeing.finishedBy / YearReview / Completions leave imported finishes out
             "data/Weekly.kt", "ui/screens/Fame.kt", "ui/screens/Stats.kt", "ui/screens/YearReviewScreen.kt",

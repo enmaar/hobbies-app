@@ -251,6 +251,12 @@ object Dim {
 
 val Moment.accent: Color get() = Color(color)
 
+/**
+ * P1 (D820): in a new skin, filled and selected controls take the skin's own primary instead of a moment's colour or the
+ * accent choice (no mixing of skin identities, D810). The current look keeps [c] exactly. Read when drawn.
+ */
+fun skinTint(c: Color): Color = if (Skins.current == Skin.CLASSIC) c else C.Violet
+
 /** F1: the Material colors of the skin on screen ([skin] is only the cache key; the values come from [C]). */
 private fun scheme(accent: Color, @Suppress("UNUSED_PARAMETER") skin: Skin) = darkColorScheme(
     primary = accent,

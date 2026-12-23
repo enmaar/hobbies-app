@@ -333,8 +333,9 @@ fun HitBar(key: String, hp: Int, maxHp: Int, color: Color, modifier: Modifier = 
     LaunchedEffect(key, hp) { if (float.value < 1f) { delay(250); float.animateTo(1f, tween(900)) } }
     Box(modifier.fillMaxWidth().shake(shakes)) {
         Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(C.Track)) {
-            Box(Modifier.fillMaxWidth(ghost.value.coerceAtLeast(0.001f)).fillMaxSize().clip(RoundedCornerShape(50)).background(Color(0xCCFFFFFF)))
-            Box(
+            // D826: 0 HP shows an empty bar (no sliver): a part is drawn only while it has some HP.
+            if (ghost.value > 0f) Box(Modifier.fillMaxWidth(ghost.value.coerceAtLeast(0.001f)).fillMaxSize().clip(RoundedCornerShape(50)).background(Color(0xCCFFFFFF)))
+            if (front.value > 0f) Box(
                 Modifier.fillMaxWidth(front.value.coerceAtLeast(0.02f)).fillMaxSize().clip(RoundedCornerShape(50))
                     .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color)))
             )

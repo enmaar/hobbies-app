@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
@@ -363,6 +364,7 @@ class MainActivity : ComponentActivity() {
                 // B1b (Sanctuary Home): the tabs sit on the canvas itself (no separate slab), under one quiet hairline,
                 // with a softer lavender pill for the selected tab. Labels, icon sizes, insets and targets unchanged.
                 androidx.compose.material3.HorizontalDivider(color = C.Line.copy(alpha = 0.6f))
+                val skinned = com.hobbies.tracker.ui.theme.Skins.current != com.hobbies.tracker.ui.theme.Skin.CLASSIC
                 NavigationBar(containerColor = C.Bg, tonalElevation = 0.dp) {
                     tabs.forEach { t ->
                         NavigationBarItem(
@@ -372,15 +374,24 @@ class MainActivity : ComponentActivity() {
                             // while the labels stop at 1.3x to stay on one line.
                             icon = {
                                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                                Icon(t.icon, null, modifier = androidx.compose.ui.Modifier.size(com.hobbies.tracker.ui.screens.NavBarRules.iconDp(scale).dp))
+                                Icon(t.icon, null, modifier = androidx.compose.ui.Modifier.size(com.hobbies.tracker.ui.screens.NavBarRules.iconDp(scale).dp + (if (skinned) 2.dp else 0.dp)))
                             },
                             // B11: one line always. With very large system text the label stops growing at 1.3x
                             // (still larger than normal) instead of breaking "Settings" over two lines.
                             label = {
                                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                                Text(t.label, maxLines = 1, softWrap = false, fontSize = com.hobbies.tracker.ui.screens.NavBarRules.labelSp(scale).sp)
+                                // Phase 8 P1 (D825): a skin marks the selected tab with the mockups' underline instead of the pill.
+                                val under = skinned && route == t.route
+                                val lineColor = C.Violet
+                                Text(t.label, maxLines = 1, softWrap = false, fontSize = com.hobbies.tracker.ui.screens.NavBarRules.labelSp(scale).sp,
+                                    fontWeight = if (under) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                                    modifier = androidx.compose.ui.Modifier.drawBehind {
+                                        if (under) drawRoundRect(lineColor, topLeft = androidx.compose.ui.geometry.Offset(-6.dp.toPx(), size.height + 3.dp.toPx()),
+                                            size = androidx.compose.ui.geometry.Size(size.width + 12.dp.toPx(), 3.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                                    })
                             },
-                            colors = NavigationBarItemDefaults.colors(selectedIconColor = C.Violet, selectedTextColor = C.Violet, indicatorColor = C.Violet.copy(alpha = 0.14f), unselectedIconColor = C.Muted, unselectedTextColor = C.Muted),
+                            colors = if (skinned) NavigationBarItemDefaults.colors(selectedIconColor = C.Violet, selectedTextColor = C.Violet, indicatorColor = Color.Transparent, unselectedIconColor = C.Text.copy(alpha = 0.82f), unselectedTextColor = C.Text.copy(alpha = 0.78f))
+                            else NavigationBarItemDefaults.colors(selectedIconColor = C.Violet, selectedTextColor = C.Violet, indicatorColor = C.Violet.copy(alpha = 0.14f), unselectedIconColor = C.Muted, unselectedTextColor = C.Muted),
                         )
                     }
                 }

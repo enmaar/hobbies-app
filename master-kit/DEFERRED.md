@@ -1349,3 +1349,18 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8-F1 final review (A m3/m5, B M4) | Parity view is wide (Home takes its wide layout); a list longer than the enlarged view would be cut again; normal-size skin rendering is covered by the D790 light checks and Art Director captures, not by parity | P1 / screen-family captures | Open (info) |
 | P8-F1 final review (A m4) | `W`/`H` come from the current `wm size`; an override left by an earlier section would be doubled (reset follows) | Next change to `0820-F1-SKIN.sh` | Open (info) |
 | P8-F1 final review (B M3) | Negative control proves `diff` sees a removed line, not that `sk_actions` sees a removed element | Next change to `0820-F1-SKIN.sh` | Open (info) |
+| P8-P1 round 2 (A N2) | Arena: a no-picture stand-in can touch a two-line boss name with its fight line | Tier 1 detail pass | Open |
+| P8-P1 round 2 (B N1) | Archipelago at 320 dp: the picked island's larger label can cover part of a neighbouring island | Tier 1 detail pass | Open |
+| P8-P1 round 2 (B N2) | Moment places report focusable=false (clear-and-set semantics); TalkBack and keys still reach them | Tier 1 detail pass | Open |
+| P8-P1 round 2 (B N3) | Arena Hero rail shortcuts (Bosses/Quests/Skills) not tapped on the device | Next change to `0830-P1-SKIN.sh` | Open |
+| P8-P1 round 2 (A N4) | P1-SKIN: "fully on screen" uses a 30 px height floor; `p1_tap_top` assumes the node top is above the dock | Next change to `0830-P1-SKIN.sh` | Open (info) |
+| P8-P1 round 2 (A N5) | `SkinArt` cache holds 16 of 19 pictures; skins can evict each other's plates (stand-ins show meanwhile) | Next skins art batch | Open (info) |
+| P8-P1 round 2 (A N3) | The skin pictures (~0.8 MB) also ship in the real app's APK, unused until the gate | FQ01 release check | Open (info) |
+| P8-P1 look fixes (A F1) | Archipelago: lifting the picked island (zIndex) also gives it taps where island boxes overlap; at S26 width a label can still sit under a neighbouring island | Tier 1 detail pass | Label part fixed (D824: labels in a top layer); overlapping tap areas stay open |
+| P8-P1 look fixes (B 1) | Hero stand-in crop uses `offset`, which mirrors in right-to-left languages (use `absoluteOffset`) | Next change to `Hero.kt` skin frame | Fixed (D824) |
+| P8-P1 look fixes (B 2-4) | Nits: FAB skin test via `SkinType.current`, repeated 380 dp threshold, no end-of-section `wm` reset in P1-SKIN | Next change to these files | Open (info) |
+| P8-P1 last pass (D824) | Skin Hero still mode shows only backdrop + still hero: the new-weapon fly-in (still marked seen), rank aura, home and damaged home picture (the text line stays), time-of-day sky, low-HP look, completed-set frame, companion in the scene and the living motion show only in the scene view; the scene/companion test pickers do nothing there; the hidden scene picture is still rendered (wasted work); SkinArt cache 16 now holds more pictures | Hero rig batch (Wave 1 Hero family) | Open |
+| P8-P1 last pass (D824) | Still Knight has two looks (level < 10 / 10+); gear tiers and wardrobe are not reflected until the Knight rig | Hero rig batch | Open |
+| P8-P1 last pass (D824) | Label layer: labels can overlap each other at narrow widths, and a label lying over a neighbour island sends its tap to that island; Orbit/Archipelago backdrop crop and figure size to check on the S26 pictures | Tier 1 Home/Hero family batch | Open |
+| P8-P1 look round 2 (D826) | Package B: Library spacing, Discover/Museum consolidation, richer per-skin differentiation of shared screens | Package B | Open |
+| P8-P1 look round 2 (D826) | Orbit Library decorative arc may cross the header controls | Package B | Open |

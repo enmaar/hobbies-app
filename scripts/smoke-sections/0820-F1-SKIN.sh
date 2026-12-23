@@ -154,12 +154,14 @@ for s in CLASSIC ARENA ARCHIPELAGO ORBIT; do
   done
   adb shell wm size reset; adb shell wm density reset; sleep 3
 done
+# P1 (D820): Home and Hero have each skin's own composition now (different words, same features), so their feature
+# lists are checked by P1-SKIN; every other screen still offers exactly the same actions.
 for n in home hero library stats settings settings-appearance; do
   c=$(grep -c . "smoke/sk-CLASSIC-p-$n.txt")
   sk "the current look's $n lists its actions ($c lines, at least 5)" "$([ "$c" -ge 5 ] && echo yes || echo no)" "yes"
 done
 for s in ARENA ARCHIPELAGO ORBIT; do
-  for n in home hero library stats settings settings-appearance; do
+  for n in library stats settings settings-appearance; do
     d=$(diff "smoke/sk-CLASSIC-p-$n.txt" "smoke/sk-$s-p-$n.txt" | grep '^[<>]' | head -8)
     sk "$s $n: the same actions as the current look ($(head -1 "smoke/sk-CLASSIC-p-$n.txt"))" "${d:-same}" "same"
   done

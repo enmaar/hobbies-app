@@ -1,5 +1,10 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.ui.draw.clipToBounds
+
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.offset
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +32,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
@@ -216,7 +224,13 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "hero-card") { HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) }
+        item(key = "hero-card") {
+            HeroCard(hero, privateXp, cosmetic, fitnessLooks, ranks = if (prefs.ranks) prefs else null) { t ->
+                // P1: the Arena rail's quick routes open their part like its tile does.
+                sectionKey = t.key
+                scope.launch { if (motion == com.hobbies.tracker.ui.fx.MotionLevel.OFF) list.scrollToItem(contentIndex) else list.animateScrollToItem(contentIndex) }
+            }
+        }
         // P5-05a (design §3.3): a calm "new look ready" note (no sound, no pop-up) until the Wardrobe is opened. Inside the
         // next-reward item, so the list positions (contentIndex) stay as they were.
         val readyLooks = st.wardrobe.looks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY && it.trigger != com.hobbies.tracker.rpg.Wardrobe.BASE } + fitnessLooks.count { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }
@@ -453,7 +467,7 @@ private fun ClassPicker(padding: PaddingValues) {
 }
 
 @Composable
-private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null) {
+private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fitnessLooks: List<com.hobbies.tracker.rpg.FitnessLook> = emptyList(), ranks: Settings? = null, onSection: (HeroSection) -> Unit = {}) {
     // P5-05a (B27-T02): the picture shows the worn looks; every number and text below keeps the power (h).
     val d = com.hobbies.tracker.rpg.Wardrobe.dressed(h, fitnessLooks.filter { it.state == com.hobbies.tracker.rpg.Wardrobe.READY }.map { it.wlk }.toSet())
     val frame = h.completedSets.lastOrNull()?.frame?.toInt()
@@ -539,6 +553,21 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
     Surface(shape = RoundedCornerShape(24.dp), color = C.Surface, modifier = Modifier.fillMaxWidth()) {
         Column {
             // New gear or a new home fades in over the old picture.
+            // Phase 8 P1 (D820): a skin frames the same living scene its own way (SkinHeroFrame); the current look is unchanged.
+            // P1 (D824): in a skin, the hero stands in front of the skin's own approved backdrop as a still cut-out: the
+            // hero's own figure picture when it has one, else the still Knight for a Knight; other classes keep their scene.
+            val stillHero: androidx.compose.ui.graphics.ImageBitmap? = if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) null
+                else remember(figure) { figure?.asImageBitmap() }
+                    ?: if ((h.cls ?: com.hobbies.tracker.rpg.HeroClass.KNIGHT) == com.hobbies.tracker.rpg.HeroClass.KNIGHT && !boxOnly)
+                        SkinArt.remember(SkinHeroRules.knight(d.level)) else null
+            SkinHeroFrame(onSection, stillHero, overlays = {
+                cosmetic?.let { HabitCosmetic(it, moving = motion == com.hobbies.tracker.ui.fx.MotionLevel.FULL, modifier = Modifier.matchParentSize()) }
+                if (glow.value > 0f) Box(
+                    Modifier.matchParentSize().background(
+                        Brush.radialGradient(listOf(Color(0xFFFFD27A).copy(alpha = 0.55f * glow.value), Color.Transparent))
+                    )
+                )
+            }) {
             Box {
                 // B16: follows the Motion choice (instant with Motion Off or Remove animations).
                 if (living) {
@@ -562,8 +591,28 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                     )
                 )
             }
-            HeroSceneTestPicker()
-            if (living) CompanionProofPicker()
+            }
+            // P1 refinement (D825): in a skin the scene's test choices fold into one "Scene options" row (all still one tap
+            // away), so the hero, level, HP, XP, gold, streak and next reward lead the overview. The current look is unchanged.
+            if (com.hobbies.tracker.ui.theme.Skins.current == com.hobbies.tracker.ui.theme.Skin.CLASSIC) {
+                HeroSceneTestPicker()
+                if (living) CompanionProofPicker()
+            } else if (HeroSceneChoice.allowed) {
+                var sceneOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = if (sceneOpen) "Hide scene options" else "Show scene options", role = androidx.compose.ui.semantics.Role.Button) { sceneOpen = !sceneOpen }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Scene options", color = C.Muted, style = com.hobbies.tracker.ui.theme.W1.meta, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Icon(if (sceneOpen) androidx.compose.material.icons.Icons.Filled.KeyboardArrowUp else androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, null, tint = C.Muted)
+                }
+                if (sceneOpen) {
+                    HeroSceneTestPicker()
+                    if (living) CompanionProofPicker()
+                }
+            }
             if (shownIdentity != null && figure == null && boxOnly) {
                 Text("Your hero's picture isn't cut out yet, so your class look is shown.", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             } else if (shownIdentity != null && figure == null && com.hobbies.tracker.generation.HeroCreator.enabled) {
@@ -573,7 +622,9 @@ private fun HeroCard(h: Hero, privateXp: Long = 0, cosmetic: String? = null, fit
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(h.state.name, color = C.Text, fontWeight = FontWeight.Black, fontSize = 22.sp)
-                        Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent, fontSize = 13.sp)
+                        Text(listOfNotNull(h.titleText, "Level ${bar?.level ?: h.level} ${h.cls?.label}").joinToString(" · "), color = accent,
+                            fontSize = if (com.hobbies.tracker.ui.theme.SkinType.current != null) 15.sp else 13.sp,
+                            fontWeight = if (com.hobbies.tracker.ui.theme.SkinType.current != null) FontWeight.SemiBold else null)
                         if (ranks != null) RankBadge(h)
                     }
                     Column(horizontalAlignment = Alignment.End) {
@@ -1010,4 +1061,76 @@ private fun tierWord(t: String) = when (t) {
     com.hobbies.tracker.rpg.QuestBook.BUSY -> "Easy (busy day)"
     com.hobbies.tracker.rpg.QuestBook.EPIC -> "Hard"
     else -> "Normal"
+}
+
+
+/**
+ * Phase 8 P1 (D820): the Hero scene in a skin's frame (Tier 1; S0-A Revision 1 pages 1-3). The scene itself (living or
+ * still, its 720 x 400 layers) is unchanged; the frame crops it to fill:
+ *  - Arena: a quick-route rail on the left (Bosses, Quests, Skills: one tap each, the same parts as the tiles) beside a
+ *    taller crop of the scene.
+ *  - Archipelago: the full-width harbour scene, taller.
+ *  - Orbit: the scene inside a copper ring.
+ * The current look draws the scene exactly as before.
+ */
+@Composable
+private fun SkinHeroFrame(
+    onSection: (HeroSection) -> Unit,
+    still: androidx.compose.ui.graphics.ImageBitmap?,
+    overlays: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+    scene: @Composable () -> Unit,
+) {
+    val skin = com.hobbies.tracker.ui.theme.Skins.current
+    if (skin == com.hobbies.tracker.ui.theme.Skin.CLASSIC) { scene(); return }
+    val backdrop = SkinArt.remember(SkinHeroRules.backdrop(skin))
+    @Composable
+    fun Cropped(modifier: Modifier) {
+        if (still != null && backdrop != null) {
+            // The skin's backdrop fills the frame; the still hero stands at the bottom, whole (never cut at an edge).
+            Box(modifier.clipToBounds().semantics(mergeDescendants = true) { contentDescription = "Your hero" }) {
+                androidx.compose.foundation.Image(backdrop, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                androidx.compose.foundation.Image(still, null, Modifier.align(Alignment.BottomCenter).fillMaxHeight(0.9f).padding(bottom = 6.dp), contentScale = ContentScale.Fit)
+                overlays()
+            }
+            return
+        }
+        // The living scene is wide (720:400) with the hero left of centre: a narrower frame keeps its left part, so the
+        // hero stays whole instead of being cut at the frame's edge (stand-in scene until the skins' own Hero art).
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+            val w = maxOf(maxWidth, maxHeight * (720f / 400f))
+            Box(Modifier.requiredWidth(w).absoluteOffset(x = (w - maxWidth) / 2)) { scene() }
+        }
+    }
+    when (skin) {
+        com.hobbies.tracker.ui.theme.Skin.ARENA -> Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+            Column(Modifier.width(84.dp).padding(start = 8.dp, top = 12.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(HeroSection.BOSSES, HeroSection.QUESTS, HeroSection.SKILLS).forEach { t ->
+                    val shape = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(C.Surface2).border(1.dp, C.Outline.copy(alpha = 0.7f), shape)
+                            .clickable(onClickLabel = "Open ${t.label}", role = androidx.compose.ui.semantics.Role.Button) { onSection(t) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(t.label, color = C.Text, style = com.hobbies.tracker.ui.theme.W1.meta.copy(fontWeight = FontWeight.Bold), maxLines = 2) }
+                }
+            }
+            Cropped(Modifier.weight(1f).aspectRatio(0.95f))
+        }
+        com.hobbies.tracker.ui.theme.Skin.ORBIT -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(androidx.compose.foundation.shape.CircleShape).border(5.dp, C.Selection, androidx.compose.foundation.shape.CircleShape)) {
+                Cropped(Modifier.fillMaxSize())
+            }
+        }
+        else -> Cropped(Modifier.fillMaxWidth().aspectRatio(412f / 300f))
+    }
+}
+
+/** P1 (D824): which bundled skin pictures the Hero frame uses (assets/skins/). */
+internal object SkinHeroRules {
+    fun backdrop(skin: com.hobbies.tracker.ui.theme.Skin): String = when (skin) {
+        com.hobbies.tracker.ui.theme.Skin.ARCHIPELAGO -> "archipelago_hero"
+        com.hobbies.tracker.ui.theme.Skin.ORBIT -> "orbit_hero"
+        else -> "arena_hero"
+    }
+    /** The still Knight: the plain look first, the gold-trimmed one from level 10 (when the painted hero also changes). */
+    fun knight(level: Int): String = if (level >= 10) "hero_knight_t2" else "hero_knight_t1"
 }

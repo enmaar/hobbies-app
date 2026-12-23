@@ -235,7 +235,7 @@ fun AmountSheet(state: AppState) {
     val item = state.amountFor ?: return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val accent = item.moment.accent
+    val accent = com.hobbies.tracker.ui.theme.skinTint(item.moment.accent)
     val options: List<Pair<String, Double>> = when (item.type) {
         MediaType.MANGA, MediaType.AUDIOBOOK -> listOf("+1 chapter" to 1.0, "+2" to 2.0, "+3" to 3.0, "+5" to 5.0, "+10" to 10.0)
         MediaType.EBOOK -> listOf("+1%" to 1.0, "+2%" to 2.0, "+5%" to 5.0, "+10%" to 10.0)
