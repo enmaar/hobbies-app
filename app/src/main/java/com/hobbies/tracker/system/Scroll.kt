@@ -308,8 +308,10 @@ class ScrollCatcherService : AccessibilityService() {
             }
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (pkg == packageName || pkg == lastPkg) { lastPkg = pkg; return }
-        lastPkg = pkg
+        // Bug hunt D927: the shade, the keyboard and our own pop-up don't count as leaving the app (see [ScrollOpens]).
+        val step = ScrollOpens.step(pkg, event.className?.toString(), lastPkg, packageName)
+        lastPkg = step.lastPkg
+        if (!step.opened) return
         val ctx = applicationContext
         ctx.appScope.launch {
             val s = ctx.repo.prefs.get()
@@ -468,5 +470,27 @@ class ScrollCatcherService : AccessibilityService() {
         @android.annotation.SuppressLint("BatteryLife")
         fun batteryIntent(c: Context) = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${c.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+}
+
+/**
+ * Bug hunt D927: which window changes count as OPENING a scroll app. Before, every window change set the "last app", so
+ * the notification shade, the volume panel or the keyboard (their own packages) made the next screen change inside
+ * Instagram count as a new open (the card came back mid-use), and Back from the card after 20 s showed it again at once.
+ */
+object ScrollOpens {
+    data class Step(val lastPkg: String?, val opened: Boolean)
+
+    /** Overlays that sit on top of an app without leaving it (same rule as the Shorts watchdog). */
+    fun transient(pkg: String): Boolean = pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg == "com.android.systemui"
+
+    /** Our own pop-ups (the open-app card and the Shorts card) sit on top of the app they caught. */
+    fun ownPopup(className: String?): Boolean = className != null && (className.endsWith(".InterceptActivity") || className.endsWith(".BlockActivity"))
+
+    fun step(pkg: String, className: String?, lastPkg: String?, ownPkg: String): Step = when {
+        transient(pkg) -> Step(lastPkg, false)
+        pkg == ownPkg && ownPopup(className) -> Step(lastPkg, false)
+        pkg == ownPkg || pkg == lastPkg -> Step(pkg, false)
+        else -> Step(pkg, true)
     }
 }

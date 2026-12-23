@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -112,13 +114,13 @@ class InterceptActivity : ComponentActivity() {
                         night -> { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
                         pick != null && moment == Moment.QUICK -> { lifecycleScope.launch { AppLinks.openMihon(this@InterceptActivity, mihonPkg, pick); finish() }; Unit }
                         pick != null -> { ScrollCards.go(this@InterceptActivity, pick); finish() }
-                        else -> { startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
+                        else -> { startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
                     }
                 }
                 val onOther = {
                     answer(ScrollLearning.Answer.OTHER)
                     applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
-                    startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW))
+                    startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     finish()
                 }
                 val onSnooze = {
@@ -150,7 +152,8 @@ class InterceptActivity : ComponentActivity() {
                     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Overlay.copy(alpha = 0xEE / 255f), C.Overlay.copy(alpha = 0xFA / 255f)))).padding(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (p != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    // Bug hunt D928: scrolls like the Shorts card, so big text never pushes the buttons off screen.
+                    if (p != null) Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(
                             when {
                                 night -> "🌙 It's late"
