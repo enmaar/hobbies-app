@@ -347,7 +347,7 @@ private fun HpCount(hb: HomeBoss, color: Color, style: androidx.compose.ui.text.
     val real = homeBossHp(hb.boss)
     val f = java.text.NumberFormat.getIntegerInstance()
     Text(
-        if (t >= 1f) real else "${f.format(HpEntryRules.shown(hb.boss.hp, t))} / ${f.format(hb.boss.maxHp)} HP", color = color, style = style, maxLines = 1,
+        if (t >= 1f) real else "${f.format(HpEntryRules.shown(hb.boss.hp, t))} / ${f.format(hb.boss.maxHp)} HP", color = color, style = style.capScale(), maxLines = 1,
         modifier = modifier.clearAndSetSemantics { contentDescription = real },
     )
 }
@@ -479,7 +479,7 @@ private fun ArenaStage(a: StageArgs, height: Dp) {
                     ) { MomentPicture(m, it, Modifier.fillMaxSize()) }
                     // Plus: the name on a dark backing, readable over any picture.
                     Text(
-                        SkinHomeRules.short(m), color = C.Text, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.meta), maxLines = 1,
+                        SkinHomeRules.short(m), color = C.Text, style = (ramp?.label ?: com.hobbies.tracker.ui.theme.W1.meta).capScale(), maxLines = 1,
                         modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xD9060B14)).padding(horizontal = 6.dp),
                     )
                 }
@@ -636,7 +636,7 @@ private fun ArchipelagoStage(a: StageArgs, height: Dp) {
                     ) {
                         Text(
                             SkinHomeRules.short(m), color = if (sel) Color(0xFFFFF3D0) else C.Text,
-                            style = (SkinType.current?.label ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = 15.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold),
+                            style = (SkinType.current?.label ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = capSp(15.sp), fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold),
                             maxLines = 1, softWrap = false,
                             modifier = Modifier.wrapContentWidth(unbounded = true)
                                 .drawBehind { if (sel) drawRoundRect(gold.copy(alpha = 0.35f), topLeft = Offset(-6f, -6f), size = androidx.compose.ui.geometry.Size(size.width + 12f, size.height + 12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height)) }
@@ -801,13 +801,15 @@ private fun OrbitStage(a: StageArgs, width: Dp, height: Dp, onList: () -> Unit) 
                         }
                     }
                     // The label: above the top and side nodes, below the lower ones; dark and readable, amber when picked.
+                    // Big test part 2 (D864): the label may be wider than its node (a small phone cut "Car" to "Ca").
                     Row(
                         Modifier.align(if (labelAbove) Alignment.TopCenter else Alignment.BottomCenter).offset(y = if (labelAbove) -(s * 26f) else s * 26f)
+                            .wrapContentWidth(unbounded = true)
                             .clip(RoundedCornerShape(50)).background(if (sel) Color(0xF0703A10) else Color(0xEB070B14))
                             .border(if (sel) 1.5.dp else 1.dp, if (sel) orange else ICE.copy(alpha = 0.75f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else Color.White, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                        Text(SkinHomeRules.short(m), color = if (sel) Color(0xFFFFE2B8) else Color.White, style = (ramp?.tab ?: com.hobbies.tracker.ui.theme.W1.meta).copy(fontSize = capSp(15.sp), fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                     }
                 }
             }

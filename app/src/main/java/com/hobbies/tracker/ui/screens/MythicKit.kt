@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -416,6 +417,26 @@ fun MythicSection(title: String, link: String? = null, onLink: (() -> Unit)? = n
     }
 }
 
+/**
+ * Big test part 2 (D864): words in a fixed-size frame (a place label, a card name, boss HP numbers) grow with the
+ * phone's text size only up to [max] times, like the tab labels (B11), so they are never cut off; at normal text size
+ * (and up to [max]) nothing changes.
+ */
+@Composable
+fun capSp(size: androidx.compose.ui.unit.TextUnit, max: Float = 1.3f): androidx.compose.ui.unit.TextUnit {
+    val s = LocalDensity.current.fontScale
+    return if (s <= max || !size.isSp) size else size * (max / s)
+}
+
+/** The same cap for a whole text style (its size and line height). */
+@Composable
+fun androidx.compose.ui.text.TextStyle.capScale(max: Float = 1.3f): androidx.compose.ui.text.TextStyle {
+    val s = LocalDensity.current.fontScale
+    if (s <= max) return this
+    val k = max / s
+    return copy(fontSize = if (fontSize.isSp) fontSize * k else fontSize, lineHeight = if (lineHeight.isSp) lineHeight * k else lineHeight)
+}
+
 /** Density-independent px helper for draw code. */
 @Composable
 fun dpPx(v: Dp): Float = with(LocalDensity.current) { v.toPx() }
@@ -450,30 +471,37 @@ fun rememberMythicSeconds(): State<Float> {
  * Archipelago (D850): a fine light travelling around a card's real rounded edge (green media, red boss), one lap per
  * [periodS] seconds over a faint rim. Drawn on top; never changes the card's size.
  */
-fun Modifier.travelBorder(sec: State<Float>, color: Color, periodS: Float, radius: Dp): Modifier = drawWithContent {
-    drawContent()
+fun Modifier.travelBorder(sec: State<Float>, color: Color, periodS: Float, radius: Dp): Modifier = drawWithCache {
+    // Big test part 2 (D864): the edge, its measure and the trail piece are made once per size, not every frame.
     val r = radius.toPx()
     val inset = 1.dp.toPx()
     val path = androidx.compose.ui.graphics.Path().apply {
         addRoundRect(androidx.compose.ui.geometry.RoundRect(inset, inset, size.width - inset, size.height - inset, androidx.compose.ui.geometry.CornerRadius(r)))
     }
-    drawPath(path, color.copy(alpha = 0.30f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
     val pm = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
     val len = pm.length
-    if (len <= 0f) return@drawWithContent
-    val head = ((sec.value / periodS) % 1f) * len
-    val tail = len * 0.22f
-    // The trail fades out behind the head in steps (cheap; no shader per frame).
-    val steps = 10
-    for (k in 0 until steps) {
-        val a = head - tail * (k + 1) / steps
-        val b = head - tail * k / steps
-        val seg = androidx.compose.ui.graphics.Path()
-        fun piece(from: Float, to: Float) { pm.getSegment(from, to, seg, true) }
-        if (a < 0f) { piece(len + a, len); piece(0f, b.coerceAtLeast(0f)) } else piece(a, b)
-        val f = 1f - k / steps.toFloat()
-        drawPath(seg, color.copy(alpha = 0.22f * f), style = androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-        drawPath(seg, color.copy(alpha = 0.95f * f), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    val seg = androidx.compose.ui.graphics.Path()
+    val rim = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx())
+    val wide = androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    val thin = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    onDrawWithContent {
+        drawContent()
+        drawPath(path, color.copy(alpha = 0.30f), style = rim)
+        if (len <= 0f) return@onDrawWithContent
+        val head = ((sec.value / periodS) % 1f) * len
+        val tail = len * 0.22f
+        // The trail fades out behind the head in steps (cheap; no shader per frame).
+        val steps = 10
+        for (k in 0 until steps) {
+            val a = head - tail * (k + 1) / steps
+            val b = head - tail * k / steps
+            seg.rewind()
+            fun piece(from: Float, to: Float) { pm.getSegment(from, to, seg, true) }
+            if (a < 0f) { piece(len + a, len); piece(0f, b.coerceAtLeast(0f)) } else piece(a, b)
+            val f = 1f - k / steps.toFloat()
+            drawPath(seg, color.copy(alpha = 0.22f * f), style = wide)
+            drawPath(seg, color.copy(alpha = 0.95f * f), style = thin)
+        }
     }
 }
 
