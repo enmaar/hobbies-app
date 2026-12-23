@@ -288,7 +288,7 @@ jobs:
             n=$(basename "$f" .png)
             echo "=====PNG $n"; base64 -w 4000 "$f"; echo "=====END $n"
           done
-      - name: P5-07b/08b save the cache
+      - name: P5-07b/08b (and D8xx) save the cache
         if: always() && (startsWith(inputs.variant, 'p5-07b') || startsWith(inputs.variant, 'p5-08b') || startsWith(inputs.variant, 'p6-02a') || startsWith(inputs.variant, 'p8-ta') || startsWith(inputs.variant, 'p8-sp') || startsWith(inputs.variant, 'p8-r2') || startsWith(inputs.variant, 'p8-mp'))
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:

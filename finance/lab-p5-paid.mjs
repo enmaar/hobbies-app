@@ -232,10 +232,10 @@ export const RUNS = Object.freeze({
   // committed only age-encrypted (same scheme and secret as D830); invented characters only, never a real person's
   // likeness. Own small envelope: EUR 3 on 30 requests (15 + retries), written once ever.
   mediaPano: Object.freeze({
-    decision: Object.freeze({ id: "D860", words: "Max 150" }),
+    decision: Object.freeze({ id: "D860", words: "Max 150" }), // the words of D829 (EUR 150 total); this EUR 3 counts toward it
     category: "lab_media_pano", requests: 30, amountCents: 300, lock: 508860, tag: "p8-mp",
     variants: Object.freeze({
-      "p8-mp-1": { file: null, privateFile: "lab/p8-mp/media-panos.json.age", sha256: "d581a385619a6a263a611444c461deeb476479758baa8a06ae88fa6eac4069d0", count: 15, key: MEDIA_PANO_KEY, cache: true },
+      "p8-mp-1": { file: null, privateFile: "lab/p8-mp/media-panos.json.age", sha256: "53a5b6987b4881b82e39975713265732e9200a9d8476a7360f07579c03a525b2", count: 15, key: MEDIA_PANO_KEY, cache: true },
     }),
   }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one
@@ -517,7 +517,7 @@ const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 const cacheKey = (apiKey) => createHash("sha256").update("p5-paid-output-cache|" + apiKey).digest();
 const MAGIC = Buffer.from("P5C1");
-const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[1-6]-[a-z]{2})\.png$/;
+const CACHED = /^(b-[a-z-]+-st[12](-r2)?|c[1-6]-(look|form[1-4])|tb[1-6]-st[1-4]|tp[1-7]-(look|form[1-4])|m-(seinen|manhwa|novel|hd2d)-(cast|p[1-6])|sp-[a-z0-9-]+|r2-[a-z0-9-]+|mp-t[13-6]-(ar|ap|or))\.png$/;
 
 /** AES-256-GCM (authenticated): magic | iv | tag | data; the key exists only inside lab-send. */
 export function seal(png, apiKey) {
