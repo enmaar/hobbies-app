@@ -11,3 +11,5 @@ node_modules/
 lab/p8-r2/*.json
 !lab/p8-r2/jobs-generic.json
 lab/p8-mp/*.json
+lab/p8-mh/*.json
+lab/p8-mh/*.png

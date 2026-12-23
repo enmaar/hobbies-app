@@ -848,6 +848,7 @@ test("D861 hero media cards: 3 private variants (one per hero choice), pinned re
       writeFileSync(join(d0, MEDIA_HERO_REF + ".png"), PNG);
       await rejects(generate(gw, { jobs, variant: "p8-mh-a", apiKey: KEY, fetchImpl: f0, fx: FX, outDir: d0, env: LAB_ENV }), /isn't the pinned one/, "another picture: nothing sent");
       eq(f0.calls.length, 0, "nothing sent");
+      eq(cacheOut(d0, out(), KEY), 0, "the hero reference is never sealed into the cache");
       // With the pinned picture (test: patch the pin to the fake's hash through a copy of the run entry is not possible: frozen), so prove the send path on variant c.
       const C = T("c", 0);
       writeFileSync(priv, JSON.stringify({ jobs: C }));

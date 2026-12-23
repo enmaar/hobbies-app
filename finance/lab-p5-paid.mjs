@@ -252,7 +252,7 @@ export const RUNS = Object.freeze({
     decision: Object.freeze({ id: "D861", words: "Max 150" }),
     category: "lab_media_hero", requests: 80, amountCents: 1000, lock: 508861, tag: "p8-mh",
     variants: Object.freeze({
-      "p8-mh-a": { file: null, privateFile: "lab/p8-mh/jobs-a.json.age", sha256: "f89e8e91f23b2ce81dcf82bad5f8be32ead156a2c414f69a9bac396a68db92ae", count: 18, key: MEDIA_HERO_KEY["p8-mh-a"], cache: true,
+      "p8-mh-a": { file: null, privateFile: "lab/p8-mh/jobs-a.json.age", sha256: "3b81c744013fc991c14e0f0e46c2d76cd8e25b95570abdc7fbd6fa3977b72af3", count: 18, key: MEDIA_HERO_KEY["p8-mh-a"], cache: true,
         refFile: "lab/p8-mh/ref-a.png.age", refSha256: "42cca86db16d1a4d11f815cb8f5182d5c5f394cfd832a522ea9e2781745c5786" },
       "p8-mh-b": { file: null, privateFile: "lab/p8-mh/jobs-b.json.age", sha256: "f66ca09e7db897d32727bb3a7140c80c73d7466f3c8a5b182164eddb9a4eb4a1", count: 18, key: MEDIA_HERO_KEY["p8-mh-b"], cache: true,
         refFile: "lab/p8-mh/ref-b.png.age", refSha256: "9c4559f3d2b1d0bfe128afcf0bcd6853cefb8d4de1aced968d3aa0302056d19c" },
