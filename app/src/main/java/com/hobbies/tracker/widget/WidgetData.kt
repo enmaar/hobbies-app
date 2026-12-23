@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -195,31 +196,32 @@ object Art {
     }
 
     /** Daily goal ring. */
-    fun ring(c: Context, done: Int, goal: Int, sizeDp: Int = 44): Bitmap {
+    fun ring(c: Context, done: Int, goal: Int, sizeDp: Int = 44, pal: WPal = WidgetSkin.CLASSIC): Bitmap {
         val d = c.resources.displayMetrics.density
         val px = (sizeDp * d).toInt()
         val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val cv = Canvas(b)
         val stroke = 5 * d
         val r = RectF(stroke, stroke, px - stroke, px - stroke)
-        cv.drawArc(r, 0f, 360f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; color = 0x26FFFFFF })
+        cv.drawArc(r, 0f, 360f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; color = if (pal.isClassic) 0x26FFFFFF else pal.track.toArgb() })
         val f = (done.toFloat() / goal.coerceAtLeast(1)).coerceIn(0f, 1f)
         if (f > 0f) cv.drawArc(r, -90f, 360f * f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND
-            shader = LinearGradient(0f, 0f, px.toFloat(), px.toFloat(), 0xFFFF7AB6.toInt(), 0xFFFFB454.toInt(), Shader.TileMode.CLAMP)
+            // D945: a skin's ring runs from its primary to its gold (the current look: rose to amber, as before).
+            shader = LinearGradient(0f, 0f, px.toFloat(), px.toFloat(), pal.primary?.toArgb() ?: 0xFFFF7AB6.toInt(), if (pal.isClassic) 0xFFFFB454.toInt() else pal.gold.toArgb(), Shader.TileMode.CLAMP)
         })
         return b
     }
 
     /** The last 7 days as glowing dots: brighter when more moments were enjoyed. */
-    fun week(c: Context, snap: Snapshot, widthDp: Int = 196, heightDp: Int = 34): Bitmap {
+    fun week(c: Context, snap: Snapshot, widthDp: Int = 196, heightDp: Int = 34, pal: WPal = WidgetSkin.CLASSIC): Bitmap {
         val d = c.resources.displayMetrics.density
         val w = (widthDp * d).toInt(); val h = (heightDp * d).toInt()
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(b)
         val days = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
         val cell = w / 7f
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFA79DB5.toInt(); textSize = 10 * d; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.muted.toArgb(); textSize = 10 * d; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
         days.forEachIndexed { n, day ->
             val cx = cell * n + cell / 2
             val cy = h * 0.36f
@@ -230,17 +232,18 @@ object Art {
             when {
                 moments.isNotEmpty() -> {
                     val top = moments.maxByOrNull { it.value }!!.key
-                    val col = top.color.toInt()
+                    // D945: in a skin every played day glows in the skin's primary (no moment colours mixed in, D820).
+                    val col = pal.primary?.toArgb() ?: top.color.toInt()
                     p.shader = RadialGradient(cx, cy, rad * 1.9f, col, col and 0x00FFFFFF, Shader.TileMode.CLAMP)
                     cv.drawCircle(cx, cy, rad * 1.9f, p)
                     p.shader = null; p.color = col
                     cv.drawCircle(cx, cy, rad * (0.7f + 0.1f * moments.size.coerceAtMost(3)), p)
                 }
                 frozen -> { p.color = 0xFF8ECFFF.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; cv.drawCircle(cx, cy, rad * 0.8f, p) }
-                else -> { p.color = 0x22FFFFFF; cv.drawCircle(cx, cy, rad * 0.8f, p) }
+                else -> { p.color = if (pal.isClassic) 0x22FFFFFF else pal.text.copy(alpha = 0.13f).toArgb(); cv.drawCircle(cx, cy, rad * 0.8f, p) }
             }
             val label = day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault())
-            text.color = if (day == LocalDate.now()) 0xFFF3EEF8.toInt() else 0xFF8F86A3.toInt()
+            text.color = if (day == LocalDate.now()) pal.text.toArgb() else pal.faint.toArgb()
             cv.drawText(label, cx, h - 2 * d, text)
         }
         return b

@@ -87,11 +87,11 @@ internal val WidgetTouch = 48.dp
  * TalkBack hears "Add 1 chapter to <title>".
  */
 @Composable
-internal fun PlusCircle(item: Item, accent: Color, size: Dp = 40.dp, clickable: Boolean = true) {
+internal fun PlusCircle(item: Item, accent: Color, size: Dp = 40.dp, clickable: Boolean = true, ink: Color = WBg) {
     // [clickable] false: only the look (the caller lays its own 48 dp touch box over it, MomentWidget).
     if (!clickable) {
         Box(modifier = GlanceModifier.size(size).cornerRadius(size / 2).background(accent), contentAlignment = Alignment.Center) {
-            Image(ImageProvider(R.drawable.ic_plus), contentDescription = null, colorFilter = ColorFilter.tint(cp(WBg)), modifier = GlanceModifier.size(size * 0.55f))
+            Image(ImageProvider(R.drawable.ic_plus), contentDescription = null, colorFilter = ColorFilter.tint(cp(ink)), modifier = GlanceModifier.size(size * 0.55f))
         }
         return
     }
@@ -99,7 +99,7 @@ internal fun PlusCircle(item: Item, accent: Color, size: Dp = 40.dp, clickable: 
     Box(modifier = GlanceModifier.size(hit).clickable(plusAction(item)), contentAlignment = Alignment.Center) {
         Box(modifier = GlanceModifier.size(size).cornerRadius(size / 2).background(accent), contentAlignment = Alignment.Center) {
             Image(ImageProvider(R.drawable.ic_plus), contentDescription = com.hobbies.tracker.ui.screens.plusSpoken(item.type.plusLabel, item.title),
-                colorFilter = ColorFilter.tint(cp(WBg)), modifier = GlanceModifier.size(size * 0.55f))
+                colorFilter = ColorFilter.tint(cp(ink)), modifier = GlanceModifier.size(size * 0.55f))
         }
     }
 }
