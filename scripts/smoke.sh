@@ -141,7 +141,7 @@ fi
 P411_COMMIT=33aabfe51fc277cd5f14fd51b67ce91563957e20
 prev_lab_skipped=0
 if [ -z "$prev_tag" ]; then
-  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | select(any(.assets[]; .name == \"Hobbies-Test.apk\")) | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
+  prev_cands=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name | startswith(\"hobbies-test-\")) | select(.target_commitish != \"$GITHUB_SHA\") | select(any(.assets[]; .name == \"Hobbies-Test.apk\" and .state == \"uploaded\")) | \"\\(.tag_name) \\(.target_commitish)\"" 2>/dev/null)
   while read -r cand_tag cand_sha; do
     printf '%s' "$cand_tag" | grep -Eq '^hobbies-test-[0-9]+$' || continue
     if cand_rel=$(gh api "repos/$GITHUB_REPOSITORY/compare/$P411_COMMIT...$cand_sha?per_page=1" --jq .status 2>/dev/null < /dev/null); then

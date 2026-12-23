@@ -95,9 +95,6 @@ jobs:
       # CI speed-up (2026-12-16): the debug APK compiles in the background while the emulator is downloaded and boots;
       # the emulator step first waits for it (a failed build stops the run there, with its errors).
       - name: Debug APK (started in the background)
-        # "[small-test]" in the commit message: the APK with unused library code removed (app/small-test.pro, owner 2026-12-23).
-        env:
-          HOBBIES_SMALL_TEST: ${{ contains(github.event.head_commit.message, '[small-test]') && 'debuggable' || '' }}
         run: bash scripts/ci-gradle-bg.sh start build assembleDebug
 
       - name: Free disk space and enable KVM
@@ -117,10 +114,6 @@ jobs:
           disable-animations: true
           disk-size: 3000M
           ram-size: 3072M
-          # Big test part 1 (2026-12-23): the older SwiftShader GL host renderer freezes the whole emulator ~10 s after a skin
-          # Home opens (runs 51325489203 vs 51329192847: same app, ANGLE stays up on all three skins). So ANGLE over SwiftShader
-          # ("swangle") is used for full runs, any skin section and "[gpu-swangle]"; other targeted runs keep the old path.
-          emulator-options: ${{ (contains(github.event.head_commit.message, '[gpu-swangle]') || contains(github.event.head_commit.message, 'F1-SKIN') || contains(github.event.head_commit.message, 'P1-SKIN') || contains(github.event.head_commit.message, 'P1-LOOK') || contains(github.event.head_commit.message, 'P1-ORBITC') || contains(github.event.head_commit.message, 'MYTHIC') || contains(github.event.head_commit.message, 'DIAG-SKIN') || !contains(github.event.head_commit.message, '[smoke-only:')) && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           # D872: smoke.sh starts at once; the older build's part of the update test runs while Gradle still builds this
           # APK, and smoke.sh waits for it (SMOKE_APK_WAIT: the background build, then the schema check) where it is first
           # needed. A failed build or schema check stops the run there. 33 + up to 4 minutes of that wait = 37.

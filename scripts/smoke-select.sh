@@ -63,7 +63,7 @@ smoke_layout_check() {
   # One grep over all files for the counts and one for the names (D870: four programs per file made it slow).
   local files line; mapfile -t files < <(smoke_section_files)
   local -A count=() named=()
-  while IFS= read -r line; do count[${line%:*}]=${line##*:}; done < <(grep -c '^if smoke_want "' "${files[@]}")
+  while IFS= read -r line; do count[${line%:*}]=${line##*:}; done < <(grep -c -H '^if smoke_want "' "${files[@]}")
   while IFS= read -r line; do f=${line#*:if smoke_want \"}; named[${line%%:if smoke_want *}]=${f%\"}; done \
     < <(grep -o -H '^if smoke_want "[^"]*"' "${files[@]}")
   for f in "${files[@]}"; do
@@ -127,14 +127,15 @@ smoke_select() {
   fi
   [ "$SMOKE_SHARD" != 0 ] && { echo "SMOKE SELECT ERROR: a targeted run is never sharded (shard $SMOKE_SHARD)"; return 2; }
   [ -z "$all" ] && { echo "SMOKE SELECT ERROR: [smoke-only:] names no section"; return 2; }
-  case "|$all|" in *"||"*|*"|,"*|*",|"*) echo "SMOKE SELECT ERROR: an empty part in [smoke-only:$all]"; return 2 ;; esac
+  # Only a list with parts is checked for empty parts; a one-part list behaves exactly as before D871.
+  case "$all" in *"|"*) case "|$all|" in *"||"*|*"|,"*|*",|"*) echo "SMOKE SELECT ERROR: an empty part in [smoke-only:$all]"; return 2 ;; esac ;; esac
   SMOKE_PARTS=$(( $(printf '%s' "$all" | tr -cd '|' | wc -c) + 1 ))
   [ "$SMOKE_PARTS" -le 9 ] || { echo "SMOKE SELECT ERROR: at most 9 parts"; return 2; }
   [ "$SMOKE_PART" -le "$SMOKE_PARTS" ] || { echo "SMOKE SELECT ERROR: part $SMOKE_PART of $SMOKE_PARTS"; return 2; }
   known=",$(smoke_sections | tr '\n' ',')"
   for name in $(printf '%s' "$all" | tr ',|' '  '); do
     case "$known" in *",$name,"*) ;; *) echo "SMOKE SELECT ERROR: unknown section '$name' (known: $(smoke_sections | tr '\n' ' '))"; return 2 ;; esac
-    [ "$SMOKE_PARTS" -gt 1 ] && case "$seen" in *",$name,"*) echo "SMOKE SELECT ERROR: '$name' is named in more than one part"; return 2 ;; esac
+    [ "$SMOKE_PARTS" -gt 1 ] && case "$seen" in *",$name,"*) echo "SMOKE SELECT ERROR: '$name' is named twice in a list with parts"; return 2 ;; esac
     seen="$seen$name,"
   done
   if [ "$SMOKE_PART" = 0 ]; then list=$(printf '%s' "$all" | tr '|' ',')
@@ -268,6 +269,7 @@ smoke_self_test() {
   smoke_select "x [smoke-only:B17|]" > /dev/null; t "parts: an empty last part stops" "$?" "2"
   smoke_select "x [smoke-only:B17,|B18]" > /dev/null; t "parts: a dangling comma before | stops" "$?" "2"
   smoke_select "x [smoke-only:B17|B17]" > /dev/null; t "parts: a section in two parts stops" "$?" "2"
+  smoke_select "x [smoke-only:B17,]" > /dev/null; t "parts: a one-part list with a trailing comma runs as before D871" "$?/$SMOKE_ONLY" "0/,B17,,"
   SMOKE_PART=1; smoke_select "x [smoke]" > /dev/null; t "parts: a full run with a part stops" "$?" "2"
   SMOKE_PART=x; smoke_select "x [smoke-only:B17]" > /dev/null; t "parts: a bad part value stops" "$?" "2"
   SMOKE_PART=0
