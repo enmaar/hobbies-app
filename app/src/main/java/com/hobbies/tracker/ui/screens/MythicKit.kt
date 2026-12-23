@@ -1,5 +1,8 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -231,7 +234,9 @@ fun MythicPage(
     content: @Composable (top: Dp) -> Unit,
 ) {
     val t = Mythic.current
-    CompositionLocalProvider(LocalMythic provides t) {
+    // Motion VI.2 (D873): one shared clock for every VI.2 light on this page (none when VI.2 is off).
+    val vi2 = if (Vi2.on) rememberMythicSeconds() else null
+    CompositionLocalProvider(LocalMythic provides t, LocalVi2Clock provides vi2) {
         Box(Modifier.fillMaxSize().background(t.canvas)) {
             MythicSky(t)
             val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -263,6 +268,8 @@ fun MythicSky(t: Mythic.Tokens = LocalMythic.current, height: Dp = 300.dp) {
         )
         // Fade the band into the canvas.
         Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.35f to t.canvas.copy(alpha = 0.25f), 1f to t.canvas)) }
+        // VI.2: the header's own light (roof rays and lanterns, sunset glitter, or the night band and stars).
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.55f).vi2Panel(Vi2Fx.Panel.SKY, skinIndex = t.index))
     }
 }
 
@@ -395,12 +402,27 @@ fun MythicBar(fill: Float, color: Brush, modifier: Modifier = Modifier, track: C
  * whole screen around it, on every frame.
  */
 @Composable
-fun MythicBar(fill: () -> Float, color: Brush, modifier: Modifier = Modifier, track: Color = Color(0x33FFFFFF)) {
+fun MythicBar(fill: () -> Float, color: Brush, modifier: Modifier = Modifier, track: Color = Color(0x33FFFFFF), vi2Id: Int? = null) {
+    // VI.2 (D873): the meter's light runs only inside the filled part (an empty bar stays empty).
+    val sec = if (vi2Id != null && vi2Lights()) LocalVi2Clock.current else null
+    val unit = vi2Unit()
+    val k = LocalMythic.current.index
+    val pen = remember { Vi2Fx.Pen() }
+    val clip = remember { androidx.compose.ui.graphics.Path() }
     Canvas(modifier.height(7.dp).clearAndSetSemantics { }) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
         val w = size.width * fill().coerceIn(0f, 1f)
-        if (w > 0f) drawRoundRect(color, size = size.copy(width = w.coerceAtLeast(size.height)), cornerRadius = r)
+        if (w > 0f) {
+            val fw = w.coerceAtLeast(size.height)
+            drawRoundRect(color, size = size.copy(width = fw), cornerRadius = r)
+            if (sec != null && vi2Id != null) {
+                clip.reset(); clip.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, fw, size.height, r))
+                clipPath(clip) {
+                    scale(unit, unit, Offset.Zero) { with(Vi2Fx) { panel(pen, k, Vi2Fx.Panel.METER, vi2Id, loop(sec.value), (fw / unit).toDouble(), (size.height / unit).toDouble()) } }
+                }
+            }
+        }
     }
 }
 
@@ -525,7 +547,14 @@ fun Modifier.silhouetteLight(sec: State<Float>, color: Color, periodS: Float, st
     }
 
 /** Arena weather over a whole stage: falling rain, the roof light breathing and reflections on the wet floor. */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.arenaWeather(t: Float, floor: Float = 0.78f, rain: Boolean = true) {
+fun androidx.compose.ui.graphics.drawscope.DrawScope.arenaWeather(t: Float, floor: Float = 0.78f, rain: Boolean = true, light: Boolean = true) {
+    val w = size.width; val h = size.height
+    if (light) arenaLight(t, floor)
+    if (rain) arenaRain(t)
+}
+
+/** The roof light and floor reflections of [arenaWeather]. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.arenaLight(t: Float, floor: Float) {
     val w = size.width; val h = size.height
     // Roof light: soft beams from the top centre, breathing (screen blend, faded at every edge).
     val breath = 0.5f + 0.5f * kotlin.math.sin(t * 2 * Math.PI.toFloat() / 6.2f)
@@ -544,7 +573,11 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.arenaWeather(t: Float, floo
         drawOval(Brush.radialGradient(listOf(Color(0xFFBFE2FF).copy(alpha = 0.16f), Color.Transparent), center = Offset(fx, fy), radius = w * 0.18f),
             topLeft = Offset(fx - w * 0.18f, fy - 6.dp.toPx()), size = androidx.compose.ui.geometry.Size(w * 0.36f, 12.dp.toPx()), blendMode = BlendMode.Screen)
     }
-    if (!rain) return
+}
+
+/** The rain of [arenaWeather]. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.arenaRain(t: Float) {
+    val w = size.width; val h = size.height
     // Rain: thin slanted streaks, a fixed set of drops falling at their own speeds (no allocation per frame beyond lines).
     val drops = 70
     for (i in 0 until drops) {

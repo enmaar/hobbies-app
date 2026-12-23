@@ -39,6 +39,7 @@ class HobbiesApp : Application() {
         // Phase 8 F1 (D816): this phone's skin before anything draws (the real app always the current look).
         com.hobbies.tracker.ui.theme.Skins.load(this)
         com.hobbies.tracker.ui.screens.TestCards.load(this)
+        com.hobbies.tracker.ui.screens.Vi2.load(this)
         val db = AppDatabase.build(this)
         // P4-05 closeout round 2 (correction 3): a title leaving its list is marked away in release memory before the
         // row changes (also from sync), so a fast leave and return still rebaselines it.

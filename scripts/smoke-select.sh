@@ -20,14 +20,20 @@
 # stress checks, so none is retired; each shard ~20-21 min of sections). smoke.yml reads
 # the shard count from here (--matrix), so a rebalance or a new shard count needs no workflow change. Sections that share counters
 # stay in one shard: P4-02's totals count the exact restore checks of B04a, B19, B20, B21 and B04b (SMOKE_SHARD_TOGETHER).
-SMOKE_SHARDS=7
+# D876 (2026-12-23): eleven. The Phase 8 sections (W1, F1, P1, Mythic, big test) all fell into the last shard, which
+# then ran past its 37-minute limit (run 51413361412); P1-SKIN alone needs ~20 minutes (run 51421988331). Shard 8 takes
+# the Wave 1 and F1 checks, 9 P1-SKIN, 10 the other P1 checks, the last shard Mythic, the big test and new sections.
+SMOKE_SHARDS=11
 SMOKE_SHARD_1="B03a B03b B04a B17 B18 B19 B20 B21 B22 B23 B24 B25 B04b B05a P4-02 Screenshots P6-03 P5-06b P7-08p SEASON0 MEDIA-A MEDIA-B MEDIA-C P7-04 P7-06"
 SMOKE_SHARD_2="P4-03 P4-04 P4-05 P4-07 P4-09b B12-B14 B15-B16 P4-10 P4-14b P4-13b P5-02b P5-06a P5-09 P5-PIC P7-03 P6-02b P6-02a"
 SMOKE_SHARD_3="P4-15 P5-03a P5-05a P5-11 P5-12 P6-05p P6-10 P7-02 P7-09 SIGNIN"
 SMOKE_SHARD_4="P4-11 P4-12b P4-17 P4-SAFE P5-02a P5-02c P5-04a P6-04p P6-06p P6-07p P7-01"
 SMOKE_SHARD_5="P4-10m P4-13 P4-16 P5-01 P5-02n P5-03b P5-04b P5-07a P5-PAID P5-PAIDIMP P6-02p CARDART P5-PICB2"
 SMOKE_SHARD_6="P4-12 P4-15b P5-08a P5-08p P5-10 P6-01p P6-01a P6-01a2 P6-04a P6-04a2 P6-01bs P6-01b"
-SMOKE_SHARD_7="P7-07 P6-11 P6-05 P6-06 P5-14 P5-14b P6-08p P6-08 P6-09 P6-12"
+SMOKE_SHARD_7="P7-07 P6-11 P6-05 P6-06 P5-14 P5-14b P6-08p P6-08 P6-09 P6-12 P7-09F P7-09M"
+SMOKE_SHARD_8="W1-HOME W1-B1A W1-SANCT W1-B1B F1-SKIN"
+SMOKE_SHARD_9="P1-SKIN"
+SMOKE_SHARD_10="P1-LOOK P1-ORBITC"
 SMOKE_SHARD_TOGETHER="B04a B19 B20 B21 B04b P4-02"
 SMOKE_BASELINE_SHARD=1
 SMOKE_BASELINE_TAG=hobbies-test-228

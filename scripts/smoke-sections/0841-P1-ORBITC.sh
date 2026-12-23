@@ -23,6 +23,14 @@ for mm in "In the car" "Quick moments" "Steam Deck" "Big screen" "Bedtime"; do
 done
 oc "Quick is the picked place" "$(grep -o 'content-desc="Quick moments, [^>]*' smoke/oc-home-ui.xml | grep -o 'selected="[a-z]*"' | head -1)" 'selected="true"'
 b=$(oc_bounds oc-home 'content-desc="Up next, ' | awk '{print $4}'); d=$(oc_bounds oc-home "content-desc=\"Add 1 chapter to $T\"" | awk '{print $2}')
+# On the emulator's own (small) screen the Home list scrolls under the floating dock: when the row starts under it, scroll
+# a little and measure again; it must then sit fully above the dock (reachable, never hidden behind it).
+if [ -n "$b" ] && [ -n "$d" ] && [ "$b" -gt "$d" ]; then
+  d0=$d; adb shell input swipe 160 $((d0 - 40)) 160 $((d0 - 240)) 600; sleep 2; dump_ui oc-home-up > /dev/null
+  b=$(oc_bounds oc-home-up 'content-desc="Up next, ' | awk '{print $4}'); d=$(oc_bounds oc-home-up "content-desc=\"Add 1 chapter to $T\"" | awk '{print $2}')
+  echo "after a short scroll: Up next row bottom $b, dock top $d"
+  adb shell input swipe 160 $((d0 - 240)) 160 $((d0 - 40)) 600; sleep 2 # back, so the taps below use the first dump's places
+fi
 if [ -n "$b" ] && [ -n "$d" ] && [ "$b" -le "$d" ]; then echo "OK: the Up next row is above the dock"; else echo "FAILED: Up next row vs dock ($b vs $d)"; oc_fail=$((oc_fail + 1)); fi
 oc "the boss's name is shown" "$(grep -c 'content-desc="Boss Ink Wyrm' smoke/oc-home-ui.xml)" "1"
 show_png oc-home

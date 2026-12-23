@@ -164,7 +164,7 @@ private fun WardrobeBody(d: MythicHeroData, state: AppState) {
         worn.armor > MythicWardrobeRules.PORTRAIT_ARMOUR -> SkinHeroRules.knight(h.level)
         else -> heroPortrait(t, h.level)
     }
-    MythicPicture(SkinArt.remember(art), Modifier.fillMaxWidth().height(294.dp).lightSweep(sweep, Color.White, 0.14f)
+    MythicPicture(SkinArt.remember(art), Modifier.fillMaxWidth().height(294.dp).vi2Clip(RoundedCornerShape(Mythic.PIC_RADIUS.dp)).vi2OrSweep(Vi2Fx.Panel.GEAR, 0, sweep, Color.White, 0.14f)
         .semantics { contentDescription = "Your hero" + if (tab == MythicWardrobeRules.Tab.HOME) "'s home" else "" }, alignment = BiasAlignmentTop)
     Spacer(Modifier.height(29.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,7 +228,9 @@ private fun PieceTile(tab: MythicWardrobeRules.Tab, i: Int, name: String, select
     ) {
         Box(
             Modifier.fillMaxWidth().height(87.dp).clip(shape).background(t.surface)
-                .border(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.line, shape),
+                .border(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.line, shape)
+                // VI.2: a glint across owned pieces only (locked pieces stay dim and still).
+                .then(if (owned) Modifier.vi2Panel(Vi2Fx.Panel.ITEM, i) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -181,6 +181,11 @@ private fun LookSkin() {
             "Show a third of the cards", "Test only: about one card in three of every rarity shows as yours in the card book. Nothing is saved or earned.",
             TestCards.on,
         ) { TestCards.set(ctx, it) }
+        // Motion VI.2 (D873): the review look; off = the current Mythic look exactly. Only with the private picture pack.
+        if (Vi2.pack) SwitchRow(
+            "Motion VI.2 look", "Test only: the new moment pictures and their lights on the three skins. Off shows the current look.",
+            Vi2.on,
+        ) { Vi2.set(ctx, it) }
     }
 }
 

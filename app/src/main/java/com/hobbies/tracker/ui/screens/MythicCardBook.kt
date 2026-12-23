@@ -145,7 +145,7 @@ private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui
     LaunchedEffect(pocketIdx, motionOn) {
         if (!motionOn) dealMs.snapTo(2000f) else { dealMs.snapTo(0f); dealMs.animateTo(2000f, androidx.compose.animation.core.tween(2000, easing = androidx.compose.animation.core.LinearEasing)) }
     }
-    val sec = rememberMythicSeconds()
+    val sec = (LocalVi2Clock.current ?: rememberMythicSeconds()) // VI.2: reuse the page's one clock (no second frame loop)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top + 2.dp, bottom = padding.calculateBottomPadding() + 16.dp).padding(horizontal = Mythic.SIDE.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(pocket.label, color = t.text, style = Mythic.h3, modifier = Modifier.weight(1f).semantics { heading() })
@@ -190,7 +190,7 @@ private fun CardBookBody(st: RpgState, state: AppState, top: androidx.compose.ui
                         cameraDistance = 14f * density
                     }
                 }) {
-                    CardFrame(e, Modifier.fillMaxSize(), big = pos == 0, onOpen = if (pos == 0) ({ opened = e.id }) else ({ index = ci }))
+                    CardFrame(e, Modifier.fillMaxSize(), overlay = if (e.count > 0) Modifier.vi2Panel(Vi2Fx.Panel.FOIL, order) else Modifier, big = pos == 0, onOpen = if (pos == 0) ({ opened = e.id }) else ({ index = ci }))
                 }
             }
         }
