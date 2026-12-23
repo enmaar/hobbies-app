@@ -39,8 +39,18 @@ SMOKE_SECTIONS_DIR=${SMOKE_SECTIONS_DIR:-$(dirname "${BASH_SOURCE[0]}")/smoke-se
 # smoke_section_files: the section files, in the order smoke.sh runs them (the same glob as smoke.sh's loop).
 smoke_section_files() { local f; for f in "$SMOKE_SECTIONS_DIR"/[0-9][0-9][0-9][0-9]-*.sh; do [ -f "$f" ] && printf '%s\n' "$f"; done; }
 
-# The section names smoke.sh can skip or select, in order.
-smoke_sections() { local f; smoke_section_files | while read -r f; do grep -o '^if smoke_want "[^"]*"' "$f" | cut -d'"' -f2; done; }
+# The section names smoke.sh can skip or select, in order, read from the files (smoke_layout_check always reads afresh).
+smoke_sections_scan() {
+  local files; mapfile -t files < <(smoke_section_files)
+  [ ${#files[@]} -gt 0 ] && grep -o -h '^if smoke_want "[^"]*"' "${files[@]}" | cut -d'"' -f2
+}
+# smoke_sections: the same list, read once per section folder (D870: the self-test asked for it about a thousand times,
+# about 100 greps each, so the CI selector step took 3-5 minutes). The cache is tied to SMOKE_SECTIONS_DIR: a scratch
+# folder (the layout self-test) is always read afresh. smoke_sections_load fills it in the calling shell (a $(...) can't).
+smoke_sections_load() { SMOKE_SECTIONS_CACHE=$(smoke_sections_scan); SMOKE_SECTIONS_CACHE_DIR=$SMOKE_SECTIONS_DIR; }
+smoke_sections() {
+  if [ "${SMOKE_SECTIONS_CACHE_DIR-}" = "$SMOKE_SECTIONS_DIR" ]; then printf '%s\n' "$SMOKE_SECTIONS_CACHE"; else smoke_sections_scan; fi
+}
 
 # smoke_layout_check: every section file holds exactly one section, named like the file; no section is named twice;
 # smoke.sh itself holds none (a section written there would run but could never be selected); Screenshots runs last.
@@ -50,16 +60,22 @@ smoke_layout_check() {
   for f in "$SMOKE_SECTIONS_DIR"/*.sh; do
     case "$(basename "$f")" in [0-9][0-9][0-9][0-9]-*.sh) ;; *) echo "SMOKE LAYOUT ERROR: $f is not named NNNN-<section>.sh, so it would never run"; bad=1 ;; esac
   done
-  while read -r f; do
-    base=$(basename "$f" .sh); n=$(grep -c '^if smoke_want "' "$f")
+  # One grep over all files for the counts and one for the names (D870: four programs per file made it slow).
+  local files line; mapfile -t files < <(smoke_section_files)
+  local -A count=() named=()
+  while IFS= read -r line; do count[${line%:*}]=${line##*:}; done < <(grep -c '^if smoke_want "' "${files[@]}")
+  while IFS= read -r line; do f=${line#*:if smoke_want \"}; named[${line%%:if smoke_want *}]=${f%\"}; done \
+    < <(grep -o -H '^if smoke_want "[^"]*"' "${files[@]}")
+  for f in "${files[@]}"; do
+    base=${f##*/}; base=${base%.sh}; n=${count[$f]:-0}
     [ "$n" = 1 ] || { echo "SMOKE LAYOUT ERROR: $f holds $n sections (exactly one expected)"; bad=1; continue; }
-    [ "$(grep -o '^if smoke_want "[^"]*"' "$f" | cut -d'"' -f2)" = "${base#*-}" ] || { echo "SMOKE LAYOUT ERROR: $f's section is not named ${base#*-}"; bad=1; }
+    [ "${named[$f]:-}" = "${base#*-}" ] || { echo "SMOKE LAYOUT ERROR: $f's section is not named ${base#*-}"; bad=1; }
     bash -n "$f" || { echo "SMOKE LAYOUT ERROR: $f is not valid bash"; bad=1; }
-  done < <(smoke_section_files)
-  names=$(smoke_sections | sort | uniq -d | tr '\n' ' ')
+  done
+  names=$(smoke_sections_scan | sort | uniq -d | tr '\n' ' ')
   [ -z "$names" ] || { echo "SMOKE LAYOUT ERROR: sections named twice: $names"; bad=1; }
   [ "$(grep -c '^if smoke_want "' "$SMOKE_SCRIPT")" = 0 ] || { echo "SMOKE LAYOUT ERROR: $SMOKE_SCRIPT holds a section; move it to its own file"; bad=1; }
-  [ "$(smoke_sections | tail -1)" = Screenshots ] || { echo "SMOKE LAYOUT ERROR: Screenshots must run last (9000-Screenshots.sh)"; bad=1; }
+  [ "$(smoke_sections_scan | tail -1)" = Screenshots ] || { echo "SMOKE LAYOUT ERROR: Screenshots must run last (9000-Screenshots.sh)"; bad=1; }
   return $((bad * 2))
 }
 
@@ -68,9 +84,10 @@ smoke_shard_list() { eval "printf '%s' \"\${SMOKE_SHARD_$1:-}\""; }
 
 # smoke_shard_of <section>: the shard that runs it (an unlisted section runs in the last shard).
 smoke_shard_of() {
-  local n
+  local n v
   for n in $(seq 1 "$SMOKE_SHARDS"); do
-    case " $(smoke_shard_list "$n") " in *" $1 "*) echo "$n"; return 0 ;; esac
+    v=SMOKE_SHARD_$n
+    case " ${!v:-} " in *" $1 "*) echo "$n"; return 0 ;; esac
   done
   echo "$SMOKE_SHARDS"
 }
@@ -91,24 +108,53 @@ smoke_shard_check() {
 
 # smoke_select "<commit message>": sets SMOKE_MODE (full|targeted) and SMOKE_ONLY (",A,B,"). Returns 2 on a bad list.
 # Reads SMOKE_SHARD (0/empty = not sharded, else 1..SMOKE_SHARDS; only in a full run).
+# D871: "|" splits a targeted list into parts that run as separate jobs side by side, each with the core set
+# ("[smoke-only:F1-SKIN,P1-SKIN|MYTHIC]" = two jobs). SMOKE_PART picks one (1..SMOKE_PARTS); 0/empty = every part in
+# this one job (a local run). Every name in every part is checked in every job, so a typo stops all of them.
 smoke_select() {
-  local msg=$1 list name known
-  SMOKE_MODE=full; SMOKE_ONLY=
-  SMOKE_SHARD=${SMOKE_SHARD:-0}
+  local msg=$1 list all name known seen="," p
+  SMOKE_MODE=full; SMOKE_ONLY=; SMOKE_PARTS=1
+  SMOKE_SHARD=${SMOKE_SHARD:-0}; SMOKE_PART=${SMOKE_PART:-0}
   case "$SMOKE_SHARD" in 0) ;; [1-9]|[1-9][0-9]) [ "$SMOKE_SHARD" -le "$SMOKE_SHARDS" ] || { echo "SMOKE SELECT ERROR: shard $SMOKE_SHARD of $SMOKE_SHARDS"; return 2; } ;;
     *) echo "SMOKE SELECT ERROR: bad shard '$SMOKE_SHARD'"; return 2 ;; esac
-  if [ -z "${SMOKE_LAYOUT_OK:-}" ]; then smoke_layout_check || return 2; SMOKE_LAYOUT_OK=1; fi
+  case "$SMOKE_PART" in 0|[1-9]) ;; *) echo "SMOKE SELECT ERROR: bad part '$SMOKE_PART'"; return 2 ;; esac
+  if [ -z "${SMOKE_LAYOUT_OK:-}" ]; then smoke_layout_check || return 2; SMOKE_LAYOUT_OK=1; smoke_sections_load; fi
   if [ "$SMOKE_SHARD" != 0 ]; then smoke_shard_check || return 2; fi
-  list=$(printf '%s' "$msg" | grep -o '\[smoke-only:[^]]*\]' | head -1 | sed 's/^\[smoke-only://; s/\]$//' | tr -d ' ')
-  [ -z "$(printf '%s' "$msg" | grep -o '\[smoke-only:')" ] && return 0
+  all=$(printf '%s' "$msg" | grep -o '\[smoke-only:[^]]*\]' | head -1 | sed 's/^\[smoke-only://; s/\]$//' | tr -d ' ')
+  if [ -z "$(printf '%s' "$msg" | grep -o '\[smoke-only:')" ]; then
+    [ "$SMOKE_PART" != 0 ] && { echo "SMOKE SELECT ERROR: a full run has no parts (part $SMOKE_PART)"; return 2; }
+    return 0
+  fi
   [ "$SMOKE_SHARD" != 0 ] && { echo "SMOKE SELECT ERROR: a targeted run is never sharded (shard $SMOKE_SHARD)"; return 2; }
-  [ -z "$list" ] && { echo "SMOKE SELECT ERROR: [smoke-only:] names no section"; return 2; }
+  [ -z "$all" ] && { echo "SMOKE SELECT ERROR: [smoke-only:] names no section"; return 2; }
+  case "|$all|" in *"||"*|*"|,"*|*",|"*) echo "SMOKE SELECT ERROR: an empty part in [smoke-only:$all]"; return 2 ;; esac
+  SMOKE_PARTS=$(( $(printf '%s' "$all" | tr -cd '|' | wc -c) + 1 ))
+  [ "$SMOKE_PARTS" -le 9 ] || { echo "SMOKE SELECT ERROR: at most 9 parts"; return 2; }
+  [ "$SMOKE_PART" -le "$SMOKE_PARTS" ] || { echo "SMOKE SELECT ERROR: part $SMOKE_PART of $SMOKE_PARTS"; return 2; }
   known=",$(smoke_sections | tr '\n' ',')"
-  for name in $(printf '%s' "$list" | tr ',' ' '); do
+  for name in $(printf '%s' "$all" | tr ',|' '  '); do
     case "$known" in *",$name,"*) ;; *) echo "SMOKE SELECT ERROR: unknown section '$name' (known: $(smoke_sections | tr '\n' ' '))"; return 2 ;; esac
+    [ "$SMOKE_PARTS" -gt 1 ] && case "$seen" in *",$name,"*) echo "SMOKE SELECT ERROR: '$name' is named in more than one part"; return 2 ;; esac
+    seen="$seen$name,"
   done
+  if [ "$SMOKE_PART" = 0 ]; then list=$(printf '%s' "$all" | tr '|' ',')
+  else list=$(printf '%s' "$all" | cut -d'|' -f"$SMOKE_PART"); fi
   SMOKE_MODE=targeted; SMOKE_ONLY=",$list,"
   return 0
+}
+
+# smoke_jobs "<commit message>": the emulator jobs of a run as a JSON matrix include list (smoke.yml's plan job, D871):
+# a full run = one job per shard; a targeted run = one job, or one per part. Nothing is printed for a bad list (exit 2).
+smoke_jobs() {
+  local n out=""
+  SMOKE_SHARD=0 SMOKE_PART=0 smoke_select "$1" > /dev/null || return 2
+  if [ "$SMOKE_MODE" = full ]; then
+    for n in $(seq 1 "$SMOKE_SHARDS"); do out="$out{\"shard\":$n,\"part\":0,\"of\":$SMOKE_SHARDS},"; done
+  elif [ "$SMOKE_PARTS" = 1 ]; then out='{"shard":0,"part":0,"of":1},'
+  else
+    for n in $(seq 1 "$SMOKE_PARTS"); do out="$out{\"shard\":0,\"part\":$n,\"of\":$SMOKE_PARTS},"; done
+  fi
+  echo "[${out%,}]"
 }
 
 # smoke_runs <section>: true when the section runs in this job (no output).
@@ -136,7 +182,7 @@ smoke_self_test() {
   local fails=0
   t() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAILED self-test: $1 (got '$2', expected '$3')"; fails=$((fails + 1)); fi; }
   # The checks below set their own shard; the job's SMOKE_SHARD (CI sets 1..SMOKE_SHARDS) is put back at the end.
-  local job_shard=${SMOKE_SHARD:-0}; SMOKE_SHARD=0
+  local job_shard=${SMOKE_SHARD:-0} job_part=${SMOKE_PART:-0}; SMOKE_SHARD=0; SMOKE_PART=0
   t "smoke.sh has selectable sections" "$([ "$(smoke_sections | wc -l)" -ge 20 ] && echo yes)" "yes"
   smoke_layout_check; t "one file per section, named like it; Screenshots last; none left in smoke.sh" "$?" "0"
   t "the core sections are never selectable" "$(smoke_sections | grep -c -E '^(Hero|No|First|B02b)$')" "0"
@@ -151,19 +197,25 @@ smoke_self_test() {
   smoke_select "x [smoke-only:]" > /dev/null; t "an empty list stops the run" "$?" "2"
   smoke_select "docs: [smoke-only:<sections>] [smoke]" > /dev/null; t "a placeholder in the message stops the run (CI run 48417377623)" "$?" "2"
   # D164: the shards of a full run (six since D435, seven since D714).
-  local sec n hits union="" missing="" twice="" grp
+  local sec n hits union="" missing="" twice="" grp runs_in=()
   smoke_shard_check > /dev/null; t "the shard lists name only real sections, each once" "$?" "0"
+  # Each shard's selection once (D870: selecting again for every section and shard took minutes), then every section
+  # is looked up in every shard's list of sections that run (smoke_runs, through smoke_shard_sections).
+  for n in $(seq 1 "$SMOKE_SHARDS"); do
+    SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null || missing="$missing shard-$n-refused"
+    runs_in[n]=" $(smoke_shard_sections)"
+  done
   for sec in $(smoke_sections); do
     hits=0
     for n in $(seq 1 "$SMOKE_SHARDS"); do
-      SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null || missing="$missing shard-$n-refused"
-      smoke_runs "$sec" && { hits=$((hits + 1)); union="$union$sec "; }
+      case "${runs_in[n]}" in *" $sec "*) hits=$((hits + 1)); union="$union$sec " ;; esac
     done
     [ "$hits" = 0 ] && missing="$missing $sec"
     [ "$hits" -gt 1 ] && twice="$twice $sec"
   done
   t "union: no section is left out of the shards" "${missing:-none}" "none"
   t "union: no section runs in two shards" "${twice:-none}" "none"
+  t "the cached section list is the files' list (D870)" "$(smoke_sections | tr '\n' ' ')" "$(smoke_sections_scan | tr '\n' ' ')"
   t "union: the shards together are exactly every section, in order" "$union" "$(smoke_sections | tr '\n' ' ')"
   for n in $(seq 1 "$SMOKE_SHARDS"); do
     SMOKE_SHARD=$n; smoke_select "x [smoke]" > /dev/null
@@ -203,7 +255,27 @@ smoke_self_test() {
   rm -f "$tmp/ZZ-B.sh"; cp "$tmp/0040-B17.sh" "$tmp/0045-B17.sh"
   smoke_layout_check > /dev/null; t "layout: a section in two files stops" "$?" "2"
   rm -rf "$tmp"; SMOKE_SECTIONS_DIR=$real_dir
-  SMOKE_SHARD=$job_shard; smoke_select "" > /dev/null
+  # D871: a targeted list split into parts (separate jobs).
+  SMOKE_SHARD=0; SMOKE_PART=0
+  smoke_select "x [smoke-only:B17,P4-07|B18]" > /dev/null; t "parts: every part together when no part is picked" "$?/$SMOKE_PARTS/$SMOKE_ONLY" "0/2/,B17,P4-07,B18,"
+  SMOKE_PART=1; smoke_select "x [smoke-only:B17,P4-07|B18]" > /dev/null; t "parts: part 1" "$SMOKE_ONLY" ",B17,P4-07,"
+  smoke_want B18 > /dev/null; t "parts: part 1 skips part 2's section" "$?" "1"
+  SMOKE_PART=2; smoke_select "x [smoke-only:B17,P4-07|B18]" > /dev/null; t "parts: part 2" "$SMOKE_ONLY" ",B18,"
+  SMOKE_PART=3; smoke_select "x [smoke-only:B17|B18]" > /dev/null; t "parts: a part number past the last stops" "$?" "2"
+  SMOKE_PART=2; smoke_select "x [smoke-only:B17|B18X]" > /dev/null; t "parts: an unknown name in another part stops every part" "$?" "2"
+  SMOKE_PART=1; smoke_select "x [smoke-only:B17|B18X]" > /dev/null; t "parts: ... also part 1" "$?" "2"
+  SMOKE_PART=0; smoke_select "x [smoke-only:B17||B18]" > /dev/null; t "parts: an empty part stops" "$?" "2"
+  smoke_select "x [smoke-only:B17|]" > /dev/null; t "parts: an empty last part stops" "$?" "2"
+  smoke_select "x [smoke-only:B17,|B18]" > /dev/null; t "parts: a dangling comma before | stops" "$?" "2"
+  smoke_select "x [smoke-only:B17|B17]" > /dev/null; t "parts: a section in two parts stops" "$?" "2"
+  SMOKE_PART=1; smoke_select "x [smoke]" > /dev/null; t "parts: a full run with a part stops" "$?" "2"
+  SMOKE_PART=x; smoke_select "x [smoke-only:B17]" > /dev/null; t "parts: a bad part value stops" "$?" "2"
+  SMOKE_PART=0
+  t "jobs: targeted, one part" "$(smoke_jobs "x [smoke-only:B17,B18]")" '[{"shard":0,"part":0,"of":1}]'
+  t "jobs: targeted, two parts" "$(smoke_jobs "x [smoke-only:B17|B18]")" '[{"shard":0,"part":1,"of":2},{"shard":0,"part":2,"of":2}]'
+  t "jobs: full run = every shard" "$(smoke_jobs "x [smoke]" | grep -o '"shard":[0-9]*' | wc -l)" "$SMOKE_SHARDS"
+  smoke_jobs "x [smoke-only:NOPE]" > /dev/null; t "jobs: a bad list gives no jobs" "$?" "2"
+  SMOKE_SHARD=$job_shard; SMOKE_PART=$job_part; smoke_select "" > /dev/null
   echo "smoke-select self-test failures: $fails"
   return $fails
 }
@@ -212,7 +284,9 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   [ "${1:-}" = "--self-test" ] && { smoke_self_test; exit $?; }
   # D435: the shard numbers as a JSON list for smoke.yml's matrix (e.g. [1,2,3,4,5,6]).
   [ "${1:-}" = "--matrix" ] && { echo "[$(seq -s, 1 "$SMOKE_SHARDS")]"; exit 0; }
-  smoke_select "${HEAD_MSG:-}"; rc=$?; echo "SMOKE_MODE=$SMOKE_MODE SMOKE_ONLY=$SMOKE_ONLY SMOKE_SHARD=$SMOKE_SHARD"
+  # D871: the jobs of this commit's run (smoke.yml's plan job).
+  [ "${1:-}" = "--jobs" ] && { smoke_jobs "${HEAD_MSG:-}"; exit $?; }
+  smoke_select "${HEAD_MSG:-}"; rc=$?; echo "SMOKE_MODE=$SMOKE_MODE SMOKE_ONLY=$SMOKE_ONLY SMOKE_SHARD=$SMOKE_SHARD SMOKE_PART=$SMOKE_PART of $SMOKE_PARTS"
   [ $rc = 0 ] && [ "$SMOKE_SHARD" != 0 ] && echo "Shard $SMOKE_SHARD of $SMOKE_SHARDS runs: $(smoke_shard_sections)"
   exit $rc
 fi

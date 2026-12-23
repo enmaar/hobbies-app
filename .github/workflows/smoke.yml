@@ -15,19 +15,22 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[smoke]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # D871: "|" in a targeted list ("[smoke-only:F1-SKIN,P1-SKIN|MYTHIC]") splits it into parts, one job each, side by
+    # side, each with the core set. The plan comes from scripts/smoke-select.sh --jobs (a bad list stops here).
     outputs:
-      shards: ${{ steps.m.outputs.shards }}
+      jobs: ${{ steps.m.outputs.jobs }}
       count: ${{ steps.m.outputs.count }}
     steps:
       - uses: actions/checkout@v4
       - id: m
         env:
-          TARGETED: ${{ github.event_name != 'workflow_dispatch' && contains(github.event.head_commit.message, '[smoke-only:') }}
+          # A manual run is always a full run, whatever the last commit message says.
+          HEAD_MSG: ${{ github.event_name != 'workflow_dispatch' && github.event.head_commit.message || '[smoke]' }}
         run: |
-          all=$(bash scripts/smoke-select.sh --matrix)
-          echo "count=$(echo "$all" | tr -cd ',' | wc -c | awk '{print $1 + 1}')" >> "$GITHUB_OUTPUT"
-          if [ "$TARGETED" = true ]; then echo "shards=[0]" >> "$GITHUB_OUTPUT"; else echo "shards=$all" >> "$GITHUB_OUTPUT"; fi
-          echo "matrix: $([ "$TARGETED" = true ] && echo '[0]' || echo "$all")"
+          jobs=$(bash scripts/smoke-select.sh --jobs) || { bash scripts/smoke-select.sh; exit 1; }
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          echo "count=$(bash scripts/smoke-select.sh --matrix | tr -cd ',' | wc -c | awk '{print $1 + 1}')" >> "$GITHUB_OUTPUT"
+          echo "jobs: $jobs"
 
   smoke:
     # Runs when asked: a commit message containing [smoke], or "Run workflow" by hand. Unit tests and the
@@ -41,11 +44,11 @@ jobs:
     # once). Shard 1 starts its update test from Hobbies Test 228 (Phase 3). A targeted run stays one job (shard 0).
     # The FULL run counts only when every shard is green on one commit ("Full run result" below).
     needs: plan
-    name: smoke (${{ matrix.shard == 0 && 'targeted' || format('shard {0} of {1}', matrix.shard, needs.plan.outputs.count) }})
+    name: smoke (${{ matrix.shard != 0 && format('shard {0} of {1}', matrix.shard, matrix.of) || (matrix.part != 0 && format('targeted part {0} of {1}', matrix.part, matrix.of) || 'targeted') }})
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # B04b: a THROWAWAY database for Hobbies Test's isolated test server (made-up user, synthetic data). Never the live project.
@@ -70,6 +73,7 @@ jobs:
         env:
           HEAD_MSG: ${{ github.event.head_commit.message }}
           SMOKE_SHARD: ${{ matrix.shard }}
+          SMOKE_PART: ${{ matrix.part }}
         run: bash scripts/smoke-select.sh --self-test && bash scripts/smoke-select.sh
 
       - uses: actions/setup-java@v4
@@ -91,6 +95,9 @@ jobs:
       # CI speed-up (2026-12-16): the debug APK compiles in the background while the emulator is downloaded and boots;
       # the emulator step first waits for it (a failed build stops the run there, with its errors).
       - name: Debug APK (started in the background)
+        # "[small-test]" in the commit message: the APK with unused library code removed (app/small-test.pro, owner 2026-12-23).
+        env:
+          HOBBIES_SMALL_TEST: ${{ contains(github.event.head_commit.message, '[small-test]') && 'debuggable' || '' }}
         run: bash scripts/ci-gradle-bg.sh start build assembleDebug
 
       - name: Free disk space and enable KVM
@@ -110,17 +117,23 @@ jobs:
           disable-animations: true
           disk-size: 3000M
           ram-size: 3072M
-          # First the debug APK (built in the background above) and the schema check, then the smoke test itself.
+          # Big test part 1 (2026-12-23): the older SwiftShader GL host renderer freezes the whole emulator ~10 s after a skin
+          # Home opens (runs 51325489203 vs 51329192847: same app, ANGLE stays up on all three skins). So ANGLE over SwiftShader
+          # ("swangle") is used for full runs, any skin section and "[gpu-swangle]"; other targeted runs keep the old path.
+          emulator-options: ${{ (contains(github.event.head_commit.message, '[gpu-swangle]') || contains(github.event.head_commit.message, 'F1-SKIN') || contains(github.event.head_commit.message, 'P1-SKIN') || contains(github.event.head_commit.message, 'P1-LOOK') || contains(github.event.head_commit.message, 'P1-ORBITC') || contains(github.event.head_commit.message, 'MYTHIC') || contains(github.event.head_commit.message, 'DIAG-SKIN') || !contains(github.event.head_commit.message, '[smoke-only:')) && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
+          # D872: smoke.sh starts at once; the older build's part of the update test runs while Gradle still builds this
+          # APK, and smoke.sh waits for it (SMOKE_APK_WAIT: the background build, then the schema check) where it is first
+          # needed. A failed build or schema check stops the run there. 33 + up to 4 minutes of that wait = 37.
           script: |
-            bash scripts/ci-gradle-bg.sh wait build strict
-            bash scripts/check-room-schemas.sh
-            timeout 33m bash scripts/smoke.sh
+            timeout 37m bash scripts/smoke.sh
         env:
           GH_TOKEN: ${{ github.token }}
           # B05a: "[smoke-from:hobbies-test-NNN]" in the commit message picks the build the update test starts from
           # (for example the build the owner has installed). Without it: the newest test build of another commit.
           HEAD_MSG: ${{ github.event.head_commit.message }}
           SMOKE_SHARD: ${{ matrix.shard }}
+          SMOKE_PART: ${{ matrix.part }}
+          SMOKE_APK_WAIT: bash scripts/ci-gradle-bg.sh wait build strict && bash scripts/check-room-schemas.sh
           PGHOST: localhost
           PGPORT: 5432
           PGUSER: postgres
@@ -129,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke-logs${{ matrix.shard != 0 && format('-shard-{0}', matrix.shard) || '' }}
+          name: smoke-logs${{ matrix.shard != 0 && format('-shard-{0}', matrix.shard) || '' }}${{ matrix.part != 0 && format('-part-{0}', matrix.part) || '' }}
           path: |
             smoke/
             app/build/reports/tests/

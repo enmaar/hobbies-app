@@ -22,13 +22,23 @@ step() { echo "===== [$(date -u +%H:%M:%S)] $*"; }
 source "$(dirname "$0")/smoke-select.sh"
 smoke_select "${HEAD_MSG:-}" || exit 2
 if [ "$SMOKE_MODE" = targeted ]; then
-  echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)"
+  echo "SMOKE MODE: TARGETED (D145): core set + sections ${SMOKE_ONLY//,/ } (not a full regression run)$([ "$SMOKE_PART" != 0 ] && echo "; part $SMOKE_PART of $SMOKE_PARTS (D871)")"
 elif [ "$SMOKE_SHARD" != 0 ]; then
   # D164 (D435: six shards): one shard of a FULL run on this commit; the full run is all shards green on the same commit.
   echo "SMOKE MODE: FULL (shard $SMOKE_SHARD/$SMOKE_SHARDS): core set + sections $(smoke_shard_sections)"
 else
   echo "SMOKE MODE: FULL (every section)"
 fi
+# D872: this build's APK is first needed at the update step. In CI, smoke.yml starts smoke.sh while Gradle still builds
+# it (SMOKE_APK_WAIT = the wait for that background build and the Room schema check), so the older build's part of the
+# update test runs during the compile instead of after it. Waits once; a failed build or schema check stops the run.
+apk_ready() {
+  [ -n "${SMOKE_APK_WAIT:-}" ] || return 0
+  [ -n "${apk_waited:-}" ] && return 0
+  echo "[$(date -u +%H:%M:%S)] Waiting for this build's APK (D872)"
+  bash -c "$SMOKE_APK_WAIT" || { echo "FAILED: this build's APK or its Room schema check (see above); stopping"; exit 1; }
+  apk_waited=1
+}
 # Prints what every thread of Hobbies Test is doing (shows where it hangs).
 traces() {
   local pid f
@@ -235,6 +245,7 @@ if [ -n "$prev_tag" ] && gh release download "$prev_tag" --repo "$GITHUB_REPOSIT
       echo "FAILED: P4-13 update: the older build's library.db could not be copied for the fingerprint"; crashes=$((crashes + 1))
     fi
   fi
+  apk_ready
   # Captured after the older build's last run (P4-07 final review B-F1), right before the update.
   before=$(adb shell "run-as $PKG sh -c 'cat files/upgrade_marker.txt; ls databases'" | tr -d '\r' | sort | tr '\n' ' ')
   echo "Before update: $before"
@@ -385,6 +396,7 @@ else
   echo "NOT RUN: update test (no earlier hobbies-test-* build from another commit yet)"
 fi
 
+apk_ready
 adb install -r "$APK"
 media_auto_off
 
