@@ -417,6 +417,26 @@ fun MythicSection(title: String, link: String? = null, onLink: (() -> Unit)? = n
     }
 }
 
+/**
+ * Big test part 2 (D864): words in a fixed-size frame (a place label, a card name, boss HP numbers) grow with the
+ * phone's text size only up to [max] times, like the tab labels (B11), so they are never cut off; at normal text size
+ * (and up to [max]) nothing changes.
+ */
+@Composable
+fun capSp(size: androidx.compose.ui.unit.TextUnit, max: Float = 1.3f): androidx.compose.ui.unit.TextUnit {
+    val s = LocalDensity.current.fontScale
+    return if (s <= max || !size.isSp) size else size * (max / s)
+}
+
+/** The same cap for a whole text style (its size and line height). */
+@Composable
+fun androidx.compose.ui.text.TextStyle.capScale(max: Float = 1.3f): androidx.compose.ui.text.TextStyle {
+    val s = LocalDensity.current.fontScale
+    if (s <= max) return this
+    val k = max / s
+    return copy(fontSize = if (fontSize.isSp) fontSize * k else fontSize, lineHeight = if (lineHeight.isSp) lineHeight * k else lineHeight)
+}
+
 /** Density-independent px helper for draw code. */
 @Composable
 fun dpPx(v: Dp): Float = with(LocalDensity.current) { v.toPx() }

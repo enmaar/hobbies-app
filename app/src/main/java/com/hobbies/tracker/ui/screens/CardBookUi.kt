@@ -251,7 +251,7 @@ fun CardFrame(
                 }
             }
         }
-        if (!compact || big) Text(if (e.locked || (!e.owned && !nameShown)) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = if (big) 20.sp else 11.sp,
+        if (!compact || big) Text(if (e.locked || (!e.owned && !nameShown)) "???" else e.name, color = if (lit) C.Text else C.Faint, fontSize = capSp(if (big) 20.sp else 11.sp),
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.count > 1 && !e.locked) Text("×${e.count}", color = col, fontSize = if (big) 13.sp else 10.sp)
         Spacer(Modifier.height(if (big) 14.dp else 6.dp)) // room for the gem
