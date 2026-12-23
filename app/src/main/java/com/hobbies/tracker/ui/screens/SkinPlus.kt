@@ -107,6 +107,16 @@ object SkinPlusRules {
         Orbit(360f, 520f, 362f, 118f, -14f, front = false),
     )
 
+    /** The point at fraction [f] (0..1) of a polyline, smoothly between its points (Orbit's gliding glints). Pure. */
+    fun along(pts: List<Pair<Float, Float>>, f: Float): Pair<Float, Float> {
+        if (pts.size < 2) return pts.firstOrNull() ?: (0f to 0f)
+        val p = f.coerceIn(0f, 1f) * (pts.size - 1)
+        val k = p.toInt().coerceAtMost(pts.size - 2)
+        val u = p - k
+        val (x0, y0) = pts[k]; val (x1, y1) = pts[k + 1]
+        return (x0 + (x1 - x0) * u) to (y0 + (y1 - y0) * u)
+    }
+
     /**
      * Points of an orbit in reference units, in drawing order; [front] = the near half (its lower side, which passes in
      * front of the boss), else the far half (behind). Pure, for tests and the cached paths.

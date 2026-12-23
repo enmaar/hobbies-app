@@ -220,10 +220,15 @@ object SkinArt {
     @Composable
     fun remember(name: String): ImageBitmap? {
         val ctx = LocalContext.current
-        val v by produceState(cache.get(name), name) {
-            if (value != null || name in missing) return@produceState
+        // Owner bug 2026-12-23 (1366): produceState keeps its last value when its key changes, so after switching titles
+        // the first title's media card and boss figure stayed. The picture is now held together with its name and only
+        // shown for that same name (SkinArtRules.shown), and a new name starts from the cache, never from the old picture.
+        val held by produceState<Pair<String, ImageBitmap?>>(name to cache.get(name), name) {
+            val now = cache.get(name)
+            value = name to now
+            if (now != null || name in missing) return@produceState
             // Only a file that isn't bundled is remembered as missing; a failed decode (low memory) is tried again later.
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val img = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 var failed = false
                 val img = name.split('|').firstNotNullOfOrNull { n ->
                     try {
@@ -233,7 +238,14 @@ object SkinArt {
                 if (img == null && !failed) missing += name
                 img
             }?.also { cache.put(name, it) }
+            value = name to img
         }
-        return v
+        return SkinArtRules.shown(held, name) { cache.get(it) }
     }
+}
+
+/** D850 fix: which picture a slot shows. A picture loaded for another name is never shown (no title shows another's art). */
+internal object SkinArtRules {
+    fun <T> shown(held: Pair<String, T?>, name: String, cached: (String) -> T?): T? =
+        if (held.first == name) held.second else cached(name)
 }

@@ -866,6 +866,9 @@ private val CONSTELLATIONS = listOf(
 )
 
 /** The orbital paths, cached per size: the far halves behind the boss, the near half of the first in front of it. */
+/** Seconds a glint takes to ride once along an Orbit path. */
+internal const val GLINT_LAP_S = 16f
+
 private val ORBIT_PTS = SkinPlusRules.C_ORBITS.associateWith { o -> listOf(SkinPlusRules.orbitPoints(o, false), SkinPlusRules.orbitPoints(o, true)) }
 
 /** A four-point star glint: two thin tapered rays and a soft core. */
@@ -896,9 +899,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.orbits(front: Boole
             drawPath(path, Color(0xFFF2F9FF).copy(alpha = 0.95f * k), style = Stroke(1.dp.toPx(), cap = round))
             // A few glints riding the path, of varied size.
             listOf(0.22f to 7f, 0.58f to 10f, 0.84f to 6f).forEach { (f0, arm) ->
-                // The glints ride slowly along the path (the nodes and touch places never move).
-                val f = (f0 + t / 40f) % 1f
-                val (x, y) = pts[(f * (pts.size - 1)).toInt()]
+                // The glints ride along the path (the nodes and touch places never move). Owner 2026-12-23 (1366): they
+                // jumped from point to point and crawled (40 s a lap); now they glide between the points, 16 s a lap.
+                val (x, y) = SkinPlusRules.along(pts, (f0 + t / GLINT_LAP_S) % 1f)
                 glint(androidx.compose.ui.geometry.Offset(sx * x, sy * y), arm.dp.toPx(), 0.9f * k)
             }
         }

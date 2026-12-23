@@ -180,4 +180,34 @@ class MythicRulesTest {
         for (pos in listOf(-1, 1)) assertTrue(MythicCardRules.shift(2, pos) > 0f)
         assertTrue(MythicCardRules.shift(3, -1) < 0f && MythicCardRules.shift(3, 1) > 0f)
     }
+
+    // Owner bug 2026-12-23: switching titles kept the first title's media card and boss figure.
+    @Test fun switchingTitlesNeverShowsTheOldTitlesPicture() {
+        val cache = mapOf("media_a" to "A", "bossfig_a" to "Ogre")
+        var held: Pair<String, String?> = "media_a" to "A"
+        assertEquals("A", SkinArtRules.shown(held, "media_a") { cache[it] })
+        // Switch to a title with its own (not yet loaded) picture: nothing until it loads, never "A".
+        assertEquals(null, SkinArtRules.shown(held, "media_b") { cache[it] })
+        held = "media_b" to "B"
+        assertEquals("B", SkinArtRules.shown(held, "media_b") { cache[it] })
+        // Switch back: the cached picture of that title at once.
+        assertEquals("A", SkinArtRules.shown(held, "media_a") { cache[it] })
+        // A title without its own boss figure never shows another title's figure (the fallback art shows instead).
+        assertEquals(null, SkinArtRules.shown("bossfig_a" to "Ogre", "bossfig_c") { cache[it] })
+    }
+
+    // Owner 2026-12-23: Orbit's glints jumped from point to point; they now glide (no jump bigger than one small step).
+    @Test fun orbitGlintsGlideBetweenPoints() {
+        val o = SkinPlusRules.C_ORBITS.first()
+        val pts = SkinPlusRules.orbitPoints(o, true)
+        assertEquals(pts.first(), SkinPlusRules.along(pts, 0f))
+        assertEquals(pts.last(), SkinPlusRules.along(pts, 1f))
+        val seg = pts.zipWithNext { a, b -> kotlin.math.hypot(b.first - a.first, b.second - a.second) }.max()
+        var prev = SkinPlusRules.along(pts, 0f)
+        for (n in 1..600) {
+            val p = SkinPlusRules.along(pts, n / 600f)
+            assertTrue(kotlin.math.hypot(p.first - prev.first, p.second - prev.second) <= seg / 5f)
+            prev = p
+        }
+    }
 }
