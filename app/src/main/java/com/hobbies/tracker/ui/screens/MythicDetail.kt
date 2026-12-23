@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Link
@@ -149,12 +150,12 @@ internal fun MythicDetailBody(
     val running = settings.timerItemId == i.id
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     val rpg by ctx.rpgStore.state.collectAsState()
-    val hb = rememberHomeBoss(snap, rpg, settings, prefer = i.id)
+    val hb = rememberHomeBoss(snap, rpg, settings, prefer = i.id)?.takeIf { it.boss.item.id == i.id } // never another title's boss
     var bossOpen by remember { mutableStateOf<HomeBoss?>(null) }
 
     CompositionLocalProvider(LocalMythic provides t) {
         Box(Modifier.fillMaxSize().background(t.canvas)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 104.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 104.dp)) {
                 DetailPicture(i, t)
                 Column(Modifier.padding(horizontal = Mythic.SIDE.dp), verticalArrangement = Arrangement.spacedBy(Mythic.GAP.dp)) {
                     // Progress (with the steppers one tap away: "correct it").
@@ -171,7 +172,7 @@ internal fun MythicDetailBody(
                             Spacer(Modifier.height(6.dp))
                             ProgressBarLine(v, t.accent, 7.dp, caption = false)
                             Spacer(Modifier.height(6.dp))
-                            Text(listOfNotNull(v.next ?: v.current, v.extra).joinToString(" · ").ifEmpty { v.barLabel }, color = t.muted, style = Mythic.small)
+                            listOfNotNull(v.current, v.next, v.extra, v.barLabel).filter { it.isNotBlank() }.distinct().forEach { Text(it, color = t.muted, style = Mythic.small) }
                             i.achievementPct?.let { Text("🏆 $it% of trophies / achievements", color = t.muted, style = Mythic.small) }
                             if (editing) { Spacer(Modifier.height(12.dp)); ProgressEditor(i, onSave) }
                         }
@@ -243,7 +244,7 @@ internal fun MythicDetailBody(
                 Box(Modifier.weight(1f)) {
                     when {
                         MythicDetailRules.plusShown(i) -> BigPlus(i, state)
-                        statusActs.isNotEmpty() -> MythicPrimary(statusActs.first().label.substringBefore(" ("), statusActs.first().onClick, Modifier.fillMaxWidth(), minHeight = 56.dp)
+                        else -> statusActs.firstOrNull { it.icon != Icons.Filled.Check }?.let { a -> MythicPrimary(a.label.substringBefore(" ("), a.onClick, Modifier.fillMaxWidth(), minHeight = 56.dp) }
                     }
                 }
                 if (!i.setAside) i.moment.externalAppName()?.let { name ->

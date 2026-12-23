@@ -129,7 +129,8 @@ class InterceptActivity : ComponentActivity() {
                 if (com.hobbies.tracker.ui.screens.Mythic.on) {
                     var week by remember { mutableStateOf<String?>(null) }
                     LaunchedEffect(p) { week = runCatching { ScrollCardLook.weekLine(ScrollCatches.get(applicationContext).records, System.currentTimeMillis(), p?.catch?.id ?: catchId) }.getOrNull() }
-                    if (p != null) MythicCatchCard(
+                    if (p == null) Box(Modifier.fillMaxSize().background(com.hobbies.tracker.ui.screens.Mythic.current.canvas)) // drawn at once while the plan loads
+                    else MythicCatchCard(
                         pick, moment, night,
                         heading = when { night -> "It's late"; pick != null -> "${Rpg.shortTitle(pick.title)} is waiting"; else -> "Quick pause" },
                         story = pick?.let { Suggest.story(it) },

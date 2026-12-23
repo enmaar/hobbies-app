@@ -352,11 +352,11 @@ fun MythicPrimary(label: String, onClick: () -> Unit, modifier: Modifier = Modif
 
 /** The secondary button (surface, rim). */
 @Composable
-fun MythicSecondary(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
+fun MythicSecondary(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, minHeight: Dp = 47.dp) {
     val t = LocalMythic.current
     val shape = RoundedCornerShape(Mythic.RADIUS.dp)
     Row(
-        modifier.heightIn(min = 47.dp).clip(shape).background(t.surface.copy(alpha = 0.9f)).border(1.dp, t.line, shape)
+        modifier.heightIn(min = minHeight).clip(shape).background(t.surface.copy(alpha = 0.9f)).border(1.dp, t.line, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {

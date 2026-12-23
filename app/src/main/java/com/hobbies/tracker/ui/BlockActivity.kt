@@ -248,7 +248,7 @@ class BlockActivity : ComponentActivity() {
                             ScrollLearning.ShortsButton.FIND_BETTER -> "Find something better"
                         },
                         onPrimary = onMain,
-                        secondary = listOf(backLabel.substringBefore(" (") to onBackTo),
+                        secondary = listOf(backLabel to onBackTo),
                         weekLine = week,
                         extra = { Spacer(Modifier.height(14.dp)); val tk = com.hobbies.tracker.ui.screens.Mythic.current; unlock(tk.text, tk.muted, tk.muted) },
                     )

@@ -105,7 +105,7 @@ fun MythicCatchCard(
                 if (secondary.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        secondary.forEach { (label, go) -> MythicSecondary(label, go, Modifier.weight(1f)) }
+                        secondary.forEach { (label, go) -> MythicSecondary(label, go, Modifier.weight(1f), minHeight = 48.dp) }
                     }
                 }
                 weekLine?.let { Text(it, color = t.muted, style = Mythic.small, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp)) }

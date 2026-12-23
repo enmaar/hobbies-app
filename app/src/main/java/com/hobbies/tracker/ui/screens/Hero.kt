@@ -229,7 +229,7 @@ fun HeroScreen(
     LaunchedEffect(jumps) {
         if (jumps == 0) return@LaunchedEffect
         kotlinx.coroutines.delay(100) // let the part's rows be laid out first
-        list.scrollToItem(contentIndex)
+        list.scrollToItem(if (mythicTools) 0 else contentIndex) // the Mythic tools pages start at their top
     }
 
     val sectionItems: androidx.compose.foundation.lazy.LazyListScope.(HeroSection) -> Unit = { part ->
@@ -260,7 +260,7 @@ fun HeroScreen(
     // Screen fix 5 (D890): the Mythic Hero tools: four short pages with tabs, or the quiet details page.
     if (mythicTools) {
         MythicHeroTools(
-            padding, tab, details, hero, st, heroReadOnly, list, onBack!!, onPick = { sectionKey = it.key }, onDetails = onDetails,
+            padding, tab, details, hero, st, heroReadOnly, list, onBack!!, onPick = { sectionKey = it.key; scope.launch { list.scrollToItem(0) } }, onDetails = onDetails,
             detailsTop = {
                 if (heroReadOnly) item(key = "hero-readonly") {
                     Text("Your hero lives on another phone now. Here it is shown as it is online; rewards, the shop and gear happen on that phone.", color = C.Muted, fontSize = 12.sp)

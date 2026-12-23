@@ -113,7 +113,7 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
     // Screen fix 4 (D894): in a new skin the answer comes first (same picks, same actions; see MythicWhatNowSheet).
     if (Mythic.on) {
         val shown = surprise ?: item
-        val canAnother = smart && manual == null && surprise == null && ranked.size > 1
+        val canAnother = smart && manual == null && surprise == null && reroll < ranked.size - 1 // after one full round: a surprise from the queue
         MythicWhatNowSheet(
             shown = shown, surprised = surprise != null, picked = picked, chosen = chosen,
             manual = com.hobbies.tracker.data.MomentSwitch.manualOrNull(manual, settings.ui.offMoments), reason = reason,
