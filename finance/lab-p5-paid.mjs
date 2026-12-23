@@ -270,13 +270,14 @@ export const RUNS = Object.freeze({
   // compare three ways to draw the body (clay, ink, flat) for three sheets (pet, whole boss, boss in parts); 3 more put a
   // different creature on the same body with the other style card. The list and its input pictures (the owner's private
   // art) are one file, committed only age-encrypted (same secret as D830) and pinned by sha256; every job also pins its two
-  // input pictures. The pictures don't need each other, so a refused one doesn't stop the rest (MAX_MISSES does).
-  // EUR 2 on 12 requests (a retry is a 2nd attempt of the same request), written once ever.
+  // input pictures. The pictures don't need each other, so a refused one doesn't stop the rest (MAX_MISSES does);
+  // the most useful pictures come first, because every miss keeps its worst case held. A re-run picks up pictures that were
+  // never sent; a held miss is not sent again until it is reconciled. EUR 2 on 12 requests, written once ever.
   bodyGuide: Object.freeze({
     decision: Object.freeze({ id: "D900", words: "Yes, 12 pictures, max €2" }),
     category: "lab_body_guide", requests: 12, amountCents: 200, lock: 508900, tag: "p8-bg",
     variants: Object.freeze({
-      "p8-bg-1": { file: null, privateFile: "lab/p8-bg/jobs.json.age", sha256: "b1e6c049633ee55b9bfc57b246ef787a777d0711bd98ebf5b5a2a36222ae9f1b", count: 12, key: BODY_GUIDE_KEY, cache: true, independent: true, embedded: true },
+      "p8-bg-1": { file: null, privateFile: "lab/p8-bg/jobs.json.age", sha256: "989db27eb2736725a594752700ab7c5355081dfc54ab0ad8e9a819541dec2d33", count: 12, key: BODY_GUIDE_KEY, cache: true, independent: true, embedded: true },
     }),
   }),
   // P6-02a (D250 "B: Small paid sample"; owner 2026-12-16 12:56 UTC: "the euro limit for the manga is 12" = D515): one

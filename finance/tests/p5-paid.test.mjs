@@ -870,6 +870,13 @@ test("D900 body guides: 12 pictures from a private list that carries its own pin
   const yml = readFileSync(".github/workflows/lab.yml", "utf8");
   ok(/!startsWith\(inputs\.variant, 'p8-bg'\)/.test(yml.split("actions/upload-artifact@").at(-1)), "never a plain artifact");
   ok(yml.includes('"$OUT"/bg-*.png') && !yml.includes("bgr-"), "only the results reach the (encrypted) log, never the input pictures");
+  // The wiring around the code: decrypt the right list, bring the inputs, keep and print the results.
+  const step = (name) => yml.split(/\n      - /).find((x) => x.includes(name)) ?? "";
+  ok(/if: .*inputs\.variant == 'p8-bg-1'/.test(step("private job list (decrypted on this runner only)")) && yml.includes(`p8-bg-1) LIST=${v.privateFile};;`), "the runner decrypts this run's own list");
+  for (const s of ["earlier pictures (encrypted cache)", "save the cache\n        if: always() && (startsWith(inputs.variant, 'p5-07b')", "encrypted to Claude's lab viewing key"])
+    ok(/if: .*startsWith\(inputs\.variant, 'p8-bg'\)/.test(step(s)), "this run is part of: " + s.split("\n")[0]);
+  ok(/writeEmbeddedRefs\(outDir, \{ variant: pv \}\);[\s\S]*await paid\.generate\(/.test(readFileSync("finance/run.mjs", "utf8")), "the runner puts the input pictures down before the run");
+  ok(v.independent === true && v.embedded === true, "independent pictures, own inputs");
   const h = (b) => createHash("sha256").update(b).digest("hex");
   const pic = Object.fromEntries([...["pet", "boss", "parts"].flatMap((k) => ["clay", "ink", "flat"].map((l) => `bgr-${k}-${l}`)), "bgr-style-a", "bgr-style-b"].map((n) => [n, Buffer.concat([PNG, randomBytes(8)])]));
   const mk = (kind, look) => {
@@ -916,7 +923,7 @@ test("D900 body guides: 12 pictures from a private list that carries its own pin
       eq(f0.calls.length, 0, "nothing sent yet");
       writeEmbeddedRefs(d, { variant: V, privateSha256: pin });
       eq(cacheOut(d, out(), KEY), 0, "input pictures are never sealed into the cache");
-      // The 2nd picture is refused: the other 11 are still made; the re-run sends only the refused one.
+      // The 2nd picture is refused: the other 11 are still made; a re-run sends nothing (the miss stays held until it is reconciled).
       const f1 = fakeOpenAI([{ status: 200 }, { status: 400 }]);
       const r1 = await go(f1, d);
       eq(`${r1.filter((x) => x.status === "settled").length}/${r1.length}/${f1.calls.length}`, "11/12/12", "a refused picture doesn't stop the others");
@@ -927,7 +934,7 @@ test("D900 body guides: 12 pictures from a private list that carries its own pin
       eq(cacheOut(d, out(), KEY), 11, "the 11 results are cached");
       const f2 = fakeOpenAI();
       const r2 = await go(f2, d);
-      eq(`${r2.filter((x) => x.status === "already_done").length}/${f2.calls.length}`, `11/${r2.find((x) => x.key === jobs[1].key).status === "settled" ? 1 : 0}`, "nothing paid twice");
+      eq(`${r2.filter((x) => x.status === "already_done").length}/${f2.calls.length}`, "11/0", "nothing paid twice, and a held miss isn't sent again");
       const spent = (await j.admin.query("select coalesce(sum(m.spent_cents),0)::int s from fin.v_money m join fin.v_approval a on a.id = m.approval where 'lab_body_guide' = any(a.categories)")).rows[0].s;
       ok(spent > 0 && spent <= 200, "within EUR 2: " + spent);
     } finally { await j.close(); }
