@@ -104,6 +104,47 @@ class InterceptActivity : ComponentActivity() {
                 val pick = if (night) null else p?.item
                 val moment = p?.moment ?: Moment.QUICK
                 val accent = if (night) Moment.QUICK.accent else moment.accent
+                // Screen fix 3 (D893): the same three actions, shared by both looks.
+                val onMain = {
+                    answer(if (night) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
+                    applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
+                    when {
+                        night -> { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
+                        pick != null && moment == Moment.QUICK -> { lifecycleScope.launch { AppLinks.openMihon(this@InterceptActivity, mihonPkg, pick); finish() }; Unit }
+                        pick != null -> { ScrollCards.go(this@InterceptActivity, pick); finish() }
+                        else -> { startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
+                    }
+                }
+                val onOther = {
+                    answer(ScrollLearning.Answer.OTHER)
+                    applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
+                    startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW))
+                    finish()
+                }
+                val onSnooze = {
+                    answer(ScrollLearning.Answer.SNOOZE)
+                    applicationContext.appScope.launch { repo.prefs.setSnooze(System.currentTimeMillis() + 5 * 60_000L) }
+                    finish()
+                }
+                if (com.hobbies.tracker.ui.screens.Mythic.on) {
+                    var week by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(p) { week = runCatching { ScrollCardLook.weekLine(ScrollCatches.get(applicationContext).records, System.currentTimeMillis(), p?.catch?.id ?: catchId) }.getOrNull() }
+                    if (p != null) MythicCatchCard(
+                        pick, moment, night,
+                        heading = when { night -> "It's late"; pick != null -> "${Rpg.shortTitle(pick.title)} is waiting"; else -> "Quick pause" },
+                        story = pick?.let { Suggest.story(it) },
+                        why = when {
+                            night -> "You were about to open $appName. Phone down, lights off. Tomorrow's story will still be there."
+                            pick != null && p.style == ScrollLearning.Style.BEST -> "You were about to open $appName. ${p.reason?.trimEnd('.')?.plus(".") ?: Suggest.reason(moment)}"
+                            else -> "You were about to open $appName"
+                        },
+                        primary = when { night -> "Phone down"; pick != null -> ScrollCardLook.nextLabel(pick, moment); else -> "Find something better" },
+                        onPrimary = onMain,
+                        secondary = listOf("Something else" to onOther, "5 more minutes" to onSnooze),
+                        weekLine = week,
+                    )
+                    return@HobbiesTheme
+                }
                 Box(
                     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Overlay.copy(alpha = 0xEE / 255f), C.Overlay.copy(alpha = 0xFA / 255f)))).padding(28.dp),
                     contentAlignment = Alignment.Center,
@@ -137,16 +178,7 @@ class InterceptActivity : ComponentActivity() {
                             Spacer(Modifier.height(20.dp))
                         }
                         Button(
-                            onClick = {
-                                answer(if (night) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
-                                applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
-                                when {
-                                    night -> { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
-                                    pick != null && moment == Moment.QUICK -> lifecycleScope.launch { AppLinks.openMihon(this@InterceptActivity, mihonPkg, pick); finish() }
-                                    pick != null -> { ScrollCards.go(this@InterceptActivity, pick); finish() }
-                                    else -> { startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
-                                }
-                            },
+                            onClick = onMain,
                             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -160,22 +192,13 @@ class InterceptActivity : ComponentActivity() {
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = {
-                            answer(ScrollLearning.Answer.OTHER)
-                            applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
-                            startActivity(Intent(this@InterceptActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW))
-                            finish()
-                        }) { Text("Something else from my hobbies", color = C.Text) }
+                        TextButton(onClick = onOther) { Text("Something else from my hobbies", color = C.Text) }
                         Spacer(Modifier.height(18.dp))
                         Text(
                             "Keep scrolling for 5 min",
                             color = C.Faint, fontSize = 13.sp,
                             // P7-09e (A11Y-5): a button with a 48 dp touch area (the text keeps its look).
-                            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).clickable(role = Role.Button) {
-                                answer(ScrollLearning.Answer.SNOOZE)
-                                applicationContext.appScope.launch { repo.prefs.setSnooze(System.currentTimeMillis() + 5 * 60_000L) }
-                                finish()
-                            }.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onSnooze).padding(horizontal = 14.dp, vertical = 8.dp),
                         )
                     }
                 }

@@ -110,6 +110,34 @@ fun WhatNowSheet(state: AppState, onOpenItem: (Long) -> Unit, onDismiss: () -> U
         else -> "Nothing to suggest right now."
     }
 
+    // Screen fix 4 (D894): in a new skin the answer comes first (same picks, same actions; see MythicWhatNowSheet).
+    if (Mythic.on) {
+        val shown = surprise ?: item
+        val canAnother = smart && manual == null && surprise == null && ranked.size > 1
+        MythicWhatNowSheet(
+            shown = shown, surprised = surprise != null, picked = picked, chosen = chosen,
+            manual = com.hobbies.tracker.data.MomentSwitch.manualOrNull(manual, settings.ui.offMoments), reason = reason,
+            ask = ask, askable = smart && picked != null && chosen != Moment.CAR, offMoments = settings.ui.offMoments,
+            appName = chosen.externalAppName(),
+            onAsk = { manual = null; ask = it }, onMoment = { manual = it },
+            onStart = { shown?.let { s -> if (chosen.externalAppName() != null) state.openExternal(chosen, settings) else state.start(s) }; onDismiss() },
+            onAnother = when {
+                canAnother -> ({ reroll++ })
+                picked != null -> ({
+                    scope.launch {
+                        val r = WhatNow.surprisePool(ctx.repo.queued(chosen), if (smart) ask.mood else null).randomOrNull()
+                        if (r == null) state.toast("Your ${chosen.label.lowercase()} queue is empty") else surprise = r
+                    }
+                    Unit
+                })
+                else -> null
+            },
+            onSwap = { surprise?.let { state.startNext(it) }; onDismiss() }, onKeep = { surprise = null },
+            onDetails = { shown?.let { s -> onDismiss(); onOpenItem(s.id) } }, onDismiss = onDismiss,
+        )
+        return
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = C.Surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("✨ What now?", style = MaterialTheme.typography.titleLarge, color = C.Text)

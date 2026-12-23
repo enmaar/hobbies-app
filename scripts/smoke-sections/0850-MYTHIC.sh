@@ -26,7 +26,7 @@ r=$(hook --es test_p8home wyrm); echo "$r" | head -2
 timeout 15 adb logcat -b crash -c > /dev/null 2>&1
 # route | words the screen must show (its title)
 # (a space inside the words is written "_": the list is split on spaces; big test part 1 found "Card book" split in two)
-MY_SCREENS="home|Home hero|Hero m/companions|Companions world|Village m/wardrobe|Wardrobe library|Library m/cards|Card_book stats|Stats settings|Settings m/sanctuary|Sanctuary m/libraryall|Library m/statsall|Your_stats m/settingsall|Settings herotools|Hero"
+MY_SCREENS="home|Home hero|Hero m/companions|Companions world|Village m/wardrobe|Wardrobe library|Library m/cards|Card_book stats|Stats settings|Settings m/sanctuary|Sanctuary m/libraryall|Library m/statsall|Your_stats m/settingsall|Settings herotools|Quests herodetails|Hero_details"
 for s in ARENA ARCHIPELAGO ORBIT; do
   hook --es test_skin "set:$s" > /dev/null
   my_restart
@@ -38,7 +38,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     dump_ui "my-$s-$n" > /dev/null
     c=$(grep -c "text=\"$want\"\|content-desc=\"$want\"" "smoke/my-$s-$n-ui.xml")
     my "$s $route: shows \"$want\"" "$([ "$c" -ge 1 ] && echo yes || echo no)" "yes"
-    case $route in m/libraryall|m/statsall|m/settingsall|herotools) ;; *) my_shot "my-$s-$n" ;; esac
+    case $route in m/libraryall|m/statsall|m/settingsall|herotools|herodetails) ;; *) my_shot "my-$s-$n" ;; esac
   done
 done
 # The way to every full current list stays one tap away on the Mythic screens (no feature lost, D850): Stats' "All stats",

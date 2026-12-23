@@ -156,7 +156,9 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         if (r == null) { toast("${item.title} is already finished"); return null }
         val settings = repo.prefs.get()
         when {
-            item.moment == Moment.BEDTIME || com.hobbies.tracker.system.QuietHours.isQuiet() -> toast("🌙 Saved. Goodnight.")
+            // Small fix (D892): "Goodnight" only in the quiet hours; a Bedtime title finished by day stays just as calm.
+            com.hobbies.tracker.system.QuietHours.isQuiet() -> toast("🌙 Saved. Goodnight.")
+            item.moment == Moment.BEDTIME -> toast("🌙 Saved.")
             com.hobbies.tracker.ui.fx.Motion.driving(settings) -> toast("✓ Saved.")
         }
         return r

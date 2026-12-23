@@ -110,7 +110,15 @@ import com.hobbies.tracker.ui.theme.accent
 import kotlinx.coroutines.launch
 
 @Composable
-fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}, onWorld: () -> Unit = {}, onMuseum: () -> Unit = {}) {
+fun HeroScreen(
+    padding: PaddingValues, state: AppState, onHabits: () -> Unit = {}, onWorld: () -> Unit = {}, onMuseum: () -> Unit = {},
+    /** Screen fix 5 (D890): the Hero tools in a new skin (leaves the route); null = the current look's Hero tab. */
+    onBack: (() -> Unit)? = null,
+    /** Screen fix 5: the quiet Hero details page (imports, titles, loot log …) instead of the four tool pages. */
+    details: Boolean = false,
+    onDetails: (() -> Unit)? = null,
+) {
+    val mythicTools = onBack != null && Mythic.on
     val ctx = LocalContext.current
     // P4-15 (D161 option R): private habit XP is SHOWN on this screen only; the saved and synced hero never contains it.
     val habitView by com.hobbies.tracker.habit.Habits.view.collectAsState()
@@ -131,7 +139,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     val result = computed ?: return
     val hero = result.getOrNull() ?: run { HeroError(padding, result.exceptionOrNull()); return }
     // B15: the open part survives leaving the tab, rotation and the app being closed in the background.
-    var sectionKey by rememberSaveable { mutableStateOf(HeroSection.OVERVIEW.key) }
+    // Screen fix 5: the Mythic tools open on Quests (OVERVIEW is the details page there).
+    var sectionKey by rememberSaveable { mutableStateOf(if (mythicTools && !details) HeroSection.QUESTS.key else HeroSection.OVERVIEW.key) }
     // A deep link ("hero/stickers") opens that part once.
     val tab = HeroSection.of(sectionKey) ?: HeroSection.OVERVIEW
     var opened by remember { mutableStateOf<String?>(null) }
@@ -145,7 +154,8 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
     if (breakDialog) BreakDialog(prefs, hero.freezesLeft, onShop = { sectionKey = HeroSection.SHOP.key }) { breakDialog = false }
     // B15: Back (and Android's predictive back) from a part returns to the overview first, then leaves the tab.
     // The tiles come back into view, so you see where you are.
-    androidx.activity.compose.BackHandler(enabled = tab != HeroSection.OVERVIEW) {
+    // Screen fix 5 (D890): in the Mythic tools Back leaves for the new Hero page at once (one tap, never the old overview).
+    androidx.activity.compose.BackHandler(enabled = tab != HeroSection.OVERVIEW && !mythicTools) {
         sectionKey = HeroSection.OVERVIEW.key
         // P5-02a: the next reward bar sits right below the hero card, so the tiles are one row further down.
         scope.launch { list.scrollToItem(if (heroReadOnly) 3 else 2) }
@@ -222,6 +232,49 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         list.scrollToItem(contentIndex)
     }
 
+    val sectionItems: androidx.compose.foundation.lazy.LazyListScope.(HeroSection) -> Unit = { part ->
+        when (part) {
+            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
+            HeroSection.BOSSES -> {
+                val alive = hero.bosses.filter { it.fighting }
+                val dead = hero.bosses.filter { it.dead }
+                item(key = "b-info") { Text("Every 10% drops loot. Finishing a title is a kill with a big loot drop.", color = C.Muted, fontSize = 13.sp) }
+                // P5-06a: encounters (only once switched on): the fight, its stage and boss, and the family victories.
+                val sr = hero.state.stable
+                val encOn = com.hobbies.tracker.rpg.Encounters.on(sr, hero.asOf)
+                fun fightOf(b: Boss) = if (encOn) sr.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
+                if (encOn) item(key = "b-families") { FamiliesCard(com.hobbies.tracker.rpg.Encounters.families(sr)) }
+                alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b, fightOf(b), st, s.logs) } }
+                if (dead.isNotEmpty()) item(key = "b-dead") { Text("Defeated (${dead.size})", color = C.Text, fontWeight = FontWeight.Bold) }
+                dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b, fightOf(b), st, s.logs) } }
+            }
+            HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
+            HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
+            HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
+            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly, st)
+            HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
+            HeroSection.STICKERS -> cardBook(st, cardPicks, System.currentTimeMillis()) { opened = it }
+        }
+    }
+
+    // Screen fix 5 (D890): the Mythic Hero tools: four short pages with tabs, or the quiet details page.
+    if (mythicTools) {
+        MythicHeroTools(
+            padding, tab, details, hero, st, heroReadOnly, list, onBack!!, onPick = { sectionKey = it.key }, onDetails = onDetails,
+            detailsTop = {
+                if (heroReadOnly) item(key = "hero-readonly") {
+                    Text("Your hero lives on another phone now. Here it is shown as it is online; rewards, the shop and gear happen on that phone.", color = C.Muted, fontSize = 12.sp)
+                }
+                item(key = "hero-talk") { TalkLine(hero, s.items, s.logs, prefs) }
+                if (onBreak) item(key = "hero-break") { BreakRow(prefs) } else item(key = "hero-break-link") { BreakLink(hero.freezesLeft) { breakDialog = true } }
+                if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
+                if (com.hobbies.tracker.museum.Museum.enabled) item(key = "hero-museum") { MuseumHeroTile(onMuseum) }
+            },
+            sections = sectionItems,
+        )
+        return
+    }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         state = list,
@@ -273,28 +326,7 @@ fun HeroScreen(padding: PaddingValues, state: AppState, onHabits: () -> Unit = {
         if (com.hobbies.tracker.habit.Habits.anyOn(habitView)) item(key = "hero-habits") { HabitsHeroTile(onHabits) }
         // P6-08: the museum's entry from Hero (only where the museum is switched on).
         if (com.hobbies.tracker.museum.Museum.enabled) item(key = "hero-museum") { MuseumHeroTile(onMuseum) }
-        when (tab) {
-            HeroSection.OVERVIEW -> { item(key = "ov-you") { YourHeroCard(st, state, prefs, heroReadOnly) }; item(key = "ov-paid") { PaidPicturesCard(st, state, prefs, heroReadOnly) }; item(key = "ov-vault") { VaultCard(st, state, heroReadOnly) }; item(key = "ov-fav") { FavouriteCard(st, prefs, heroReadOnly) }; if (prefs.ranks) item(key = "ov-ranks") { RanksOverviewCard(hero, heroReadOnly) }; item(key = "ov-stats") { StatsCard(hero) }; item(key = "ov-titles") { TitlesCard(hero) }; item(key = "ov-log") { LogCard(st) } }
-            HeroSection.BOSSES -> {
-                val alive = hero.bosses.filter { it.fighting }
-                val dead = hero.bosses.filter { it.dead }
-                item(key = "b-info") { Text("Every 10% drops loot. Finishing a title is a kill with a big loot drop.", color = C.Muted, fontSize = 13.sp) }
-                // P5-06a: encounters (only once switched on): the fight, its stage and boss, and the family victories.
-                val sr = hero.state.stable
-                val encOn = com.hobbies.tracker.rpg.Encounters.on(sr, hero.asOf)
-                fun fightOf(b: Boss) = if (encOn) sr.encounters[b.item.id.toString()]?.firstOrNull { it.run == b.run && it.ord == b.seg } else null
-                if (encOn) item(key = "b-families") { FamiliesCard(com.hobbies.tracker.rpg.Encounters.families(sr)) }
-                alive.forEach { b -> item(key = "b${b.item.id}") { BossCard(b, fightOf(b), st, s.logs) } }
-                if (dead.isNotEmpty()) item(key = "b-dead") { Text("Defeated (${dead.size})", color = C.Text, fontWeight = FontWeight.Bold) }
-                dead.take(30).forEach { b -> item(key = "d${b.item.id}") { BossCard(b, fightOf(b), st, s.logs) } }
-            }
-            HeroSection.QUESTS -> { item(key = "q") { QuestsCard(hero, state) }; item(key = "goals") { GoalsCard(hero, state) } }
-            HeroSection.SHOP -> { item(key = "shop") { ShopCard(hero, state) } }
-            HeroSection.WARDROBE -> { item(key = "wardrobe") { WardrobeCard(hero, state, prefs, heroReadOnly, fitnessLooks) } }
-            HeroSection.COMPANIONS -> companionItems(st.stable, s.items, state, prefs, heroReadOnly, st)
-            HeroSection.SKILLS -> { item(key = "skills") { SkillsCard(hero, state) } }
-            HeroSection.STICKERS -> cardBook(st, cardPicks, System.currentTimeMillis()) { opened = it }
-        }
+        sectionItems(tab)
     }
 }
 

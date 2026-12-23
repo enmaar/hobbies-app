@@ -49,7 +49,7 @@ class P709eTest {
     }
 
     @Test fun smallTextButtonsGetA48dpTouchArea() {
-        assertTrue(src("ui/InterceptActivity.kt").contains("Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).clickable(role = Role.Button)"))
+        assertTrue(src("ui/InterceptActivity.kt").contains("Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onSnooze)"))
         assertTrue(src("ui/screens/Library.kt").contains("Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(8.dp))"))
         // What now? moment chips, question chips and the +1 amount chips.
         assertEquals(3, Regex("""Modifier\.minimumInteractiveComponentSize\(\)\.clip\(RoundedCornerShape\(50\)\)""").findAll(src("ui/screens/Sheets.kt")).count())

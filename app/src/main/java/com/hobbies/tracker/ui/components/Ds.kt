@@ -92,6 +92,18 @@ val LocalCardTitles = compositionLocalOf { true }
 /** A soft dark card: the one surface for grouped content. No glow, a hairline edge so it separates from the night sky. */
 @Composable
 fun HCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(Space.m), content: @Composable ColumnScope.() -> Unit) {
+    if (LocalMythicFrame.current) {
+        // D891: inside the shared frame in a new skin, a card is a Mythic panel (surface gradient, hairline rim, radius 15).
+        val t = com.hobbies.tracker.ui.screens.LocalMythic.current
+        val shape = RoundedCornerShape(com.hobbies.tracker.ui.screens.Mythic.RADIUS.dp)
+        Column(
+            modifier.fillMaxWidth().clip(shape)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.surface.copy(alpha = 0.94f), t.surface.copy(alpha = 0.84f))))
+                .border(1.dp, t.line.copy(alpha = 0.9f), shape).padding(padding),
+            content = content,
+        )
+        return
+    }
     Surface(
         shape = RoundedCornerShape(Radius.card),
         color = C.Surface,
@@ -312,9 +324,28 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Mo
 /**
  * A Settings detail page: a back arrow, the page title and its cards in a scrolling list, with the system bars and
  * the keyboard kept clear. Back (arrow or the phone's back gesture) returns to the Settings overview.
+ *
+ * Screen fix 1 (D891): the one shared frame of every Settings page, Discover, Releases, Year in review, Habits and the
+ * old Village. In a new skin it wears the Mythic page (the skin's sky band behind the header, the Mythic title and
+ * back button) and its [HCard]s become Mythic panels; edge to edge as every Mythic page (D57). The current look
+ * ([Skin.CLASSIC]) keeps exactly the frame it had.
  */
 @Composable
 fun PageScaffold(title: String, onBack: () -> Unit, state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(), content: LazyListScope.() -> Unit) {
+    if (com.hobbies.tracker.ui.screens.Mythic.on) {
+        com.hobbies.tracker.ui.screens.MythicPage(title, onBack) { top ->
+            androidx.compose.runtime.CompositionLocalProvider(LocalMythicFrame provides true) {
+                LazyColumn(
+                    Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+                    state = state,
+                    contentPadding = PaddingValues(start = Space.screen, end = Space.screen, top = top + Space.s, bottom = Space.xl),
+                    verticalArrangement = Arrangement.spacedBy(Space.cards),
+                    content = content,
+                )
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = Space.xxs, end = Space.m, top = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
@@ -330,6 +361,9 @@ fun PageScaffold(title: String, onBack: () -> Unit, state: androidx.compose.foun
         )
     }
 }
+
+/** True inside a [PageScaffold] drawn in a new skin: its [HCard]s draw as Mythic panels (D891). */
+val LocalMythicFrame = compositionLocalOf { false }
 
 /** Space that keeps a list's last card clear of something below it. */
 @Composable

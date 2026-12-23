@@ -178,6 +178,82 @@ class BlockActivity : ComponentActivity() {
                 val button = planned?.let { ScrollLearning.shortsButton(it, moment, pick != null, calmCard) }
                     ?: if (moment == Moment.BEDTIME) ScrollLearning.ShortsButton.PHONE_DOWN else ScrollLearning.ShortsButton.READ_MANGA // still loading
                 val calm = button == ScrollLearning.ShortsButton.FIND_BETTER
+                // Screen fix 3 (D893): the same actions, shared by both looks.
+                val onMain = {
+                    answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
+                    applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
+                    val p = pick
+                    when (button) {
+                        ScrollLearning.ShortsButton.READ_MANGA -> { lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, p); finish() }; Unit }
+                        ScrollLearning.ShortsButton.GO_TO_PICK -> { ScrollCards.go(this@BlockActivity, p!!); finish() }
+                        ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
+                        else -> goHome()
+                    }
+                }
+                val onBackTo = { answer(ScrollLearning.Answer.BACK); finish() }
+                val backLabel = if (pkg == ShortsDetector.REDDIT) "Back to Reddit" else "Back to YouTube (long videos)"
+                val unlock: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.(Color, Color, Color) -> Unit = { text, muted, faint ->
+                    if (!unlocking) {
+                        TextButton(onClick = { unlocking = true }) { Text("Unlock for 2 minutes…", color = faint, fontSize = 13.sp) }
+                    } else {
+                        Text("Type this sentence exactly to unlock $what for 2 minutes:", color = muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(6.dp))
+                        Text("\"${UnlockPhrase.TEXT}\"", color = text, fontSize = 14.sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = typed,
+                            onValueChange = { typed = it; wrong = false },
+                            modifier = Modifier.fillMaxWidth(),
+                            isError = wrong,
+                            supportingText = if (wrong) ({ Text("Not quite. Every word has to match.") }) else null,
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = text, unfocusedTextColor = text),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = {
+                            if (UnlockPhrase.matches(typed)) {
+                                answer(ScrollLearning.Answer.UNLOCK)
+                                applicationContext.appScope.launch { repo.prefs.setShortsPass(System.currentTimeMillis() + UnlockPhrase.PASS_MS) }
+                                finish()
+                            } else wrong = true
+                        }) { Text("Unlock 2 minutes", color = faint) }
+                    }
+                }
+                if (com.hobbies.tracker.ui.screens.Mythic.on) {
+                    var week by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(planned) { week = runCatching { ScrollCardLook.weekLine(ScrollCatches.get(applicationContext).records, System.currentTimeMillis(), catchId) }.getOrNull() }
+                    val night = moment == Moment.BEDTIME && !best
+                    val m = pick
+                    MythicCatchCard(
+                        m, moment, night,
+                        heading = when {
+                            night -> "Time to wind down"
+                            m != null -> "${Rpg.shortTitle(m.title)} is waiting"
+                            calm -> "Quick pause"
+                            else -> "A chapter beats a feed"
+                        },
+                        story = m?.let { Suggest.story(it) },
+                        why = if (calm) "$what are off. That feed never ends; something from your hobbies will feel better."
+                            else if (best) "$what are off. ${reason?.trimEnd('.')?.plus(".") ?: Suggest.reason(moment)}" else when (moment) {
+                                Moment.BEDTIME -> "$what keep your brain switched on. Phone down, lights off. Tomorrow's story will still be there."
+                                Moment.KOBO -> "It's late. A few pages wind you down; $what keep you up."
+                                Moment.DECK -> "Shorts can wait. Your RPG on the Steam Deck is a lot more fun."
+                                else -> "$what are off. A chapter actually ends."
+                            },
+                        primary = when (button) {
+                            ScrollLearning.ShortsButton.GO_TO_PICK -> m?.let { ScrollCardLook.nextLabel(it, moment) } ?: ScrollCards.mainLabel(moment)
+                            ScrollLearning.ShortsButton.DECK -> "Grab your Steam Deck"
+                            ScrollLearning.ShortsButton.KOBO -> "Grab your Kobo"
+                            ScrollLearning.ShortsButton.PHONE_DOWN -> "Phone down"
+                            ScrollLearning.ShortsButton.READ_MANGA -> m?.takeIf { moment == Moment.QUICK }?.let { ScrollCardLook.nextLabel(it, moment) } ?: "Read a chapter instead"
+                            ScrollLearning.ShortsButton.FIND_BETTER -> "Find something better"
+                        },
+                        onPrimary = onMain,
+                        secondary = listOf(backLabel.substringBefore(" (") to onBackTo),
+                        weekLine = week,
+                        extra = { Spacer(Modifier.height(14.dp)); val tk = com.hobbies.tracker.ui.screens.Mythic.current; unlock(tk.text, tk.muted, tk.muted) },
+                    )
+                    return@HobbiesTheme
+                }
                 Box(
                     Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Overlay.copy(alpha = 0xF2 / 255f), C.Overlay))).padding(28.dp).imePadding(),
                     contentAlignment = Alignment.Center,
@@ -217,17 +293,7 @@ class BlockActivity : ComponentActivity() {
                             Spacer(Modifier.height(20.dp))
                         }
                         Button(
-                            onClick = {
-                                answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)
-                                applicationContext.appScope.launch { repo.prefs.addChoseHobby(); repo.checkAchievements() }
-                                val p = pick
-                                when (button) {
-                                    ScrollLearning.ShortsButton.READ_MANGA -> lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, p); finish() }
-                                    ScrollLearning.ShortsButton.GO_TO_PICK -> { ScrollCards.go(this@BlockActivity, p!!); finish() }
-                                    ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
-                                    else -> goHome()
-                                }
-                            },
+                            onClick = onMain,
                             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = C.Bg),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -244,32 +310,9 @@ class BlockActivity : ComponentActivity() {
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { answer(ScrollLearning.Answer.BACK); finish() }) { Text(if (pkg == ShortsDetector.REDDIT) "Back to Reddit" else "Back to YouTube (long videos)", color = C.Text) }
+                        TextButton(onClick = onBackTo) { Text(backLabel, color = C.Text) }
                         Spacer(Modifier.height(18.dp))
-                        if (!unlocking) {
-                            TextButton(onClick = { unlocking = true }) { Text("Unlock for 2 minutes…", color = C.Faint, fontSize = 13.sp) }
-                        } else {
-                            Text("Type this sentence exactly to unlock $what for 2 minutes:", color = C.Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(6.dp))
-                            Text("\"${UnlockPhrase.TEXT}\"", color = C.Text, fontSize = 14.sp, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = typed,
-                                onValueChange = { typed = it; wrong = false },
-                                modifier = Modifier.fillMaxWidth(),
-                                isError = wrong,
-                                supportingText = if (wrong) ({ Text("Not quite. Every word has to match.") }) else null,
-                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = C.Text, unfocusedTextColor = C.Text),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = {
-                                if (UnlockPhrase.matches(typed)) {
-                                    answer(ScrollLearning.Answer.UNLOCK)
-                                    applicationContext.appScope.launch { repo.prefs.setShortsPass(System.currentTimeMillis() + UnlockPhrase.PASS_MS) }
-                                    finish()
-                                } else wrong = true
-                            }) { Text("Unlock 2 minutes", color = C.Faint) }
-                        }
+                        unlock(C.Text, C.Muted, C.Faint)
                     }
                 }
             }

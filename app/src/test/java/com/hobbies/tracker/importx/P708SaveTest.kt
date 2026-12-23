@@ -369,6 +369,8 @@ class P708SaveTest {
             // D850 Mythic screens: Hero C through rememberHero / Rpg.hero like Hero.kt; Library E the same list and query as
             // Library.kt; Stats C the same Wellbeing summary (finishes via finishedBy) and logged minutes as Stats.kt
             "ui/screens/MythicHero.kt", "ui/screens/MythicLibrary.kt", "ui/screens/MythicStatsSettings.kt",
+            // D892 title page: its boss through rememberHomeBoss / Rpg.hero and the boss view's logs, like Home.kt
+            "ui/screens/MythicDetail.kt",
             "rpg/SanctuaryScene.kt", "ui/screens/SanctuaryProof.kt", "story/Story.kt", "story/SceneEvents.kt", "ui/screens/StoryReader.kt",
             // finishes: Wellbeing.finishedBy / YearReview / Completions leave imported finishes out
             "data/Weekly.kt", "ui/screens/Fame.kt", "ui/screens/Stats.kt", "ui/screens/YearReviewScreen.kt",
