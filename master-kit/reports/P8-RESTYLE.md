@@ -55,6 +55,16 @@ Enmaar approved the look on 2026-12-24 at 11:02 UTC ("1 yes (but we'll change th
   - The empty trophy room is a lit panel.
 - `P708SaveTest` lists the new read-only "Recently added" reader (every title, imported ones too, so nothing is added twice).
 
+**Fix check (rule 19, two fresh-context reviewers on 2a16225): 9.2 / 9.3, accept.** They confirmed all eight round-1 fixes on the final code. Their low findings were applied:
+- The Add page's list refreshes only after an add or Undo has finished saving.
+- A hit added on this page keeps its check, so it can't be added twice.
+- The Undo refusal text is neutral.
+- A misplaced KDoc was moved.
+
+Still open, low (deferred):
+- No unit test calls `Repository.undoFreshAdd`. It was read by both reviewers, but not run.
+- Museum's "Sort and filters" chip is announced as a choice, not as a button. The CLASSIC look announced it as a checkbox.
+
 ## Not changed (deferred)
 - The card pop-ups that follow a finish are still separate: they are a shown/marked queue in `MainActivity`. Folding them in touches reward-shown marking, so they need their own small batch.
 - Releases, Habits, the old Village, old full lists and the first-start class picker keep the shared frame (PR 297) and were not redrawn.

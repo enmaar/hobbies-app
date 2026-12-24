@@ -112,7 +112,6 @@ internal object MythicAddRules {
         return first + (SEARCHES - first.toSet())
     }
 
-    /** One list from several searches: the best match of each kind first, then the second of each, and so on. */
     /** The last [max] titles added, newest first (the empty Add page shows them so nothing is added twice). */
     fun recent(items: List<com.hobbies.tracker.data.Item>, max: Int = 4): List<com.hobbies.tracker.data.Item> =
         items.sortedByDescending { it.addedAt }.take(max)
@@ -124,6 +123,7 @@ internal object MythicAddRules {
         else -> "Added to ${m.label}, up next"
     }
 
+    /** One list from several searches: the best match of each kind first, then the second of each, and so on. */
     fun <T> merge(lists: List<List<T>>, max: Int = 24): List<T> {
         val out = mutableListOf<T>()
         var i = 0
@@ -166,7 +166,11 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
     var added by remember { mutableStateOf<JustAdded?>(null) }
     var busy by remember { mutableStateOf(false) }
     // The last titles added (read only), shown while the search is empty; refreshed after each add or undo.
-    val recent by androidx.compose.runtime.produceState(emptyList<com.hobbies.tracker.data.Item>(), added) {
+    // Bumped after each add and each Undo has finished saving, so the list never shows a title that is gone.
+    var saves by remember { mutableStateOf(0) }
+    // The hits added on this page (by key): their + stays a check, so the same hit is never added twice.
+    val addedKeys = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val recent by androidx.compose.runtime.produceState(emptyList<com.hobbies.tracker.data.Item>(), saves) {
         value = runCatching { MythicAddRules.recent(repo.allItemsOnce()) }.getOrDefault(emptyList())
     }
     // A result's moment, when changed by hand ("change"): keyed by the result.
@@ -202,6 +206,8 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                     // Review: the banner says what was really saved (current pick, up next, or Someday while the moment is off).
                     val saved = repo.get(id)
                     added = JustAdded(id, title, target.first, saved?.status, saved?.shelf == com.hobbies.tracker.data.Shelf.SOMEDAY, target.first in off, gen, key)
+                    key?.let { if (it !in addedKeys) addedKeys += it }
+                    saves++
                     state.toast("${target.first.emoji} Added $title")
                 }
             } finally { busy = false }
@@ -232,7 +238,11 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                         AddedBanner(a,
                             onStart = { scope.launch { repo.makeActive(a.id); if (repo.get(a.id)?.status == com.hobbies.tracker.data.Status.ACTIVE) state.toast("${a.moment.emoji} ${a.title} is your current pick") }; added = null },
                             onSomeday = { scope.launch { if (repo.moveTo(a.id, Place.SOMEDAY) != null) state.toast("✨ ${a.title} saved for Someday") }; added = null },
-                            onUndo = { scope.launch { if (repo.undoFreshAdd(a.id, a.title, a.restoreGen)) state.toast("Removed ${a.title}") else state.toast("${a.title} stays: it already has progress") }; added = null })
+                            onUndo = { scope.launch {
+                                if (repo.undoFreshAdd(a.id, a.title, a.restoreGen)) { a.key?.let { addedKeys.remove(it) }; state.toast("Removed ${a.title}") }
+                                else state.toast("Couldn't undo: ${a.title} has changed since you added it")
+                                saves++
+                            }; added = null })
                     }
                 }
                 if (query.isBlank()) {
@@ -255,7 +265,7 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                     val target = chosen[h.r] ?: MythicAddRules.pick(h.type, initialMoment, off)
                     val k = hitKey(h)
                     // Review: the hit just added shows a check, so a second tap can't add it twice.
-                    HitRow(h, target, MythicAddRules.choices(h.type, off), off, enabled = !busy, done = added?.key == k, onChange = { chosen[h.r] = it }, onAdd = { add(h.r, target, k) })
+                    HitRow(h, target, MythicAddRules.choices(h.type, off), off, enabled = !busy, done = k in addedKeys, onChange = { chosen[h.r] = it }, onAdd = { add(h.r, target, k) })
                 }
             }
             // Not found? Add it by hand, or paste a whole list.
