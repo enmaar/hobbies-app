@@ -132,7 +132,7 @@ fun MythicLibraryScreen(
     val grid = view == LibraryView.GRID
     // D973 (owner pick 10): on the Up next shelf each moment shows its top 3; the rest is folded under "Later (n)".
     var laterOpen by rememberSaveable { mutableStateOf(false) }
-    val folding = shelf == MythicShelf.UP_NEXT && !filter.searching
+    val folding = shelf == MythicShelf.UP_NEXT && !filter.searching && sort == Sort.SMART && filter.count - shelf.places.size <= 0
     val (top, later) = remember(list, folding) { if (folding) com.hobbies.tracker.data.UpNextFold.split(list) else list to emptyList() }
     val strips = if (laterOpen || later.isEmpty()) list else top
 
@@ -185,7 +185,7 @@ fun MythicLibraryScreen(
                         }
                     }
                     if (later.isNotEmpty()) item(key = "later", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        MythicSecondary(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), { laterOpen = !laterOpen }, Modifier.fillMaxWidth())
+                        MythicSecondary(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), { laterOpen = !laterOpen }, Modifier.fillMaxWidth().semantics { contentDescription = com.hobbies.tracker.data.UpNextFold.spoken(later.size, laterOpen) }, minHeight = 48.dp)
                     }
                 }
                 else LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -195,7 +195,7 @@ fun MythicLibraryScreen(
                             onUpNext = { scope.launch { repo.moveTo(item.id, Place.UP_NEXT, false) } })
                     }
                     if (later.isNotEmpty()) item(key = "later") {
-                        MythicSecondary(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), { laterOpen = !laterOpen }, Modifier.fillMaxWidth())
+                        MythicSecondary(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), { laterOpen = !laterOpen }, Modifier.fillMaxWidth().semantics { contentDescription = com.hobbies.tracker.data.UpNextFold.spoken(later.size, laterOpen) }, minHeight = 48.dp)
                     }
                 }
             }

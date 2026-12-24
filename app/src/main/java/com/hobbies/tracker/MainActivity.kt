@@ -531,7 +531,11 @@ class MainActivity : ComponentActivity() {
             // D970: back from Mihon or Nuvio after Home's big button: "How far?" (or "already counted" by Trakt/AniList).
             val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
             androidx.compose.runtime.DisposableEffect(life) {
-                val o = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) state.checkReturn() }
+                val o = androidx.lifecycle.LifecycleEventObserver { _, ev -> when (ev) {
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> com.hobbies.tracker.data.StartFirstStore.markLeft(this@MainActivity)
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> state.checkReturn()
+                    else -> {}
+                } }
                 life.lifecycle.addObserver(o)
                 onDispose { life.lifecycle.removeObserver(o) }
             }

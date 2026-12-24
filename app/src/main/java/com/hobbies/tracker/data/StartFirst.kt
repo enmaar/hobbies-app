@@ -29,11 +29,17 @@ object StartFirst {
      */
     fun dockHasTimer(m: Moment): Boolean = !opensApp(m)
 
-    /** What you left Hobbies with. [mark] is the title's progress in words at that moment. */
+    /** What you left Hobbies with. [mark] is the title's progress at that moment ([mark]). */
     data class Away(val itemId: Long, val at: Long, val mark: String)
 
-    /** The title's progress in words; any change (a +1 anywhere, a linked app) changes it. */
-    fun mark(i: Item): String = ProgressView.of(i).main
+    /**
+     * The title's progress itself (never its totals or words): any +1 anywhere or a linked app changes it; a filled-in
+     * total or a renamed title does not.
+     */
+    fun mark(i: Item): String = "${i.season}:${i.episode}:${i.chapter}:${i.percent}:${i.hoursPlayed}"
+
+    /** The linked app that can move this moment's titles by itself, synced first on the way back. */
+    fun source(m: Moment): String? = when (m) { Moment.BEDTIME -> "trakt"; Moment.QUICK -> "anilist"; else -> null }
 
     sealed interface Outcome {
         /** Nothing to ask (too short, too long, the title left, or nothing was away). */
@@ -49,9 +55,15 @@ object StartFirst {
         if (item.status != Status.ACTIVE || item.setAside) return Outcome.None
         val gone = now - away.at
         if (gone < MIN_AWAY_MS || gone > MAX_AWAY_MS) return Outcome.None
-        val m = mark(item)
-        return if (m != away.mark) Outcome.Counted(item, m) else Outcome.Ask(item)
+        return if (mark(item) != away.mark) Outcome.Counted(item, ProgressView.of(item).main) else Outcome.Ask(item)
     }
+
+    /**
+     * At the moment of an answer to "How far?": add it only if the title is still where it was when we asked. A linked
+     * app (Trakt, also from the TV) that moved it while the question was open already counted it.
+     */
+    fun stillAsked(askedMark: String, now: Item?): Boolean = now != null && now.status == Status.ACTIVE && !now.setAside && mark(now) == askedMark
+
 
     /** The "How far?" choices: (label, amount in the title's unit). */
     fun choices(t: MediaType): List<Pair<String, Double>> = when (t) {
@@ -79,20 +91,39 @@ object StartFirstStore {
     private const val FILE = "start_first"
     private fun p(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun put(c: Context, a: StartFirst.Away) {
-        p(c).edit().putLong("item", a.itemId).putLong("at", a.at).putString("mark", a.mark).apply()
+    /** How soon after the tap Hobbies must leave the screen for the note to count (the app really opened). */
+    const val LEAVE_MS = 15_000L
+
+    fun put(c: Context, a: StartFirst.Away, left: Boolean = false) {
+        p(c).edit().putLong("item", a.itemId).putLong("at", a.at).putString("mark", a.mark).putBoolean("left", left).apply()
     }
 
-    /** Reads and forgets the note (one question per trip away). */
+    /**
+     * Hobbies left the screen (ON_STOP). Arms the note only right after the tap, so a Mihon/Nuvio that couldn't start
+     * never makes a later, unrelated return ask "How far?".
+     */
+    fun markLeft(c: Context, now: Long = System.currentTimeMillis()) {
+        val sp = p(c)
+        if (sp.getLong("item", -1L) < 0 || sp.getBoolean("left", false)) return
+        if (now - sp.getLong("at", 0L) in 0..LEAVE_MS) sp.edit().putBoolean("left", true).apply()
+        else sp.edit().remove("item").remove("at").remove("mark").remove("left").apply()
+    }
+
+    /** Reads and forgets an armed note (one question per trip away). An unarmed one stays for its ON_STOP. */
     fun take(c: Context): StartFirst.Away? {
         val sp = p(c)
         val id = sp.getLong("item", -1L)
-        if (id < 0) return null
+        if (id < 0 || !sp.getBoolean("left", false)) return null
         val a = StartFirst.Away(id, sp.getLong("at", 0L), sp.getString("mark", "").orEmpty())
-        sp.edit().clear().apply()
+        sp.edit().remove("item").remove("at").remove("mark").remove("left").apply()
         return a
     }
 
     /** True while a trip away is noted (without forgetting it). */
     fun pending(c: Context): Boolean = p(c).getLong("item", -1L) >= 0
+
+    /** The last way back, for the Hobbies Test run: ASKED, COUNTED, NONE. */
+    fun setLast(c: Context, v: String) { p(c).edit().putString("last", v).apply() }
+    fun last(c: Context): String = p(c).getString("last", "").orEmpty()
+    fun forget(c: Context) { p(c).edit().clear().apply() }
 }

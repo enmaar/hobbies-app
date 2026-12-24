@@ -75,7 +75,7 @@ object Sync {
     private fun stamp() = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())
 
     /** Runs every app link that's set up. Safe to call often. */
-    suspend fun syncAll(c: Context, notifyProblems: Boolean = false): List<Result> = lock.withLock {
+    suspend fun syncAll(c: Context, notifyProblems: Boolean = false, only: String? = null): List<Result> = lock.withLock {
         // B02b: linked apps wait while a backup is being restored.
         if (com.hobbies.tracker.backup.RestoreGuard.active) return@withLock emptyList()
         withContext(Dispatchers.IO) {
@@ -87,7 +87,8 @@ object Sync {
                 if (sec.psnNpsso.isNotBlank() || sec.psnRefresh.isNotBlank()) add("psn" to suspend { Psn.sync(c) })
                 if (sec.traktAccess.isNotBlank() || (sec.traktUser.isNotBlank() && sec.traktClientId.isNotBlank())) add("trakt" to suspend { Trakt.sync(c) })
             }
-            val results = jobs.map { (source, job) ->
+            // D970: the way back from Mihon/Nuvio syncs only the app that matters (AniList / Trakt).
+            val results = jobs.filter { only == null || it.first == only }.map { (source, job) ->
                 val r = runCatching { job() }.fold(
                     { Result(source, true, it) },
                     { e -> Result(source, false, friendly(source, e)) },
@@ -99,7 +100,7 @@ object Sync {
                 r
             }
             if (notifyProblems && results.any { it.source == "psn" && it.ok }) runCatching { Psn.warnIfEndingSoon(c) }
-            c.repo.prefs.setLastAutoSync(System.currentTimeMillis())
+            if (only == null) c.repo.prefs.setLastAutoSync(System.currentTimeMillis())
             results
         }
     }

@@ -270,7 +270,9 @@ fun LibraryScreen(
                 ) {
                     items(list, key = { it.id }) { item -> GridTile(item, showMoment, actions) }
                 }
-                else -> QueueList(list, view == LibraryView.COMPACT, showMoment, reorderable, moment, actions) { m, ids -> scope.launch { repo.reorderQueue(m, ids) } }
+                // D973: fold only the queue in queue order (no search, Smart sort, no filters).
+                else -> QueueList(list, view == LibraryView.COMPACT, showMoment, reorderable, moment, actions,
+                    fold = !filter.searching && sort == Sort.SMART && filter.count - tab.places.size <= 0) { m, ids -> scope.launch { repo.reorderQueue(m, ids) } }
             }
         }
         if (!skinned) Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalAlignment = Alignment.End) {
@@ -322,7 +324,7 @@ private fun Chip(label: String, selected: Boolean, tint: Color, onClick: () -> U
 @Composable
 private fun QueueList(
     list: List<Item>, compact: Boolean, showMoment: Boolean, reorderable: Boolean, moment: Moment?,
-    actions: ItemActions, onReorder: (Moment, List<Long>) -> Unit,
+    actions: ItemActions, fold: Boolean = false, onReorder: (Moment, List<Long>) -> Unit,
 ) {
     val saved = list.filter { it.place == Place.UP_NEXT }.map { it.id }
     // While dragging, the queue order lives here; it is saved when the finger lifts.
@@ -334,7 +336,7 @@ private fun QueueList(
     // D973 (owner pick 10): each moment's queue shows its top 3; the rest is folded under "Later (n)" (order unchanged).
     var laterOpen by rememberSaveable { mutableStateOf(false) }
     val full = if (reorderable) list.filter { it.place != Place.UP_NEXT } .let { now -> now + order.mapNotNull { byId[it] } } else list
-    val (top, later) = remember(full) { com.hobbies.tracker.data.UpNextFold.split(full) }
+    val (top, later) = remember(full, fold) { if (fold) com.hobbies.tracker.data.UpNextFold.split(full) else full to emptyList() }
     val shown = if (laterOpen || later.isEmpty()) full else top
     // Read by the drag handles' long-lived gesture code, so it always sees the current fold.
     val folded by androidx.compose.runtime.rememberUpdatedState(if (laterOpen) emptySet() else later.map { it.id }.toSet())
@@ -411,7 +413,8 @@ private fun QueueList(
             }
         }
         if (later.isNotEmpty()) item(key = "later") {
-            TextButton(onClick = { laterOpen = !laterOpen }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            TextButton(onClick = { laterOpen = !laterOpen }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { contentDescription = com.hobbies.tracker.data.UpNextFold.spoken(later.size, laterOpen) }) {
                 Text(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), color = C.Muted, fontWeight = FontWeight.SemiBold)
             }
         }

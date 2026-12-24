@@ -32,6 +32,23 @@ class StartFirstTest {
         assertEquals("Season 1 · Episode 5 of 10", (o as StartFirst.Outcome.Counted).now)
     }
 
+    @Test fun aFilledInTotalIsNotProgress() {
+        val away = StartFirst.Away(7, t0, StartFirst.mark(show))
+        assertEquals(StartFirst.Outcome.Ask(show.copy(seasonEpisodes = "12", title = "Renamed")),
+            StartFirst.onReturn(away, show.copy(seasonEpisodes = "12", title = "Renamed"), t0 + 30 * 60_000L))
+    }
+
+    @Test fun anAnswerCountsOnlyWhenNothingMovedSinceTheQuestion() {
+        val asked = StartFirst.mark(show)
+        assertTrue(StartFirst.stillAsked(asked, show))
+        assertFalse(StartFirst.stillAsked(asked, show.copy(episode = 5))) // Trakt from the TV landed while the question was open
+        assertFalse(StartFirst.stillAsked(asked, null))
+        assertFalse(StartFirst.stillAsked(asked, show.copy(status = Status.FINISHED)))
+        assertEquals("trakt", StartFirst.source(Moment.BEDTIME)); assertEquals("anilist", StartFirst.source(Moment.QUICK))
+        assertNull(StartFirst.source(Moment.DECK))
+        assertTrue(StartFirst.dockHasTimer(Moment.DECK)); assertFalse(StartFirst.dockHasTimer(Moment.QUICK))
+    }
+
     @Test fun tooShortTooLongOrAnotherTitleAsksNothing() {
         val away = StartFirst.Away(7, t0, StartFirst.mark(show))
         assertEquals(StartFirst.Outcome.None, StartFirst.onReturn(away, show, t0 + 20_000L))
@@ -68,7 +85,8 @@ class StartFirstTest {
         assertNull(DoneBy.clock(show.copy(status = Status.UP_NEXT), now))
         assertNull(DoneBy.clock(Item(id = 1, title = "M", type = MediaType.MANGA, moment = Moment.QUICK, status = Status.ACTIVE), now))
         assertNull(DoneBy.clock(Item(id = 2, title = "G", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE), now))
-        assertNull(DoneBy.clock(show.copy(episodeMinutes = 0), now))
+        // No own length (0 = unknown): the type's usual length, so Done by still shows.
+        assertEquals(DoneBy.clock(show, now), DoneBy.clock(show.copy(episodeMinutes = 0), now))
     }
 
     @Test fun upNextShowsTopThreePerMomentAndKeepsEverything() {

@@ -31,6 +31,9 @@ sealed interface Prompt {
     data class Next(val finished: Item, val next: Item?, val paused: Boolean = false, val abandoned: Boolean = false, val caughtUp: Boolean = false) : Prompt
 }
 
+/** D970: the open "How far?" question: the title and its progress when we asked. */
+data class HowFar(val item: Item, val mark: String)
+
 class AppState(val context: Context, val scope: CoroutineScope) {
     val snackbar = SnackbarHostState()
     var prompt by mutableStateOf<Prompt?>(null)
@@ -65,7 +68,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     /** Which dock (Home/Hero bar or the village's) last set the values above; only that one clears them. */
     var dockOwner: Any? = null
     /** D970: the "How far?" question after coming back from Mihon or Nuvio (null = none). Not saved anywhere. */
-    var howFar by mutableStateOf<Item?>(null)
+    var howFar by mutableStateOf<HowFar?>(null)
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 
@@ -260,8 +263,25 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      */
     fun startFirst(item: Item) = scope.launch {
         if (item.setAside) return@launch
-        com.hobbies.tracker.data.StartFirstStore.put(context, com.hobbies.tracker.data.StartFirst.Away(item.id, System.currentTimeMillis(), com.hobbies.tracker.data.StartFirst.mark(item)))
-        AppLinks.open(context, item.moment, item)
+        // Read again: the note must hold the title's progress as it is now, not as the button last drew it.
+        val cur = repo.get(item.id) ?: return@launch
+        com.hobbies.tracker.data.StartFirstStore.put(context, com.hobbies.tracker.data.StartFirst.Away(cur.id, System.currentTimeMillis(), com.hobbies.tracker.data.StartFirst.mark(cur)))
+        AppLinks.open(context, cur.moment, cur)
+    }
+
+    /**
+     * D970 review F1: an answer to "How far?" (null amount = Other amount). Added only when the title is still where it
+     * was when we asked; a linked app (Trakt, also from the TV) that moved it meanwhile already counted it.
+     */
+    fun answerHowFar(h: HowFar, amount: Double?) = scope.launch {
+        howFar = null
+        val cur = repo.get(h.item.id)
+        when {
+            !com.hobbies.tracker.data.StartFirst.stillAsked(h.mark, cur) ->
+                cur?.let { toast("✓ Already counted: ${com.hobbies.tracker.data.ProgressView.of(it).main}") }
+            amount == null -> amountFor = cur
+            else -> addAmount(cur!!, amount)
+        }
     }
 
     /**
@@ -270,19 +290,25 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * counted twice. Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
      */
     fun checkReturn() {
-        if (!com.hobbies.tracker.data.StartFirstStore.pending(context)) return
-        val away = com.hobbies.tracker.data.StartFirstStore.take(context) ?: return
-        scope.launch {
+        val store = com.hobbies.tracker.data.StartFirstStore
+        if (!store.pending(context)) return
+        val away = store.take(context) ?: return
+        // Hobbies' own scope (not this screen's): a rotation during the short wait doesn't lose the question.
+        context.appScope.launch {
             val gone = System.currentTimeMillis() - away.at
-            if (gone < com.hobbies.tracker.data.StartFirst.MIN_AWAY_MS || gone > com.hobbies.tracker.data.StartFirst.MAX_AWAY_MS) return@launch
-            // The sync runs on its own (never cut off half way); we only wait for it a few seconds.
-            val sync = context.appScope.launch { runCatching { com.hobbies.tracker.sync.Sync.syncAll(context) } }
-            kotlinx.coroutines.withTimeoutOrNull(SYNC_WAIT_MS) { sync.join() }
+            if (gone < com.hobbies.tracker.data.StartFirst.MIN_AWAY_MS || gone > com.hobbies.tracker.data.StartFirst.MAX_AWAY_MS) { store.setLast(context, "NONE"); return@launch }
+            // Only the app that can move this title (Trakt for shows, AniList for manga) syncs first; the sync runs on its
+            // own (never cut off half way) and we wait for it a few seconds. An answer is checked again when given.
+            val src = runCatching { repo.get(away.itemId) }.getOrNull()?.moment?.let { com.hobbies.tracker.data.StartFirst.source(it) }
+            if (src != null) {
+                val sync = context.appScope.launch { runCatching { com.hobbies.tracker.sync.Sync.syncAll(context, only = src) } }
+                kotlinx.coroutines.withTimeoutOrNull(SYNC_WAIT_MS) { sync.join() }
+            }
             val item = runCatching { repo.get(away.itemId) }.getOrNull()
             when (val o = com.hobbies.tracker.data.StartFirst.onReturn(away, item, System.currentTimeMillis())) {
-                is com.hobbies.tracker.data.StartFirst.Outcome.Ask -> howFar = o.item
-                is com.hobbies.tracker.data.StartFirst.Outcome.Counted -> toast("✓ Already counted: ${o.now}")
-                com.hobbies.tracker.data.StartFirst.Outcome.None -> {}
+                is com.hobbies.tracker.data.StartFirst.Outcome.Ask -> { howFar = HowFar(o.item, away.mark); store.setLast(context, "ASKED") }
+                is com.hobbies.tracker.data.StartFirst.Outcome.Counted -> { toast("✓ Already counted: ${o.now}"); store.setLast(context, "COUNTED") }
+                com.hobbies.tracker.data.StartFirst.Outcome.None -> store.setLast(context, "NONE")
             }
         }
     }
@@ -293,10 +319,14 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         toast(if (m == null) NOT_SAVED else "Saved ${Progress.duration(m)} for $title")
     }
 
-    /** Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. */
+    /**
+     * Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. D970 review F2: the current Mihon
+     * or Nuvio pick goes through [startFirst], so every in-app "open" of it asks "How far?" on the way back.
+     */
     @Suppress("UNUSED_PARAMETER")
     fun openExternal(moment: Moment, s: Settings, item: Item? = null) {
         if (item?.setAside == true) return // B18 closeout F04: never launched from Someday or Abandoned
+        if (item != null && item.status == com.hobbies.tracker.data.Status.ACTIVE && com.hobbies.tracker.data.StartFirst.opensApp(item.moment)) { startFirst(item); return }
         scope.launch { AppLinks.open(context, moment, item) }
     }
 }

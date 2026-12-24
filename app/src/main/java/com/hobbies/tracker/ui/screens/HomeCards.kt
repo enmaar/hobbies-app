@@ -256,6 +256,11 @@ internal fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
 @Composable
 internal fun rememberMinuteClock(): Long {
     var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    // Review F4: a delay doesn't run in deep sleep, so the clock also moves on as soon as the screen is back.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        now = System.currentTimeMillis()
+        onPauseOrDispose { }
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L); now = System.currentTimeMillis() }
     }

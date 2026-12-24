@@ -416,11 +416,13 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
 
 /**
  * D970 (owner pick 1): back from Mihon or Nuvio after Home's big button: "How far did you get?" +1, +2, Other amount
- * (the usual sheet) or Not yet. Each answer is the same +1 as anywhere else (one save, one Undo in the lane).
+ * (the usual sheet) or Not yet. Each answer is the same +1 as anywhere else (one save, one Undo in the lane), and only
+ * when the title hasn't moved since we asked (Trakt from the TV may land meanwhile).
  */
 @Composable
 fun HowFarDialog(state: AppState) {
-    val item = state.howFar ?: return
+    val h = state.howFar ?: return
+    val item = h.item
     val accent = com.hobbies.tracker.ui.theme.skinTint(item.moment.accent)
     AlertDialog(
         onDismissRequest = { state.howFar = null },
@@ -431,11 +433,11 @@ fun HowFarDialog(state: AppState) {
                 Text(com.hobbies.tracker.data.ProgressView.of(item).main, color = C.Muted)
                 Spacer(Modifier.height(10.dp))
                 com.hobbies.tracker.data.StartFirst.choices(item.type).forEach { (label, amount) ->
-                    TextButton(onClick = { state.howFar = null; state.addAmount(item, amount) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    TextButton(onClick = { state.answerHowFar(h, amount) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(label, color = accent, fontWeight = FontWeight.Bold)
                     }
                 }
-                TextButton(onClick = { state.howFar = null; state.amountFor = item }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Other amount", color = C.Text) }
+                TextButton(onClick = { state.answerHowFar(h, null) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Other amount", color = C.Text) }
             }
         },
         confirmButton = { TextButton(onClick = { state.howFar = null }) { Text("Not yet", color = C.Muted) } },

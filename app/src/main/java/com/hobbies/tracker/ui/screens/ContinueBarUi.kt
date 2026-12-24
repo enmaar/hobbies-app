@@ -270,8 +270,7 @@ private fun PickBar(state: AppState, item: Item, settings: Settings, small: Bool
 private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Boolean, menu: BarMenu) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(settings.timerStart) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-    val secs = ((now - settings.timerStart) / 1000).coerceAtLeast(0)
-    val time = "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60)
+    val time = com.hobbies.tracker.data.StartFirst.elapsed(now - settings.timerStart)
     val accent = timed.moment.accent
     // Wave 1 (D786, owner card 1): the title, a big steady time and ONE Save in your accent (the same handler as
     // before: [AppState.stopTimer] = Timer.stop, the very call the card's Stop made). +1 stays one quiet tap here.
@@ -357,14 +356,15 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     val time = com.hobbies.tracker.data.StartFirst.elapsed(now - settings.timerStart)
     val bigLabel = when {
         kind == DockKind.OPEN -> com.hobbies.tracker.data.StartFirst.openWords(item.moment, item.title, named)
-        running -> if (named) "■ $time · Save\n${item.title}" else "■ $time · Save"
+        running -> if (named) "■ $time · Save · ${item.title}" else "■ $time · Save"
         kind == DockKind.GAME -> if (named) "▶ Play · ${item.title}" else "▶ Start playing"
         else -> label
     }
     val spoken = when {
         kind == DockKind.OPEN -> "Open ${item.moment.externalAppName()} for ${item.title}. You'll be asked how far you got when you come back"
-        running -> "Session running for ${item.title}, $time. Stop and save"
-        kind == DockKind.GAME -> "Start playing ${item.title}: starts the session timer"
+        // Review F2: the same spoken names as the timer elsewhere ("Start a session timer for …", "Session running: …").
+        running -> "Session running: ${item.title}, $time. Stop and save"
+        kind == DockKind.GAME -> "Start a session timer for ${item.title}"
         else -> plusSpoken(step, item.title)
     }
     Row(
@@ -411,7 +411,8 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
                     .semantics { contentDescription = spoken }
                     .combinedClickable(
                         role = androidx.compose.ui.semantics.Role.Button,
-                        onLongClickLabel = "add a different amount",
+                        // Review F8: only the +1 button holds for an amount (the box beside Open/Play has it).
+                        onLongClickLabel = if (kind == DockKind.PLUS) "add a different amount" else null,
                         onClick = {
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             when {
@@ -421,13 +422,15 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
                                 else -> { popper.pop(); taps++; state.plusOne(item) }
                             }
                         },
-                        onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = item },
+                        onLongClick = if (kind == DockKind.PLUS) ({ haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = item }) else null,
                     )
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // Review B4: once the title is named, a smaller two-line label so similar titles stay distinguishable.
-                Text(bigLabel, color = if (skinned) C.OnPrimary else C.Bg, style = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else if (skinned) (com.hobbies.tracker.ui.theme.SkinType.current?.button ?: W1.dock) else W1.dock, maxLines = if (named || running) 2 else 1,
+                val bigStyle = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else if (skinned) (com.hobbies.tracker.ui.theme.SkinType.current?.button ?: W1.dock) else W1.dock
+                // Review F11: steady digits, so the running time never jitters or re-wraps each second.
+                Text(bigLabel, color = if (skinned) C.OnPrimary else C.Bg, style = if (running) bigStyle.copy(fontFeatureSettings = "tnum") else bigStyle, maxLines = if (named) 2 else 1,
                     overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
             }
             if (kind == DockKind.PLUS) com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())

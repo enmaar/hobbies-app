@@ -16,6 +16,9 @@ object UpNextFold {
         return list.filterNot { it.id in later } to list.filter { it.id in later }
     }
 
+    /** What TalkBack says for the fold button. */
+    fun spoken(n: Int, open: Boolean): String = if (open) "Show only the top $SHOWN Up next titles" else "Show $n more Up next titles"
+
     /** "Later (21)". */
     fun label(n: Int, open: Boolean): String = if (open) "Show only the top $SHOWN" else "Later ($n)"
 }

@@ -3,7 +3,8 @@
 if smoke_want "W1-B1B"; then
 step "W1-B1B Phase 8 B1b Home (owner card 2026-12-21): the resting dock carries the focus title's +1 and timer; never zero, never two"
 # Look only: the checks read layout dumps; nothing is saved by them (the bar choices are phone-only and restored).
-# 1. Default: one "Start a session timer" and the focus title's +1 once, both inside the dock (below the list).
+# 1. Default: one "Start a session timer" and the focus title's +1 once; the +1 is the dock's. Since D970 a Mihon title's
+#    dock opens Mihon (its big button) and its focus panel keeps the timer.
 # 2. Bar off on Home, one line, Hide for today: the dock steps aside and the focus panel has its own +1 and timer.
 bb_fail=0
 bb() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; bb_fail=$((bb_fail + 1)); fi; }
