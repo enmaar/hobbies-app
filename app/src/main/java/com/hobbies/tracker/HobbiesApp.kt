@@ -38,6 +38,8 @@ class HobbiesApp : Application() {
         CrashLog.install(this)
         // Phase 8 F1 (D816): this phone's skin before anything draws (the real app always the current look).
         com.hobbies.tracker.ui.theme.Skins.load(this)
+        // D945: the widgets wear the same skin and redraw when it is switched (read only; nothing saved).
+        com.hobbies.tracker.widget.WidgetSkin.watch(this)
         com.hobbies.tracker.ui.screens.TestCards.load(this)
         com.hobbies.tracker.ui.screens.Vi2.load(this)
         com.hobbies.tracker.ui.bossmotion.BossMotion.load(this)
