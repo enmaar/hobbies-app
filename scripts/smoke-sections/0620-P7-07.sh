@@ -4,7 +4,7 @@ if smoke_want "P7-07"; then
 step "P7-07 widget looks (D282/D283/D461-D464): the real widgets in every look they offer, the hero scene by time of day"
 # The app hosts its own copies of the REAL widgets (Settings > Widgets > Widget lab, Hobbies Test only) the way a launcher
 # does, so the real Glance output is checked and screenshotted. A look lives in each widget's own Glance state (D282):
-# nothing is saved by the app, synced, paid or sent. Checks: seventeen previews bound, every offered look and every time
+# nothing is saved by the app, synced, paid or sent. Checks: twenty-two previews bound (seventeen with looks + five compact, D955), every offered look and every time
 # of day drawn, opt-in pictures under the cap, a look the widget doesn't offer is refused, a pick changes only its own
 # widget and repaints it, flat fallback over the cap, restart reuse, the Settings list leaves lab previews out, no idle
 # redraws, the shared wording table.
@@ -20,7 +20,7 @@ timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /d
 r=$(hook --es test_p707 get); echo "$r" | grep -E "^(READY|BOUND|CONSENT|RENDERS|PAYLOAD|HERO_SKIES|HERO_ERROR|HOST_ERROR|PLACED|LAB_IDS)="
 p707 "the lab exists in Hobbies Test" "$(val "$r" ALLOWED)" "true"
 p707 "the page was shown" "$(val "$r" SHOWN)" "true"
-p707 "seventeen real-widget previews are bound (no permission dialog needed)" "$(val "$r" BOUND)/$(val "$r" CONSENT)/$(val "$r" READY)" "17/false/true"
+p707 "twenty-two real-widget previews are bound (no permission dialog needed; D955 adds the five compact ones)" "$(val "$r" BOUND)/$(val "$r" CONSENT)/$(val "$r" READY)" "22/false/true"
 st=$(val "$r" STYLES)
 p707 "each preview keeps its own look or time of day" "$(echo "$st" | tr ',' '\n' | grep -cE '^(now|moment|streak|all)-(cozy|glass|minimal|cover):(cozy|glass|minimal|cover)$|^hero-(dawn|day|dusk|night):(dawn|day|dusk|night)$')" "17"
 p707 "a preview's look matches its slot" "$(echo "$st" | tr ',' '\n' | grep -cE '^now-glass:glass$|^moment-minimal:minimal$|^all-glass:glass$')" "3"
@@ -42,9 +42,9 @@ p707 "no error while drawing or hosting" "$(val "$r" HERO_ERROR)/$(val "$r" HOST
 echo "P7-07 info: a Hobbies Test stand-in cover was used on a lab preview for a title without a cover: $(val "$r" SAMPLE_COVER)"
 p707 "the Now widget's Cover look really sends a cover picture (real or stand-in, $(val "$r" PAYLOAD))" "$([ "$(val "$r" PAYLOAD | tr ',' '\n' | grep '^now:cover=' | cut -d= -f2)" -ge 135000 ] 2>/dev/null && echo yes || echo no)" "yes"
 p707 "+1 is offered (not driving)" "$([ "$(val "$r" PLUS_SHOWN)" -gt 0 ] 2>/dev/null && echo yes || echo no)" "yes"
-p707 "the Settings look list leaves the lab previews out ($(val "$r" LAB_IDS) lab ids)" "$(val "$r" PLACED)/$(val "$r" LAB_IDS)" "0/17"
-# Screenshots: Now, tiles, streak + list, hero scene.
-for g in 0 1 2 3; do
+p707 "the Settings look list leaves the lab previews out ($(val "$r" LAB_IDS) lab ids)" "$(val "$r" PLACED)/$(val "$r" LAB_IDS)" "0/22"
+# Screenshots: Now, tiles, streak + list, hero scene, compact (D955).
+for g in 0 1 2 3 4; do
   hook --es test_p707 group:$g > /dev/null
   timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 6
   adb exec-out screencap -p > smoke/p707-group-$g.png; show_png p707-group-$g
@@ -76,7 +76,7 @@ hook --es test_p707 setup > /dev/null; sleep 5
 adb shell am force-stop $PKG
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/widgetlab > /dev/null; sleep 12
 r=$(hook --es test_p707 get)
-p707 "after a restart the seventeen previews are still bound" "$(val "$r" BOUND)/$(val "$r" READY)" "17/true"
+p707 "after a restart the twenty-two previews are still bound" "$(val "$r" BOUND)/$(val "$r" READY)" "22/true"
 p707 "the set-up put the picked widget back to its own look" "$(val "$r" STYLES | tr ',' '\n' | grep -c '^now-cozy:cozy$')" "1"
 # Update budget (C09 slice): nothing redraws on its own while nothing changes (20 s idle on the page).
 sleep 6; a=$(val "$(hook --es test_p707 get)" RENDER_TOTAL); sleep 20; b=$(val "$(hook --es test_p707 get)" RENDER_TOTAL)

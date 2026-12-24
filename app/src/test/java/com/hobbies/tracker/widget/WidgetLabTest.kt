@@ -146,9 +146,11 @@ class WidgetLabTest {
         val root = listOf(File("src"), File("app/src")).first { it.isDirectory }
         val main = File(root, "main/AndroidManifest.xml").readText()
         val debug = File(root, "debug/AndroidManifest.xml").readText()
-        // The proof's lab widgets are gone: the lab now hosts the real widgets. Seven real widgets, the hero scene new.
+        // The proof's lab widgets are gone: the lab now hosts the real widgets. Seven real widgets (the hero scene new), plus
+        // the five compact ones (D955).
         assertFalse(main.contains("LabWidgetReceiver") || debug.contains("LabWidgetReceiver"))
-        assertEquals(7, Regex("""widget\.[A-Za-z]+WidgetReceiver""").findAll(main).count())
+        assertEquals(12, Regex("""widget\.[A-Za-z]+WidgetReceiver""").findAll(main).count())
+        listOf("NowStrip", "QuickPlus", "MomentsList", "StreakMini", "HeroMini").forEach { assertTrue(it, main.contains(".widget.${it}WidgetReceiver")) }
         assertTrue(main.contains(".widget.HeroSceneWidgetReceiver") && main.contains(".widget.WidgetLookActivity"))
         // The widgets with looks open the look picker (optional when added on Android 12+, and again from their settings).
         listOf("now", "hobby", "streak").forEach { n ->

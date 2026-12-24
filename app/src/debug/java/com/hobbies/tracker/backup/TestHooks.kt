@@ -486,6 +486,8 @@ object TestHooks {
         "test_p8home" to { app, arg, out -> P8HomeHooks.step(app, arg, out) },
         // Phase 8 F1 (D816): the skin switch and its safety check (see SkinHooks).
         "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
+        // Fresh-eyes idea 8 (D980-D983): "Still into it?" on made-up titles (see QuietHooks).
+        "test_quiet" to { app, arg, out -> QuietHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

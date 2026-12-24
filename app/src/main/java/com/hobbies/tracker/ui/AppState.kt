@@ -28,16 +28,25 @@ sealed interface Prompt {
     data class CaughtUp(val item: Item, val at: Long = System.currentTimeMillis()) : Prompt
     /** Put on hold: suggest the next pick from the queue. (B17: finishing has its own Boss defeated recap.) */
     data class Next(val finished: Item, val next: Item?, val paused: Boolean = false, val abandoned: Boolean = false, val caughtUp: Boolean = false) : Prompt
+    /**
+     * Fresh-eyes idea 8 (D980): "Still into it?" after [days] days without progress on the current pick: Keep, Swap for
+     * [next] (the first Up next title, null = no Swap) or Rest it in Someday. Asked once per quiet stretch.
+     */
+    data class StillInto(val item: Item, val next: Item?, val days: Int) : Prompt
 }
 
 class AppState(val context: Context, val scope: CoroutineScope) {
     val snackbar = SnackbarHostState()
     var prompt by mutableStateOf<Prompt?>(null)
     var showWhatNow by mutableStateOf(false)
+    /** D966: a forgotten timer (over 6 h) waiting for "save / type the real time / discard". */
+    var timerCheck by mutableStateOf<TimerCheck?>(null)
     /** The item whose "+ how much?" sheet is open (long-press on +1). */
     var amountFor by mutableStateOf<Item?>(null)
     /** B14: the moment card at the top of Home (mostly on screen), so the Continue bar doesn't repeat it. */
     var homeTopMoment by mutableStateOf<Moment?>(null)
+    /** D983: Home is the screen on show (set by MainActivity); "Still into it?" is asked only there. Not saved. */
+    var onHome = false
     /**
      * Wave 1 (D786): the title whose running session the bottom dock shows right now (-1 = none). Home then hides
      * the same Stop and +1 on that title's card, so one action is never on screen twice. Not saved anywhere.
@@ -207,6 +216,46 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     }
 
     /**
+     * Fresh-eyes idea 8 (D980/D983): on Home, at most once a day, asks about the quietest current pick that had no
+     * progress for a long stretch. Never at night (quiet hours), while driving, or over another question.
+     */
+    fun checkQuiet() = scope.launch {
+        val Q = com.hobbies.tracker.data.QuietTitles
+        fun calm(driving: Boolean) = Q.canAsk(onHome, com.hobbies.tracker.system.QuietHours.isQuiet(), driving, prompt != null,
+            com.hobbies.tracker.ui.screens.RecapGate.showing)
+        if (!calm(false) || Q.mutedForTest(context)) {
+            Q.lastCheckForTest = "not calm: home=$onHome night=${com.hobbies.tracker.system.QuietHours.isQuiet()} prompt=${prompt != null} recap=${com.hobbies.tracker.ui.screens.RecapGate.showing} muted=${Q.mutedForTest(context)}"
+            return@launch
+        }
+        val settings = runCatching { repo.prefs.get() }.getOrNull() ?: return@launch
+        if (com.hobbies.tracker.ui.fx.Motion.driving(settings)) { Q.lastCheckForTest = "driving"; return@launch }
+        // Review A4/B8: the reads and the small memory write stay off the main thread; nothing at all once asked today.
+        val data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (Q.askedToday(context)) { Q.lastCheckForTest = "asked today"; null }
+            else runCatching { repo.allItemsOnce() to Q.lastLogs(repo.allLogsOnce()) }.getOrNull()
+        } ?: return@launch
+        val (items, lastLog) = data
+        Q.lastCheckForTest = "no title"
+        Q.next(context, items, settings.ui.offMoments, lastLog, settings.timerItemId) { a ->
+            // Review A5: still on Home and still calm when the answer is ready.
+            if (!calm(com.hobbies.tracker.ui.fx.Motion.driving(settings))) { Q.lastCheckForTest = "not calm at show"; false } else {
+                Q.lastCheckForTest = "shown ${a.item.id}"
+                val next = items.filter { it.moment == a.item.moment && it.status == com.hobbies.tracker.data.Status.UP_NEXT }.minByOrNull { it.queueOrder }
+                prompt = Prompt.StillInto(a.item, next, a.days); true
+            }
+        }
+    }
+
+    /** "Keep it": nothing changes; this quiet stretch is never asked about again. */
+    fun keepQuiet(item: Item) = toast("Kept ${item.title}. I'll only ask again after a new quiet stretch.")
+
+    /** "Swap": [next] becomes the pick, [item] waits at the end of Up next with its progress. */
+    fun swapQuiet(item: Item, next: Item) = scope.launch {
+        if (repo.swapPick(item.id, next.id)) toast("${item.moment.emoji} Now: ${next.title}. ${item.title} waits in Up next.")
+        else toast("Something changed meanwhile. Nothing was moved.")
+    }
+
+    /**
      * B21 (D67): Replay / Reread / Rewatch: a new run of a finished title, as the current pick, progress from the start.
      * Earlier runs, their dates, memories and loot stay as they are.
      */
@@ -245,16 +294,56 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         if (item.setAside) return@launch // B18 closeout F04
         if (item.moment.externalAppName() != null) {
             AppLinks.open(context, item.moment, item)
-        } else {
-            if (com.hobbies.tracker.system.Timer.start(context, item.id)) toast("${item.moment.emoji} Timer on for ${item.title}. Stop it here when you're done.")
-            else toast(NOT_SAVED) // D924: the running timer couldn't be saved yet; it keeps running
+        } else startTimerNow(item.id, "${item.moment.emoji} Timer on for ${item.title}. Stop it here when you're done.")
+    }
+
+    /** Starts a session timer from a screen (Home, the title page): says why when it can't start. */
+    fun startTimer(itemId: Long) = scope.launch { startTimerNow(itemId, "Timer started. It keeps running in your notifications.") }
+
+    private suspend fun startTimerNow(itemId: Long, started: String) {
+        when (com.hobbies.tracker.system.Timer.begin(context, itemId)) {
+            com.hobbies.tracker.system.Timer.Start.STARTED -> toast(started)
+            // D966: a forgotten timer (over 6 h) is checked first instead of being saved by the new start.
+            com.hobbies.tracker.system.Timer.Start.CHECK_FIRST -> askAboutRunningTimer(null)
+            com.hobbies.tracker.system.Timer.Start.REFUSED -> toast(NOT_SAVED) // D924: the running timer couldn't be saved yet
         }
     }
 
-    /** Stops the running session timer and saves the time. */
-    fun stopTimer(title: String) = scope.launch {
+    /**
+     * Stops the running session timer and saves the time. D966 (owner 2026-12-24): a timer that ran over 6 hours is asked
+     * about first (save it, type the real time, or stop without saving); over 24 hours it can't be saved as measured.
+     */
+    fun stopTimer(title: String? = null) = scope.launch {
+        if (askAboutRunningTimer(title)) return@launch
         val m = com.hobbies.tracker.system.Timer.stop(context)
-        toast(if (m == null) NOT_SAVED else "Saved ${Progress.duration(m)} for $title")
+        toast(if (m == null) NOT_SAVED else if (title != null) "Saved ${Progress.duration(m)} for $title" else "Saved ${Progress.duration(m)}")
+    }
+
+    /** Shows the forgotten-timer question when the running timer is over 6 hours; true when it did. */
+    private suspend fun askAboutRunningTimer(title: String?): Boolean {
+        val note = runCatching { context.repo.runningTimer() }.getOrNull() ?: return false
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(note.start, System.currentTimeMillis())
+        if (com.hobbies.tracker.data.TimerLength.of(minutes) == com.hobbies.tracker.data.TimerLength.Kind.NORMAL) return false
+        val name = title ?: runCatching { context.repo.get(note.itemId)?.title }.getOrNull() ?: "a title"
+        timerCheck = TimerCheck(name, minutes, note)
+        return true
+    }
+
+    /** D966: the answer to [timerCheck]: [minutes] to save (the measured or the typed time), or null to stop without saving.
+     *  It applies only to the timer that was asked about; a timer started since is left alone. */
+    fun answerTimerCheck(minutes: Int?) {
+        val check = timerCheck ?: return
+        timerCheck = null // at once, so a second tap can't answer twice
+        scope.launch {
+            if (minutes == null) {
+                val done = runCatching { context.repo.discardTimer(check.note) }.getOrDefault(false)
+                if (done) com.hobbies.tracker.system.Notifier.cancel(context, com.hobbies.tracker.system.Notifier.ID_TIMER)
+                toast(if (done) "Timer stopped. Nothing was saved." else "That timer already stopped.")
+                return@launch
+            }
+            val m = com.hobbies.tracker.system.Timer.stop(context, minutes, check.note)
+            toast(when { m == null -> "That timer already stopped, or it can't be saved right now."; m == 0 -> "That timer already stopped."; else -> "Saved ${Progress.duration(m)}" })
+        }
     }
 
     /** Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. */
@@ -284,3 +373,7 @@ fun replayWord(i: Item): String = when (i.type) {
 }
 
 private fun Context.rpgStoreRuns(itemId: Long): Int? = (applicationContext as com.hobbies.tracker.HobbiesApp).rpg.runsOf(itemId)?.let { it.run + (if (it.pending != null) 1 else 0) }
+
+/** D966: the forgotten-timer question: which title, and how long the timer ran (minutes). */
+data class TimerCheck(val title: String, val minutes: Int, val note: com.hobbies.tracker.data.TimerNote)
+

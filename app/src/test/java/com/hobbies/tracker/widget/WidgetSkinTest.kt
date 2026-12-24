@@ -110,9 +110,10 @@ class WidgetSkinTest {
         // so no update sends more picture bytes than before (WidgetPayload.CAP_BYTES).
         val dir = listOf(File("src/main/java/com/hobbies/tracker/widget"), File("app/src/main/java/com/hobbies/tracker/widget")).first { it.exists() }
         val calls = dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { f -> f.readLines().filter { "WidgetSkin.backdrop(" in it }.map { f.name to it.trim() } }.toList()
-        // Exactly these calls: the default (120 x 240) in the big and Now widgets, and the streak bar's 240 x 60.
-        assertEquals(listOf("HobbyWidget.kt", "MoreWidgets.kt", "MoreWidgets.kt"), calls.map { it.first }.sorted())
-        assertEquals(2, calls.count { it.second.contains("WidgetSkin.backdrop(c, pal, part)") })
-        assertEquals(1, calls.count { it.second.contains("WidgetSkin.backdrop(c, pal, part, 240, 60)") })
+        // Exactly these calls: the default (120 x 240) in the big, Now and compact list widgets, and 240 x 60 for the streak
+        // bar and the other compact widgets (D955, one shared call).
+        assertEquals(listOf("CompactWidgets.kt", "CompactWidgets.kt", "HobbyWidget.kt", "MoreWidgets.kt", "MoreWidgets.kt"), calls.map { it.first }.sorted())
+        assertEquals(3, calls.count { it.second.contains("WidgetSkin.backdrop(c, pal, part)") })
+        assertEquals(2, calls.count { it.second.contains("WidgetSkin.backdrop(c, pal, part, 240, 60)") })
     }
 }
