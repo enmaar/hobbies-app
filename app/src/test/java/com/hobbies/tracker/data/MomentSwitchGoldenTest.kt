@@ -45,6 +45,6 @@ class MomentSwitchGoldenTest {
             assertTrue("$name: idempotent", MomentSwitch.reconcile(after, off).isEmpty())
             assertEquals(name, 1 >= after.count { it.moment == Moment.KOBO && it.status == Status.ACTIVE }, true)
         }
-        assertEquals(9, cases.size)
+        assertEquals(10, cases.size)
     }
 }
