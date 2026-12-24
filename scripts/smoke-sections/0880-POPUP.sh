@@ -31,6 +31,7 @@ pp "Done never adds a second +1" "$(val "$r" NO_SECOND_PLUS)" "true"
 r=$(hook --es test_popup card); echo "$r"; sleep 5; dump_ui "pp-card" > /dev/null
 pp "the card opened without a crash" "$(pp_alive)" "yes"
 if [ "$(val "$r" NIGHT)" = "false" ]; then
+  W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); H=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
   pp_has "the deal button" 'min free' "pp-card"
   pp_has "the done-by time" 'Done by ' "pp-card"
   if [ "$(val "$r" TITLES)" -gt 1 ] 2>/dev/null; then
@@ -39,11 +40,14 @@ if [ "$(val "$r" NIGHT)" = "false" ]; then
     adb shell input swipe $((W * 80 / 100)) $((H * 45 / 100)) $((W * 15 / 100)) $((H * 45 / 100)) 300; sleep 2; dump_ui "pp-swiped" > /dev/null
     pp_has "a swipe shows the next title" 'Swipe for another · 2 of' "pp-swiped"
   else echo "SKIP: only one title to swipe through"; fi
-  pp_has "the 5-minute snooze stays" 'Keep scrolling for 5 min\|5 more minutes' "pp-card"
+  # The small choices sit under the big buttons: scroll the card down once (it scrolls, D928), then look.
+  adb shell input swipe $((W / 2)) $((H * 80 / 100)) $((W / 2)) $((H * 20 / 100)) 600; sleep 2; dump_ui "pp-card2" > /dev/null
+  pp_has "the 5-minute snooze stays" 'Keep scrolling for 5 min\|5 more minutes' "pp-card2"
   adb shell input keyevent 4; sleep 1
   r=$(hook --es test_popup card_deal); echo "$r"; sleep 5; dump_ui "pp-deal" > /dev/null
   pp_has "an open deal shows Your deal" 'Your deal' "pp-deal"
-  pp_has "the deal can be dropped" 'text="Drop the deal"' "pp-deal"
+  adb shell input swipe $((W / 2)) $((H * 80 / 100)) $((W / 2)) $((H * 20 / 100)) 600; sleep 2; dump_ui "pp-deal2" > /dev/null
+  pp_has "the deal can be dropped" 'text="Drop the deal"' "pp-deal2"
   adb shell input keyevent 4; sleep 1
 else
   echo "SKIP: the emulator clock is past bedtime (the night card never offers a deal or a swipe)"
