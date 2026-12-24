@@ -493,6 +493,10 @@ private fun AppsCard(s: Settings, state: AppState) {
             TextAction(if (AppLinks.nuvioPackage(ctx) != null) "Open" else "Get", { scope.launch { AppLinks.openNuvio(ctx, null) } })
         }
         CardDivider()
+        // Restyle (D907): in a new skin the package names (only for forks) open on tap.
+        var names by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val folded = com.hobbies.tracker.ui.components.LocalMythicFrame.current && !names && listen == s.listenPackage && mihon == s.mihonPackage
+        if (folded) { TextAction("Package names (for forks)", { names = true }); return@HCard }
         Field(listen, { listen = it }, "Listen package name")
         Spacer(Modifier.height(Space.xs))
         Field(mihon, { mihon = it }, "Mihon package name")

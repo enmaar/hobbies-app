@@ -251,6 +251,12 @@ private fun BossDefeatedDialog(
         if (full && Feedback.allowSound(Feedback.soundOn(ctx), nowStyle == CelebrationStyle.WAIT, Feedback.ringerNormal(ctx), nowStyle)) launch { com.hobbies.tracker.rpg.Fanfare.play("kill") }
         if (full && Feedback.allowVibration(Feedback.vibrateOn(ctx), nowStyle == CelebrationStyle.WAIT, nowStyle)) Feedback.buzz(ctx)
     }
+    // Restyle (D906): in a new skin, one proud full screen with the same answers (rating, note, quote, next step).
+    if (com.hobbies.tracker.ui.screens.Mythic.on) {
+        MythicFinishDialog(r, item, reward, next.current, next.queued, full, stars, { stars = it }, note, { note = it }, quote, { quote = it },
+            showQuote, { showQuote = true }, close = { close(it) })
+        return
+    }
     Dialog(onDismissRequest = { close(RecapAction.NONE) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.padding(horizontal = 20.dp)) {
             Column(
@@ -324,12 +330,12 @@ private fun BossDefeatedDialog(
 @Composable
 fun MemoriesFields(
     stars: Int, onStars: (Int) -> Unit, note: String, onNote: (String) -> Unit,
-    quote: String, onQuote: (String) -> Unit, showQuote: Boolean, onShowQuote: () -> Unit,
+    quote: String, onQuote: (String) -> Unit, showQuote: Boolean, onShowQuote: () -> Unit, withStars: Boolean = true,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text("How was it? (optional)", color = C.Muted, fontSize = 13.sp)
+        if (withStars) Text("How was it? (optional)", color = C.Muted, fontSize = 13.sp)
         // P7-09e (A11Y-5): the stars are one group of radio buttons; each says what a tap does and the current rating.
-        Row(Modifier.selectableGroup()) {
+        if (withStars) Row(Modifier.selectableGroup()) {
             (1..5).forEach { n ->
                 Text(
                     if (n <= stars) "★" else "☆",

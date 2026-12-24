@@ -202,7 +202,7 @@ private fun DayColumns(days: List<LocalDate>, minutes: List<Int>, enter: android
             val m = minutes[i]
             val f = m.toFloat() / max
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                Text(MythicStatsRules.short(m), color = t.text.copy(alpha = 0.85f), style = Mythic.small, maxLines = 1)
+                Text(MythicStatsRules.short(m), color = t.text.copy(alpha = 0.85f), style = Mythic.small.capScale(), maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Spacer(Modifier.height(3.dp))
                 // The column keeps its final height; the growth is drawn from the floor (big test part 1: no relayout of
                 // the row on every entry frame). The value above it sits where it always ends.

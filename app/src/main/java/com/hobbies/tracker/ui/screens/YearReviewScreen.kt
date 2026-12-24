@@ -158,7 +158,7 @@ object YearPrefs {
 }
 
 @Composable
-fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
+fun YearReviewScreen(state: AppState, onBack: () -> Unit, onSwitch: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
@@ -201,9 +201,12 @@ fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
     // Test hook only: scroll the page to a card (the emulator check takes its screenshots this way, without swipes).
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(YearPage.scrollTo) { YearPage.scrollTo.takeIf { it >= 0 }?.let { runCatching { list.scrollToItem(it) } } }
-    PageScaffold("Year in review", onBack, list) {
-        if (s == null) { item { Note("Loading your history…") }; return@PageScaffold }
-        item {
+    // Restyle (D908): in a new skin Week, Month and Year are one Recap page with a switch (in the first card, so the test
+    // hooks' card numbers stay the same).
+    PageScaffold(if (Mythic.on) "Recap" else "Year in review", onBack, list) {
+        if (s == null) { item { Column { if (Mythic.on) RecapTabs(RecapTabs.YEAR, onSwitch); Note("Loading your history…") } }; return@PageScaffold }
+        item { Column {
+            if (Mythic.on) { RecapTabs(RecapTabs.YEAR, onSwitch); Spacer(Modifier.height(8.dp)) }
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (YearPage.demoAllowed) {
                     Chip("My history", !demo) { YearPage.demo = false; YearPage.month = 0 }
@@ -212,7 +215,7 @@ fun YearReviewScreen(state: AppState, onBack: () -> Unit) {
                 }
                 years.forEach { y -> Chip("$y", y == year) { YearPage.year = if (y == today.year) 0 else y; YearPage.month = 0 } }
             }
-        }
+        } }
         item {
             YearPath(r, selected) { YearPage.month = it }
             // The same choice without the picture (TalkBack): one chip per month.

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -236,7 +235,7 @@ private fun HeroBody(d: MythicHeroData, top: Dp, bottom: Dp, onOpen: (String) ->
                         .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Toll, null, tint = t.text, modifier = Modifier.size(15.dp))
+                    GoldCoin()
                     Spacer(Modifier.width(6.dp))
                     Text(nf.format(h.state.gold), color = t.text, style = Mythic.label)
                 }
