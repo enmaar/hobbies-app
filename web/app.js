@@ -29,9 +29,12 @@ import { planEdit, editBase, shownAfterEdit, memQuote } from "./edit.js";
 // P7-05b (Wave B, D465): Undo of the last +1, corrections as SET, your own length, a safe top-of-Up-next insert.
 // P7-09f (D715): a sign-in link is taken only when this browser asked for it.
 import * as SignIn from "./signin.js";
+// Phase 8 (D948): the phone's skins on the web, chosen in this browser only (never synced).
+import * as Skin from "./skin.js";
 import { undoOpen, planTop, editSpec, needsOp, undoOperation, editOperation, isManualLength, typedMinutes, MAX_LENGTH_MINUTES } from "./opsb.js";
 
 const cfg = window.HOBBIES_CONFIG || {};
+Skin.apply(Skin.current());
 const $app = document.getElementById("app");
 
 if (!cfg.supabaseUrl || !cfg.supabaseKey) {
@@ -350,7 +353,10 @@ function renderHeader() {
 function applyLook() {
   const ui = uiFromPrefs(state.prefs);
   const root = document.documentElement;
-  root.style.setProperty("--violet", ACCENT_COLOR[ui.accent]);
+  // D948: a skin's own primary wins over the accent choice (as on the phone); the current look keeps the accent.
+  const skin = Skin.current();
+  Skin.apply(skin);
+  if (Skin.ownsAccent(skin)) root.style.removeProperty("--violet"); else root.style.setProperty("--violet", ACCENT_COLOR[ui.accent]);
   // Text size: the whole page scales (zoom), like the phone's extra size on top of the system font size.
   // Review F1: sizes in vw/vh inside a zoomed page grow with the zoom, so dialogs and the toast divide by --zoom (style.css).
   document.body.style.zoom = TEXT_SCALE[ui.textSize] === 1 ? "" : String(TEXT_SCALE[ui.textSize]);
@@ -675,6 +681,8 @@ const SETTINGS = [
   ["mihonPackage", "Mihon app package", "text"],
 ];
 
+const SKIN_DOT = { ARENA: "#a3dbff", ARCHIPELAGO: "#ffca55", ORBIT: "#ff902c", CLASSIC: "#a78bfa" };
+
 function viewSettings() {
   const p = state.prefs;
   const st = state.status;
@@ -711,6 +719,13 @@ function viewSettings() {
         : `<div><label>${l}</label><input type="${t === "number" ? "number" : "text"}" data-pref="${k}" data-kind="${t}" value="${esc(p[k])}"></div>`).join("")}</div>
         <p class="faint small">Changes save as soon as you leave a field.</p>`
       : `<p class="muted">Settings appear once your phone has signed in.</p>`}
+    </section>
+
+    <section class="card"><h2>🎨 Look on this computer</h2>
+      <p class="small muted">The phone's skins for this browser. Kept on this computer only: not synced, and your phone keeps its own look.</p>
+      <div class="skins">${Skin.SKINS.map((k) => `<button class="skin-pick ${Skin.current() === k ? "on" : ""}" data-skin="${k}" aria-pressed="${Skin.current() === k}">
+        <div class="sw sw-${k.toLowerCase()}"></div><div class="nm"><span class="dot" style="background:${SKIN_DOT[k]}"></span>${Skin.LABEL[k]}${Skin.current() === k ? " ✓" : ""}</div>
+        <div class="ds">${Skin.BLURB[k]}</div></button>`).join("")}</div>
     </section>
 
     <section class="card"><h2>👤 Account</h2>
@@ -1062,6 +1077,7 @@ document.addEventListener("click", async (e) => {
     else if (d.libtype) { state.lib.types = toggle(state.lib.types, d.libtype); render(); }
     else if (d.liblen) { state.lib.lengths = toggle(state.lib.lengths, d.liblen); render(); }
     else if (d.statsp) { state.statsPeriod = d.statsp; render(); }
+    else if (d.skin) { Skin.apply(Skin.choose(d.skin)); render(); }
     else if (d.heroevents !== undefined) { state.heroAllEvents = !state.heroAllEvents; render(); }
     else if (d.fame !== undefined) { state.fameMoment = d.fame && d.fame !== state.fameMoment ? d.fame : null; render(); }
     else if (t.id === "whatnow") whatNowDialog();
