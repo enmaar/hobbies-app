@@ -11,6 +11,7 @@ import com.hobbies.tracker.system.WindDown
 import kotlinx.serialization.json.Json
 import com.hobbies.tracker.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
@@ -609,15 +610,26 @@ class Repository(
     }
 
     /** Looks up the clear match online and fills cover and info, keeping the user's progress. */
-    suspend fun enrich(id: Long): Boolean {
+    /**
+     * Looks up the clear match online and fills cover and info, keeping the user's progress. D968: with [withinMs] the
+     * network part gets only that long; a look-up that runs over is abandoned (it may finish in the background, but its
+     * answer is dropped, so nothing is written after the time is up).
+     */
+    suspend fun enrich(id: Long, withinMs: Long = Long.MAX_VALUE): Boolean {
         val i = items.get(id) ?: return false
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
+        val full = if (withinMs == Long.MAX_VALUE) lookUp(i)
+            else kotlinx.coroutines.withTimeoutOrNull(withinMs) { scope.async(kotlinx.coroutines.Dispatchers.IO) { lookUp(i) }.await() }
+        return full != null && applyLookup(i, gen, full)
+    }
+
+    /** The clear match for [i] with its details, or null. */
+    private suspend fun lookUp(i: Item): MetaResult? {
         val results = Metadata.search(i.title, i.type, prefs.secrets.get().rawgKey)
         // P4-04 (D112, DEF-22): only a clear match fills in cover and info by itself; several possible titles = nothing
         // filled (the title page's "Find info" lets the person choose).
-        val best = QuickAddRules.clearMatch(i.title, results) ?: return false
-        val full = Metadata.details(best)
-        return applyLookup(i, gen, full)
+        val best = QuickAddRules.clearMatch(i.title, results) ?: return null
+        return Metadata.details(best)
     }
 
     suspend fun attachMeta(id: Long, meta: MetaResult) {
@@ -641,22 +653,22 @@ class Repository(
         true
     }
 
-    /** D968: [timeLeft] is start-up's shared look-up budget ([StartupLookups]); cut short = tried again at the next start. */
-    suspend fun enrichPrefillOnce(timeLeft: () -> Boolean = StartupLookups.NO_LIMIT) {
+    /** D968: [budget] is start-up's shared look-up budget ([StartupLookups]); cut short = tried again at the next start. */
+    suspend fun enrichPrefillOnce(budget: StartupLookups.Budget = StartupLookups.NO_LIMIT) {
         if (prefs.get().enrichedPrefill) return
         // B04b closeout: the list is from this moment's save; if a backup is restored meanwhile, the rest is left for the
         // next start (it would be the old save's list).
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
         // D968 review: a random order each start, so titles that never match can't use up the budget ahead of the others
         // every time (titles that got a cover drop out of the list).
-        val r = StartupLookups.run(items.allOnce().filter { it.coverUrl == null }.map { it.id }.shuffled(), timeLeft,
-            stop = { com.hobbies.tracker.backup.RestoreGuard.generation != gen || com.hobbies.tracker.backup.RestoreGuard.active }) { enrich(it) }
+        val r = StartupLookups.run(items.allOnce().filter { it.coverUrl == null }.map { it.id }.shuffled(), budget,
+            stop = { com.hobbies.tracker.backup.RestoreGuard.generation != gen || com.hobbies.tracker.backup.RestoreGuard.active }) { id, left -> enrich(id, left) }
         if (r.found > 0 && !r.cutShort) prefs.setEnriched()
         changed()
     }
 
     /** Adds the user's lists once (see [Seed]) and fetches covers in the background. */
-    suspend fun seedOnce(timeLeft: () -> Boolean = StartupLookups.NO_LIMIT) {
+    suspend fun seedOnce(budget: StartupLookups.Budget = StartupLookups.NO_LIMIT) {
         if (prefs.get().seedVersion >= Seed.VERSION) return
         if (com.hobbies.tracker.backup.RestoreGuard.active) return // tried again at the next start
         // DEFERRED (P7-09): the writes run inside the edit gate, so a restore that starts meanwhile waits for them (or they
@@ -664,7 +676,7 @@ class Repository(
         val added = edits.run(emptyList<Long>()) { seedLocked() }
         // D968: within start-up's look-up budget. A new title left without a cover is tried by enrichPrefillOnce on a phone
         // whose one-time fill isn't done yet (a first install), otherwise by "Find info" (DEFERRED: retry after a seed bump).
-        StartupLookups.run(added, timeLeft) { enrich(it) }
+        StartupLookups.run(added, budget) { id, left -> enrich(id, left) }
         if (added.isNotEmpty()) changed()
     }
 

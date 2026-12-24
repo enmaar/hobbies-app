@@ -248,8 +248,9 @@ class P404Test {
 
     @Test fun d112_backgroundFillInUsesOnlyAClearMatch() {
         val repo = src("java/com/hobbies/tracker/data/Repository.kt")
-        assertTrue(repo.contains("val best = QuickAddRules.clearMatch(i.title, results) ?: return false"))
-        assertFalse(repo.contains("results.firstOrNull() ?: return false"))
+        // D968: the look-up moved into lookUp (a null answer = nothing filled).
+        assertTrue(repo.contains("val best = QuickAddRules.clearMatch(i.title, results) ?: return null"))
+        assertFalse(repo.contains("results.firstOrNull() ?: return"))
     }
 
     // ------------------------------------------------------------------ D113 (DEF-23): one safe transport
@@ -549,7 +550,8 @@ class P404Test {
     @Test fun c1_bothSavedTitlePathsUseTheMerge() {
         val r = src("java/com/hobbies/tracker/data/Repository.kt")
         assertTrue(r.contains("items.update(MetaGuard.merge(cur, full))"))
-        assertTrue("background fill-in", r.contains("val full = Metadata.details(best)\n        return applyLookup(i, gen, full)"))
+        // D968: the background fill-in's details come from lookUp and are written only through applyLookup.
+        assertTrue("background fill-in", r.contains("return Metadata.details(best)") && r.contains("return full != null && applyLookup(i, gen, full)"))
         assertTrue("Find cover & info", r.contains("if (applyLookup(i, gen, full)) changed()"))
         assertFalse(r.contains("keepTitle = false)"))
         assertFalse(r.contains("items.update(applyMeta("))
