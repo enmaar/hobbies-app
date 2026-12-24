@@ -69,10 +69,16 @@ object ScrollDeals {
      * dropped, night): nothing. Otherwise the usual +1, and the free minutes only when that +1 really saved a new log
      * (a refused double tap or a title at its end gives nothing). True: the free minutes were given.
      */
-    suspend fun keep(c: Context, item: Item, now: Long = System.currentTimeMillis()): Boolean = keepLock.withLock {
+    suspend fun keep(c: Context, item: Item, now: Long = System.currentTimeMillis(), night: Boolean? = null): Boolean = keepLock.withLock {
         val deal = current(c)?.takeIf { it.itemId == item.id } ?: return@withLock false
         val repo = c.repo
-        when (ScrollDeal.verdict(deal, repo.allLogsOnce(), now, night(c, now))) {
+        // Review verification: past bedtime "Done" still logs the +1 you asked for (once), but gives no free minutes.
+        if (night ?: night(c, now)) {
+            if (!ScrollDeal.kept(deal, repo.allLogsOnce(), now)) repo.plusOne(item.id)
+            repo.prefs.setDeal(0, 0)
+            return@withLock false
+        }
+        when (ScrollDeal.verdict(deal, repo.allLogsOnce(), now, false)) {
             ScrollDeal.Verdict.GRANT -> { repo.prefs.grantDeal(now + ScrollDeal.FREE_MS); return@withLock true }
             ScrollDeal.Verdict.ASK -> Unit
             else -> { repo.prefs.setDeal(0, 0); return@withLock false }
