@@ -289,6 +289,7 @@ fun AmountSheet(state: AppState) {
                         Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.18f))
                             // P7-09e (A11Y-5): a button that names the title it adds to.
                             .clickable(role = Role.Button, onClickLabel = "Add to ${item.title}") {
+                                if (state.amountFor == null) return@clickable // a second quick tap while the sheet closes adds nothing
                                 state.amountFor = null
                                 // D970: opened from "How far?": added only if no linked app moved the title meanwhile.
                                 val asked = state.amountAsked?.takeIf { it.item.id == item.id }

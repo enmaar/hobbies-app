@@ -79,6 +79,7 @@ if sf_tap sf-late 'text="Other amount"'; then sleep 3; else echo "FAILED: no Oth
 c2=$(sf_get "$(hook --es test_startfirst landed)" CHAPTER)
 sf "late sync: the title moved one chapter" "$c2" "$((c1 + 1))"
 dump_ui sf-late2 > /dev/null
+sf "late sync: the amount sheet is open, not the question" "$(grep -qF "I'm on chapter" smoke/sf-late2-ui.xml && echo sheet)/$(sf_n sf-late2 'text="How far did you get?"')" "sheet/0"
 if sf_tap sf-late2 'text="+1 chapter"'; then sleep 3; else echo "FAILED: no +1 chapter in the amount sheet"; sf_fail=$((sf_fail + 1)); fi
 sf "late sync: the chosen amount adds nothing on top" "$(sf_get "$(hook --es test_startfirst state)" CHAPTER)" "$c2"
 hook --es test_startfirst clear > /dev/null

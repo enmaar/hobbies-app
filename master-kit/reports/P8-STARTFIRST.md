@@ -72,5 +72,7 @@ Trakt is ahead, so no double counting with a +1. Owner steps (given in the threa
   sheet opened, not when the amount was chosen, so a late Trakt could be counted twice. Fixed: the sheet remembers the
   question and the amount goes through the same check; a second quick tap on an answer does nothing. New emulator check:
   START-FIRST 4b (late sync while the sheet is open adds nothing on top).
+- Final check of that fix: 9.2 and 9.2. Their one-line guard against a second quick tap in the amount sheet is in too, and
+  4b first proves the sheet is open.
 - Deferred (low): the check and the save are two steps, so a sync landing in the split second between them is not seen
   (a plain +1 has the same gap).
