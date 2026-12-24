@@ -78,6 +78,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var dockOwner: Any? = null
     /** D970: the "How far?" question after coming back from Mihon or Nuvio (null = none). Not saved anywhere. */
     var howFar by mutableStateOf<HowFar?>(null)
+    /** D974: the manga whose big button waits on the "switch on the helper" note (Mihon can't open it exactly without it). */
+    var mihonHelp by mutableStateOf<Item?>(null)
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 
@@ -319,10 +321,13 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * D970 (owner pick 1): Home's big button for Mihon and Nuvio. Notes where you were (outside the save) and opens the
      * app; [checkReturn] asks "How far?" when you come back. Never for a Someday or Abandoned title (B18 F04).
      */
-    fun startFirst(item: Item) = scope.launch {
+    fun startFirst(item: Item, skipHelp: Boolean = false) = scope.launch {
         if (item.setAside) return@launch
         // Read again: the note must hold the title's progress as it is now, not as the button last drew it.
         val cur = repo.get(item.id) ?: return@launch
+        // D974: without the scroll catcher Mihon can only search all sources, so first say once how to switch it on.
+        if (!skipHelp && cur.moment == Moment.QUICK && !com.hobbies.tracker.data.StartFirstStore.helpDone(context) &&
+            !com.hobbies.tracker.system.ScrollCatcherService.isEnabled(context)) { mihonHelp = cur; return@launch }
         com.hobbies.tracker.data.StartFirstStore.put(context, com.hobbies.tracker.data.StartFirst.Away(cur.id, System.currentTimeMillis(), com.hobbies.tracker.data.StartFirst.mark(cur)))
         AppLinks.open(context, cur.moment, cur)
     }
@@ -348,6 +353,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * counted twice. Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
      */
     fun checkReturn() {
+        // D974: back from Settings with the helper switched on: the waiting note gives way to the manga itself.
+        mihonHelp?.let { m -> if (com.hobbies.tracker.system.ScrollCatcherService.isEnabled(context)) { mihonHelp = null; startFirst(m, skipHelp = true); return } }
         val store = com.hobbies.tracker.data.StartFirstStore
         if (!store.pending(context)) return
         val away = store.take(context) ?: return

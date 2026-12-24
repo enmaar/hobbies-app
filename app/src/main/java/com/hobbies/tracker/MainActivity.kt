@@ -563,6 +563,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { life.lifecycle.removeObserver(o) }
             }
             com.hobbies.tracker.ui.screens.HowFarDialog(state)
+            com.hobbies.tracker.ui.screens.MihonHelpDialog(state)
             // B17: the one Boss defeated recap of every completion (any device), and "did you finish it?" from linked apps.
             com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
             AmountSheet(state)

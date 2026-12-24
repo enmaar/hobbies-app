@@ -26,6 +26,22 @@ sf "the big button opens Mihon for the focus title" "$(sf_n sf-home "content-des
 sf "the focus title's +1 once" "$(sf_n sf-home "content-desc=\"Add 1 chapter to $T\"")" "1"
 sf "one timer start on screen (the panel's)" "$(sf_n sf-home 'content-desc="Start a session timer')" "1"
 adb exec-out screencap -p > smoke/sf-home.png
+# 1b. D974: the scroll catcher is off on the emulator, so the big button first says how to switch it on (Mihon could
+#     only search all sources) and notes no trip; closing the note leaves everything as it was.
+if sf_tap sf-home "content-desc=\"Open Mihon for $T."; then sleep 3; else echo "FAILED: no big Mihon button"; sf_fail=$((sf_fail + 1)); fi
+dump_ui sf-help > /dev/null
+adb exec-out screencap -p > smoke/sf-help.png
+sf "helper off: the note asks to switch it on" "$(sf_n sf-help 'text="Open your exact manga?"')" "1"
+sf "helper off: the note names App info" "$(sf_n sf-help 'text="App info"')" "1"
+s=$(hook --es test_startfirst state)
+sf "helper off: no trip noted" "$(sf_get "$s" PENDING)" "false"
+sf "helper off: not yet marked as don't ask again" "$(sf_get "$s" HELP_DONE)" "false"
+# "Don't ask again" opens the way it did before D974 (Mihon isn't on the emulator, so the store page) and is remembered.
+if sf_tap sf-help 't ask again"'; then sleep 3; else echo "FAILED: no Don't ask again"; sf_fail=$((sf_fail + 1)); fi
+sf "don't ask again: remembered" "$(sf_get "$(hook --es test_startfirst state)" HELP_DONE)" "true"
+hook --es test_startfirst clear > /dev/null
+sf "clear forgets don't ask again (reruns start clean)" "$(sf_get "$(hook --es test_startfirst state)" HELP_DONE)" "false"
+sf_home sf-home2
 # 2. Back after 5 minutes with nothing moved: "How far did you get?"; +1 chapter saves exactly one chapter.
 c0=$(sf_get "$(hook --es test_startfirst state)" CHAPTER)
 hook --es test_startfirst away > /dev/null
