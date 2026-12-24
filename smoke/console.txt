@@ -1,0 +1,14 @@
+SMOKE MODE: FULL (every section)
+Backup format the app writes now: 33
+Story version the app stores now: 3
+scripts/smoke.sh: line 65: adb: command not found
+scripts/smoke.sh: line 67: adb: command not found
+scripts/smoke.sh: line 146: GITHUB_REPOSITORY: unbound variable
+NOT RUN: update test (no earlier hobbies-test-* build from another commit yet)
+scripts/smoke.sh: line 404: adb: command not found
+Media lists automatic pass off: NO (scripts/smoke.sh: line 12: adb: command not found)
+scripts/smoke.sh: line 460: adb: command not found
+===== [13:21:32] Hero tab
+scripts/smoke.sh: line 645: adb: command not found
+scripts/smoke.sh: line 645: * 1000: syntax error: operand expected (error token is "* 1000")
+scripts/smoke.sh: line 648: NOW: unbound variable

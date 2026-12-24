@@ -30,6 +30,11 @@ class ActionReceiver : BroadcastReceiver() {
         const val UNDO = "com.hobbies.tracker.UNDO"
         /** B25: "Snooze 7 days" on a release digest. */
         const val SNOOZE_RELEASE = "com.hobbies.tracker.SNOOZE_RELEASE"
+        /** D984: the quiet "Still playing?" check of a running timer (alarm), and its "Still playing" button. */
+        const val TIMER_NUDGE = "com.hobbies.tracker.TIMER_NUDGE"
+        const val TIMER_SURE = "com.hobbies.tracker.TIMER_SURE"
+        /** D984: the start of the timer an alarm or button belongs to (an older timer's is ignored). */
+        const val EXTRA_START = "start"
         const val EXTRA_MINUTES = "minutes"
         const val EXTRA_ITEM = "item"
         const val EXTRA_NOTIF = "notif"
@@ -54,12 +59,14 @@ class ActionReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            // D966: a forgotten timer (over 6 h) isn't saved from the notification: it asks in the app first.
+            // D966 + D985: a forgotten timer (over 6 h, or over 4 h since the last sign of play) isn't saved from the
+            // notification: it asks in the app first.
             TIMER_STOP -> work(context) {
-                val minutes = context.repo.runningTimerMinutes()
-                if (minutes != null && com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) Timer.askInNotification(context)
+                if (Timer.needsCheck(context)) Timer.askInNotification(context)
                 else Timer.stop(context)
             }
+            TIMER_NUDGE -> work(context) { Timer.nudge(context, intent.getLongExtra(EXTRA_START, -1)) }
+            TIMER_SURE -> work(context) { Timer.stillPlaying(context, intent.getLongExtra(EXTRA_START, -1)) }
             LOG_TIME -> work(context) {
                 val id = intent.getLongExtra(EXTRA_ITEM, -1)
                 val minutes = intent.getIntExtra(EXTRA_MINUTES, 0)
@@ -164,6 +171,8 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) runCatching { WindDown.afterBoot(context) }
         val s = context.repo.prefs.get()
         if (s.timerItemId > 0) context.repo.get(s.timerItemId)?.let { Notifier.timer(context, it, s.timerStart) }
+        // D984: alarms don't survive a restart; the "Still playing?" check is set again (it fires at once if overdue).
+        if (s.timerItemId > 0) runCatching { Timer.armNudge(context) }
     }
 
     companion object {
