@@ -263,7 +263,7 @@ object TestHooks {
             // finished, so a check compares what it did, not what start-up happened to do at the same moment.
             // P4-06 closeout: the cold-start number check runs at once (that is what it checks).
             if (p406 != "cold_insert") kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
-                ?: out.append("STARTUP=still running\n")
+                ?: out.append((app as com.hobbies.tracker.HobbiesApp).startupStillRunning())
             runCatching {
                 if (ui != null) {
                     // B12–B14: "set:<json>" saves look/Home preferences the way Settings does; every call reports them.
@@ -504,7 +504,7 @@ object TestHooks {
         app.appScope.launch {
             val out = StringBuilder()
             kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
-                ?: out.append("STARTUP=still running\n")
+                ?: out.append((app as com.hobbies.tracker.HobbiesApp).startupStillRunning())
             runCatching { step(app, arg, out) }
                 .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
