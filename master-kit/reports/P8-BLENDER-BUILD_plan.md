@@ -149,3 +149,19 @@ for building.
 - **D935** fit results are cached by picture hash in the cache folder, outside saves and backups.
 - **D936** the six current title bosses keep Boss Motion 03; new boss bodies share its events.
 - D937-D939 free.
+
+## 11. Update 2026-12-24: merged save point 2 ("2o")
+
+Checked by the thread "Write the one-time Blender master prompt"; what it changes here:
+- **One format (HBR6), one `motion.js`, one catalogue** (139 tracks, 2,548 selections, 218 banks). The [merge]
+  marks above now point at HBR6; HBR2-HBR5 readers are not needed. Phone subset measured by ChatGPT at 7.9 MB.
+- **Entry point `code/runtime.js`** (`Runtime.create(db, lib, read)`, `select(key).draw(frame, mode)`): step 1 ports
+  this runtime as the one player interface, with `Motion.library` and its adapters.
+- **Fit and grade = `code/admit.js`.** It gave grade A to 8 of 8 pictures from the app's own image AI, 0.1-0.6 s in
+  Node. Step 4 ports `admit.js` (it replaces the separate tailor/weave/safety port of D933).
+- **460 "score" movements have no bank and are solved live, also in full mode:** the solver port in step 1 is
+  required, not optional (D933 stands).
+- All 25 bodies now have a painting.
+- Still to come: a small repair part 2P (sleep poses, snakes, loose parts for hydra, spider and ghost) will change
+  `motion.js`, banks and some guides once more, and the studio archive with the 366 painting guides. Step 0 freezes the
+  kit only after 2P. Phone speed is still unmeasured (step 1 probe).
