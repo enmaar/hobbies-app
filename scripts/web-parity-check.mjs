@@ -215,6 +215,7 @@ if (fail) process.exitCode = 1;
 await import("./connector-check.mjs");
 // P7-09f (D715/D716): the web sign-in link rule and the page's content security policy.
 await import("./web-signin-check.mjs");
+await import("./web-skin-check.mjs");
 // P7-06 C2: the hero display rows' readers and the Hero tab (web/heroview.js, web/hero.js) against the phone's golden cases.
 await import("./hero-view-check.mjs");
 // P7-06 C4 (D768): Claude's hero tools on the same golden rows, with their output allow-lists in every state.

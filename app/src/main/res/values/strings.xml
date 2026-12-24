@@ -6,6 +6,11 @@
     <string name="hero_widget_description">Your RPG hero and their home. Gear and home grow as you level up</string>
     <string name="blocker_widget_description">One button: pause the Shorts blocker for banking (red PAUSED) or turn it back on (green WORKING)</string>
     <string name="hero_scene_widget_description">Only your painted hero scene, by time of day, with your streak</string>
+    <string name="now_strip_widget_description">A slim strip for right now: cover, title, progress and +1</string>
+    <string name="quick_plus_widget_description">One small tile: +1 on what you\'re doing right now</string>
+    <string name="moments_list_widget_description">Every moment as one small line with +1, no big covers</string>
+    <string name="streak_mini_widget_description">Your streak and today\'s goal in a small tile</string>
+    <string name="hero_mini_widget_description">Your hero\'s level, gold, HP and XP in a small tile</string>
     <string name="streak_widget_description">Your streak, daily goal and this week at a glance</string>
     <string name="scroll_catcher_name">Hobbies scroll catcher</string>
     <string name="scroll_catcher_description">When you open an app you picked (like Instagram or TikTok), Hobbies shows a calm card offering your manga instead. In YouTube (also Morphe) and Reddit it looks at the screen only to spot Shorts and the video feed, then steps out and suggests a hobby. Nothing on your screen is saved or sent anywhere.</string>

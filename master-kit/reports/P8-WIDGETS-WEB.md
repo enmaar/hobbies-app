@@ -74,3 +74,15 @@ step (P7-13 L3), owner-pressed.
 ## Owner stops
 - Visual approval of the widgets and web pages (pictures in the project files, `phase8/widgets-web/`).
 - Merge only after that OK; web publishing stays a launch step.
+
+## Follow-up: compact widgets (D955, owner 2026-12-24)
+- Owner OK on the pictures ("yes to all") plus a wish: "compacter versions of these, so i can choose which widget i want".
+- Five new widgets, each its own entry in the widget list: Now, compact (4×1), All moments, compact (4×2; two columns,
+  4 moments at the real 4×2 size, all from ~180 dp tall), Quick +1 (1×1), Streak, compact (2×1), Hero, compact (2×1).
+  Same data, taps and rules as the big widgets; follow the phone's skin; no look picker; nothing saved or synced.
+- Widget lab: fifth group "Compact" at the real smallest sizes (22 previews); P7-07 and WIDGET-SKIN counts updated, and
+  WIDGET-SKIN requires every compact preview to repaint.
+- Also from review 2 of the first part: `scripts/web-skin-check.mjs` (L1) and the skin listener retry (L4).
+- Reviews (LOW-RISK, rule 19): 9.2 and 8.7, then fixes (list maths on the real size, 1-cell touch targets, shared Undo
+  in the list, check exit code), verified 8.6 -> 9.3. Unit tests: full local run green. Emulator: `[smoke-only:WIDGET-SKIN,P7-07]` in CI.
+- Pictures: `phase8/widgets-web/13_compact_widgets.jpg` (project files).
