@@ -78,7 +78,9 @@ object Timer {
     /** D984: wakes the app (inexactly: roughly on time, later when an idle phone dozes) when the quiet note is due. */
     suspend fun armNudge(c: Context) {
         val n = c.repo.runningTimer() ?: return
-        armAt(c, n.start, com.hobbies.tracker.data.TimerNudge.dueAt(n.start, com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start)))
+        // The next quiet note, but never later than the D966 6-hour note.
+        val sixHours = n.start + (com.hobbies.tracker.data.TimerLength.ASK_ABOVE_MINUTES + 1) * 60_000L
+        armAt(c, n.start, minOf(com.hobbies.tracker.data.TimerNudge.dueAt(n.start, com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start)), sixHours))
     }
 
     private fun nudgeIntent(c: Context, start: Long?, flags: Int): PendingIntent? {
@@ -117,10 +119,12 @@ object Timer {
         val n = c.repo.runningTimer() ?: return
         if (n.start != start) { armNudge(c); return }
         val sure = com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start)
-        if (now < com.hobbies.tracker.data.TimerNudge.dueAt(n.start, sure) - 60_000L) { armNudge(c); return }
-        val item = c.repo.get(n.itemId) ?: return
         val minutes = com.hobbies.tracker.data.TimerLength.elapsed(n.start, now)
-        if (com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) Notifier.timerCheck(c, item, n.start, minutes)
+        val over = com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL
+        // Over 6 hours the D966 note is due whatever the last tap; before that only once the quiet note is due.
+        if (!over && now < com.hobbies.tracker.data.TimerNudge.dueAt(n.start, sure) - 60_000L) { armNudge(c); return }
+        val item = c.repo.get(n.itemId) ?: return
+        if (over) Notifier.timerCheck(c, item, n.start, minutes)
         else {
             Notifier.timerStill(c, item, n.start, minutes)
             armAt(c, n.start, n.start + (com.hobbies.tracker.data.TimerLength.ASK_ABOVE_MINUTES + 1) * 60_000L)

@@ -59,7 +59,7 @@ class ActionReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            // D966 + D985: a forgotten timer (over 6 h, or over 3 h since the last sign of play) isn't saved from the
+            // D966 + D985: a forgotten timer (over 6 h, or over 4 h since the last sign of play) isn't saved from the
             // notification: it asks in the app first.
             TIMER_STOP -> work(context) {
                 if (Timer.needsCheck(context)) Timer.askInNotification(context)
