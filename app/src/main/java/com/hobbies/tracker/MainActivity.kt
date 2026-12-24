@@ -544,7 +544,7 @@ class MainActivity : ComponentActivity() {
             // B17: the one Boss defeated recap of every completion (any device), and "did you finish it?" from linked apps.
             com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
             AmountSheet(state)
-            // D990: the done card at the end of a timed session (above the screens, below the big moments it holds back).
+            // D990: the done card at the end of a timed session (its own window above everything; big moments wait for it).
             com.hobbies.tracker.ui.screens.DoneCardHost(state)
             BigMoments()
             // P6-03: the step-up vault reveal (one host, outside every scrolling list).

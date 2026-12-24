@@ -219,7 +219,20 @@ private fun rnd(i: Int): Float { val x = sin(i * 127.1 + 311.7) * 43758.5453; re
 fun DoneCardHost(state: com.hobbies.tracker.ui.AppState) {
     val s by DoneCard.flow.collectAsState()
     val shown = s ?: return
-    androidx.compose.runtime.key(shown) { DoneCardOverlay(shown, state) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Its own full-screen window, like the vault reveal: above the tabs, the Continue bar and every screen (the emulator
+    // found the buttons hidden under the tabs when it sat in the app's content). Back is the card's own (skip, then close).
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false, dismissOnBackPress = false,
+        ),
+    ) {
+        // A Dialog gets its own LocalDensity, which would drop the app's text size (P6-02p lesson).
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density) {
+            androidx.compose.runtime.key(shown) { DoneCardOverlay(shown, state) }
+        }
+    }
 }
 
 @Composable
