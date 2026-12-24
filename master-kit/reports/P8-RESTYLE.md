@@ -51,7 +51,7 @@ Branch `claude/project-thread-y67qdv` from `integration` 6b041f8 (includes PR 29
 ## Evidence
 - Unit tests: local `testDebugUnitTest` **2991 run, 0 failed, 20 skipped** after the review fixes (CI repeats them). New: `ScreenRestyleTest` (10). `P404Test` stays green: the ServiceCard source line is kept as it was.
 - `test_hooks.py` 97/97, `check-test-hooks.sh` ok, `check-private-boundary.sh` ok, `smoke-select.sh --self-test` 0 failures.
-- Emulator: the new section `0876-MYTHIC-RESTYLE` (Add, Recap switch, Discover, Connected apps, gold badge in every skin) plus `MYTHIC-FIX`, `MYTHIC`, `P1-SKIN` and the core set on the head (`[smoke-only:MYTHIC-RESTYLE,MYTHIC-FIX|MYTHIC,P1-SKIN]`).
+- Emulator: the new section `0876-MYTHIC-RESTYLE` (Add, Recap switch, Discover, Connected apps, gold badge in every skin) plus `MYTHIC-FIX`, `MYTHIC`, `P1-SKIN` and the core set on the head (`[smoke-only:MYTHIC-RESTYLE,MYTHIC-FIX|MYTHIC|P1-SKIN]`, three parts: MYTHIC and P1-SKIN together ran past the part time limit).
 - Local Robolectric captures (S26 size, synthetic titles) were checked for every changed screen. They are not committed.
 
 ## Owner phone steps (short, D165)
