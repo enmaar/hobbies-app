@@ -94,6 +94,10 @@ object StartFirstStore {
     /** How soon after the tap Hobbies must leave the screen for the note to count (the app really opened). */
     const val LEAVE_MS = 15_000L
 
+    /** D974: "Open Mihon now" on the helper note: the note never asks again (the helper may be paused for banking). */
+    fun helpDone(c: Context): Boolean = p(c).getBoolean("mihon_help_done", false)
+    fun setHelpDone(c: Context) { p(c).edit().putBoolean("mihon_help_done", true).apply() }
+
     fun put(c: Context, a: StartFirst.Away, left: Boolean = false) {
         p(c).edit().putLong("item", a.itemId).putLong("at", a.at).putString("mark", a.mark).putBoolean("left", left).apply()
     }

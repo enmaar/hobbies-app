@@ -47,7 +47,7 @@ object StartFirstHooks {
                     line("ITEM", pick.id); line("MARK", mark)
                 }
                 "state" -> {
-                    line("CHAPTER", pick?.chapter ?: "none"); line("PENDING", StartFirstStore.pending(app)); line("LAST", StartFirstStore.last(app).ifEmpty { "-" })
+                    line("CHAPTER", pick?.chapter ?: "none"); line("PENDING", StartFirstStore.pending(app)); line("LAST", StartFirstStore.last(app).ifEmpty { "-" }); line("HELP_DONE", StartFirstStore.helpDone(app))
                     line("TIMER", repo.prefs.get().timerItemId.takeIf { it > 0 } ?: -1)
                     line("GAME_HOURS", repo.get(GAME)?.hoursPlayed ?: "none")
                 }
