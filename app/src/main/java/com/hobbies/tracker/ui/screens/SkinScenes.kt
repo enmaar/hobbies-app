@@ -172,13 +172,34 @@ object SkinScenes {
             Offset(c.x - rx * 0.8f, c.y - ry * 0.95f), Size(rx * 1.6f, ry * 1.25f))
     }
 
+    /** One route's curve and its measure, made once (D940: not a new path and measure for every route on every frame). */
+    class Route(val path: Path, val measure: PathMeasure)
+
+    /** The last few routes by their ends and the map width (exact floats), searched without allocating. Main thread only. */
+    private class Routes {
+        private val keys = FloatArray(5 * 16)
+        private val vals = arrayOfNulls<Route>(16)
+        private var n = 0; private var next = 0
+        fun get(a: Offset, b: Offset, w: Float): Route {
+            for (i in 0 until n) { val k = i * 5
+                if (keys[k] == a.x && keys[k + 1] == a.y && keys[k + 2] == b.x && keys[k + 3] == b.y && keys[k + 4] == w) return vals[i]!! }
+            val mx = (a.x + b.x) / 2f
+            val mid = Offset(mx + (w / 2f - mx) * 0.55f, (a.y + b.y) / 2f - kotlin.math.abs(b.x - a.x) * 0.08f)
+            val p = Path().apply { moveTo(a.x, a.y); quadraticTo(mid.x, mid.y, b.x, b.y) }
+            val r = Route(p, PathMeasure().apply { setPath(p, false) })
+            val i = next; next = (next + 1) % vals.size; if (n < vals.size) n++
+            val k = i * 5; keys[k] = a.x; keys[k + 1] = a.y; keys[k + 2] = b.x; keys[k + 3] = b.y; keys[k + 4] = w; vals[i] = r
+            return r
+        }
+    }
+    private val routes = Routes()
+
     /** A dotted gold path between two islands (the archipelago's routes). */
     fun DrawScope.route(a: Offset, b: Offset, gold: Color, bright: Boolean = false, t: Float = 0f) {
         // D826: a gently curved sea route (the mockup's arcs), bending away from the straight line.
         // D828: the arc bows toward the map's middle (B3+), so a route never runs behind a side island.
-        val mx = (a.x + b.x) / 2f
-        val mid = Offset(mx + (size.width / 2f - mx) * 0.55f, (a.y + b.y) / 2f - kotlin.math.abs(b.x - a.x) * 0.08f)
-        val p = Path().apply { moveTo(a.x, a.y); quadraticTo(mid.x, mid.y, b.x, b.y) }
+        val r0 = routes.get(a, b, size.width)
+        val p = r0.path
         // D825: a soft golden glow under the dotted sea route; the picked island's route shines brighter.
         val d = density
         drawPath(p, gold.copy(alpha = if (bright) 0.30f else 0.12f), style = Stroke(width = (if (bright) 7f else 5f) * d, cap = StrokeCap.Round))
@@ -186,7 +207,7 @@ object SkinScenes {
         // Owner 2026-12-23 (1366: "no movement between the islands"): the route's own dots travel out from the harbour,
         // faster on the picked island's route, and a soft light glides along it ([t] = 0: still, for reduced motion).
         if (t != 0f) {
-            val m = PathMeasure().apply { setPath(p, false) }
+            val m = r0.measure
             val lap = if (bright) 3.6f else 6f
             for (k in 0 until (if (bright) 2 else 1)) {
                 val f = (t / lap + k * 0.5f) % 1f
