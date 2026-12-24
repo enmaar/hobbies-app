@@ -1390,6 +1390,10 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8 animations (D942) | Boss Motion on the GPU (`Canvas.drawVertices` + `BitmapShader`, as D932 plans) would cost far less CPU but is not pixel-identical (no depth buffer, other filtering): needs a look check | With the Blender build | Open |
 | P8 animations (D942) | Companions still throws away about 100 KB per frame (layered pet art); caching it needs its own picture check | Later speed pass | Open |
 | P8 animations (D941) | Phone frame time, heat and battery of the animated looks are not measured (host and emulator numbers only) | Ultimate Bug Check | Open |
+| P8 done card (D992) | Fold the same save's big moments (level-up, rare find) into the done card itself instead of playing them after it; needs the vault's shown-marks from the card (D254 path), so its own review | Later polish | Open |
+| P8 done card (D990) | Companion pet beside the hero on the card | Blender build (D930-D936) | Open |
+| P8 done card (D990) | Notification-shade Stop and widget Save still give the toast (no app screen to show the card on) | Owner option | Open |
+| P8 done card (review) | Turning the phone while the card plays starts its show again (the rewards are unchanged; only the animation repeats) | Later polish | Open |
 | Quiet titles (D983 review) | A screen rotation while "Still into it?" is open closes it, and that quiet stretch counts as asked (no repeat, but the question is lost) | Later polish | Open |
 | Quiet titles (D983 review) | A finish recap that arrives after "Still into it?" opened can stack over it (same as the older prompts) | Later polish | Open |
 | Quiet titles (D983 review) | First run after the update: a title resumed from Someday shortly before, with old progress and an old start date, is asked about at once; an unreadable memory file starts over (asks again) | Known limit | Open |

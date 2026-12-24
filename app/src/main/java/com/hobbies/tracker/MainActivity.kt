@@ -304,6 +304,10 @@ class MainActivity : ComponentActivity() {
         }
         // B17: never on top of a Boss defeated recap (it waits until the recap is closed).
         if (com.hobbies.tracker.ui.screens.RecapGate.showing) return
+        // D992: never on top of the done card; a level-up or rare find from the session plays right after it closes.
+        // (also while the session is being saved, so a moment never starts its fanfare just before the card opens)
+        val doneHeld by com.hobbies.tracker.ui.screens.DoneCard.held.collectAsState()
+        if (doneHeld) return
         // P6-03: never under an open vault reveal (it would play unseen behind it and be marked shown); it waits.
         if (com.hobbies.tracker.ui.screens.VaultReveal.openId != null) return
         // P6-03: a moment whose vault line was revealed meanwhile (from the vault card) is not played twice.
@@ -548,6 +552,8 @@ class MainActivity : ComponentActivity() {
             // B17: the one Boss defeated recap of every completion (any device), and "did you finish it?" from linked apps.
             com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
             AmountSheet(state)
+            // D990: the done card at the end of a timed session (its own window above everything; big moments wait for it).
+            com.hobbies.tracker.ui.screens.DoneCardHost(state)
             BigMoments()
             // P6-03: the step-up vault reveal (one host, outside every scrolling list).
             com.hobbies.tracker.ui.screens.VaultRevealHost()

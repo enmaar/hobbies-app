@@ -87,6 +87,7 @@ import java.io.File
  *   P4-13a (D154): test_p413 <commands> (generation queue on the free mock: plan, run, script:..., offline:..., cancel:..., get; see P413Hooks)
  *   P4-12a (D153): test_p412 <commands> (pictures in backups, new phone, exact restore, faults, crash points; see P412Hooks)
  *   P4-11 (D152): test_p411 <commands> (picture library: register, import, fault:..., die:..., free:..., verify, open_all; see P411Hooks)
+ *   D990-D993: test_donecard sample:<FULL|CALM|STILL>[:found] | stop | close | state (the done card; see DoneCardHooks)
  *   P6-08p: test_p608p get | set:tab=...,demo=1|0,rows=N,filter=all|real|rpg,scroll=N,force=,still=,off= | page:N (the museum proof, read-only; see P608pHooks)
  *   P6-08: test_p608 get | set:tab=..,room=1,real=..,sort=..,family=..,stars=N,spoiler=1,query=..,export=1,scroll=N (museum, see P608Hooks)
  *   P6-07p: test_p607p get | set:view=SANCTUARY|GROUNDS|MEMORIAL,sky=..,size=N,painted=1,tour=1,style=..,query=..,family=..,state=..,stats=reset | walk:<x> | tap:<x> | probe (see P607pHooks)
@@ -489,6 +490,8 @@ object TestHooks {
         "test_popup" to { app, arg, out -> PopupDealHooks.step(app, arg, out) },
         // Phase 8 F1 (D816): the skin switch and its safety check (see SkinHooks).
         "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
+        // Fresh-eyes idea 7 (D990-D993): the done card at the end of a timed session (see DoneCardHooks).
+        "test_donecard" to { app, arg, out -> DoneCardHooks.step(app, arg, out) },
         // Fresh-eyes idea 8 (D980-D983): "Still into it?" on made-up titles (see QuietHooks).
         "test_quiet" to { app, arg, out -> QuietHooks.step(app, arg, out) },
         // Fresh-eyes idea 5 (D984-D987): the forgotten timer's quiet note and "Save about X" (see TimerNudgeHooks).
