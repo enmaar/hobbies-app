@@ -7,9 +7,11 @@ step "WIDGET-SKIN widgets in the phone's skin (D945-D947): a skin switch repaint
 # under the picture cap. Nothing is saved by the widgets (they only read the skin). Screenshots per skin for the owner.
 ws_fail=0
 ws() { if [ "$2" = "$3" ]; then echo "WIDGET-SKIN ok: $1"; else echo "WIDGET-SKIN FAILED: $1 (got '$2', expected '$3')"; ws_fail=$((ws_fail + 1)); fi; }
-# How many hosted previews got no new picture since $2 (both HOST_UPDATES lines "slot:n,..."): 0 = every one repainted.
+# Hosted previews that got no new picture since $2 (both HOST_UPDATES lines "slot:n,...") among those the lab has drawn
+# before (a preview scrolled below the list's edge never gets a view, so it can't be counted): "stale/counted".
 ws_stale() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(b, B, ","); for (i = 1; i <= n; i++) { split(B[i], kv, ":"); old[kv[1]] = kv[2] }
-  m = split(a, A, ","); s = 0; for (i = 1; i <= m; i++) { split(A[i], kv, ":"); if (kv[2] + 0 <= old[kv[1]] + 0) s++ }; print (m == 17 ? s : 99) }'; }
+  m = split(a, A, ","); s = 0; c = 0; for (i = 1; i <= m; i++) { split(A[i], kv, ":"); if (old[kv[1]] + 0 > 0) { c++; if (kv[2] + 0 <= old[kv[1]] + 0) s++ } }
+  print (m == 17 ? s "/" c : "99/0") }'; }
 adb shell appwidget grantbind --package $PKG --user 0 > /dev/null 2>&1 || adb shell appwidget grantbind --package $PKG > /dev/null 2>&1
 r=$(hook --es test_create_hero MONK); echo "$r" | head -1
 ws_first=$(val "$(hook --es test_skin snap)" SKIN); echo "WIDGET-SKIN info: skin before: $ws_first"
@@ -25,9 +27,10 @@ r=$(hook --es test_p707 get); prev=$(val "$r" HOST_UPDATES)
 for s in ARENA ARCHIPELAGO ORBIT; do
   r=$(hook --es test_skin "set:$s"); ws "the skin is $s" "$(val "$r" SKIN)" "$s"
   # Read each answer before the next hook (gotcha: later steps overwrite $r).
-  for i in 1 2 3 4 5 6 7 8; do sleep 3; r=$(hook --es test_p707 get); now=$(val "$r" HOST_UPDATES); stale=$(ws_stale "$now" "$prev"); [ "$stale" = 0 ] && break; done
+  for i in 1 2 3 4 5 6 7 8; do sleep 3; r=$(hook --es test_p707 get); now=$(val "$r" HOST_UPDATES); stale=$(ws_stale "$now" "$prev"); [ "${stale%/*}" = 0 ] && break; done
   echo "WIDGET-SKIN info: host updates $prev -> $now"
-  ws "a switch to $s repaints every one of the seventeen hosted widgets (not repainted)" "$stale" "0"
+  ws "a switch to $s repaints every drawn hosted widget (not repainted)" "${stale%/*}" "0"
+  ws "$s: at least fifteen of the seventeen previews were counted" "$([ "${stale#*/}" -ge 15 ] && echo yes || echo "no (${stale#*/})")" "yes"
   ws "$s: no error while drawing or hosting" "$(val "$r" HERO_ERROR)/$(val "$r" HOST_ERROR)" "none/none"
   ws "$s: no flat fallback was needed (pictures under the cap)" "$(val "$r" FALLBACKS)" "0"
   for g in 0 1 2 3; do
