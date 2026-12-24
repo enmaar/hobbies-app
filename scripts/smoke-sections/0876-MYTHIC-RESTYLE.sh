@@ -47,7 +47,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   mr_not "$s apps: AniList's steps are folded" 'Type your AniList user name here' "mr-$s-apps"
   # D911: the gold badge shows a coin.
   mr_open hero; mr_open herotools; dump_ui "mr-$s-tools" > /dev/null
-  mr_has "$s gold badge: the coin" 'text="🪙"' "mr-$s-tools"
+  mr_has "$s gold badge" 'content-desc="[0-9,.]* gold"' "mr-$s-tools"
   mr_alive "$s: the app is still running at the end"
 done
 hook --es test_skin "set:CLASSIC" > /dev/null

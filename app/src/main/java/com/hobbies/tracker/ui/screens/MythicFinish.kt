@@ -3,6 +3,7 @@ package com.hobbies.tracker.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,11 +92,11 @@ internal object MythicFinishRules {
     data class Next(val text: String, val link: String?, val action: RecapAction)
 
     fun next(moment: Moment, current: Item?, queued: Item?, phonePromotes: Boolean = ProgressRules.PHONE_PROMOTES): Next = when {
-        current != null && moment != Moment.BEDTIME -> Next("New boss for ${moment.label.lowercase()}: ${current.title}. Nothing starts by itself.", "Choose another", RecapAction.CHOOSE)
-        current != null -> Next("Current ${moment.label.lowercase()} pick: ${current.title}", null, RecapAction.NONE)
+        current != null && moment != Moment.BEDTIME -> Next("New boss for ${moment.label}: ${current.title}. Nothing starts by itself.", "Choose another", RecapAction.CHOOSE)
+        current != null -> Next("Current ${moment.label} pick: ${current.title}", null, RecapAction.NONE)
         queued != null && moment == Moment.BEDTIME && phonePromotes -> Next("Ready for tonight: ${queued.title}", "Choose another", RecapAction.CHOOSE)
         queued != null -> Next("Up next: ${queued.title}", "Make it the current pick", RecapAction.START)
-        else -> Next("Nothing queued for ${moment.label.lowercase()} yet.", "Add something", RecapAction.ADD)
+        else -> Next("Nothing queued for ${moment.label} yet.", "Add something", RecapAction.ADD)
     }
 }
 
@@ -172,7 +173,14 @@ private fun FinishStage(item: Item, figure: ImageBitmap?, t: Mythic.Tokens) {
             }
             pano != null -> Image(pano, null, Modifier.fillMaxSize().lightSweep(light), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.6f))
             !item.bannerUrl.isNullOrEmpty() -> coil.compose.AsyncImage(item.bannerUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else -> Cover(item, Modifier.fillMaxSize(), emojiSize = 64, alignment = Alignment.TopCenter)
+            else -> {
+                // No title art yet: the skin's sky with the cover standing on it as a framed poster, never a bare emoji.
+                if (sky != null) Image(sky, null, Modifier.fillMaxSize().lightSweep(light), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                val frame = RoundedCornerShape(Mythic.RADIUS.dp)
+                Box(Modifier.align(BiasAlignment(0f, 0.25f)).size(150.dp, 210.dp).clip(frame).border(1.dp, t.accent.copy(alpha = 0.6f), frame)) {
+                    Cover(item, Modifier.fillMaxSize(), emojiSize = 56)
+                }
+            }
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.2f to Color.Transparent, 0.7f to Color.Transparent, 1f to t.canvas)))
     }
@@ -192,7 +200,7 @@ private fun LootTiles(tiles: List<MythicFinishRules.Tile>) {
                             .padding(horizontal = 8.dp, vertical = 12.dp).semantics(mergeDescendants = true) { },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(tile.symbol, fontSize = capSp(24.sp))
+                        if (tile.symbol == "🪙") GoldCoin(28.dp) else Text(tile.symbol, fontSize = capSp(24.sp))
                         Spacer(Modifier.height(4.dp))
                         Text(tile.value, color = t.text, style = Mythic.bodyBold.capScale(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (tile.label.isNotBlank()) Text(tile.label, color = t.muted, style = Mythic.small.capScale(), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)

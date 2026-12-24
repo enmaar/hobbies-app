@@ -139,4 +139,13 @@ private fun DetailsHeader(hero: Hero, st: RpgState) {
 
 /** Restyle (D911): the gold badge's coin (owner's ask: a real coin, not a ring). Silent: the badge says the amount. */
 @Composable
-internal fun GoldCoin() = Text("🪙", fontSize = capSp(14.sp), lineHeight = capSp(16.sp), modifier = Modifier.clearAndSetSemantics { })
+internal fun GoldCoin(diameter: androidx.compose.ui.unit.Dp = 16.dp) = androidx.compose.foundation.Canvas(Modifier.size(diameter).clearAndSetSemantics { }) {
+    // Drawn, not an emoji: no font can show it as an empty box (D911).
+    val r = size.minDimension / 2f
+    drawCircle(Color(0xFF8A5A12), r)
+    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(
+        listOf(Color(0xFFFFF1A8), Color(0xFFF2C14E), Color(0xFFC88A1E)),
+        center = center.copy(x = center.x - r * 0.3f, y = center.y - r * 0.35f), radius = r * 1.2f), r * 0.86f)
+    drawCircle(Color(0xFF9A6614), r * 0.58f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.12f))
+    drawCircle(Color(0x99FFFFFF), r * 0.16f, center.copy(x = center.x - r * 0.38f, y = center.y - r * 0.4f))
+}

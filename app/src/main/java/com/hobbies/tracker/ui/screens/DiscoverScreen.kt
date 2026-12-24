@@ -110,7 +110,7 @@ fun DiscoverScreen(onBack: () -> Unit) {
         val list = Discover.ranked(ui)[ui.category].orEmpty()
         if (list.isEmpty()) item { HCard { Note(if (ui.state.categories[ui.category] == null) "Tap Refresh to fetch new titles." else "Nothing new to show here (all hidden, already in your lists, or the source gave nothing).") } }
         list.forEachIndexed { i, r -> item(key = r.candidate.key) { DiscoverRow(i + 1, r) } }
-        if (mythic && !settingsOpen) item { HCard(padding = androidx.compose.foundation.layout.PaddingValues(Space.xxs)) {
+        if (mythic && !settingsOpen) item { HCard {
             com.hobbies.tracker.ui.components.SettingRow("Settings and feedback", "List size, daily refresh, your likes and hidden titles", onClick = { settingsOpen = true })
         } } else item {
             val fb = ui.state.feedback
