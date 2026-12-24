@@ -177,3 +177,108 @@ span.hv-old { color: var(--muted); }
 /* P7-06 C2 verify fixes: gear spacing as the phone; another day greys the stat numbers too. */
 .hv-gear{white-space:pre-wrap}
 .hv-old .hv-stats b,.hv-stats.hv-old b{color:var(--muted)}
+
+/* ------------------------------------------------------------------------------------------------------------------
+   Phase 8 web restyle (D948-D950): the phone's three skins, look only. <html data-skin="arena|archipelago|orbit|classic">
+   (skin.js; chosen per browser, never synced). Colours, corners and type are the phone's own (ui/theme/Skins.kt, S0-A);
+   the backdrops are the app's public skin art (app/src/main/assets/skins), never a private picture. "classic" changes
+   nothing above. The accent the phone syncs applies only to the current look: a skin's own primary wins (D810/F1).
+   ------------------------------------------------------------------------------------------------------------------ */
+@font-face { font-family: "Hobbies Inter"; src: url("fonts/inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Hobbies Montserrat"; src: url("fonts/montserrat.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Hobbies Manrope"; src: url("fonts/manrope.ttf") format("truetype"); font-weight: 200 800; font-display: swap; }
+
+:root[data-skin="arena"] {
+  --bg: #071629; --surface: #0d2036; --surface2: #182f49; --line: #30455f; --outline: #86a7c9;
+  --text: #f7fbff; --muted: #c4d7ea; --faint: #acbfd5;
+  --violet: #a3dbff; --on-primary: #061323; --rose: #ff9a99; --amber: #ffd280; --mint: #79e5bc; --hp: #ff4959;
+  --radius: 18px; --btn-radius: 9px; --chip-radius: 24px; --row-radius: 9px;
+  --head: "Hobbies Montserrat", system-ui, sans-serif; --body: "Hobbies Inter", system-ui, sans-serif;
+  --scene: url("skins/arena.webp"); --scene-pos: center 30%; --glow: #a3dbff;
+}
+:root[data-skin="archipelago"] {
+  --bg: #002228; --surface: #043036; --surface2: #0b4143; --line: #356061; --outline: #91beb2;
+  --text: #fffff2; --muted: #cbe6dd; --faint: #aed1c9;
+  --violet: #ffca55; --on-primary: #221909; --rose: #ffa9a2; --amber: #ffdb8a; --mint: #79f2ca; --hp: #ffaf32;
+  --radius: 28px; --btn-radius: 14px; --chip-radius: 24px; --row-radius: 14px;
+  --head: "Hobbies Manrope", system-ui, sans-serif; --body: "Hobbies Inter", system-ui, sans-serif;
+  --scene: url("skins/archipelago.webp"); --scene-pos: center 0%; --glow: #ffca55;
+}
+:root[data-skin="orbit"] {
+  --bg: #090c10; --surface: #11161c; --surface2: #222830; --line: #373e47; --outline: #97a1ad;
+  --text: #f8f9fb; --muted: #d3d8e0; --faint: #b4bdca;
+  --violet: #ff902c; --on-primary: #170f06; --rose: #ffa49b; --amber: #ffd375; --mint: #71dfac; --hp: #ff7311;
+  --radius: 20px; --btn-radius: 10px; --chip-radius: 24px; --row-radius: 10px;
+  --head: "Hobbies Inter", system-ui, sans-serif; --body: "Hobbies Inter", system-ui, sans-serif;
+  --scene: url("skins/orbit.webp"); --scene-pos: center; --glow: #ff902c;
+}
+
+/* Everything below applies to the three skins only. The body is see-through so the scene (body::before) shows. */
+:root:not([data-skin="classic"]) body { background: transparent; }
+:root:not([data-skin="classic"]) body { font-family: var(--body); }
+:root:not([data-skin="classic"]) :is(h1, h2, h3, .login h1, .pick .title, .hv-name) { font-family: var(--head); letter-spacing: 0; }
+:root:not([data-skin="classic"]) h2 { font-weight: 700; }
+:root[data-skin="arena"] :is(h1, h2) { font-weight: 800; }
+
+/* The skin's scene behind the top of every page, under a veil of its own colours (fixed, so it never scrolls away). */
+:root:not([data-skin="classic"]) body::before {
+  content: ""; position: fixed; inset: 0 0 auto 0; height: min(78vh, 760px); z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 18%, transparent) 0%, color-mix(in srgb, var(--bg) 55%, transparent) 38%, color-mix(in srgb, var(--bg) 86%, transparent) 70%, var(--bg) 100%),
+    radial-gradient(70% 60% at 85% 0%, color-mix(in srgb, var(--glow) 22%, transparent), transparent 70%),
+    var(--scene) var(--scene-pos) / cover no-repeat;
+}
+:root[data-skin="orbit"] body::after {
+  content: ""; position: fixed; right: -140px; top: -150px; width: 520px; height: 520px; z-index: -1; pointer-events: none; opacity: .32;
+  background: url("skins/orbit_ring.webp") center / contain no-repeat;
+}
+:root:not([data-skin="classic"]) header { background: color-mix(in srgb, var(--bg) 40%, transparent); border-bottom-color: color-mix(in srgb, var(--violet) 22%, var(--line)); }
+:root:not([data-skin="classic"]) nav button { border-radius: var(--chip-radius); font-weight: 600; }
+:root:not([data-skin="classic"]) nav button.on { background: var(--violet); color: var(--on-primary); }
+
+/* Panels: the Mythic screens' glassy plane with a thin edge in the skin's primary. */
+:root:not([data-skin="classic"]) .card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 88%, transparent), color-mix(in srgb, var(--surface) 96%, transparent));
+  border-color: color-mix(in srgb, var(--violet) 30%, var(--line));
+  box-shadow: 0 10px 30px #0007, inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  backdrop-filter: blur(6px);
+}
+:root:not([data-skin="classic"]) .card .glow { opacity: .1; }
+:root:not([data-skin="classic"]) .moment-head h2 { white-space: nowrap; text-transform: uppercase; font-size: 14px; letter-spacing: .6px; color: var(--violet); }
+:root:not([data-skin="classic"]) .cover { border-radius: var(--row-radius); box-shadow: 0 8px 22px #0008, 0 0 0 1px color-mix(in srgb, var(--violet) 26%, transparent); }
+:root:not([data-skin="classic"]) .bar { background: color-mix(in srgb, var(--line) 70%, var(--bg)); }
+/* A skin's bars all wear its primary (the phone's progress bars do, D820): the moment colour set inline gives way. */
+:root:not([data-skin="classic"]) .bar > i { background: var(--violet) !important; }
+
+/* Buttons: rounded rectangles; the main action filled in the primary with dark ink, like "Log chapter" on the phone. */
+:root:not([data-skin="classic"]) .btn { border-radius: var(--btn-radius); background: color-mix(in srgb, var(--surface2) 85%, transparent); border-color: color-mix(in srgb, var(--violet) 24%, var(--line)); font-weight: 600; }
+:root:not([data-skin="classic"]) .btn:hover { border-color: var(--violet); }
+:root:not([data-skin="classic"]) .btn.primary { background: var(--violet); color: var(--on-primary); border-color: transparent; box-shadow: 0 0 18px color-mix(in srgb, var(--violet) 30%, transparent); }
+:root:not([data-skin="classic"]) .chip { border-radius: var(--chip-radius); }
+:root:not([data-skin="classic"]) .chip.on { background: var(--violet); color: var(--on-primary); border-color: transparent; }
+:root:not([data-skin="classic"]) .pill, :root:not([data-skin="classic"]) .hv-chip { border-radius: var(--chip-radius); }
+:root:not([data-skin="classic"]) .q, :root:not([data-skin="classic"]) .wn { border-radius: var(--row-radius); }
+:root:not([data-skin="classic"]) .wn.top { border-color: var(--violet); background: color-mix(in srgb, var(--violet) 12%, var(--surface2)); }
+:root:not([data-skin="classic"]) :is(input[type=text], input[type=email], input[type=number], select, textarea) { border-radius: var(--row-radius); background: color-mix(in srgb, var(--bg) 80%, transparent); }
+:root:not([data-skin="classic"]) dialog { border-color: color-mix(in srgb, var(--violet) 30%, var(--line)); border-radius: var(--radius); }
+:root:not([data-skin="classic"]) #toast { border-color: color-mix(in srgb, var(--violet) 35%, var(--line)); }
+:root:not([data-skin="classic"]) .live.on::before { color: var(--mint); text-shadow: 0 0 8px var(--mint); }
+:root:not([data-skin="classic"]) a { color: var(--violet); }
+
+/* Hero tab: the skin's own glow instead of the violet one. */
+:root:not([data-skin="classic"]) .hv-hero { background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--violet) 22%, var(--surface)) 0%, var(--surface) 55%); }
+:root:not([data-skin="classic"]) .hv-portrait { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--violet) 30%, var(--surface2)), var(--surface) 70%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 45%, transparent), 0 0 36px color-mix(in srgb, var(--violet) 30%, transparent); }
+:root:not([data-skin="classic"]) .hv-gm { border-left-color: var(--amber); }
+
+/* The look picker (Settings › Look on this computer). */
+.skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.skin-pick { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; text-align: left; border: 1px solid var(--line); border-radius: 14px; padding: 0; overflow: hidden; background: var(--surface2); cursor: pointer; color: var(--text); }
+.skin-pick .sw { height: 54px; background-size: cover; background-position: center; position: relative; }
+.skin-pick .sw::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent, #000a); }
+.skin-pick .nm { padding: 8px 10px 2px; font-weight: 650; display: flex; gap: 6px; align-items: center; }
+.skin-pick .ds { padding: 0 10px 10px; font-size: 12px; color: var(--muted); }
+.skin-pick.on { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet); }
+.skin-pick .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.sw-arena { background-image: url("skins/arena.webp"); } .sw-archipelago { background-image: url("skins/archipelago.webp"); }
+.sw-orbit { background-image: url("skins/orbit.webp"), radial-gradient(#ff902c55, transparent); } .sw-classic { background: linear-gradient(135deg, #2a1830, #120e19); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-skin="classic"]) .card { backdrop-filter: none; } }
