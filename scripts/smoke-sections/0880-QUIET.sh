@@ -16,7 +16,9 @@ r=$(hook --es test_quiet plant)
 plant=$(echo "$r" | grep '^PLANT=' | cut -d= -f2); ask=$(echo "$r" | grep '^ASK=' | cut -d= -f2-)
 qt "made-up titles planted" "$plant" "ok"
 qt "the check picks the long-quiet title" "$ask" "Quiet test manga"
-qt_open home 7; dump_ui "qt-ask" > /dev/null
+# D968: hook() opens Home before its broadcast, so Home's own check can run before the plant once start-up is quick:
+# leave Home and come back, so the check runs again on the planted titles.
+qt_open library 2; qt_open home 7; dump_ui "qt-ask" > /dev/null
 r=$(hook --es test_quiet state); echo "$r" | grep -E '^(LAST_CHECK|DRIVING)='
 grep -q 'Still into' smoke/qt-ask-ui.xml || { echo "On screen:"; grep -o 'text="[^"]\+"' smoke/qt-ask-ui.xml | head -25; }
 qt_has "the question names the title" 'Still into Quiet test manga?"' "qt-ask"

@@ -101,6 +101,7 @@ p404 "closeout: an empty number was filled in" "$(val "$r" META_EMPTY_FILLED)" "
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/apps > /dev/null; sleep 4
 dump_ui p404-apps > /dev/null
 p404 "D111: Connected apps shows the overview" "$(grep -c 'text="Overview"' smoke/p404-apps-ui.xml)" "1"
+grep -q 'text="Overview"' smoke/p404-apps-ui.xml || { echo "On screen:"; grep -o 'text="[^"]\+"' smoke/p404-apps-ui.xml | head -25; }
 r=$(hook --es test_plus_one 1); echo "$r"
 p404 "core: +1 after the P4-04 checks" "$(val "$r" PLUS)" "ok"
 check p404
