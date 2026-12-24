@@ -56,12 +56,13 @@ class HobbyWidget : GlanceAppWidget() {
         provideContent {
             val flow = remember { WidgetData.flow(context, initial) }
             val st by flow.collectAsState(initial)
-            GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY])) }
+            val skin by remember { WidgetSkin.flow(context) }.collectAsState()
+            GlanceTheme { Content(st, WidgetStyle.of(currentState<Preferences>()[WidgetLooks.KEY]), WidgetSkin.of(skin)) }
         }
     }
 
     @Composable
-    private fun Content(st: WidgetState, wanted: WidgetStyle) {
+    private fun Content(st: WidgetState, wanted: WidgetStyle, pal: WPal) {
         val c = LocalContext.current
         val size = LocalSize.current
         val part = DayPart.of(st.now)
@@ -76,30 +77,31 @@ class HobbyWidget : GlanceAppWidget() {
         // P7-07: the pictures this look sends (the shared gradient, and each shown row's cover and blur). Glass sends the
         // same pictures as Cozy, so it never falls back where Cozy draws (review F1/F2).
         val lab = WidgetLooks.isLab(currentState<Preferences>())
-        val pics = listOf(WidgetLooks.gradient(part)) + rows.mapNotNull { st.item(it) }.flatMap { listOf(coverOf(c, st, it, lab), blurOf(c, st, it, lab)) }
+        val backdrop = WidgetSkin.backdrop(c, pal, part)
+        val pics = listOf(backdrop) + rows.mapNotNull { st.item(it) }.flatMap { listOf(coverOf(c, st, it, lab), blurOf(c, st, it, lab)) }
         val look = WidgetLooks.draw(WidgetKind.ALL, wanted, if (wanted == WidgetStyle.MINIMAL) emptyList() else pics, pics)
         val driving = WidgetLooks.driving(st)
-        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(Color(look.bg))) {
-            if (look != WidgetStyle.MINIMAL) Image(ImageProvider(WidgetLooks.gradient(part)), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
+        Framed(pal, GlanceModifier.fillMaxSize(), pal.outer, look.bgOf(pal)) {
+            if (look != WidgetStyle.MINIMAL) Image(ImageProvider(backdrop), contentDescription = null, contentScale = if (pal.isClassic) ContentScale.FillBounds else ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
             Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
                 Row(
                     modifier = GlanceModifier.fillMaxWidth().height(headerH).clickable(actionStartActivity(whatNowIntent(c))),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(part.greeting, style = style(WText, 15, true), maxLines = 1)
+                    Text(part.greeting, style = style(pal.text, 15, true), maxLines = 1)
                     Spacer(GlanceModifier.defaultWeight())
-                    Text("🔥 ${st.snap.currentStreak}" + (if (st.snap.freezeUsedThisWeek) "❄️" else "") + (WidgetWording.tierBadge(st.streakTier)?.let { " " + it.substringBefore(' ') } ?: ""), style = style(WAmber, 13, true))
+                    Text("🔥 ${st.snap.currentStreak}" + (if (st.snap.freezeUsedThisWeek) "❄️" else "") + (WidgetWording.tierBadge(st.streakTier)?.let { " " + it.substringBefore(' ') } ?: ""), style = style(pal.gold, 13, true))
                     Spacer(GlanceModifier.width(10.dp))
-                    Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) Color(0xFF7BE495) else WMuted, 13, true))
+                    Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) (if (pal.isClassic) Color(0xFF7BE495) else pal.good) else pal.muted, 13, true))
                 }
                 if (st.undoVisible) {
                     Row(modifier = GlanceModifier.fillMaxWidth().height(WidgetTouch), verticalAlignment = Alignment.CenterVertically) {
-                        UndoPill(st.settings.undoLabel, part.accent)
+                        UndoPill(st.settings.undoLabel, pal.primary ?: part.accent)
                     }
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 rows.forEachIndexed { n, m ->
-                    MomentRow(st, m, rowH, look, driving, lab)
+                    MomentRow(st, m, rowH, look, driving, lab, pal)
                     if (n < rows.size - 1) Spacer(GlanceModifier.height(6.dp))
                 }
             }
@@ -111,38 +113,37 @@ class HobbyWidget : GlanceAppWidget() {
     private fun blurOf(c: Context, st: WidgetState, it: com.hobbies.tracker.data.Item, lab: Boolean) = st.blurred[it.id] ?: WidgetLooks.sampleCover(c, lab)?.second
 
     @Composable
-    private fun MomentRow(st: WidgetState, m: Moment, rowH: androidx.compose.ui.unit.Dp, look: WidgetStyle, driving: Boolean, lab: Boolean) {
+    private fun MomentRow(st: WidgetState, m: Moment, rowH: androidx.compose.ui.unit.Dp, look: WidgetStyle, driving: Boolean, lab: Boolean, pal: WPal) {
         val c = LocalContext.current
         val item = st.item(m)
-        val accent = Color(m.color)
+        val accent = pal.accent(Color(m.color))
         val compact = rowH < 64.dp
         val minimal = look == WidgetStyle.MINIMAL
-        Box(
-            modifier = GlanceModifier.fillMaxWidth().height(rowH).cornerRadius(18.dp)
-                .background(when (look) { WidgetStyle.GLASS -> Color(look.panel); WidgetStyle.MINIMAL -> Color(0xFF17121F); else -> WCard })
-                .clickable(actionStartActivity(openItemIntent(c, item?.id))),
+        Framed(
+            pal, GlanceModifier.fillMaxWidth().height(rowH).clickable(actionStartActivity(openItemIntent(c, item?.id))), pal.inner,
+            when (look) { WidgetStyle.GLASS -> look.panelOf(pal); WidgetStyle.MINIMAL -> if (pal.isClassic) Color(0xFF17121F) else pal.card; else -> pal.card },
         ) {
             val blur = item?.let { blurOf(c, st, it, lab) }
             if (blur != null && !minimal) {
                 Image(ImageProvider(blur), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
                 // Glass: a lighter veil, so the cover's colour shows through the frosted row.
-                Box(modifier = GlanceModifier.fillMaxSize().background(Color(if (look == WidgetStyle.GLASS) 0x80140F1C else 0xC8140F1C))) {}
+                Box(modifier = GlanceModifier.fillMaxSize().background(if (pal.isClassic) Color(if (look == WidgetStyle.GLASS) 0x80140F1C else 0xC8140F1C) else if (look == WidgetStyle.GLASS) pal.veil.copy(alpha = 0.5f) else pal.veil)) {}
             }
             Row(modifier = GlanceModifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val coverH = rowH - 12.dp
                 val cover = if (minimal) null else item?.let { coverOf(c, st, it, lab) }
                 Box(
-                    modifier = GlanceModifier.size(coverH * 0.7f, coverH).cornerRadius(10.dp).background(accent.copy(alpha = 0.25f))
+                    modifier = GlanceModifier.size(coverH * 0.7f, coverH).cornerRadius(pal.cover).background(accent.copy(alpha = 0.25f))
                         .let { if (item != null) it.clickable(coverAction(c, item, st.settings)) else it },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (cover != null) Image(ImageProvider(cover), contentDescription = item?.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(10.dp))
-                    else Text(m.emoji, style = style(WText, 16))
+                    if (cover != null) Image(ImageProvider(cover), contentDescription = item?.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(pal.cover))
+                    else Text(m.emoji, style = style(pal.text, 16))
                 }
                 Spacer(GlanceModifier.width(10.dp))
                 Column(modifier = GlanceModifier.defaultWeight()) {
                     Text("${m.emoji} ${m.label}".uppercase(), style = style(accent, 11, true), maxLines = 1)
-                    Text(item?.title ?: "Nothing picked yet", style = style(if (item != null) WText else WMuted, 14, true), maxLines = 1)
+                    Text(item?.title ?: "Nothing picked yet", style = style(if (item != null) pal.text else pal.muted, 14, true), maxLines = 1)
                     if (item != null) {
                         val night = m == Moment.BEDTIME && WindDown.isNight(st.now)
                         val sub = if (night) {
@@ -150,11 +151,11 @@ class HobbyWidget : GlanceAppWidget() {
                             val goalEps = st.settings.bedtimeEpisodes
                             if (t >= goalEps) "✓ $t of $goalEps tonight · sleep well" else "Episode ${t + 1} of $goalEps tonight · ${WidgetWording.progress(item)}"
                         } else WidgetWording.line(item) + (item.achievementPct?.let { " · 🏆 $it%" } ?: "")
-                        Text(sub, style = style(if (night) accent else WMuted, 11), maxLines = 1)
+                        Text(sub, style = style(if (night) accent else pal.muted, 11), maxLines = 1)
                         val f = Progress.fraction(item)
                         if (f != null && !compact) {
                             Spacer(GlanceModifier.height(4.dp))
-                            LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
+                            LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = cp(accent), backgroundColor = cp(pal.track))
                         }
                     }
                 }
@@ -162,7 +163,7 @@ class HobbyWidget : GlanceAppWidget() {
                 if (item != null && WidgetLooks.showPlus(m, driving)) {
                     WidgetLooks.countPlus(true)
                     Spacer(GlanceModifier.width(8.dp))
-                    PlusCircle(item, accent, if (compact) 36.dp else 42.dp)
+                    PlusCircle(item, accent, if (compact) 36.dp else 42.dp, ink = pal.onAccent)
                 } else if (item != null) WidgetLooks.countPlus(false)
             }
         }

@@ -238,7 +238,7 @@ internal fun MythicDetailBody(
             ) {
                 if (MythicDetailRules.timerShown(i, running)) SquareButton(if (running) Icons.Filled.Stop else Icons.Filled.Timer, if (running) "Stop timer" else "Start timer", running) {
                     scope.launch {
-                        if (running) { DoneCard.stop(ctx, i.title) { state.toast(it) } } else Timer.start(ctx, i.id)
+                        if (running) state.stopTimer(i.title) else state.startTimer(i.id) // D966, D924
                     }
                 }
                 Box(Modifier.weight(1f)) {

@@ -115,12 +115,13 @@ class HeroSceneWidget : GlanceAppWidget() {
             val fixed = if (WidgetLooks.isLab(p)) p[WidgetLooks.SKY].orEmpty() else ""
             val f = remember(fixed) { flow(context, fixed) }
             val st by f.collectAsState(if (fixed == fixed0) initial else HeroSceneState(initial.hero, null, skyOf(fixed), initial.streak))
-            GlanceTheme { Content(st) }
+            val skin by remember { WidgetSkin.flow(context) }.collectAsState()
+            GlanceTheme { Content(st, WidgetSkin.of(skin)) }
         }
     }
 
     @Composable
-    private fun Content(st: HeroSceneState) {
+    private fun Content(st: HeroSceneState, pal: WPal) {
         val c = LocalContext.current
         val open = Intent(c, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_ROUTE, "hero")
@@ -130,19 +131,19 @@ class HeroSceneWidget : GlanceAppWidget() {
             HeroSceneEvidence.skies.merge(st.sky, 1, Int::plus)
             HeroSceneEvidence.payload = maxOf(HeroSceneEvidence.payload, it.allocationByteCount.toLong())
         }
-        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg).clickable(actionStartActivity(open))) {
+        Framed(pal, GlanceModifier.fillMaxSize().clickable(actionStartActivity(open)), pal.outer, pal.bg) {
             val h = st.hero
             if (st.art == null) {
                 Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (h == null) "⚔️ Create your hero" else "Your hero", style = style(WText, 16, true))
-                    Text("Tap to open the Hero", style = style(WMuted, 12))
+                    Text(if (h == null) "⚔️ Create your hero" else "Your hero", style = style(pal.text, 16, true))
+                    Text("Tap to open the Hero", style = style(pal.muted, 12))
                 }
-                return@Box
+                return@Framed
             }
             Image(ImageProvider(st.art), "Your hero at ${st.sky}", contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
             if (h != null) Column(modifier = GlanceModifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.Bottom) {
-                Box(modifier = GlanceModifier.cornerRadius(12.dp).background(Color(0x99130F1A)).padding(horizontal = 9.dp, vertical = 4.dp)) {
-                    Text("${h.state.name} · ${WidgetWording.streak(st.streak)}", style = style(WText, 11, true), maxLines = 1)
+                Box(modifier = GlanceModifier.cornerRadius(12.dp).background(pal.chip).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                    Text("${h.state.name} · ${WidgetWording.streak(st.streak)}", style = style(pal.text, 11, true), maxLines = 1)
                 }
             }
         }
