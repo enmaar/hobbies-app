@@ -20,13 +20,45 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
     private val sx = FloatArray(rig.nv)
     private val sy = FloatArray(rig.nv)
     private val sz = FloatArray(rig.nv)
-    private val depth = FloatArray(w * h)
+    private val depth = FloatArray(w * h).also { java.util.Arrays.fill(it, -10000f) }
     val out = IntArray(w * h)
+
+    /**
+     * D940: the triangles whose part of the painting is fully transparent (a cut-out figure leaves about half of the
+     * mesh's square empty). Every pixel such a triangle covers samples four texels inside its texture box widened by
+     * two texels, all of alpha 0, so it would write nothing: it is skipped whole, which leaves every frame the same.
+     */
+    private val empty: BooleanArray = run {
+        val n = Spec.SRC; val sat = IntArray((n + 1) * (n + 1)) // summed count of painted texels
+        for (y in 0 until n) { var row = 0; for (x in 0 until n) { if ((tex[y * n + x] ushr 24) != 0) row++; sat[(y + 1) * (n + 1) + x + 1] = sat[y * (n + 1) + x + 1] + row } }
+        val v = rig.v
+        BooleanArray(rig.ni / 3) { t ->
+            var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE; var lo2 = Float.MAX_VALUE; var hi2 = -Float.MAX_VALUE
+            for (k in 0 until 3) { val i = rig.idx[t * 3 + k] * 14; val u = v[i + 3] * 768f - 0.5f; val vv = v[i + 4] * 768f - 0.5f
+                if (u < lo) lo = u; if (u > hi) hi = u; if (vv < lo2) lo2 = vv; if (vv > hi2) hi2 = vv }
+            val x0 = (lo - 2f).coerceIn(0f, 766.99f).toInt(); val x1 = (hi + 2f).coerceIn(0f, 766.99f).toInt() + 1
+            val y0 = (lo2 - 2f).coerceIn(0f, 766.99f).toInt(); val y1 = (hi2 + 2f).coerceIn(0f, 766.99f).toInt() + 1
+            sat[(y1 + 1) * (n + 1) + x1 + 1] - sat[y0 * (n + 1) + x1 + 1] - sat[(y1 + 1) * (n + 1) + x0] + sat[y0 * (n + 1) + x0] == 0
+        }
+    }
+
+    /**
+     * D940: the rows and columns the last frame may have written (left, top, right, bottom, inclusive; empty when
+     * left > right). Only this box is cleared before the next frame, and only it needs copying out: everything outside
+     * stays exactly as cleared, so every frame is bit-for-bit the frame of a full clear (BossRasterTest checks this).
+     */
+    var dl = w; private set
+    var dt = h; private set
+    var dr = -1; private set
+    var db = -1; private set
 
     /** Renders the pose [m] (168 floats) into [out]. */
     fun render(m: FloatArray): IntArray {
-        java.util.Arrays.fill(out, 0)
-        java.util.Arrays.fill(depth, -10000f)
+        if (dl <= dr && dt <= db) {
+            val n = dr - dl + 1
+            for (y in dt..db) { val o = y * w + dl; java.util.Arrays.fill(out, o, o + n, 0); java.util.Arrays.fill(depth, o, o + n, -10000f) }
+        }
+        dl = w; dt = h; dr = -1; db = -1
         val v = rig.v
         val kx = w / 768f; val ky = h / 960f
         for (i in 0 until rig.nv) {
@@ -50,7 +82,7 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
         val idx = rig.idx
         var t = 0
         while (t < rig.ni) {
-            tri(idx[t], idx[t + 1], idx[t + 2])
+            if (!empty[t / 3]) tri(idx[t], idx[t + 1], idx[t + 2])
             t += 3
         }
         return out
@@ -67,6 +99,7 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
         val x0 = max(0, ceil(min(ex, min(mx, ox))).toInt()); val x1 = min(w - 1, max(ex, max(mx, ox)).toInt())
         val y0 = max(0, ceil(min(ey, min(my, oy))).toInt()); val y1 = min(h - 1, max(ey, max(my, oy)).toInt())
         if (x0 > x1 || y0 > y1) return
+        if (x0 < dl) dl = x0; if (x1 > dr) dr = x1; if (y0 < dt) dt = y0; if (y1 > db) db = y1
         val v = rig.v
         val ua = v[aa * 14 + 3]; val va = v[aa * 14 + 4]
         val ub = v[bb * 14 + 3]; val vb = v[bb * 14 + 4]
@@ -74,12 +107,16 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
         val gain = sqrt(v[aa * 14 + 5])
         for (y in y0..y1) {
             val dy = y - ey
+            // The same products as before, the row's half taken once (identical floats).
+            val dyBx = dy * bx; val axDy = ax * dy
             for (x in x0..x1) {
                 val dx = x - ex
-                val q = (dx * by - dy * bx) * inv
-                val r = (ax * dy - ay * dx) * inv
+                val q = (dx * by - dyBx) * inv
+                if (q < -0.00001f) continue
+                val r = (axDy - ay * dx) * inv
+                if (r < -0.00001f) continue
                 val l = 1f - q - r
-                if (min(l, min(q, r)) < -0.00001f) continue
+                if (l < -0.00001f) continue
                 val dst = y * w + x
                 val z = ez * l + mz * q + oz * r
                 if (z <= depth[dst]) continue

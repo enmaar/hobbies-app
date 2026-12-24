@@ -251,7 +251,11 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
     private val fx = AndroidFx()
 
     /** One published frame: the actor (null once the ending has taken it over) and the effects layer. */
-    class Frame(val actorBmp: Bitmap, val fxBmp: Bitmap) { var actor = true; var fxOn = false; var n = 0L }
+    class Frame(val actorBmp: Bitmap, val fxBmp: Bitmap) {
+        var actor = true; var fxOn = false; var n = 0L
+        /** D940: the box of [actorBmp] that may hold painted pixels (left, top, right, bottom inclusive; empty = clear). */
+        val box = intArrayOf(Int.MAX_VALUE, Int.MAX_VALUE, -1, -1)
+    }
 
     data class Req(val t: Double, val age: Int, val heavy: Boolean, val calm: Boolean, val mode: Int, val captureT: Double, val gen: Int = 0)
     fun req() = Req(t, kotlin.math.floor(age).toInt(), heavy, calm, mode, captureT, gen)
@@ -284,7 +288,7 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
             // The contact point is frozen at age 0 (taken from the age-0 pose even when that display frame was skipped).
             if (aim == null && a >= 0) aim = Timeline.point(assets.rig, contact(), assets.actor.pose.scale, Timeline.solve(assets.rig.anim, Timeline.event(q.t, 0, q.heavy, q.calm), m0))
             val px = raster.render(Timeline.solve(assets.rig.anim, ev, m))
-            f.actorBmp.setPixels(px, 0, rw, 0, 0, rw, rh)
+            copy(px, f)
         }
         f.actor = showActor
         // Effects: the ending (if any), then the contact burst on top; none in Calm.
@@ -298,6 +302,19 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
             fx.end()
         }
         return f
+    }
+
+    /**
+     * D940: copies the new frame into [f]'s bitmap. Only the box the new frame may paint, joined with the box that bitmap
+     * still holds from its last frame, is copied: outside it both are already clear, so the bitmap ends up exactly the
+     * same as after a full copy (less memory work and no premultiplying of empty rows).
+     */
+    private fun copy(px: IntArray, f: Frame) {
+        val b = f.box
+        val l = minOf(b[0], raster.dl); val t = minOf(b[1], raster.dt)
+        val r = maxOf(b[2], raster.dr); val btm = maxOf(b[3], raster.db)
+        if (l <= r && t <= btm) f.actorBmp.setPixels(px, t * rw + l, rw, l, t, r - l + 1, btm - t + 1)
+        b[0] = raster.dl; b[1] = raster.dt; b[2] = raster.dr; b[3] = raster.db
     }
 
     private fun contact(): DoubleArray {
