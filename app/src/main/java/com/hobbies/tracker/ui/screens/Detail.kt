@@ -224,7 +224,7 @@ fun DetailScreen(itemId: Long, state: AppState, onBack: () -> Unit, onFindInfo: 
                         if (!i.setAside) PlusButton(i.type.plusLabel, accent, onLongClick = { state.amountFor = i }, title = i.title) { state.plusOne(i) }
                         OutlinedButton(onClick = {
                             scope.launch {
-                                if (running) state.stopTimer(i.title) else if (!Timer.start(ctx, i.id)) state.toast(com.hobbies.tracker.ui.NOT_SAVED) // D966, D924
+                                if (running) state.stopTimer(i.title) else state.startTimer(i.id) // D966, D924
                             }
                         }, border = BorderStroke(1.dp, accent.copy(alpha = 0.5f))) {
                             Icon(if (running) Icons.Filled.Stop else Icons.Filled.Timer, null, tint = accent)

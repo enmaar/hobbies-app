@@ -337,27 +337,36 @@ class Repository(
         if (ops.timer(id, minutes, opId) is ProgressOps.Result.Done) afterLog()
     } }
 
-    /**
-     * Stops the running session timer and saves its measured minutes (B04a closeout: the timer is cleared only once
-     * the session is saved, so a failed or interrupted save never loses it). Returns the minutes saved, 0 if there was
-     * nothing to save or it is already saved, null if it could not be saved now (Stop can be tapped again).
-     */
+    /** The running timer (which title, since when), or null when no timer runs. */
+    suspend fun runningTimer(): TimerNote? = prefs.timerNote.peek()
+
     /** The running timer's measured minutes so far (at least 1), or null when no timer runs. */
-    suspend fun runningTimerMinutes(): Int? = prefs.timerNote.peek()?.let { TimerLength.elapsed(it.start, System.currentTimeMillis()) }
+    suspend fun runningTimerMinutes(): Int? = runningTimer()?.let { TimerLength.elapsed(it.start, System.currentTimeMillis()) }
 
     /**
-     * Saves the running timer: its measured time, or [typed] minutes when the owner corrected a forgotten timer (D966).
-     * Never more than 24 h for one session: a longer measured time is not saved and the timer keeps running (null) until
-     * it is checked in the app.
+     * Stops the running session timer and saves its minutes (B04a closeout: the timer is cleared only once the session is
+     * saved, so a failed or interrupted save never loses it). Returns the minutes saved, 0 if there was nothing to save or
+     * it is already saved, null if it could not be saved now (the timer keeps running).
+     * D966 (owner 2026-12-24): [typed] = the minutes the owner typed for a forgotten timer; [expected] = the timer the
+     * question was about (any other timer is left alone). A measured time over 24 h is never saved (null): it is asked
+     * about in the app. The time is read once, so the check and the saved minutes always agree.
      */
-    suspend fun stopTimer(typed: Int? = null): Int? { return edits.run(null) {
+    suspend fun stopTimer(typed: Int? = null, expected: TimerNote? = null): Int? { return edits.run(null) {
         if (typed != null && typed !in 1..ProgressRules.MAX_REPORTED_MINUTES) return null
         val peek = prefs.timerNote.peek() ?: return 0
-        if (typed == null && TimerLength.of(TimerLength.elapsed(peek.start, System.currentTimeMillis())) == TimerLength.Kind.TOO_LONG) return null
-        var minutes = 0
-        val r = ops.stopTimer(prefs.timerNote) { n -> (typed ?: TimerLength.elapsed(n.start, System.currentTimeMillis())).also { minutes = it } }
+        if (expected != null && peek != expected) return null
+        val minutes = typed ?: TimerLength.elapsed(peek.start, System.currentTimeMillis())
+        if (TimerLength.of(minutes) == TimerLength.Kind.TOO_LONG) return null
+        val r = ops.stopTimer(prefs.timerNote) { n -> if (n == peek) minutes else TimerLength.elapsed(n.start, System.currentTimeMillis()) }
         if (r is ProgressOps.Result.Done) { afterLog(); minutes } else 0
     } }
+
+    /** D966: "Stop without saving" for exactly the timer that was asked about (a newer timer is never touched). */
+    suspend fun discardTimer(expected: TimerNote): Boolean = edits.run(false) {
+        if (prefs.timerNote.peek() != expected) return@run false
+        prefs.timerNote.clearIf(expected)
+        true
+    }
 
     /** B04b: a changed progress field (a typed correction) also goes to the online profile as an operation. */
     suspend fun save(item: Item) { edits.run(Unit) {

@@ -316,7 +316,7 @@ fun homeActions(state: AppState, settings: Settings) = CardActions(
     toggleTimer = { item, running ->
         state.scope.launch {
             if (running) state.stopTimer(item.title) // D966: a forgotten timer is asked about first
-            else state.toast(if (Timer.start(state.context, item.id)) "Timer started. It keeps running in your notifications." else com.hobbies.tracker.ui.NOT_SAVED) // D924
+            else state.startTimer(item.id) // D924, D966: says why when it can't start
         }
     },
 )

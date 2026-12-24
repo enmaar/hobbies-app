@@ -127,7 +127,8 @@ object MomentSwitch {
         }
         if (hasPick || pick != null) return back
         // D965 (owner 2026-12-24): the former pick was finished or moved away while the moment was off, so none comes back:
-        // the front of Up next (lowest queue order, then oldest, then lowest id) becomes the pick, as after finishing (D60).
+        // the front of Up next (lowest queue order, then oldest, then lowest id) becomes the pick, like after finishing (D60);
+        // only its status changes here (its start date is set by its first progress, as for any pick).
         val upNext = back.filter { it.status == Status.UP_NEXT } + mine.filter { it.status == Status.UP_NEXT }
         val first = upNext.minWithOrNull(compareBy<Item>({ it.queueOrder }, { it.addedAt }, { it.id })) ?: return back
         val promoted = first.copy(status = Status.ACTIVE)

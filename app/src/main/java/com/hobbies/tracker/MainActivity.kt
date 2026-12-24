@@ -85,7 +85,8 @@ class MainActivity : ComponentActivity() {
 
     private var pendingWhatNow by mutableStateOf(false)
 
-    private var pendingTimerCheck by mutableStateOf(false)
+    /** D966: the timer notification asked to check a forgotten timer (a StateFlow, D580). */
+    private val pendingTimerCheck = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     private var pendingItem by mutableStateOf<Long?>(null)
     private var pendingRoute by mutableStateOf<String?>(null)
@@ -132,7 +133,8 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(pendingItem) { pendingItem?.let { nav.navigate("item/$it"); pendingItem = null } }
                 LaunchedEffect(pendingWhatNow) { if (pendingWhatNow) { state.showWhatNow = true; pendingWhatNow = false } }
-                LaunchedEffect(pendingTimerCheck) { if (pendingTimerCheck) { state.stopTimer(); pendingTimerCheck = false } }
+                val timerCheckAsked by pendingTimerCheck.collectAsState()
+                LaunchedEffect(timerCheckAsked) { if (timerCheckAsked) { state.stopTimer(); pendingTimerCheck.value = false } }
                 LaunchedEffect(Unit) { runCatching { com.hobbies.tracker.sync.Sync.autoSyncIfDue(ctx) } }
                 LaunchedEffect(pendingShare) { if (pendingShare != null) nav.navigate("bulk?moment=${Moment.QUICK.name}") }
                 LaunchedEffect(pendingQuick) {
@@ -179,7 +181,7 @@ class MainActivity : ComponentActivity() {
             com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
-        if (intent.action == ACTION_TIMER_CHECK) pendingTimerCheck = true
+        if (intent.action == ACTION_TIMER_CHECK) pendingTimerCheck.value = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
         // "Paste a list" screen as before. The shared text is only read, never opened (see ShareLinks).
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {

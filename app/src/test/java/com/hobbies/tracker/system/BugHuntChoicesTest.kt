@@ -58,14 +58,36 @@ class BugHuntChoicesTest {
         assertNull(TimerLength.typedMinutes("25", "0"))
         assertEquals(1440, TimerLength.typedMinutes("24", "0"))
         val game = Item(1, "G", MediaType.GAME, Moment.DECK, Status.ACTIVE)
-        assertTrue(ProgressRules.timer(game, 1441, 0) is ProgressRules.Plan.Refuse)
-        assertTrue(ProgressRules.timer(game, 1440, 0) is ProgressRules.Plan.Apply)
-        // Every Stop in the app and the notification's Stop go through the check.
+        // Review F1: the shared rule (also used to replay queued sessions from older builds) keeps any length, so an
+        // older queued 25 h session still syncs; the 24 h limit lives only on the phone's own Stop path.
+        assertTrue(ProgressRules.timer(game, 1500, 0) is ProgressRules.Plan.Apply)
         val repo = src("data/Repository.kt")
-        assertTrue(repo.contains("if (typed == null && TimerLength.of(TimerLength.elapsed(peek.start, System.currentTimeMillis())) == TimerLength.Kind.TOO_LONG) return null"))
-        assertTrue(src("system/Receivers.kt").contains("Notifier.timerCheck(context, it, s.timerStart, minutes)"))
+        assertTrue(repo.contains("if (TimerLength.of(minutes) == TimerLength.Kind.TOO_LONG) return null"))
+        assertTrue(repo.contains("if (expected != null && peek != expected) return null"))
+        assertTrue(src("system/Receivers.kt").contains("TimerLength.Kind.NORMAL) Timer.askInNotification(context)"))
+        // Every Stop and Start in the app goes through the check; starting never saves a forgotten timer.
         for (p in listOf("ui/screens/Home.kt", "ui/screens/Detail.kt", "ui/screens/MythicDetail.kt", "ui/screens/ContinueBarUi.kt"))
-            assertTrue(p, Regex("""state\.stopTimer\(""").containsMatchIn(src(p)) && !src(p).contains("val m = Timer.stop("))
+            assertTrue(p, Regex("""state\.stopTimer\(""").containsMatchIn(src(p)) && !src(p).contains("Timer.stop(") && !src(p).contains("Timer.start("))
+        val services = src("system/Services.kt")
+        assertTrue(services.indexOf("return Start.CHECK_FIRST") in 0 until services.indexOf("if (!mayReplace(running != null) { stop(c) })"))
+        assertTrue(src("system/QuickActions.kt").contains("Timer.Start.CHECK_FIRST -> { Timer.askInNotification(ctx)"))
         assertTrue(src("MainActivity.kt").contains("com.hobbies.tracker.ui.TimerCheckDialog(state)"))
+    }
+
+    // Review F3/F4: a refused (invalid) length never clears the timer note, so the session can still be saved.
+    @Test fun refusedTimerLengthKeepsTheRunningTimer() = kotlinx.coroutines.runBlocking {
+        val store = com.hobbies.tracker.data.FakeProgressStore(listOf(Item(1, "G", MediaType.GAME, Moment.DECK, Status.ACTIVE)))
+        val ops = com.hobbies.tracker.data.ProgressOps(store) { 5_000_000L }
+        var held: com.hobbies.tracker.data.TimerNote? = com.hobbies.tracker.data.TimerNote(1, 1_000L)
+        val note = object : com.hobbies.tracker.data.PendingNote<com.hobbies.tracker.data.TimerNote> {
+            override suspend fun peek() = held
+            override suspend fun clearIf(expected: com.hobbies.tracker.data.TimerNote) { if (held == expected) held = null }
+        }
+        assertTrue(ops.stopTimer(note) { 0 } is com.hobbies.tracker.data.ProgressOps.Result.Refused)
+        assertEquals(com.hobbies.tracker.data.TimerNote(1, 1_000L), held)
+        assertTrue(store.logs.isEmpty())
+        assertTrue(ops.stopTimer(note) { 90 } is com.hobbies.tracker.data.ProgressOps.Result.Done)
+        assertNull(held)
+        assertEquals(90, store.logs.values.single().minutes)
     }
 }

@@ -33,6 +33,7 @@ fun TimerCheckDialog(state: AppState) {
     var hours by remember(check) { mutableStateOf("") }
     var mins by remember(check) { mutableStateOf("") }
     val typed = TimerLength.typedMinutes(hours, mins)
+    val typing = hours.isNotEmpty() || mins.isNotEmpty() // once something is typed, only the typed time can be saved
     val canKeep = TimerLength.of(check.minutes) != TimerLength.Kind.TOO_LONG
     AlertDialog(
         onDismissRequest = { state.timerCheck = null },
@@ -41,8 +42,8 @@ fun TimerCheckDialog(state: AppState) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "The timer for ${check.title} ran ${Progress.duration(check.minutes)}." +
-                        if (canKeep) " Save it all, or type how long you really played, read or listened."
-                        else " That is more than one day, so type how long you really played, read or listened.",
+                        if (canKeep) " Save it all, or type how long it really was."
+                        else " That is more than one day, so type how long it really was.",
                     color = C.Text,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -51,11 +52,12 @@ fun TimerCheckDialog(state: AppState) {
                     OutlinedTextField(mins, { mins = it.filter(Char::isDigit).take(2) }, label = { Text("Minutes") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
+                if (typing && typed == null) Text("Type between 1 minute and 24 hours.", color = C.Muted)
                 TextButton(onClick = { state.answerTimerCheck(null) }) { Text("Stop without saving", color = C.Muted) }
             }
         },
         confirmButton = {
-            if (typed != null) TextButton(onClick = { state.answerTimerCheck(typed) }) { Text("Save ${Progress.duration(typed)}") }
+            if (typing) TextButton(onClick = { typed?.let { state.answerTimerCheck(it) } }, enabled = typed != null) { Text(if (typed != null) "Save ${Progress.duration(typed)}" else "Save") }
             else if (canKeep) TextButton(onClick = { state.answerTimerCheck(check.minutes) }) { Text("Save ${Progress.duration(check.minutes)}") }
         },
         dismissButton = { TextButton(onClick = { state.timerCheck = null }) { Text("Keep running") } },

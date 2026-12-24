@@ -57,10 +57,8 @@ class ActionReceiver : BroadcastReceiver() {
             // D966: a forgotten timer (over 6 h) isn't saved from the notification: it asks in the app first.
             TIMER_STOP -> work(context) {
                 val minutes = context.repo.runningTimerMinutes()
-                if (minutes != null && com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) {
-                    val s = context.repo.prefs.get()
-                    context.repo.get(s.timerItemId)?.let { Notifier.timerCheck(context, it, s.timerStart, minutes) }
-                } else Timer.stop(context)
+                if (minutes != null && com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) Timer.askInNotification(context)
+                else Timer.stop(context)
             }
             LOG_TIME -> work(context) {
                 val id = intent.getLongExtra(EXTRA_ITEM, -1)
