@@ -41,4 +41,5 @@ Kept as is (minor, noted): the deal card isn't a recorded catch (the catcher's `
 "Done by" is read when the card is drawn; "Something else" steps forward only (wraps, so every title is reachable);
 the device card checks are skipped when the emulator clock is past bedtime (the deal rules themselves run with an
 explicit day/night in the hook).
+Verification (fresh reviewer on the final code): 9.2; its one new minor (a finished step was dropped before being counted) fixed: a kept step now counts before the eligibility drop.
 Full local unit suite green after the fixes.

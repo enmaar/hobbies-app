@@ -39,8 +39,10 @@ object ScrollDeals {
         val repo = c.repo
         val s = repo.prefs.get()
         if (com.hobbies.tracker.ui.fx.Motion.driving(s, now)) return@runCatching ScrollDeal.Verdict.NONE
-        val v = if (eligible(c, deal.itemId) == null) ScrollDeal.Verdict.DROP
-        else ScrollDeal.verdict(deal, repo.allLogsOnce(), now, night ?: night(c, now))
+        // A step already done counts first (a finish makes the title FINISHED, so it can't be suggested any more);
+        // only a deal still to do on a title that can't be suggested is dropped.
+        val v0 = ScrollDeal.verdict(deal, repo.allLogsOnce(), now, night ?: night(c, now))
+        val v = if (v0 == ScrollDeal.Verdict.ASK && eligible(c, deal.itemId) == null) ScrollDeal.Verdict.DROP else v0
         when (v) {
             ScrollDeal.Verdict.GRANT -> repo.prefs.grantDeal(now + ScrollDeal.FREE_MS)
             ScrollDeal.Verdict.DROP -> repo.prefs.setDeal(0, 0)
