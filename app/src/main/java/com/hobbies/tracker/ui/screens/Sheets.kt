@@ -367,6 +367,22 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
                 containerColor = C.Surface2,
             )
         }
+        // Fresh-eyes idea 8 (D980): "Still into it?" One calm question; every answer keeps the progress.
+        is Prompt.StillInto -> AlertDialog(
+            onDismissRequest = { state.prompt = null },
+            title = { Text("💭 Still into ${p.item.title}?") },
+            text = {
+                Column {
+                    Text("No progress for ${p.days} days. That's fine. Your progress stays saved, whatever you pick.", color = C.Muted)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = { state.prompt = null; state.keepQuiet(p.item) }) { Text("Keep it", fontWeight = FontWeight.Bold) }
+                    p.next?.let { n -> TextButton(onClick = { state.prompt = null; state.swapQuiet(p.item, n) }) { Text("Swap for ${n.title}") } }
+                    TextButton(onClick = { state.prompt = null; state.moveTo(p.item, com.hobbies.tracker.data.Place.SOMEDAY) }) { Text("Rest it in Someday", color = C.Muted) }
+                }
+            },
+            confirmButton = {},
+            containerColor = C.Surface2,
+        )
         is Prompt.Next -> {
             val next: Item? = p.next
             // At night the next show is set up for tomorrow, never started now.

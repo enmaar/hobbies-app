@@ -777,6 +777,25 @@ class Repository(
     } }
 
     /**
+     * Fresh-eyes idea 8 (D982): "Swap" on the "Still into it?" question. [newId] (the first Up next title) becomes the
+     * pick and [oldId] goes to the end of Up next, in one locked step ([QuietTitles.swap]). False when nothing changed
+     * (the titles moved meanwhile, or the moment is switched off).
+     */
+    suspend fun swapPick(oldId: Long, newId: Long): Boolean { return edits.run(false) {
+        val off = offMoments()
+        val done = ops.exclusive {
+            val old = items.get(oldId) ?: return@exclusive false
+            if (old.moment in off) return@exclusive false
+            val all = Status.entries.flatMap { items.byMomentStatus(old.moment, it) }
+            val changes = QuietTitles.swap(all, oldId, newId, System.currentTimeMillis())
+            changes.forEach { items.update(it) }
+            changes.isNotEmpty()
+        }
+        if (done) changed()
+        return done
+    } }
+
+    /**
      * P5-09+10 ChatGPT F02/F03: runs [block] while title [id] is Abandoned, inside the edit gate and the progress lock, so
      * no other title change (a resume, a sync write) lands between the check and [block]'s save; null when it isn't
      * Abandoned (or a restore runs).

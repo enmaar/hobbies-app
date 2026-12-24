@@ -28,6 +28,11 @@ sealed interface Prompt {
     data class CaughtUp(val item: Item, val at: Long = System.currentTimeMillis()) : Prompt
     /** Put on hold: suggest the next pick from the queue. (B17: finishing has its own Boss defeated recap.) */
     data class Next(val finished: Item, val next: Item?, val paused: Boolean = false, val abandoned: Boolean = false, val caughtUp: Boolean = false) : Prompt
+    /**
+     * Fresh-eyes idea 8 (D980): "Still into it?" after [days] days without progress on the current pick: Keep, Swap for
+     * [next] (the first Up next title, null = no Swap) or Rest it in Someday. Asked once per quiet stretch.
+     */
+    data class StillInto(val item: Item, val next: Item?, val days: Int) : Prompt
 }
 
 class AppState(val context: Context, val scope: CoroutineScope) {
@@ -204,6 +209,32 @@ class AppState(val context: Context, val scope: CoroutineScope) {
             to == com.hobbies.tracker.data.Place.NOW -> toast("${item.moment.emoji} Now the current ${item.moment.label.lowercase()} pick")
             else -> toast("${item.title} → ${to.label}")
         }
+    }
+
+    /**
+     * Fresh-eyes idea 8 (D980/D983): on Home, at most once a day, asks about the quietest current pick that had no
+     * progress for a long stretch. Never at night (quiet hours), while driving, or over another question.
+     */
+    fun checkQuiet() = scope.launch {
+        if (prompt != null || com.hobbies.tracker.system.QuietHours.isQuiet()) return@launch
+        val settings = runCatching { repo.prefs.get() }.getOrNull() ?: return@launch
+        if (com.hobbies.tracker.ui.fx.Motion.driving(settings)) return@launch
+        val items = runCatching { repo.allItemsOnce() }.getOrNull() ?: return@launch
+        com.hobbies.tracker.data.QuietTitles.next(context, items, settings.ui.offMoments) { a ->
+            if (prompt != null || com.hobbies.tracker.ui.screens.RecapGate.showing) false else {
+                val next = items.filter { it.moment == a.item.moment && it.status == com.hobbies.tracker.data.Status.UP_NEXT }.minByOrNull { it.queueOrder }
+                prompt = Prompt.StillInto(a.item, next, a.days); true
+            }
+        }
+    }
+
+    /** "Keep it": nothing changes; this quiet stretch is never asked about again. */
+    fun keepQuiet(item: Item) = toast("Kept ${item.title}. I'll only ask again after a new quiet stretch.")
+
+    /** "Swap": [next] becomes the pick, [item] waits at the end of Up next with its progress. */
+    fun swapQuiet(item: Item, next: Item) = scope.launch {
+        if (repo.swapPick(item.id, next.id)) toast("${item.moment.emoji} Now: ${next.title}. ${item.title} waits in Up next.")
+        else toast("Something changed meanwhile. Nothing was moved.")
     }
 
     /**
