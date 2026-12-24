@@ -88,6 +88,28 @@ class BossRasterTest {
         }
     }
 
+    /** Small triangles whose painting area sits inside, across or one or two texels next to a transparent stripe. */
+    private fun smallUvMesh(seed: Long, tris: Int): Rig {
+        val rig = mesh(seed, tris); val r = java.util.Random(seed * 31)
+        for (t in 0 until tris) {
+            val u0 = r.nextFloat(); val v0 = r.nextFloat(); val spread = (1 + r.nextInt(6)) / 768f
+            for (k in 0 until 3) { val p = (t * 3 + k) * 14
+                rig.v[p + 3] = (u0 + (r.nextFloat() - .5f) * spread).coerceIn(0f, 1f); rig.v[p + 4] = (v0 + (r.nextFloat() - .5f) * spread).coerceIn(0f, 1f) }
+        }
+        return rig
+    }
+
+    @Test fun skippedTransparentTrianglesLeaveEveryFrameTheSame() {
+        val m = FloatArray(Spec.MAT)
+        for (seed in 11L..13L) {
+            val rig = smallUvMesh(seed, 400); val tx = tex(seed)
+            val fast = BossRaster(rig, tx, 0.9f, 384, 480); val ref = BossRasterRef(rig, tx, 0.9f, 384, 480)
+            for (f in 0 until 20) { pose(f, m); assertArrayEquals("seed $seed frame $f", ref.render(m), fast.render(m).copyOf()) }
+            val skipped = fast.emptyTriangles()
+            assertTrue("seed $seed skipped $skipped", skipped in 1 until 400)
+        }
+    }
+
     // ------------------------------------------------------------- the real 24 poses (local only, private pack)
     private val pack = System.getenv("BOSSMOTION_RIGS")?.let(::File)?.takeIf { File(it, "templates.json").isFile }
     private val alpha = System.getenv("BOSSMOTION_ALPHA")?.let(::File)?.takeIf { it.isDirectory }

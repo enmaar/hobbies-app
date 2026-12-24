@@ -27,8 +27,9 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
      * D940: the triangles whose part of the painting is fully transparent (a cut-out figure leaves about half of the
      * mesh's square empty). Every pixel such a triangle covers samples four texels inside its texture box widened by
      * two texels, all of alpha 0, so it would write nothing: it is skipped whole, which leaves every frame the same.
+     * Built on the first render (the worker thread), not while the screen is composed.
      */
-    private val empty: BooleanArray = run {
+    private val empty: BooleanArray by lazy(LazyThreadSafetyMode.NONE) {
         val n = Spec.SRC; val sat = IntArray((n + 1) * (n + 1)) // summed count of painted texels
         for (y in 0 until n) { var row = 0; for (x in 0 until n) { if ((tex[y * n + x] ushr 24) != 0) row++; sat[(y + 1) * (n + 1) + x + 1] = sat[y * (n + 1) + x + 1] + row } }
         val v = rig.v
@@ -51,6 +52,9 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
     var dt = h; private set
     var dr = -1; private set
     var db = -1; private set
+
+    /** How many triangles are skipped as fully transparent (for the tests). */
+    internal fun emptyTriangles() = empty.count { it }
 
     // The box this frame draws in (D940): the whole frame, or only the part the screen can show ([render]'s clip).
     private var cl = 0; private var ct = 0; private var cr = w - 1; private var cb = h - 1

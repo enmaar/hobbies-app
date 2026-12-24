@@ -41,7 +41,8 @@ with the real private rigs (local only).
   Archipelago bust and did differ there (a spike of the figure past its panel): caught by this check and removed.
 - **Unit tests.** 2,995 run, 0 failed, 21 skipped (local `testDebugUnitTest`, final code; CI repeats them). `BossRasterTest`: the new raster against a verbatim copy of the shipped one (`BossRasterRef`) on moving
   synthetic meshes at 4 sizes and an empty frame; a clipped frame equals the whole frame inside the box and is clear
-  outside; locally also all 24 real poses x 3 resolutions x idle and hit (bit-identical). `Vi2FxTest`: the caches keep one
+  outside; small triangles inside, across and just next to transparent areas are skipped and still give the same frames
+  (review fix); locally also all 24 real poses x 3 resolutions x idle and hit (bit-identical). `Vi2FxTest`: the caches keep one
   value per key.
 - **Numbers (local host, software rendering: a direction, not a phone number).** See the table below.
 - **Not measured:** the phone itself (Samsung S26 Ultra), heat and battery. The cloud emulator runs with animations off,
@@ -50,7 +51,7 @@ with the real private rigs (local only).
 Boss raster, full 768 x 960 frame, real rigs (JVM, mean of 2,304 frames): **17.8 ms -> 14.0 ms (about 21 % less)**.
 
 Pages (Robolectric host, software rendering). Honest reading: draw times on this host are dominated by software bitmap
-drawing and move about ±15 % between runs, so they show no clear change either way; pages without changes (Hero,
+drawing and move about ±15 % between runs, so they show no clear change either way (a CPU gain on the pages is not shown here; only the boss raster's is measured); pages without changes (Hero,
 Companions) also move ±20 % in thrown-away memory between runs. The clear wins are the boss raster's CPU time and less
 throw-away memory on Card book (about 58 % less), Home (15-27 % less), Sanctuary and Village (15-25 % less). Less garbage
 means fewer garbage-collection pauses on the phone.
@@ -84,3 +85,11 @@ means fewer garbage-collection pauses on the phone.
 2. Boss Motion on the GPU (`Canvas.drawVertices`), as planned for the Blender creatures (D932): much cheaper, but not
    pixel-identical (no depth buffer, different filtering), so it needs a look check.
 3. Companions page still throws away about 100 KB per frame (its layered pet art); a cached version needs its own check.
+
+## Reviews (rule 19, LOW-RISK, one round)
+- Two fresh-context reviewers: **9.3 / 9.3**, no blocker or major; no data, update, restore, signing, privacy or money risk.
+- Fix list applied: the transparent-triangle table is built on the first render (worker thread) instead of while the
+  screen is composed; a new CI test exercises the skip with small triangles at transparent edges; the report says the
+  page CPU gain is not measured.
+- Left as nits: one frame may show the old clip right after Orbit's slot grows; `Player.copy` and the card frame rely on
+  the frame-by-frame and page picture comparisons (no own unit test); the local meter does not reset its test switches.
