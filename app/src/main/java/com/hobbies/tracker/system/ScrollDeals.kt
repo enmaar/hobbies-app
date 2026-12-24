@@ -8,9 +8,10 @@ import com.hobbies.tracker.data.Suggest
 import com.hobbies.tracker.repo
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.sync.withLock
 
 /**
- * Pop-up deal (D1000): the open deal in this phone's settings (never in a backup or sync) and what the catcher and the
+ * Pop-up deal (D1000): the open deal in this phone's settings (not in the Hobbies backup or sync) and what the catcher and the
  * pop-up do with it. The rules themselves are in [ScrollDeal] (pure, unit-tested).
  */
 object ScrollDeals {
@@ -28,30 +29,57 @@ object ScrollDeals {
 
     /**
      * Looks at the open deal when a time-sink app opens: kept (GRANT: the free minutes start and the deal ends), still to
-     * do (ASK), or gone (DROP: night, too old, or its title was deleted; the deal is ended). NONE: no deal.
+     * do (ASK), or gone (DROP: night, too old, or its title can't be suggested any more; the deal is ended). NONE: no
+     * deal, or you are driving (review: the car card stays calm; the deal waits). Never throws: on any error NONE, so the
+     * normal pop-up still shows.
      * [night] is read from the clock and your bedtime unless given (Hobbies Test checks both by day and at night).
      */
-    suspend fun check(c: Context, now: Long = System.currentTimeMillis(), night: Boolean? = null): ScrollDeal.Verdict {
-        val deal = current(c) ?: return ScrollDeal.Verdict.NONE
+    suspend fun check(c: Context, now: Long = System.currentTimeMillis(), night: Boolean? = null): ScrollDeal.Verdict = runCatching {
+        val deal = current(c) ?: return@runCatching ScrollDeal.Verdict.NONE
         val repo = c.repo
-        val item = repo.allItemsOnce().firstOrNull { it.id == deal.itemId }
-        val v = if (item == null) ScrollDeal.Verdict.DROP else ScrollDeal.verdict(deal, repo.allLogsOnce(), now, night ?: night(c, now))
+        val s = repo.prefs.get()
+        if (com.hobbies.tracker.ui.fx.Motion.driving(s, now)) return@runCatching ScrollDeal.Verdict.NONE
+        val v = if (eligible(c, deal.itemId) == null) ScrollDeal.Verdict.DROP
+        else ScrollDeal.verdict(deal, repo.allLogsOnce(), now, night ?: night(c, now))
         when (v) {
             ScrollDeal.Verdict.GRANT -> repo.prefs.grantDeal(now + ScrollDeal.FREE_MS)
             ScrollDeal.Verdict.DROP -> repo.prefs.setDeal(0, 0)
             else -> Unit
         }
-        return v
+        v
+    }.getOrDefault(ScrollDeal.Verdict.NONE)
+
+    /** The deal's title while it can still be suggested on a card: a current pick you could start now (D1002 rules). */
+    suspend fun eligible(c: Context, itemId: Long): Item? {
+        val s = c.repo.prefs.get()
+        return com.hobbies.tracker.data.MomentSwitch.eligibleActive(c.repo.activeNow(), s.ui.offMoments)
+            .firstOrNull { it.id == itemId && it.moment != Moment.CAR && it.moment !in s.ui.hiddenMoments && ScrollDeal.offered(it) }
     }
 
     /** You took the deal on [item]. */
     suspend fun start(c: Context, item: Item, now: Long = System.currentTimeMillis()) = c.repo.prefs.setDeal(item.id, now)
 
-    /** "Done": the usual +1 on the deal's title, then the free minutes. False: the +1 didn't go through (nothing granted). */
-    suspend fun keep(c: Context, item: Item, now: Long = System.currentTimeMillis()): Boolean {
-        val r = c.repo.plusOne(item.id) ?: return false
-        c.repo.prefs.grantDeal(now + ScrollDeal.FREE_MS)
-        return r.item.id == item.id
+    private val keepLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * "Done" on the deal card. Review round 1: the deal is checked again first, one tap at a time. Already logged some
+     * other way (widget, notification): only the free minutes, no second +1. Not this title's deal any more (ended,
+     * dropped, night): nothing. Otherwise the usual +1, and the free minutes only when that +1 really saved a new log
+     * (a refused double tap or a title at its end gives nothing). True: the free minutes were given.
+     */
+    suspend fun keep(c: Context, item: Item, now: Long = System.currentTimeMillis()): Boolean = keepLock.withLock {
+        val deal = current(c)?.takeIf { it.itemId == item.id } ?: return@withLock false
+        val repo = c.repo
+        when (ScrollDeal.verdict(deal, repo.allLogsOnce(), now, night(c, now))) {
+            ScrollDeal.Verdict.GRANT -> { repo.prefs.grantDeal(now + ScrollDeal.FREE_MS); return@withLock true }
+            ScrollDeal.Verdict.ASK -> Unit
+            else -> { repo.prefs.setDeal(0, 0); return@withLock false }
+        }
+        val before = repo.allLogsOnce().count { it.itemId == item.id }
+        repo.plusOne(item.id) ?: return@withLock false
+        if (repo.allLogsOnce().count { it.itemId == item.id } <= before) return@withLock false
+        repo.prefs.grantDeal(now + ScrollDeal.FREE_MS)
+        true
     }
 
     suspend fun drop(c: Context) = c.repo.prefs.setDeal(0, 0)

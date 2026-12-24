@@ -59,6 +59,7 @@ class PopupDealTest {
     }
 
     @Test fun swipeTitles_suggestionFirst_neverCarHiddenOffOrSetAside() {
+        // A set-aside title is never ACTIVE (it sits ON_HOLD on a shelf), so eligibleActive leaves it out.
         val aside = game.copy(id = 12, moment = Moment.BIG_SCREEN, status = Status.ON_HOLD, shelf = Shelf.SOMEDAY)
         val all = listOf(book, show, game, manga, ebook, aside)
         val t = ScrollCardLook.swipeTitles(show, all, off = setOf(Moment.KOBO), hidden = emptySet())

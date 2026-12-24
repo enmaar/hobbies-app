@@ -21,3 +21,24 @@ one more answer name, `DEAL`, read by older apps as any other string.
 
 ## Not changed
 The Shorts blocker card, Home (other build), What now.
+
+## Internal review (rule 19, LOW-RISK: one round)
+Reviewer A 8.5, reviewer B 8.7 on f4c90f3; no data-loss, corruption, update, restore, signing, privacy or money finding.
+Fixed in round 1:
+- "Done" one tap only, and `ScrollDeals.keep` checks the deal again under a lock: already logged elsewhere = minutes only,
+  no second +1; deal over = nothing; free minutes only when the +1 really saved a new log.
+- While driving the deal waits (NONE: the calm car card); a deal whose title can't be suggested any more is dropped
+  (`ScrollDeals.eligible`); the deal check never throws (NONE on error, so the pop-up still shows).
+- Classic look (the real app's look): the story line with "Done by" on every card (best fit and the deal card too); the
+  dark backdrop drawn at once while the card loads.
+- Swipe detector keyed on `Unit` with `rememberUpdatedState` (no restart on recomposition).
+- Hooks/smoke: the card step switches learning off (always the manga, no 1-in-5 chance), the deal title is picked by the
+  card's own eligibility rules, +1s spaced past the double-tap window; new checks for driving, Done saving exactly one +1,
+  Done after a +1 elsewhere, a second Done, and the done-by text.
+- Wording: "not in the Hobbies backup or sync" (Android's own device backup copies the settings file, like the snooze;
+  a restored deal is dropped by the 3 h limit).
+Kept as is (minor, noted): the deal card isn't a recorded catch (the catcher's `caught` counter still counts it);
+"Done by" is read when the card is drawn; "Something else" steps forward only (wraps, so every title is reachable);
+the device card checks are skipped when the emulator clock is past bedtime (the deal rules themselves run with an
+explicit day/night in the hook).
+Full local unit suite green after the fixes.

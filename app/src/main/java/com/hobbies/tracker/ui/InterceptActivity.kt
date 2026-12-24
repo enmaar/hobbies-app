@@ -105,6 +105,7 @@ class InterceptActivity : ComponentActivity() {
                 var titles by remember { mutableStateOf<List<Item>>(emptyList()) }
                 var index by rememberSaveable { mutableIntStateOf(0) }
                 var replanKey by remember { mutableIntStateOf(0) }
+                var tapped by remember { mutableStateOf(false) }
                 LaunchedEffect(replanKey) {
                     mihonPkg = repo.prefs.get().mihonPackage
                     if (replanKey == 0 && restored == null) {
@@ -112,8 +113,7 @@ class InterceptActivity : ComponentActivity() {
                         when (ScrollDeals.check(applicationContext)) {
                             ScrollDeal.Verdict.GRANT -> { finish(); return@LaunchedEffect }
                             ScrollDeal.Verdict.ASK -> {
-                                val d = ScrollDeals.current(applicationContext)
-                                val it = d?.let { dd -> repo.allItemsOnce().firstOrNull { i -> i.id == dd.itemId } }
+                                val it = ScrollDeals.current(applicationContext)?.let { dd -> ScrollDeals.eligible(applicationContext, dd.itemId) }
                                 if (it != null) { dealItem = it; dealChecked = true; return@LaunchedEffect }
                             }
                             else -> Unit
@@ -144,8 +144,12 @@ class InterceptActivity : ComponentActivity() {
                     // D1000: the deal you made is still to do. "Done" logs the usual +1 and gives the free minutes.
                     val step = ScrollDeal.step(d.type)
                     val onDone: () -> Unit = {
-                        applicationContext.appScope.launch { ScrollDeals.keep(applicationContext, d); repo.checkAchievements() }
-                        finish()
+                        // Review round 1: one tap only (the card is closing); keep() itself checks the deal again.
+                        if (!tapped) {
+                            tapped = true
+                            applicationContext.appScope.launch { ScrollDeals.keep(applicationContext, d); repo.checkAchievements() }
+                            finish()
+                        }
                     }
                     val onDrop: () -> Unit = {
                         applicationContext.appScope.launch { ScrollDeals.drop(applicationContext) }
@@ -164,6 +168,7 @@ class InterceptActivity : ComponentActivity() {
                         )
                     } else ClassicCard(
                         heading = "🤝 Your deal: $step first",
+                        story = story(d),
                         why = "You made a deal: $step of ${Rpg.shortTitle(d.title)}, then ${ScrollDeal.FREE_MS / 60_000} min of $appName. Done?",
                         pick = d, accent = d.moment.accent,
                         primary = "✅ Done: ${d.type.plusLabel}, then ${ScrollDeal.FREE_MS / 60_000} min free", onPrimary = onDone,
@@ -240,19 +245,18 @@ class InterceptActivity : ComponentActivity() {
                     )
                     return@HobbiesTheme
                 }
-                if (p == null) return@HobbiesTheme
+                if (p == null) { ClassicBackdrop(); return@HobbiesTheme } // drawn at once while the plan loads
                 ClassicCard(
                     heading = when {
                         night -> "🌙 It's late"
                         pick != null -> "${if (moment == Moment.QUICK) "📖" else moment.emoji} ${Rpg.shortTitle(pick.title)} is waiting"
                         else -> "👋 Quick pause"
                     },
+                    story = pick?.let { story(it) },
                     why = when {
                         night -> "You were about to open $appName. Phone down, lights off. Tomorrow's story will still be there."
                         pick != null && !swiped && p.style == ScrollLearning.Style.BEST ->
                             "You were about to open $appName. ${p.reason?.trimEnd('.')?.plus(".") ?: Suggest.reason(moment)}"
-                        pick != null -> "You were about to open $appName. ${Suggest.nextStep(pick)} takes about ${Suggest.stepMinutes(pick)} minutes." +
-                            (ScrollCardLook.doneBy(pick, now, zone, is24)?.let { " $it." } ?: "")
                         else -> "You were about to open $appName."
                     },
                     pick = pick, accent = accent,
@@ -267,10 +271,16 @@ class InterceptActivity : ComponentActivity() {
         }
     }
 
-    /** The card in the classic look (no skin): the same actions as the skinned card. */
+    /** The classic card's backdrop (no skin), also drawn alone while the card loads. */
+    @Composable
+    private fun ClassicBackdrop() {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Overlay.copy(alpha = 0xEE / 255f), C.Overlay.copy(alpha = 0xFA / 255f)))))
+    }
+
+    /** The card in the classic look; [story] is the next step, its minutes and "Done by 22:54" (D1003). */
     @Composable
     private fun ClassicCard(
-        heading: String, why: String, pick: Item?, accent: Color, primary: String, onPrimary: () -> Unit,
+        heading: String, story: String?, why: String, pick: Item?, accent: Color, primary: String, onPrimary: () -> Unit,
         deal: Pair<String, () -> Unit>?, other: Pair<String, () -> Unit>, snooze: Pair<String, () -> Unit>,
         onSwipe: ((Int) -> Unit)?, swipeHint: String?,
     ) {
@@ -278,12 +288,13 @@ class InterceptActivity : ComponentActivity() {
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.Overlay.copy(alpha = 0xEE / 255f), C.Overlay.copy(alpha = 0xFA / 255f)))).padding(28.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val swipeMod = if (onSwipe == null) Modifier else Modifier.pointerInput(onSwipe) {
+            val swipeNow by androidx.compose.runtime.rememberUpdatedState(onSwipe)
+            val swipeMod = if (onSwipe == null) Modifier else Modifier.pointerInput(Unit) {
                 var total = 0f
                 val need = 64.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { total = 0f },
-                    onDragEnd = { if (kotlin.math.abs(total) > need) onSwipe(if (total < 0) 1 else -1); total = 0f },
+                    onDragEnd = { if (kotlin.math.abs(total) > need) swipeNow?.invoke(if (total < 0) 1 else -1); total = 0f },
                     onDragCancel = { total = 0f },
                 ) { change, dx -> total += dx; change.consume() }
             }
@@ -291,6 +302,7 @@ class InterceptActivity : ComponentActivity() {
             Column(swipeMod.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text(heading, style = MaterialTheme.typography.headlineSmall, color = C.Text, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
+                story?.let { Text(it, color = C.Text.copy(alpha = 0.86f), textAlign = TextAlign.Center) }
                 Text(why, color = C.Muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(22.dp))
                 pick?.let { m ->

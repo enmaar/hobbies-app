@@ -59,7 +59,7 @@ data class Settings(
     // Scroll catcher
     val scrollApps: Set<String> = emptySet(),
     val snoozeUntil: Long = 0,
-    /** Pop-up deal (D1000): the title of the open deal (0: none) and when it was made. This phone only, never backed up. */
+    /** Pop-up deal (D1000): the title of the open deal (0: none) and when it was made. This phone only: not in the Hobbies backup or sync. */
     val dealItem: Long = 0,
     val dealAt: Long = 0,
     val caught: Int = 0,

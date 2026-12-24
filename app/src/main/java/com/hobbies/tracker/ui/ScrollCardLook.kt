@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -140,12 +141,13 @@ fun MythicCatchCard(
                 },
                 label = "catch-picture",
             ) { p -> CatchPicture(p, moment, night, t) }
-            val swipeMod = if (onSwipe == null) Modifier else Modifier.pointerInput(onSwipe) {
+            val swipeNow by androidx.compose.runtime.rememberUpdatedState(onSwipe)
+            val swipeMod = if (onSwipe == null) Modifier else Modifier.pointerInput(Unit) {
                 var total = 0f
                 val need = 64.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { total = 0f },
-                    onDragEnd = { if (kotlin.math.abs(total) > need) onSwipe(if (total < 0) 1 else -1); total = 0f },
+                    onDragEnd = { if (kotlin.math.abs(total) > need) swipeNow?.invoke(if (total < 0) 1 else -1); total = 0f },
                     onDragCancel = { total = 0f },
                 ) { change, dx -> total += dx; change.consume() }
             }

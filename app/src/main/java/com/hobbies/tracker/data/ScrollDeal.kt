@@ -9,7 +9,7 @@ package com.hobbies.tracker.data
  * - nothing logged yet: the pop-up reminds you of the deal and asks "Done?" ([Verdict.ASK]);
  * - the deal is older than [KEEP_MS], or it is night: the deal is gone and the pop-up is the normal one ([Verdict.DROP]).
  * Never at night: no deal is offered after bedtime and an open deal never pays out then (D1001).
- * The deal lives in this phone's settings only (never in a backup or sync, like the pop-up's own snooze).
+ * The deal lives in this phone's settings only (not in the Hobbies backup or sync, like the pop-up's own snooze).
  */
 object ScrollDeal {
     /** The free time you earn (owner 2026-12-24: 5 minutes, not 15). */
