@@ -210,17 +210,23 @@ class Repository(
         return edits.run(null) {
         when (val r = ops.plus(id, amount, opId, tapAt)) {
             is ProgressOps.Result.Refused -> when (r.reason) {
-                ProgressRules.Reason.DUPLICATE, ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it) && !CaughtUp.ongoing(it), CaughtUp.atLatest(it)) }
+                // D925 review: a double tap answers like the first tap did (that one asked only if it reached the end, so
+                // the second one never asks); a +1 refused at the end (e-book at 100 %) still asks.
+                ProgressRules.Reason.DUPLICATE -> r.current?.let { PlusResult(it, false, CaughtUp.atLatest(it)) }
+                ProgressRules.Reason.AT_END -> r.current?.let { PlusResult(it, Progress.atEnd(it) && !CaughtUp.ongoing(it), CaughtUp.atLatest(it)) }
                 else -> null
             }
             is ProgressOps.Result.Done -> {
                 val logId = r.logId ?: return null
                 prefs.setUndo(undoJson.encodeToString(UndoData.serializer(), UndoData(r.before, logId, r.after)), Progress.short(r.after))
+                // Bug hunt D923: every +1 (app, notification, tile, shortcut, widget) hides the widgets' Undo again after
+                // its 12 s, not only a widget's own +1 (before, the pill stayed until some later change).
+                scope.launch { kotlinx.coroutines.delay(12_500); runCatching { prefs.touchWidget() } }
                 checkMilestones(r.before, r.after)
                 afterLog()
                 if (r.before.moment == Moment.BEDTIME) WindDown.afterEpisode(context)
                 val caught = CaughtUp.reached(r.before, r.after)
-                PlusResult(r.after, r.reachedEnd && !CaughtUp.ongoing(r.after), caught)
+                PlusResult(r.after, PlusAsk.finish(r.before, r.after, r.reachedEnd), caught)
             }
         }
     } }
@@ -259,7 +265,7 @@ class Repository(
         }
         hit?.let { (emoji, text) ->
             prefs.addMilestone(emoji, text)
-            Notifier.milestone(context, emoji, text, new.moment)
+            Notifier.milestone(context, emoji, text, new.moment, driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs.get()))
         }
     }
 
@@ -315,8 +321,9 @@ class Repository(
 
     /** Links an item to a title in another app, so syncing finds it even when the names differ. */
     suspend fun link(id: Long, source: String?, linkId: String?) { edits.run(Unit) {
-        val i = items.get(id) ?: return
-        items.update(i.copy(linkSource = source, linkId = linkId))
+        // Bug hunt D926: read and written inside the progress lock (like toggleFavorite), so a +1 or sync landing at the
+        // same moment is never overwritten by this older copy of the title.
+        ops.exclusive { items.get(id)?.let { items.update(it.copy(linkSource = source, linkId = linkId)) } } ?: return
         changed()
     } }
 
@@ -364,7 +371,8 @@ class Repository(
         val newly = Achievements.all.filter { it.id !in already && it.unlocked(s) }
         if (newly.isNotEmpty()) {
             prefs.addUnlocked(newly.map { it.id }.toSet())
-            newly.forEach { Notifier.achievement(context, it) }
+            val driving = com.hobbies.tracker.ui.fx.Motion.driving(prefs.get())
+            newly.forEach { Notifier.achievement(context, it, driving) }
         }
     }
 
@@ -741,9 +749,9 @@ class Repository(
 
     /** Pauses the current pick without losing it. Returns the suggested next pick. */
     suspend fun putOnHold(id: Long): Item? { return edits.run(null) {
-        val i = items.get(id) ?: return null
         // B18: "Put on hold" = Paused (never Someday or Abandoned, even if an old shelf value is left over).
-        items.update(i.copy(status = Status.ON_HOLD, shelf = if (i.shelf != null) "" else null))
+        // Bug hunt D926: read and written inside the progress lock, so a +1 landing at the same moment isn't undone.
+        val i = ops.exclusive { items.get(id)?.also { items.update(it.copy(status = Status.ON_HOLD, shelf = if (it.shelf != null) "" else null)) } } ?: return null
         changed()
         return suggestNext(i.moment)
     } }
@@ -823,12 +831,17 @@ class Repository(
     suspend fun rate(id: Long, rating: Int?, note: String?, quote: String? = null, finishedAt: Long? = null, restoreGen: Long? = null) { edits.run(Unit) {
         // Final closeout C02: from a recap, only on the save it was shown on and only on that same completion.
         if (restoreGen != null && restoreGen != com.hobbies.tracker.backup.RestoreGuard.generation) return
-        val i = items.get(id) ?: return
-        if (finishedAt != null && (i.status != Status.FINISHED || i.finishedAt != finishedAt)) return
-        val q = quote?.trim()?.take(QUOTE_MAX)?.takeIf { it.isNotEmpty() } ?: if (i.quote != null) "" else null
-        val updated = i.copy(rating = rating?.takeIf { it in 1..5 }, note = note?.trim()?.take(NOTE_MAX)?.takeIf { it.isNotEmpty() }, quote = q)
-        if (updated == i) return
-        items.update(updated)
+        // Bug hunt D926: read and written inside the progress lock, so a +1 or finish landing at the same moment is kept.
+        val saved = ops.exclusive {
+            val i = items.get(id) ?: return@exclusive false
+            if (finishedAt != null && (i.status != Status.FINISHED || i.finishedAt != finishedAt)) return@exclusive false
+            val q = quote?.trim()?.take(QUOTE_MAX)?.takeIf { it.isNotEmpty() } ?: if (i.quote != null) "" else null
+            val updated = i.copy(rating = rating?.takeIf { it in 1..5 }, note = note?.trim()?.take(NOTE_MAX)?.takeIf { it.isNotEmpty() }, quote = q)
+            if (updated == i) return@exclusive false
+            items.update(updated)
+            true
+        }
+        if (!saved) return
         checkAchievements()
         changed()
     } }
@@ -841,28 +854,39 @@ class Repository(
     suspend fun suggestNext(moment: Moment): Item? = items.byMomentStatus(moment, Status.UP_NEXT).firstOrNull()
 
     suspend fun move(id: Long, up: Boolean) { edits.run(Unit) {
-        val i = items.get(id) ?: return
-        val queue = items.byMomentStatus(i.moment, Status.UP_NEXT).toMutableList()
-        val idx = queue.indexOfFirst { it.id == id }
-        val target = if (up) idx - 1 else idx + 1
-        if (idx < 0 || target !in queue.indices) return
-        queue.add(target, queue.removeAt(idx))
-        queue.forEachIndexed { n, it -> if (it.queueOrder != n) items.update(it.copy(queueOrder = n)) }
+        val moved = ops.exclusive { // Bug hunt D926: inside the progress lock
+            val i = items.get(id) ?: return@exclusive false
+            val queue = items.byMomentStatus(i.moment, Status.UP_NEXT).toMutableList()
+            val idx = queue.indexOfFirst { it.id == id }
+            val target = if (up) idx - 1 else idx + 1
+            if (idx < 0 || target !in queue.indices) return@exclusive false
+            queue.add(target, queue.removeAt(idx))
+            queue.forEachIndexed { n, it -> if (it.queueOrder != n) items.update(it.copy(queueOrder = n)) }
+            true
+        }
+        if (!moved) return
         changed()
     } }
 
     suspend fun moveToTop(id: Long) { edits.run(Unit) {
-        val i = items.get(id) ?: return
-        val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
-        items.update(i.copy(queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
+        ops.exclusive { // Bug hunt D926: inside the progress lock
+            items.get(id)?.let { i ->
+                val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
+                items.update(i.copy(queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
+            }
+        } ?: return
         changed()
     } }
 
     suspend fun backToQueue(id: Long) { edits.run(Unit) {
-        val i = items.get(id) ?: return
-        if (isOff(i.moment)) return // P4-03 (D102)
-        val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
-        items.update(i.copy(status = Status.UP_NEXT, shelf = if (i.shelf != null) "" else null, finishedAt = null, queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
+        // Bug hunt D926: the check and the write inside the progress lock, so neither a +1 nor a Kobo switch-off landing
+        // at the same moment is overwritten (P4-03 D102: no Up next in a switched-off moment).
+        ops.exclusive {
+            val i = items.get(id) ?: return@exclusive null
+            if (isOff(i.moment)) return@exclusive null
+            val queue = items.byMomentStatus(i.moment, Status.UP_NEXT)
+            items.update(i.copy(status = Status.UP_NEXT, shelf = if (i.shelf != null) "" else null, finishedAt = null, queueOrder = (queue.minOfOrNull { it.queueOrder } ?: 0) - 1))
+        } ?: return
         changed()
     } }
 
@@ -1033,3 +1057,8 @@ data class BackupData(
     companion object { const val VERSION = 4 }
 }
 
+/** Bug hunt D925: "Did you finish it?" after a +1 is asked once, when the +1 REACHES the end (like a linked-app sync);
+ *  a title already past its listed length (more is out than the look-up knew) isn't asked again at every further +1. */
+internal object PlusAsk {
+    fun finish(before: Item, after: Item, reachedEnd: Boolean): Boolean = reachedEnd && !Progress.atEnd(before) && !CaughtUp.ongoing(after)
+}

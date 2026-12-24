@@ -54,8 +54,19 @@ data class WidgetState(
     fun item(m: Moment) = if (m in settings.ui.offMoments) null else active.firstOrNull { it.moment == m && !it.setAside }
     /** Show the widget Undo button for 12 seconds after a +1. */
     val undoVisible: Boolean get() = settings.undoJson != null && System.currentTimeMillis() - settings.undoAt < 12_000
+    /** Bug hunt D923: a per-title widget (Now, Moment tile) offers Undo only for ITS title's +1; the last +1 of another
+     *  title (made in the app, a notification or the tile) keeps this title's +1 button instead of an Undo that would
+     *  take back the other title's progress. */
+    fun undoVisibleFor(itemId: Long): Boolean = undoVisible && undoItemId(settings.undoJson) == itemId
     /** P5-03a (I12 producer, D186): the streak tier {tier, days, version 1}; widgets show it from P7-07 on. */
     val streakTier: com.hobbies.tracker.rpg.DayWins.StreakTier get() = com.hobbies.tracker.rpg.DayWins.tier(snap.currentStreak)
+}
+
+private val undoNoteJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+/** The title of the pending Undo note (the +1 it would take back), or null when there is none or it can't be read. */
+internal fun undoItemId(json: String?): Long? = json?.let {
+    runCatching { undoNoteJson.decodeFromString(com.hobbies.tracker.data.UndoData.serializer(), it).before.id }.getOrNull()
 }
 
 /** The widget's mood changes with the time of day. */
