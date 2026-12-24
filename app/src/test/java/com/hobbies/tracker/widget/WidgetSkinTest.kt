@@ -67,13 +67,26 @@ class WidgetSkinTest {
             assertTrue("$skin label (primary) on a row", contrast(p.primary!!, p.card) >= 4.5)
             assertTrue("$skin gold on the widget", contrast(p.gold, p.bg) >= 4.5)
             assertTrue("$skin +1 icon on its circle", contrast(p.onPrimary, p.primary!!) >= 4.5)
-            assertTrue("$skin text on the name tag", contrast(p.text, p.chip.copy(alpha = 1f)) >= 7.0)
+            // The name tag lies on hero art: its veil over a mid-grey picture still keeps the text readable.
+            val grey = Color(0xFF808080)
+            val tag = Color(p.chip.red * p.chip.alpha + grey.red * (1 - p.chip.alpha), p.chip.green * p.chip.alpha + grey.green * (1 - p.chip.alpha),
+                p.chip.blue * p.chip.alpha + grey.blue * (1 - p.chip.alpha))
+            assertTrue("$skin text on the name tag over a mid-grey picture", contrast(p.text, tag) >= 4.5)
         }
     }
 
     @Test fun widgetsReadTheSkinWithTheSameKeyAsTheApp() {
         val f = Skins::class.java.getDeclaredField("KEY").apply { isAccessible = true }
         assertEquals(f.get(null), WidgetSkin.KEY)
+    }
+
+    @Test fun onlyWidgetSkinNamesTheSkinFileOutsideTheTheme() {
+        val root = listOf(File("src/main/java/com/hobbies/tracker"), File("app/src/main/java/com/hobbies/tracker")).first { it.exists() }
+        val users = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.parentFile?.name != "theme" && "Skins.FILE" in it.readText() }
+            .map { it.relativeTo(root).path }.toList()
+        assertEquals(listOf("widget/WidgetSkin.kt"), users)
+        val t = root.resolve("widget/WidgetSkin.kt").readText()
+        for (w in listOf(".edit(", "putString", "Skins.set(", "skin_local")) assertFalse("WidgetSkin.kt only reads the skin: $w", w in t)
     }
 
     @Test fun widgetsOnlyReadTheSkin() {
@@ -96,8 +109,10 @@ class WidgetSkinTest {
         // Each widget asks for the backdrop at the old gradient's sizes (120 × 240 by default, 240 × 60 for the streak bar),
         // so no update sends more picture bytes than before (WidgetPayload.CAP_BYTES).
         val dir = listOf(File("src/main/java/com/hobbies/tracker/widget"), File("app/src/main/java/com/hobbies/tracker/widget")).first { it.exists() }
-        val calls = dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { Regex("""WidgetSkin\.backdrop\(([^)]*)\)""").findAll(it.readText()).map { m -> m.groupValues[1] } }.toList()
-        assertTrue(calls.isNotEmpty())
-        for (c in calls) assertTrue("backdrop sizes: $c", c.split(',').size == 3 || c.endsWith("240, 60"))
+        val calls = dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { f -> f.readLines().filter { "WidgetSkin.backdrop(" in it }.map { f.name to it.trim() } }.toList()
+        // Exactly these calls: the default (120 x 240) in the big and Now widgets, and the streak bar's 240 x 60.
+        assertEquals(listOf("HobbyWidget.kt", "MoreWidgets.kt", "MoreWidgets.kt"), calls.map { it.first }.sorted())
+        assertEquals(2, calls.count { it.second.contains("WidgetSkin.backdrop(c, pal, part)") })
+        assertEquals(1, calls.count { it.second.contains("WidgetSkin.backdrop(c, pal, part, 240, 60)") })
     }
 }

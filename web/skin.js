@@ -20,13 +20,17 @@ export const resolve = (stored) => (SKINS.includes(stored) ? stored : DEFAULT_SK
 
 /** This browser's skin. Never throws (private mode, blocked storage: the default). */
 export function current(storage = globalThis.localStorage) {
+  if (chosen) return chosen;
   try { return resolve(storage?.getItem(KEY)); } catch { return DEFAULT_SKIN; }
 }
+// Review A F4: when the browser refuses storage (private mode), the last pick still holds until the page reloads.
+let chosen = null;
 
 /** Keeps [skin] in this browser only. Returns the skin really kept (an unknown name is refused: the default). */
 export function choose(skin, storage = globalThis.localStorage) {
   const s = resolve(skin);
-  try { storage?.setItem(KEY, s); } catch { /* the page still shows it until reload */ }
+  chosen = s;
+  try { storage?.setItem(KEY, s); } catch { /* the page still shows it until reload (chosen) */ }
   return s;
 }
 

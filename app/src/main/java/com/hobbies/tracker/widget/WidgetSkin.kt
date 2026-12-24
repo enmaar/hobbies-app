@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
  * same colours, frames and corners as the app's Mythic screens. Look only: the same widgets, data, taps, +1, Undo and
  * looks (Cozy dark, Glass, Minimal, Cover) as before.
  *
- *  - The skin is the one the app shows ([Skins], kept on this phone only in `skin_local`, D812). Widgets only READ it:
+ *  - The skin is the one the app shows ([Skins], kept on this phone only in [Skins.FILE], D812). Widgets only READ it:
  *    nothing new is saved, synced or backed up.
  *  - [Skin.CLASSIC] (the real app until D895) draws exactly what the widgets drew before: every value of [CLASSIC] is
  *    the old constant (a unit test checks), so the real app's widgets don't change.
