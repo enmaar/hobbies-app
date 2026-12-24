@@ -315,8 +315,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      */
     fun stopTimer(title: String? = null) = scope.launch {
         if (askAboutRunningTimer(title)) return@launch
-        val m = com.hobbies.tracker.system.Timer.stop(context)
-        toast(if (m == null) NOT_SAVED else if (title != null) "Saved ${Progress.duration(m)} for $title" else "Saved ${Progress.duration(m)}")
+        com.hobbies.tracker.ui.screens.DoneCard.stop(context, title) { toast(it) } // D990: the done card (the toast in the car)
     }
 
     /**
