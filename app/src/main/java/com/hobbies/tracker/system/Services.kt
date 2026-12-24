@@ -55,11 +55,11 @@ object Timer {
     suspend fun mayReplace(running: Boolean, stopRunning: suspend () -> Int?): Boolean = !running || stopRunning() != null
 
     /** Stops the running timer and saves the time. Returns minutes saved (0: nothing to save), null: not saved yet. */
-    suspend fun stop(c: Context): Int? {
+    suspend fun stop(c: Context, typed: Int? = null): Int? {
         // B04a closeout: the session is saved first and the timer cleared after; a second Stop (double tap,
         // notification + app) is recognised by its operation id and saves nothing. If the save fails or a restore
         // is running, the timer keeps running (null) so nothing is lost.
-        val minutes = c.repo.stopTimer() ?: return null
+        val minutes = c.repo.stopTimer(typed) ?: return null
         Notifier.cancel(c, Notifier.ID_TIMER)
         return minutes
     }

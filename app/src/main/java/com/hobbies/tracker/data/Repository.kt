@@ -342,9 +342,20 @@ class Repository(
      * the session is saved, so a failed or interrupted save never loses it). Returns the minutes saved, 0 if there was
      * nothing to save or it is already saved, null if it could not be saved now (Stop can be tapped again).
      */
-    suspend fun stopTimer(): Int? { return edits.run(null) {
+    /** The running timer's measured minutes so far (at least 1), or null when no timer runs. */
+    suspend fun runningTimerMinutes(): Int? = prefs.timerNote.peek()?.let { TimerLength.elapsed(it.start, System.currentTimeMillis()) }
+
+    /**
+     * Saves the running timer: its measured time, or [typed] minutes when the owner corrected a forgotten timer (D966).
+     * Never more than 24 h for one session: a longer measured time is not saved and the timer keeps running (null) until
+     * it is checked in the app.
+     */
+    suspend fun stopTimer(typed: Int? = null): Int? { return edits.run(null) {
+        if (typed != null && typed !in 1..ProgressRules.MAX_REPORTED_MINUTES) return null
+        val peek = prefs.timerNote.peek() ?: return 0
+        if (typed == null && TimerLength.of(TimerLength.elapsed(peek.start, System.currentTimeMillis())) == TimerLength.Kind.TOO_LONG) return null
         var minutes = 0
-        val r = ops.stopTimer(prefs.timerNote) { n -> ((System.currentTimeMillis() - n.start) / 60000.0).roundToInt().coerceAtLeast(1).also { minutes = it } }
+        val r = ops.stopTimer(prefs.timerNote) { n -> (typed ?: TimerLength.elapsed(n.start, System.currentTimeMillis())).also { minutes = it } }
         if (r is ProgressOps.Result.Done) { afterLog(); minutes } else 0
     } }
 
@@ -1062,3 +1073,24 @@ data class BackupData(
 internal object PlusAsk {
     fun finish(before: Item, after: Item, reachedEnd: Boolean): Boolean = reachedEnd && !Progress.atEnd(before) && !CaughtUp.ongoing(after)
 }
+
+/** D966 (owner 2026-12-24): forgotten timers. Up to 6 h is saved as measured; above 6 h the app asks first; above 24 h
+ *  the measured time is never saved (type the real time or discard the session). */
+object TimerLength {
+    const val ASK_ABOVE_MINUTES = 6 * 60
+    enum class Kind { NORMAL, ASK, TOO_LONG }
+    fun elapsed(start: Long, now: Long): Int = ((now - start) / 60000.0).roundToInt().coerceAtLeast(1)
+    fun of(minutes: Int): Kind = when {
+        minutes > ProgressRules.MAX_REPORTED_MINUTES -> Kind.TOO_LONG
+        minutes > ASK_ABOVE_MINUTES -> Kind.ASK
+        else -> Kind.NORMAL
+    }
+    /** "7 h 5" / "26 h" style for the question. */
+    fun typedMinutes(hours: String, mins: String): Int? {
+        val h = hours.trim().ifEmpty { "0" }.toIntOrNull() ?: return null
+        val m = mins.trim().ifEmpty { "0" }.toIntOrNull() ?: return null
+        if (h < 0 || m < 0 || m > 59) return null
+        return (h * 60 + m).takeIf { it in 1..ProgressRules.MAX_REPORTED_MINUTES }
+    }
+}
+

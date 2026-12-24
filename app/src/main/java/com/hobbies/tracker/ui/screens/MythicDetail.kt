@@ -238,7 +238,7 @@ internal fun MythicDetailBody(
             ) {
                 if (MythicDetailRules.timerShown(i, running)) SquareButton(if (running) Icons.Filled.Stop else Icons.Filled.Timer, if (running) "Stop timer" else "Start timer", running) {
                     scope.launch {
-                        if (running) { val m = Timer.stop(ctx); state.toast(if (m == null) com.hobbies.tracker.ui.NOT_SAVED else "Saved ${Progress.duration(m)}") } else Timer.start(ctx, i.id)
+                        if (running) state.stopTimer(i.title) else if (!Timer.start(ctx, i.id)) state.toast(com.hobbies.tracker.ui.NOT_SAVED) // D966, D924
                     }
                 }
                 Box(Modifier.weight(1f)) {

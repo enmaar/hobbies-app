@@ -34,6 +34,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     val snackbar = SnackbarHostState()
     var prompt by mutableStateOf<Prompt?>(null)
     var showWhatNow by mutableStateOf(false)
+    /** D966: a forgotten timer (over 6 h) waiting for "save / type the real time / discard". */
+    var timerCheck by mutableStateOf<TimerCheck?>(null)
     /** The item whose "+ how much?" sheet is open (long-press on +1). */
     var amountFor by mutableStateOf<Item?>(null)
     /** B14: the moment card at the top of Home (mostly on screen), so the Continue bar doesn't repeat it. */
@@ -251,10 +253,27 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         }
     }
 
-    /** Stops the running session timer and saves the time. */
-    fun stopTimer(title: String) = scope.launch {
+    /**
+     * Stops the running session timer and saves the time. D966 (owner 2026-12-24): a timer that ran over 6 hours is asked
+     * about first (save it, type the real time, or discard it); over 24 hours it can't be saved as measured.
+     */
+    fun stopTimer(title: String? = null) = scope.launch {
+        val minutes = runCatching { context.repo.runningTimerMinutes() }.getOrNull()
+        if (minutes != null && com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) {
+            val name = title ?: runCatching { context.repo.get(context.repo.prefs.get().timerItemId)?.title }.getOrNull() ?: "this title"
+            timerCheck = TimerCheck(name, minutes)
+            return@launch
+        }
         val m = com.hobbies.tracker.system.Timer.stop(context)
-        toast(if (m == null) NOT_SAVED else "Saved ${Progress.duration(m)} for $title")
+        toast(if (m == null) NOT_SAVED else if (title != null) "Saved ${Progress.duration(m)} for $title" else "Saved ${Progress.duration(m)}")
+    }
+
+    /** D966: the answer to [timerCheck]: [minutes] to save (the measured or the typed time), or null to discard it. */
+    fun answerTimerCheck(minutes: Int?) = scope.launch {
+        timerCheck = null
+        if (minutes == null) { com.hobbies.tracker.system.Timer.cancel(context); toast("Timer stopped. Nothing was saved."); return@launch }
+        val m = com.hobbies.tracker.system.Timer.stop(context, minutes)
+        toast(if (m == null) NOT_SAVED else "Saved ${Progress.duration(m)}")
     }
 
     /** Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. */
@@ -284,3 +303,7 @@ fun replayWord(i: Item): String = when (i.type) {
 }
 
 private fun Context.rpgStoreRuns(itemId: Long): Int? = (applicationContext as com.hobbies.tracker.HobbiesApp).rpg.runsOf(itemId)?.let { it.run + (if (it.pending != null) 1 else 0) }
+
+/** D966: the forgotten-timer question: which title, and how long the timer ran (minutes). */
+data class TimerCheck(val title: String, val minutes: Int)
+

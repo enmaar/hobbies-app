@@ -97,7 +97,8 @@ object ProgressRules {
      * Manga and episodes: time only (units 0).
      */
     fun timer(i: Item, minutes: Int, now: Long): Plan {
-        if (minutes <= 0) return Plan.Refuse(Reason.INVALID)
+        // D966 (owner 2026-12-24): one session is at most 24 h, like a reported session (a forgotten timer is asked about).
+        if (minutes <= 0 || minutes > MAX_REPORTED_MINUTES) return Plan.Refuse(Reason.INVALID)
         val hours = minutes / 60.0
         val moved = when (i.type) {
             MediaType.GAME -> i.copy(hoursPlayed = i.hoursPlayed + hours)
