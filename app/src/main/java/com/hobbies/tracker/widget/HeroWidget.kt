@@ -90,58 +90,60 @@ class HeroWidget : GlanceAppWidget() {
         provideContent {
             val f = remember { flow(context) }
             val st by f.collectAsState(initial)
-            GlanceTheme { Content(st) }
+            val skin by remember { WidgetSkin.flow(context) }.collectAsState()
+            GlanceTheme { Content(st, WidgetSkin.of(skin)) }
         }
     }
 
     @Composable
-    private fun Content(st: HeroWidgetState) {
+    private fun Content(st: HeroWidgetState, pal: WPal) {
         val c = LocalContext.current
         val open = Intent(c, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_ROUTE, "hero")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .setData(android.net.Uri.parse("hobbies://hero"))
-        Box(modifier = GlanceModifier.fillMaxSize().cornerRadius(26.dp).background(WBg).clickable(actionStartActivity(open))) {
+        Framed(pal, GlanceModifier.fillMaxSize().clickable(actionStartActivity(open)), pal.outer, pal.bg) {
             val h = st.hero
             if (h == null) {
                 Column(modifier = GlanceModifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("⚔️ Create your hero", style = style(WText, 17, true))
-                    Text("Tap to pick a class", style = style(WMuted, 12))
+                    Text("⚔️ Create your hero", style = style(pal.text, 17, true))
+                    Text("Tap to pick a class", style = style(pal.muted, 12))
                 }
-                return@Box
+                return@Framed
             }
             st.art?.let { Image(ImageProvider(it), contentDescription = "Your hero", contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize()) }
-            val accent = Color(h.cls?.color ?: 0xFFA78BFA)
+            val accent = pal.accent(Color(h.cls?.color ?: 0xFFA78BFA))
+            val tag = if (pal.isClassic) Color(0xB3130F1A) else pal.bg.copy(alpha = 0.74f)
             Column(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = GlanceModifier.cornerRadius(12.dp).background(Color(0xB3130F1A)).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                    Box(modifier = GlanceModifier.cornerRadius(12.dp).background(tag).padding(horizontal = 9.dp, vertical = 4.dp)) {
                         Column {
-                            Text("${h.state.name} · Lv ${h.level}", style = style(WText, 13, true), maxLines = 1)
+                            Text("${h.state.name} · Lv ${h.level}", style = style(pal.text, 13, true), maxLines = 1)
                             h.titleText?.let { Text(it, style = style(accent, 11), maxLines = 1) }
                         }
                     }
                     Spacer(GlanceModifier.defaultWeight())
-                    Box(modifier = GlanceModifier.cornerRadius(12.dp).background(Color(0xB3130F1A)).padding(horizontal = 9.dp, vertical = 4.dp)) {
-                        Text("🪙 ${h.state.gold}", style = style(WAmber, 12, true))
+                    Box(modifier = GlanceModifier.cornerRadius(12.dp).background(tag).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                        Text("🪙 ${h.state.gold}", style = style(pal.gold, 12, true))
                     }
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 run {
-                    Box(modifier = GlanceModifier.fillMaxWidth().cornerRadius(12.dp).background(Color(0xB3130F1A)).padding(horizontal = 9.dp, vertical = 6.dp)) {
+                    Box(modifier = GlanceModifier.fillMaxWidth().cornerRadius(12.dp).background(tag).padding(horizontal = 9.dp, vertical = 6.dp)) {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("HP", style = style(WMuted, 11, true))
+                                Text("HP", style = style(pal.muted, 11, true))
                                 Spacer(GlanceModifier.width(6.dp))
-                                LinearProgressIndicator(progress = h.hp / h.maxHp.toFloat(), modifier = GlanceModifier.defaultWeight().height(5.dp), color = cp(if (h.hp < 40) Color(0xFFFF5A7A) else Color(0xFF9BE38B)), backgroundColor = cp(Color(0x33FFFFFF)))
+                                LinearProgressIndicator(progress = h.hp / h.maxHp.toFloat(), modifier = GlanceModifier.defaultWeight().height(5.dp), color = cp(if (h.hp < 40) pal.hpLow else pal.good), backgroundColor = cp(pal.track))
                             }
                             Spacer(GlanceModifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("XP", style = style(WMuted, 11, true))
+                                Text("XP", style = style(pal.muted, 11, true))
                                 Spacer(GlanceModifier.width(6.dp))
-                                LinearProgressIndicator(progress = h.xpThisLevel / h.xpForNext.toFloat(), modifier = GlanceModifier.defaultWeight().height(5.dp), color = cp(accent), backgroundColor = cp(Color(0x33FFFFFF)))
+                                LinearProgressIndicator(progress = h.xpThisLevel / h.xpForNext.toFloat(), modifier = GlanceModifier.defaultWeight().height(5.dp), color = cp(accent), backgroundColor = cp(pal.track))
                             }
                             if (h.homeDamaged) Text("🛠️ One hobby today fixes your home", style = style(Color(0xFFFF8A9A), 11), maxLines = 1)
-                            else if (h.dayDone) Text("✓ Today is saved", style = style(Color(0xFF9BE38B), 11), maxLines = 1)
+                            else if (h.dayDone) Text("✓ Today is saved", style = style(pal.good, 11), maxLines = 1)
                         }
                     }
                 }

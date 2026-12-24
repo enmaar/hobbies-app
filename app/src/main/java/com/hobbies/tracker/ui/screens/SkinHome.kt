@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -759,24 +760,33 @@ private fun Vi2ArchipelagoMap(a: StageArgs, places: List<Moment>, sec: androidx.
         }
     }
     // Routes, the island shadows and the picked island's harbour light, halo and its travelling light.
-    Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+    // D940: the island shadows and the picked island's glow never change while the map stands, so their gradients
+    // and strokes are made once per size; only the routes' travelling lights and the halo sweep follow the clock.
+    androidx.compose.foundation.layout.Spacer(Modifier.fillMaxSize().clearAndSetSemantics { }.drawWithCache {
         fun base(i: Int, f: Float) = boxes[i].let { b -> Offset((b[0] + b[2] / 2) * density, (b[1] + b[3] * f) * density) }
         val pts = places.indices.map { base(it, 0.86f) }
-        places.indices.drop(1).forEach { i -> with(SkinScenes) { route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus, t = sec.value) } }
-        places.forEachIndexed { i, m ->
-            val w = boxes[i][2] * density; val h = boxes[i][3] * density
-            val c = base(i, 0.90f)
-            drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), center = c, radius = w * 0.46f), Offset(c.x - w * 0.46f, c.y - h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.2f))
-            if (m == a.focus) {
-                val ring = androidx.compose.ui.geometry.Size(w * 1.03f, h * 0.27f)
-                val tl = Offset(c.x - ring.width / 2, c.y - ring.height / 2)
-                drawCircle(Brush.radialGradient(listOf(gold.copy(alpha = 0.42f), Color.Transparent), center = c, radius = w * 0.6f), w * 0.6f, c)
-                drawOval(gold.copy(alpha = 0.30f), tl, ring, style = Stroke(9.dp.toPx()))
-                drawOval(gold, tl, ring, style = Stroke(2.5.dp.toPx()))
-                if (moving) with(Vi2Isles) { haloSweep(c, ring, Vi2Fx.loop(sec.value), gold) }
+        val shade = places.indices.map { i -> val w = boxes[i][2] * density; Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent), center = base(i, 0.90f), radius = w * 0.46f) }
+        val fi = places.indexOf(a.focus)
+        val glow = if (fi >= 0) boxes[fi][2] * density * 0.6f else 0f
+        val glowBrush = if (fi >= 0) Brush.radialGradient(listOf(gold.copy(alpha = 0.42f), Color.Transparent), center = base(fi, 0.90f), radius = glow) else null
+        val wide = Stroke(9.dp.toPx()); val thin = Stroke(2.5.dp.toPx())
+        onDrawBehind {
+            places.indices.drop(1).forEach { i -> with(SkinScenes) { route(pts[0], pts[i], gold, bright = places[i] == a.focus || places[0] == a.focus, t = sec.value) } }
+            places.forEachIndexed { i, m ->
+                val w = boxes[i][2] * density; val h = boxes[i][3] * density
+                val c = base(i, 0.90f)
+                drawOval(shade[i], Offset(c.x - w * 0.46f, c.y - h * 0.06f), androidx.compose.ui.geometry.Size(w * 0.92f, h * 0.2f))
+                if (m == a.focus) {
+                    val ring = androidx.compose.ui.geometry.Size(w * 1.03f, h * 0.27f)
+                    val tl = Offset(c.x - ring.width / 2, c.y - ring.height / 2)
+                    drawCircle(glowBrush!!, glow, c)
+                    drawOval(gold.copy(alpha = 0.30f), tl, ring, style = wide)
+                    drawOval(gold, tl, ring, style = thin)
+                    if (moving) with(Vi2Isles) { haloSweep(c, ring, Vi2Fx.loop(sec.value), gold) }
+                }
             }
         }
-    }
+    })
     for (labels in listOf(false, true)) places.forEachIndexed { i, m ->
         val b = boxes[i]
         val sel = m == a.focus
