@@ -227,7 +227,7 @@ fun BoxScope.FxHost() {
     val doneHeld by com.hobbies.tracker.ui.screens.DoneCard.held.collectAsState()
     LaunchedEffect(current, motion, doneHeld) {
         if (current == null) return@LaunchedEffect
-        if (doneHeld) { queue.removeAll { it !is FxEvent.Surprise }; return@LaunchedEffect }
+        if (doneHeld) { visible = false; queue.removeAll { it !is FxEvent.Surprise }; return@LaunchedEffect } // the card shows them; a surprise waits
         // P7-09 A11Y-8: Reduced/Off motion now gets a still banner (loot, streak) instead of nothing; see Motion.banner.
         val calm = runCatching { Motion.nightOrDriving(ctx.repo.prefs.get()) }.getOrDefault(true)
         val style = Motion.banner(motion, calm, current)

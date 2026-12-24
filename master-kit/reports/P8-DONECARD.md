@@ -18,8 +18,8 @@ card instead of the "Saved 45 min" toast (`ui/screens/DoneCard.kt`, rules in `Do
   a surprise kept for the morning shows as "1 surprise waits". Night + Reduced keeps the night words, still.
   No sound or buzz anywhere.
 - Presentation only: nothing is paid, marked shown or taken back by the card; closing or never seeing it changes nothing.
-  Big moments and banners from the same save wait from the save until the card closes and play after it (vault rules
-  unchanged). The hero numbers are read off the main thread; One more runs on the app's scope and says "Timer started".
+  Big moments and the surprise banner from the same save wait from the save until the card closes and play after it;
+  loot/streak banners are dropped (the card shows the same). Vault rules unchanged. The hero numbers are read off the main thread; One more runs on the app's scope and says "Timer started".
 - The card's state is a plain StateFlow (D437/D580 lesson), never a Compose state in an object.
 
 ## Blender later
@@ -37,7 +37,8 @@ Companion pet on the card (comes with the Blender layer).
   One more starts a timer, real Save opens the card, in all three skins).
 
 ## Review
-Two fresh reviewers (8.2 / 8.4, one round, LOW-RISK). Fixes applied: Skip check with animations on, One more on the
+Two fresh reviewers (8.2 / 8.4, one round, LOW-RISK); fix check 9.2 / 9.3 (accept). Short fix list applied: a banner on
+screen hides when the card takes over; a morning surprise is never named (vault decides at the save); D992 wording. Fixes applied: Skip check with animations on, One more on the
 app scope with feedback, Bedtime = night and night words kept under Reduced, big moments and banners held from the
 save, hero numbers off the main thread and none in the car, waiting surprises not named at night, Skip touch target
 48 dp, pane title, resting card redraws without recomposing. Deferred: card restarts after a screen rotation.

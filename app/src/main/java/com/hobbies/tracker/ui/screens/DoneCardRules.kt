@@ -70,9 +70,10 @@ object DoneCardRules {
         val up = before != null && after.level > before.level
         if (up) out += Line("level", "Level ${after.level}!", "+$xp XP · ${after.xpThisLevel} / ${after.xpForNext} to the next", rare = true)
         else if (xp > 0) out += Line("xp", "+$xp XP", "Level ${after.level} · ${after.xpThisLevel} / ${after.xpForNext}")
-        // At night a surprise kept for the morning (D187/D188) is not named: one line says it waits.
-        val waiting = if (night) finds0.count { it.state == Vault.WAITING } else 0
-        val finds = if (night) finds0.filter { it.state != Vault.WAITING } else finds0
+        // A surprise kept for the morning (D187/D188) is never named, whatever the clock says now (the vault decided at
+        // the save): one line says it waits. [night] only changes the wording elsewhere.
+        val waiting = finds0.count { it.state == Vault.WAITING }
+        val finds = finds0.filter { it.state != Vault.WAITING }
         val gold = after.gold - (before?.gold ?: after.gold)
         if (gold > 0) out += Line("gold", "+$gold gold", "${after.gold} in your purse")
         finds.take(MAX_FINDS).forEach { out += Line("found", it.title.ifBlank { "A surprise" }, it.text.ifBlank { findWord(it.cls) }, rare = isRare(it)) }

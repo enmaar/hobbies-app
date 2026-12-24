@@ -108,6 +108,7 @@ class DoneCardRulesTest {
         assertTrue(night.none { it.title == "Secret" })
         assertEquals("1 surprise waits", night[2].title)
         val day = DoneCardRules.lines(n, n.copy(xp = 320, xpThisLevel = 50), finds)
-        assertEquals(listOf("xp", "found", "found", "streak"), day.map { it.kind })
+        // The vault decided at the save; a card shown just after 04:00 still keeps it secret.
+        assertEquals(listOf("xp", "found", "waiting", "streak"), day.map { it.kind })
     }
 }
