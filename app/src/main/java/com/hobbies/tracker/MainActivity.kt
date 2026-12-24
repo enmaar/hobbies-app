@@ -77,11 +77,16 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ITEM = "open_item"
         const val EXTRA_ROUTE = "open_route"
         const val ACTION_WHAT_NOW = "com.hobbies.tracker.WHAT_NOW"
+        /** D966: the timer notification's Stop found a forgotten timer (over 6 h): ask in the app before saving. */
+        const val ACTION_TIMER_CHECK = "com.hobbies.tracker.TIMER_CHECK"
         /** B19: the "+" launcher shortcut: opens Quick Add with an empty title. */
         const val ACTION_QUICK_ADD = "com.hobbies.tracker.QUICK_ADD"
     }
 
     private var pendingWhatNow by mutableStateOf(false)
+
+    /** D966: the timer notification asked to check a forgotten timer (a StateFlow, D580). */
+    private val pendingTimerCheck = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     private var pendingItem by mutableStateOf<Long?>(null)
     private var pendingRoute by mutableStateOf<String?>(null)
@@ -128,6 +133,8 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(pendingItem) { pendingItem?.let { nav.navigate("item/$it"); pendingItem = null } }
                 LaunchedEffect(pendingWhatNow) { if (pendingWhatNow) { state.showWhatNow = true; pendingWhatNow = false } }
+                val timerCheckAsked by pendingTimerCheck.collectAsState()
+                LaunchedEffect(timerCheckAsked) { if (timerCheckAsked) { state.stopTimer(); pendingTimerCheck.value = false } }
                 LaunchedEffect(Unit) { runCatching { com.hobbies.tracker.sync.Sync.autoSyncIfDue(ctx) } }
                 LaunchedEffect(pendingShare) { if (pendingShare != null) nav.navigate("bulk?moment=${Moment.QUICK.name}") }
                 LaunchedEffect(pendingQuick) {
@@ -135,6 +142,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 com.hobbies.tracker.ui.fx.ProvideMotion { AppNav(nav, state, startRoute) }
+                com.hobbies.tracker.ui.TimerCheckDialog(state)
                 // B02b: while a backup is restored or recovered, nothing in the app can be changed by hand.
                 val restoring by com.hobbies.tracker.backup.RestoreGuard.flow.collectAsState()
                 if (restoring) androidx.compose.material3.AlertDialog(
@@ -173,6 +181,7 @@ class MainActivity : ComponentActivity() {
             com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
+        if (intent.action == ACTION_TIMER_CHECK) pendingTimerCheck.value = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the
         // "Paste a list" screen as before. The shared text is only read, never opened (see ShareLinks).
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
