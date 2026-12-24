@@ -36,6 +36,9 @@
    "expect": [{"id": 10, "status": "ON_HOLD", "shelf": "ARCHIVED_PICK", "order": 0}, {"id": 50, "status": "ACTIVE", "shelf": null, "order": 0}, {"id": 51, "status": "UP_NEXT", "shelf": null, "order": 1}]},
   {"name": "on without an archive: nothing to do", "off": false,
    "items": [{"id": 1, "status": "ACTIVE", "order": 0, "started": 100}, {"id": 2, "status": "UP_NEXT", "order": 1}],
-   "expect": [{"id": 1, "status": "ACTIVE", "shelf": null, "order": 0}, {"id": 2, "status": "UP_NEXT", "shelf": null, "order": 1}]}
+   "expect": [{"id": 1, "status": "ACTIVE", "shelf": null, "order": 0}, {"id": 2, "status": "UP_NEXT", "shelf": null, "order": 1}]},
+  {"name": "on: the archived pick was finished while off (D965, owner 2026-12-24): the front of Up next becomes the pick", "off": false,
+   "items": [{"id": 1, "status": "FINISHED", "order": 0, "started": 100}, {"id": 2, "status": "ON_HOLD", "shelf": "ARCHIVED", "order": 3}, {"id": 3, "status": "ON_HOLD", "shelf": "ARCHIVED", "order": 2}],
+   "expect": [{"id": 1, "status": "FINISHED", "shelf": null, "order": 0}, {"id": 2, "status": "UP_NEXT", "shelf": "", "order": 3}, {"id": 3, "status": "ACTIVE", "shelf": "", "order": 2}]}
  ]
 }
