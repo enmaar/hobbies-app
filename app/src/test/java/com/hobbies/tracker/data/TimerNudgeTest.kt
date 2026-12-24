@@ -17,12 +17,14 @@ class TimerNudgeTest {
         assertEquals(start + 180 * min, TimerNudge.dueAt(start, start - 5 * min)) // an older timer's tap never counts
     }
 
-    @Test fun stoppingAsksOnlyAfterThreeQuietHours() {
-        assertFalse(TimerNudge.askAtStop(start, null, start + 180 * min))
-        assertTrue(TimerNudge.askAtStop(start, null, start + 181 * min))
-        // "Still playing" at 3 h 10: a stop at 5 h is fine, at 6 h 20 it asks again.
-        assertFalse(TimerNudge.askAtStop(start, start + 190 * min, start + 300 * min))
-        assertTrue(TimerNudge.askAtStop(start, start + 190 * min, start + 380 * min))
+    @Test fun stoppingAsksOnlyAfterFourQuietHours() {
+        // A normal 3.5-hour session isn't questioned: the quiet note (3 h) must have gone unanswered for an hour.
+        assertFalse(TimerNudge.askAtStop(start, null, start + 210 * min))
+        assertFalse(TimerNudge.askAtStop(start, null, start + 240 * min))
+        assertTrue(TimerNudge.askAtStop(start, null, start + 241 * min))
+        // "Still playing" at 3 h 10: a stop at 6 h 20 is fine, at 7 h 20 it asks again.
+        assertFalse(TimerNudge.askAtStop(start, start + 190 * min, start + 380 * min))
+        assertTrue(TimerNudge.askAtStop(start, start + 190 * min, start + 440 * min))
     }
 
     @Test fun aboutIsTheLastStillPlayingTap() {
@@ -41,6 +43,14 @@ class TimerNudgeTest {
     @Test fun aboutIsOfferedOnlyWhenClearlyShorter() {
         assertNull(TimerNudge.about(start, null, 125, emptyList(), MediaType.GAME))
         assertEquals(120, TimerNudge.about(start, null, 200, emptyList(), MediaType.GAME))
+        assertEquals(120, TimerNudge.about(start, null, 130, emptyList(), MediaType.GAME)) // exactly 10 min shorter
+    }
+
+    @Test fun theQuietNoteUsesTheRightVerb() {
+        assertEquals("playing", TimerNudge.verb(MediaType.GAME))
+        assertEquals("reading", TimerNudge.verb(MediaType.EBOOK))
+        assertEquals("watching", TimerNudge.verb(MediaType.ANIME))
+        assertEquals("listening to", TimerNudge.verb(MediaType.AUDIOBOOK))
     }
 
     @Test fun aboutIsRounded() {

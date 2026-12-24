@@ -13,7 +13,7 @@ import com.hobbies.tracker.system.Timer
 
 /**
  * Fresh-eyes idea 5 (D984-D987), Hobbies Test only: the forgotten timer on a made-up game. KEY=value lines.
- *   plant  "Nudge test game" (end of the Steam Deck Up next) with a timer that started 4 hours ago, no "Still playing"
+ *   plant  "Nudge test game" (end of the Steam Deck Up next) with a timer that started 5 hours ago, no "Still playing"
  *          tap yet: PLANT, NEEDS_CHECK
  *   nudge  the alarm's work now: NOTE (the timer note's title)
  *   sure   "Still playing" on the note: NOTE, NEEDS_CHECK, SURE
@@ -29,8 +29,13 @@ object TimerNudgeHooks {
         fun line(k: String, v: Any?) { out.append(k).append('=').append(v).append('\n') }
         val app = c.applicationContext
         val repo = app.repo
-        fun note(): String = app.getSystemService(NotificationManager::class.java).activeNotifications
+        fun title(): String = app.getSystemService(NotificationManager::class.java).activeNotifications
             .firstOrNull { it.id == Notifier.ID_TIMER }?.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: "none"
+        // The system can show a posted note a moment later: wait up to 2 s for [want].
+        suspend fun note(want: String): String {
+            repeat(20) { if (title() == want) return want; kotlinx.coroutines.delay(100) }
+            return title()
+        }
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "plant" -> {
                 val all = repo.allItemsOnce().filter { it.id != ID }
@@ -40,14 +45,14 @@ object TimerNudgeHooks {
                 repo.withProgressPaused { repo.replaceAll(all + game, repo.allLogsOnce().filter { it.itemId != ID }, repo.allOpsOnce()) }
                 Timer.cancel(app)
                 TimerNudge.forget(app)
-                repo.prefs.setTimer(ID, System.currentTimeMillis() - 4 * H)
+                repo.prefs.setTimer(ID, System.currentTimeMillis() - 5 * H)
                 line("PLANT", "ok")
                 line("NEEDS_CHECK", Timer.needsCheck(app))
             }
-            "nudge" -> { repo.runningTimer()?.let { Timer.nudge(app, it.start) }; line("NOTE", note()) }
+            "nudge" -> { repo.runningTimer()?.let { Timer.nudge(app, it.start) }; line("NOTE", note("\uD83C\uDFAE Still playing Nudge test game?")) }
             "sure" -> {
                 repo.runningTimer()?.let { Timer.stillPlaying(app, it.start) }
-                line("NOTE", note())
+                line("NOTE", note("\uD83C\uDFAE Nudge test game"))
                 line("NEEDS_CHECK", Timer.needsCheck(app))
                 line("SURE", repo.runningTimer()?.let { TimerNudge.sureAt(app, it.start) != null } ?: false)
             }

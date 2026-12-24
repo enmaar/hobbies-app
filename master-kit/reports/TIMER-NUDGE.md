@@ -4,17 +4,21 @@
 **Risk:** LOW-RISK (no Room schema, backup format, sync, IDs or rewards; the saved session is the normal timer session).
 
 ## What it does
-- **3 h quiet check (D984):** the timer note quietly becomes "🎮 Still playing <title>?" (no sound) with *Still playing* / *Stop*. *Still playing* brings the normal note back and checks again 3 h later. Over 6 h the D966 note shows instead.
-- **At Stop (D985):** more than 3 h since the start or the last *Still playing* -> the question first (also from the notification and when starting another timer).
+- **3 h quiet check (D984):** the timer note quietly becomes "🎮 Still playing <title>?" (no sound; "reading", "watching", "listening to" for other kinds) with *Still playing* / *Stop* (Stop opens the app: one tap). *Still playing* brings the normal note back and checks again 3 h later. The alarm is inexact (roughly on time, later on a dozing phone) and wakes once more at 6 h so the D966 note replaces the quiet one.
+- **At Stop (D985):** more than 4 h since the start or the last *Still playing* (the quiet note went unanswered for an hour) -> the question first (also from the notification and when starting another timer). A normal 3-4 h session is saved as before.
 - **"Save about X" (D986):** one tap for the likely length: until the last *Still playing*, else your usual session for this title, else 2 h for a game. Shown only when clearly shorter.
-- *Keep running* in the question counts as *Still playing*.
+- *Keep running* in the question counts as *Still playing* (not past 6 h, and not when the question came from starting another timer: then the next Start asks again).
 
 ## Where
 - `data/TimerNudge.kt` (pure rules + phone-only memory `timer_nudge`); `system/Services.kt` `Timer.needsCheck/armNudge/nudge/stillPlaying`; `system/Receivers.kt` (TIMER_NUDGE, TIMER_SURE, re-arm after restart); `system/Notifier.kt` `timerStill`; `ui/AppState.kt` (check + about, `keepTimerRunning`); `ui/TimerCheckDialog.kt` ("Save about X").
 - Hobbies Test: hook `test_tnudge` (`TimerNudgeHooks.kt`), smoke section `TNUDGE`.
 
+## Review (D110, LOW-RISK: one round)
+- Reviewer A 8.6, reviewer B 8.6. Fixed on the final code: Stop asks after 4 h, not 3 (A1); the quiet note's Stop opens the app in one tap (A1); the verb follows the kind (A2); a note posted for a timer that stopped or changed meanwhile is put right (A3, B4); a nudge for an older timer re-arms the current one (A4); stop, cancel and "stop without saving" clear the alarm and the tap memory (A5); the tap memory writes off the main thread (`apply`) and the check is guarded (A6, B5); "roughly" wording (A7); a tap past 6 h remembers nothing, so the "about" offer survives (B1); *Keep running* from the start-another-timer question no longer unlocks a silent full save (B2); a last wake at 6 h brings the D966 note (B3); the test hook waits up to 2 s for the note (B6); "at least 10 min shorter" now matches the code (B7).
+- Left for the owner: the 4 h Stop threshold is Claude's pick and easy to move.
+
 ## Evidence
-- Unit tests: `TimerNudgeTest` (6), `BugHuntChoicesTest` source check updated to the shared `Timer.needsCheck` (same rule, one place). Full local suite 3,028 tests, 0 failures.
+- Unit tests: `TimerNudgeTest` (8), `BugHuntChoicesTest` source check updated to the shared `Timer.needsCheck` (same rule, one place). Full local suite 3,028 tests, 0 failures.
 - Emulator: `[smoke][smoke-only:TNUDGE]`: see the PR.
 
 ## R1-R6
