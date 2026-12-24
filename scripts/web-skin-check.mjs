@@ -28,4 +28,4 @@ const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
 check("app.js uses only the module's read, pick, apply and picker texts", [...new Set(app.match(/Skin\.[a-zA-Z]+/g))].sort(), ["Skin.BLURB", "Skin.LABEL", "Skin.SKINS", "Skin.apply", "Skin.choose", "Skin.current", "Skin.ownsAccent"]);
 
 console.log(`web-skin-check: ${ran - fail}/${ran} ok`);
-if (fail) process.exit(1);
+if (fail) process.exitCode = 1;

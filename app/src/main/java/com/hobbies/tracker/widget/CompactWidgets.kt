@@ -104,7 +104,7 @@ private fun CompactBackdrop(c: Context, pal: WPal, part: DayPart) {
 // ---- Now, compact: one slim strip (4×1) ----
 
 class NowStripWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 50.dp), DpSize(250.dp, 50.dp), DpSize(250.dp, 80.dp)))
+    override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 57.dp), DpSize(250.dp, 57.dp), DpSize(250.dp, 80.dp)))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
@@ -127,12 +127,12 @@ class NowStripWidget : GlanceAppWidget() {
         val cover = item?.let { st.covers[it.id] } ?: stand?.first
         Framed(pal, GlanceModifier.fillMaxSize().clickable(actionStartActivity(if (item != null) openItemIntent(c, item.id) else whatNowIntent(c))), pal.outer - 6.dp, pal.bg) {
             CompactBackdrop(c, pal, DayPart.of(st.now))
-            Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (item == null) {
                     Text("✨ What now?", style = style(pal.text, 15, true), maxLines = 1)
                     return@Row
                 }
-                val coverH = (size.height - 10.dp).coerceAtMost(70.dp)
+                val coverH = (size.height - 12.dp).coerceIn(30.dp, 70.dp)
                 Box(
                     modifier = GlanceModifier.size(coverH * 0.7f, coverH).cornerRadius(pal.cover).background(accent.copy(alpha = 0.3f)).clickable(coverAction(c, item, st.settings)),
                     contentAlignment = Alignment.Center,
@@ -187,10 +187,11 @@ class QuickPlusWidget : GlanceAppWidget() {
                 Image(ImageProvider(cover), contentDescription = item.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
                 Image(ImageProvider(WidgetLooks.scrim()), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
             }
-            Column(modifier = GlanceModifier.fillMaxSize().padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+            // Review A F2 / B F2: one cell (57 dp, Android's 1×1) holds only the 48 dp +1 box; the emoji joins from ~76 dp.
+            Column(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                 if (item == null) { Text("✨", style = style(pal.text, 22)); return@Column }
-                PlusOrUndo(st, item, accent, pal, driving, 34.dp)
-                Text(item.moment.emoji, style = style(pal.text, 12), maxLines = 1)
+                PlusOrUndo(st, item, accent, pal, driving, 32.dp)
+                if (LocalSize.current.height >= 76.dp) Text(item.moment.emoji + (if (lab && st.covers[item.id] == null) " sample" else ""), style = style(pal.text, 11), maxLines = 1)
             }
         }
     }
@@ -203,7 +204,7 @@ class QuickPlusWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- All moments, compact: one small row per moment (4×2), no covers ----
 
 class MomentsListWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 180.dp), DpSize(250.dp, 260.dp)))
+    override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 100.dp), DpSize(250.dp, 100.dp), DpSize(250.dp, 150.dp), DpSize(250.dp, 200.dp), DpSize(250.dp, 260.dp)))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
@@ -220,40 +221,66 @@ class MomentsListWidget : GlanceAppWidget() {
         val size = LocalSize.current
         val part = DayPart.of(st.now)
         val rowH = WidgetTouch // the +1's 48 dp touch box is the row
-        val room = ((size.height - 30.dp - 12.dp) / rowH).toInt().coerceIn(1, 6)
+        // Review A F1: a real 4×2 is only ~110-130 dp tall, so there the header goes and the moments sit in two columns
+        // (from 250 dp wide): four moments at the smallest size, six from ~180 dp.
+        val header = size.height >= 150.dp
+        val cols = if (size.width >= 250.dp) 2 else 1
+        val lines = ((size.height - (if (header) 24.dp else 0.dp) - 8.dp) / rowH).toInt().coerceIn(1, 6)
+        val on = Moment.entries.filter { it !in st.settings.ui.offMoments }
+        // Review A F3: the big widget's shared Undo, when the title that got the +1 has no row here.
+        val undoItem = st.active.firstOrNull { st.undoVisibleFor(it.id) }
         // Like "All moments": switched-off moments have no row, filled moments first when there isn't room for all.
-        val rows = Moment.entries.filter { it !in st.settings.ui.offMoments }.sortedBy { if (st.item(it) == null) 1 else 0 }.take(room).sortedBy { it.ordinal }
+        val fit = lines * cols
+        val rows = on.sortedBy { if (st.item(it) == null) 1 else 0 }.take(fit).sortedBy { it.ordinal }
+        val sharedUndo = st.undoVisible && (undoItem == null || rows.none { st.item(it)?.id == undoItem.id })
+        val shown = if (sharedUndo) rows.take((fit - 1).coerceAtLeast(0)) else rows
         val driving = WidgetLooks.driving(st)
         val goal = st.settings.dailyGoal
         val today = st.snap.momentsToday
         Framed(pal, GlanceModifier.fillMaxSize(), pal.outer - 4.dp, pal.bg) {
             Image(ImageProvider(WidgetSkin.backdrop(c, pal, part)), contentDescription = null, contentScale = if (pal.isClassic) ContentScale.FillBounds else ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
             Box(modifier = GlanceModifier.fillMaxSize().background(if (pal.isClassic) Color(0x59130F1A) else pal.bg.copy(alpha = 0.35f))) {}
-            Column(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Row(modifier = GlanceModifier.fillMaxWidth().height(30.dp).clickable(actionStartActivity(whatNowIntent(c))), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                if (header) Row(modifier = GlanceModifier.fillMaxWidth().height(24.dp).padding(horizontal = 2.dp).clickable(actionStartActivity(whatNowIntent(c))), verticalAlignment = Alignment.CenterVertically) {
                     Text(part.greeting, style = style(pal.text, 13, true), maxLines = 1)
                     Spacer(GlanceModifier.defaultWeight())
                     Text("🔥 ${st.snap.currentStreak}", style = style(pal.gold, 12, true))
                     Spacer(GlanceModifier.width(8.dp))
                     Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) (if (pal.isClassic) Color(0xFF7BE495) else pal.good) else pal.muted, 12, true))
                 }
-                rows.forEach { m ->
-                    val item = st.item(m)
-                    val accent = pal.accent(Color(m.color))
-                    Row(modifier = GlanceModifier.fillMaxWidth().height(rowH).clickable(actionStartActivity(openItemIntent(c, item?.id))), verticalAlignment = Alignment.CenterVertically) {
-                        Text(m.emoji, style = style(pal.text, 14))
-                        Spacer(GlanceModifier.width(8.dp))
-                        Column(modifier = GlanceModifier.defaultWeight()) {
-                            Text(item?.title ?: "Nothing picked", style = style(if (item != null) pal.text else pal.faint, 13, item != null), maxLines = 1)
-                            if (item != null) Progress.fraction(item)?.let { f ->
-                                Spacer(GlanceModifier.height(3.dp))
-                                LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(3.dp), color = cp(accent), backgroundColor = cp(pal.track))
+                val cells: List<Moment?> = shown + (if (sharedUndo) listOf(null) else emptyList())
+                cells.chunked(cols).forEach { line ->
+                    Row(modifier = GlanceModifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
+                        line.forEachIndexed { i, m ->
+                            if (i > 0) Spacer(GlanceModifier.width(8.dp))
+                            Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+                                if (m == null) UndoPill(st.settings.undoLabel, pal.primary ?: part.accent) else Cell(st, m, pal, driving, cols == 1)
                             }
                         }
-                        if (item != null) { Spacer(GlanceModifier.width(6.dp)); PlusOrUndo(st, item, accent, pal, driving, 28.dp) }
+                        if (line.size < cols) { Spacer(GlanceModifier.width(8.dp)); Box(modifier = GlanceModifier.defaultWeight()) {} }
                     }
                 }
             }
+        }
+    }
+
+    /** One moment: its emoji, title and a thin bar, and the +1 (or this title's Undo). */
+    @Composable
+    private fun Cell(st: WidgetState, m: Moment, pal: WPal, driving: Boolean, wide: Boolean) {
+        val c = LocalContext.current
+        val item = st.item(m)
+        val accent = pal.accent(Color(m.color))
+        Row(modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(openItemIntent(c, item?.id))), verticalAlignment = Alignment.CenterVertically) {
+            Text(m.emoji, style = style(pal.text, 13))
+            Spacer(GlanceModifier.width(if (wide) 8.dp else 4.dp))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(item?.title ?: "Nothing picked", style = style(if (item != null) pal.text else pal.faint, if (wide) 13 else 12, item != null), maxLines = 1)
+                if (item != null) Progress.fraction(item)?.let { f ->
+                    Spacer(GlanceModifier.height(3.dp))
+                    LinearProgressIndicator(progress = f, modifier = GlanceModifier.fillMaxWidth().height(3.dp), color = cp(accent), backgroundColor = cp(pal.track))
+                }
+            }
+            if (item != null) PlusOrUndo(st, item, accent, pal, driving, 26.dp)
         }
     }
 }

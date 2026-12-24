@@ -102,11 +102,12 @@ class WidgetShots {
                 safe("hero") { shot(HeroWidget(), "${k}_hero", DpSize(320.dp, 180.dp), null) }
                 safe("scene") { shot(HeroSceneWidget(), "${k}_scene", DpSize(320.dp, 180.dp), null) }
                 // D955: the compact widgets (no looks).
-                safe("c-now") { shot(NowStripWidget(), "${k}_c_now", DpSize(320.dp, 64.dp), null) }
-                safe("c-all") { shot(MomentsListWidget(), "${k}_c_all", DpSize(320.dp, 220.dp), null) }
-                safe("c-plus") { shot(QuickPlusWidget(), "${k}_c_plus", DpSize(80.dp, 80.dp), null) }
-                safe("c-streak") { shot(StreakMiniWidget(), "${k}_c_streak", DpSize(150.dp, 64.dp), null) }
-                safe("c-hero") { shot(HeroMiniWidget(), "${k}_c_hero", DpSize(150.dp, 64.dp), null) }
+                safe("c-now") { shot(NowStripWidget(), "${k}_c_now", DpSize(320.dp, 57.dp), null) }
+                safe("c-all") { shot(MomentsListWidget(), "${k}_c_all", DpSize(320.dp, 120.dp), null) }
+                safe("c-all-tall") { shot(MomentsListWidget(), "${k}_c_alltall", DpSize(320.dp, 200.dp), null) }
+                safe("c-plus") { shot(QuickPlusWidget(), "${k}_c_plus", DpSize(57.dp, 57.dp), null) }
+                safe("c-streak") { shot(StreakMiniWidget(), "${k}_c_streak", DpSize(150.dp, 57.dp), null) }
+                safe("c-hero") { shot(HeroMiniWidget(), "${k}_c_hero", DpSize(150.dp, 57.dp), null) }
             }
         }
     }

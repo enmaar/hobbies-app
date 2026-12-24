@@ -85,13 +85,13 @@ object WidgetLabHost {
 
     val GROUPS = listOf("Now", "Tiles", "Streak + list", "Hero scene", "Compact")
 
-    /** D955: the five compact widgets, each once (they follow the skin and have no look picker). */
+    /** D955: the five compact widgets, each once, at their real smallest size (one cell = 57 dp; review A F2). */
     private val compactSlots = listOf(
-        Slot("compact-now", null, 4, 300, 64, compact = NowStripWidgetReceiver::class.java, make = { NowStripWidget() }),
-        Slot("compact-all", null, 4, 300, 220, compact = MomentsListWidgetReceiver::class.java, make = { MomentsListWidget() }),
-        Slot("compact-plus", null, 4, 90, 90, compact = QuickPlusWidgetReceiver::class.java, make = { QuickPlusWidget() }),
-        Slot("compact-streak", null, 4, 150, 64, compact = StreakMiniWidgetReceiver::class.java, make = { StreakMiniWidget() }),
-        Slot("compact-hero", null, 4, 150, 64, compact = HeroMiniWidgetReceiver::class.java, make = { HeroMiniWidget() }),
+        Slot("compact-now", null, 4, 300, 57, compact = NowStripWidgetReceiver::class.java, make = { NowStripWidget() }),
+        Slot("compact-all", null, 4, 300, 120, compact = MomentsListWidgetReceiver::class.java, make = { MomentsListWidget() }),
+        Slot("compact-plus", null, 4, 57, 57, compact = QuickPlusWidgetReceiver::class.java, make = { QuickPlusWidget() }),
+        Slot("compact-streak", null, 4, 150, 57, compact = StreakMiniWidgetReceiver::class.java, make = { StreakMiniWidget() }),
+        Slot("compact-hero", null, 4, 150, 57, compact = HeroMiniWidgetReceiver::class.java, make = { HeroMiniWidget() }),
     )
 
     /** Every look each widget offers (D462) + the hero scene at four times of day + the five compact widgets: twenty-two previews. */

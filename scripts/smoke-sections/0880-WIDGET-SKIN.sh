@@ -31,6 +31,8 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   echo "WIDGET-SKIN info: host updates $prev -> $now"
   ws "a switch to $s repaints every drawn hosted widget (not repainted)" "${stale%/*}" "0"
   ws "$s: at least nineteen of the twenty-two previews were counted (a preview below the list edge has no view)" "$([ "${stale#*/}" -ge 19 ] && echo yes || echo "no (${stale#*/})")" "yes"
+  # Review B F5: the compact previews (all on screen in their group) must be counted, so a missed repaint can't hide there.
+  ws "$s: every compact preview was counted" "$(awk -v b="$prev" 'BEGIN { n = split(b, B, ","); c = 0; for (i = 1; i <= n; i++) { split(B[i], kv, ":"); if (kv[1] ~ /^compact-/ && kv[2] + 0 > 0) c++ }; print c }')" "5"
   ws "$s: no error while drawing or hosting" "$(val "$r" HERO_ERROR)/$(val "$r" HOST_ERROR)" "none/none"
   ws "$s: no flat fallback was needed (pictures under the cap)" "$(val "$r" FALLBACKS)" "0"
   for g in 0 1 2 3 4; do
