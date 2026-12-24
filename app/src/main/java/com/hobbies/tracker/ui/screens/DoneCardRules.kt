@@ -18,7 +18,9 @@ object DoneCardRules {
     /**
      * D991: how the card shows.
      *  - [FULL]: the whole show (opener, hero moment, burst, the found card flying into its row, counting XP).
-     *  - [CALM]: night (quiet hours, 21:00-04:00): slower, a lantern glow, no burst or flying card, no sound or buzz.
+     *  - [CALM]: night (quiet hours 21:00-04:00, or a Bedtime title): slower, a lantern glow, no burst or flying card.
+     *    The night wording and the single "Good night" button follow the night itself ([DoneSession.night]), also when
+     *    the card is [STILL].
      *  - [STILL]: Motion Reduced/Off or Android's "Remove animations": the finished card at once, nothing moves.
      *  - [NONE]: while driving nothing pops up; the old short toast is shown (the card never appears in the car).
      */
@@ -61,17 +63,21 @@ object DoneCardRules {
      * The card's reward lines, in a fixed order: XP (with the level), gold, the finds, the streak. A line appears only for
      * something real: no XP line without XP, no gold line for 0 or for gold spent meanwhile. No hero (never made) = no lines.
      */
-    fun lines(before: Nums?, after: Nums?, finds: List<VaultEntry>): List<Line> {
+    fun lines(before: Nums?, after: Nums?, finds0: List<VaultEntry>, night: Boolean = false): List<Line> {
         if (after == null) return emptyList()
         val out = mutableListOf<Line>()
         val xp = (after.xp - (before?.xp ?: after.xp)).coerceAtLeast(0)
         val up = before != null && after.level > before.level
         if (up) out += Line("level", "Level ${after.level}!", "+$xp XP · ${after.xpThisLevel} / ${after.xpForNext} to the next", rare = true)
         else if (xp > 0) out += Line("xp", "+$xp XP", "Level ${after.level} · ${after.xpThisLevel} / ${after.xpForNext}")
+        // At night a surprise kept for the morning (D187/D188) is not named: one line says it waits.
+        val waiting = if (night) finds0.count { it.state == Vault.WAITING } else 0
+        val finds = if (night) finds0.filter { it.state != Vault.WAITING } else finds0
         val gold = after.gold - (before?.gold ?: after.gold)
         if (gold > 0) out += Line("gold", "+$gold gold", "${after.gold} in your purse")
         finds.take(MAX_FINDS).forEach { out += Line("found", it.title.ifBlank { "A surprise" }, it.text.ifBlank { findWord(it.cls) }, rare = isRare(it)) }
         if (finds.size > MAX_FINDS) out += Line("more", "+ ${finds.size - MAX_FINDS} more", "In your vault on the Hero tab")
+        if (waiting > 0) out += Line("waiting", if (waiting == 1) "1 surprise waits" else "$waiting surprises wait", "Opens tomorrow morning")
         if (after.streak > 0) out += Line("streak", if (after.streak == 1) "Day 1 of a new streak" else "Day ${after.streak} kept", "Come back tomorrow to keep it")
         return out
     }
@@ -86,8 +92,8 @@ object DoneCardRules {
     }
 
     /** Which hero moment fits: a lantern at night, a victory for a level or a boss, a chest for a find, else a prize. */
-    fun action(mode: Mode, lines: List<Line>): Action = when {
-        mode == Mode.CALM -> Action.LANTERN
+    fun action(night: Boolean, lines: List<Line>): Action = when {
+        night -> Action.LANTERN
         lines.any { it.kind == "level" } || lines.any { it.kind == "found" && it.rare } -> Action.VICTORY
         lines.any { it.kind == "found" } -> Action.CHEST
         else -> Action.PRIZE
@@ -100,7 +106,7 @@ object DoneCardRules {
     fun minutes(m: Int): String = if (m < 60) "$m min" else "${m / 60} h %02d".format(m % 60)
 
     /** D991: the big header per skin and mode (S0-A voice: Arena a round, Archipelago a voyage, Orbit an orbit). */
-    fun header(skinIndex: Int, mode: Mode): Pair<String, String> = if (mode == Mode.CALM) when (skinIndex) {
+    fun header(skinIndex: Int, night: Boolean): Pair<String, String> = if (night) when (skinIndex) {
         1 -> "Lanterns lit" to "SAVED · SLEEP WELL"
         2 -> "Orbit at rest" to "SAVED · SLEEP WELL"
         else -> "Good night" to "SAVED · SLEEP WELL"

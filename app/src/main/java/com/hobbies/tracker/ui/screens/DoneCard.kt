@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +100,8 @@ data class DoneSession(
     val bar: Pair<Float, Float>?,
     val level: Int,
     val mode: DoneCardRules.Mode,
+    /** Quiet hours or a Bedtime title: the calm wording, a lantern, only "Good night" (D991), whatever the motion. */
+    val night: Boolean,
     val action: DoneCardRules.Action,
 )
 
@@ -113,6 +117,9 @@ object DoneCard {
     private val state = kotlinx.coroutines.flow.MutableStateFlow<DoneSession?>(null)
     val flow: kotlinx.coroutines.flow.StateFlow<DoneSession?> get() = state
     val current: DoneSession? get() = state.value
+    /** True while a session is being saved for the card or the card is open: big moments and reward banners wait (D992). */
+    private val holding = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val held: kotlinx.coroutines.flow.StateFlow<Boolean> get() = holding
 
     /** Hobbies Test checks (test_donecard): how many cards opened, the last mode and action, skips and closes. */
     @Volatile var opened = 0
@@ -126,23 +133,25 @@ object DoneCard {
     /** The show's phase on screen: "" (none), "show", "rest". */
     @Volatile var phase = ""
 
-    fun show(s: DoneSession) { opened++; lastMode = s.mode.name; lastAction = s.action.name; state.value = s }
-    fun close() { state.value = null; phase = "" }
+    fun show(s: DoneSession) { opened++; lastMode = s.mode.name; lastAction = s.action.name; state.value = s; holding.value = true }
+    fun close() { state.value = null; holding.value = false; phase = "" }
 
-    private suspend fun nums(c: Context): DoneCardRules.Nums? = runCatching {
+    /** The hero's public numbers, worked out off the main thread (as HeroCompute does); null without a hero or on failure. */
+    private suspend fun nums(c: Context): DoneCardRules.Nums? = withContext(Dispatchers.Default) {
         val st = c.rpgStore.state.value
-        if (st.heroClass == null) return@runCatching null
-        val h = c.rpgStore.hero(st)
-        DoneCardRules.Nums(h.level, h.xp, h.xpThisLevel, h.xpForNext, h.state.gold, h.streak)
-    }.getOrNull()
+        if (st.heroClass == null) return@withContext null
+        try {
+            val h = c.rpgStore.hero(st)
+            DoneCardRules.Nums(h.level, h.xp, h.xpThisLevel, h.xpForNext, h.state.gold, h.streak)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            com.hobbies.tracker.system.CrashLog.error(c, "DoneCard.nums", e); null
+        }
+    }
 
-    /** The card's mode right now (night, driving, motion settings). */
-    suspend fun modeNow(c: Context): DoneCardRules.Mode {
+    /** The card's mode right now (driving, motion settings, [night]). */
+    suspend fun modeNow(c: Context, night: Boolean): DoneCardRules.Mode {
         val s = c.repo.prefs.get()
-        return DoneCardRules.mode(
-            com.hobbies.tracker.ui.fx.Motion.driving(s), com.hobbies.tracker.system.QuietHours.isQuiet(),
-            com.hobbies.tracker.ui.fx.Motion.systemOff(c), s.ui.motionPref,
-        )
+        return DoneCardRules.mode(com.hobbies.tracker.ui.fx.Motion.driving(s), night, com.hobbies.tracker.ui.fx.Motion.systemOff(c), s.ui.motionPref)
     }
 
     /**
@@ -152,23 +161,36 @@ object DoneCard {
     suspend fun stop(c: Context, title: String?, toast: (String) -> Unit): Int? {
         val app = c.applicationContext
         val itemId = runCatching { app.repo.prefs.get().timerItemId }.getOrDefault(-1L)
-        val before = nums(app)
-        val since = System.currentTimeMillis()
-        val m = com.hobbies.tracker.system.Timer.stop(app)
-        if (m == null) { toast(com.hobbies.tracker.ui.NOT_SAVED); return null }
-        val item = if (itemId > 0) runCatching { app.repo.get(itemId) }.getOrNull() else null
-        val name = item?.title ?: title
-        val mode = modeNow(app)
-        val fallback = "Saved ${com.hobbies.tracker.data.Progress.duration(m)}" + (name?.let { " for $it" } ?: "")
-        if (m <= 0 || item == null || mode == DoneCardRules.Mode.NONE) { toast(fallback); return m }
-        val after = nums(app)
-        val finds = DoneCardRules.finds(app.rpgStore.state.value.vault.entries, since)
-        show(build(item, m, before, after, finds, mode))
-        return m
+        // In the car nothing pops up: the save runs exactly as before, with its toast, and no hero numbers are worked out.
+        if (modeNow(app, night = false) == DoneCardRules.Mode.NONE) {
+            val m = com.hobbies.tracker.system.Timer.stop(app)
+            toast(if (m == null) com.hobbies.tracker.ui.NOT_SAVED else "Saved ${com.hobbies.tracker.data.Progress.duration(m)}" + (title?.let { " for $it" } ?: ""))
+            return m
+        }
+        holding.value = true
+        var shown = false
+        try {
+            val before = nums(app)
+            val since = System.currentTimeMillis()
+            val m = com.hobbies.tracker.system.Timer.stop(app)
+            if (m == null) { toast(com.hobbies.tracker.ui.NOT_SAVED); return null }
+            val item = if (itemId > 0) runCatching { app.repo.get(itemId) }.getOrNull() else null
+            if (m <= 0 || item == null) { toast("Saved ${com.hobbies.tracker.data.Progress.duration(m)}" + ((item?.title ?: title)?.let { " for $it" } ?: "")); return m }
+            val after = nums(app)
+            val night = com.hobbies.tracker.system.QuietHours.isQuiet() || item.moment == Moment.BEDTIME
+            val mode = modeNow(app, night)
+            if (mode == DoneCardRules.Mode.NONE) { toast("Saved ${com.hobbies.tracker.data.Progress.duration(m)} for ${item.title}"); return m } // a drive began meanwhile
+            val finds = DoneCardRules.finds(app.rpgStore.state.value.vault.entries, since)
+            show(build(item, m, before, after, finds, mode, night))
+            shown = true
+            return m
+        } finally {
+            if (!shown && state.value == null) holding.value = false
+        }
     }
 
-    fun build(item: Item, minutes: Int, before: DoneCardRules.Nums?, after: DoneCardRules.Nums?, finds: List<com.hobbies.tracker.rpg.VaultEntry>, mode: DoneCardRules.Mode): DoneSession {
-        val lines = DoneCardRules.lines(before, after, finds)
+    fun build(item: Item, minutes: Int, before: DoneCardRules.Nums?, after: DoneCardRules.Nums?, finds: List<com.hobbies.tracker.rpg.VaultEntry>, mode: DoneCardRules.Mode, night: Boolean): DoneSession {
+        val lines = DoneCardRules.lines(before, after, finds, night)
         val bar = after?.takeIf { lines.any { it.kind == "xp" || it.kind == "level" } && it.xpForNext > 0 }?.let { a ->
             val to = a.xpThisLevel / a.xpForNext.toFloat()
             val from = if (before != null && before.level == a.level && before.xpForNext > 0) before.xpThisLevel / before.xpForNext.toFloat() else 0f
@@ -176,7 +198,7 @@ object DoneCard {
         }
         return DoneSession(
             item.id, item.title, item.moment, minutes, runCatching { Suggest.nextStep(item) }.getOrNull(), lines, bar,
-            after?.level ?: 1, mode, DoneCardRules.action(mode, lines),
+            after?.level ?: 1, mode, night, DoneCardRules.action(night, lines),
         )
     }
 }
@@ -194,14 +216,14 @@ private fun rnd(i: Int): Float { val x = sin(i * 127.1 + 311.7) * 43758.5453; re
 
 /** Hosts the card over the whole app (MainActivity draws it above the screens and below nothing else). */
 @Composable
-fun DoneCardHost() {
+fun DoneCardHost(state: com.hobbies.tracker.ui.AppState) {
     val s by DoneCard.flow.collectAsState()
     val shown = s ?: return
-    androidx.compose.runtime.key(shown) { DoneCardOverlay(shown) }
+    androidx.compose.runtime.key(shown) { DoneCardOverlay(shown, state) }
 }
 
 @Composable
-private fun DoneCardOverlay(s: DoneSession) {
+private fun DoneCardOverlay(s: DoneSession, app: com.hobbies.tracker.ui.AppState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val look = remember(Skins.current) { doneLook() }
@@ -226,9 +248,10 @@ private fun DoneCardOverlay(s: DoneSession) {
     val close: () -> Unit = { DoneCard.closes++; DoneCard.close() }
     BackHandler { if (!resting) skip() else close() }
     val p = clock.value
-    val t = idle.value * 4f // seconds of idle loop
-    val calm = s.mode == DoneCardRules.Mode.CALM
-    val (head, sub) = DoneCardRules.header(look.index, s.mode)
+    // Seconds of the idle loop, read only inside drawing and layer blocks: the resting card redraws, never recomposes.
+    val tNow: () -> Float = { idle.value * 4f }
+    val calm = s.night
+    val (head, sub) = DoneCardRules.header(look.index, s.night)
     // Where the found card leaves the hero and where its row's thumbnail sits (root coordinates), for the flight.
     var origin by remember { mutableStateOf(Rect.Zero) }
     var heroBox by remember { mutableStateOf(Rect.Zero) }
@@ -242,7 +265,8 @@ private fun DoneCardOverlay(s: DoneSession) {
         Modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInRoot() }
             .background(C.Bg.copy(alpha = 0.97f * DoneCardRules.beat(p, 0f, 0.12f).coerceAtLeast(if (showMs == 0) 1f else 0f)))
             // A tap anywhere during the show skips to the finished card (not a clickable: the buttons stay their own nodes).
-            .pointerInput(s) { detectTapGestures { skip() } },
+            .pointerInput(s) { detectTapGestures { skip() } }
+            .semantics { paneTitle = head },
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             // ---- the scene: the skin's stage, its opener, the hero
@@ -252,16 +276,16 @@ private fun DoneCardOverlay(s: DoneSession) {
                     plate?.let { drawPlate(it, 1.1f - 0.06f * DoneCardRules.beat(p, 0f, 1f), bgIn) }
                     if (calm) drawRect(Color(0xFF040816).copy(alpha = 0.5f))
                     drawRect(Brush.verticalGradient(0.6f to Color.Transparent, 1f to C.Bg.copy(alpha = 0.85f)))
-                    opener(look, s.mode, DoneCardRules.beat(p, 0.05f, 0.3f), t)
+                    opener(look, calm, s.mode == DoneCardRules.Mode.FULL, DoneCardRules.beat(p, 0.05f, 0.3f), tNow())
                 }
                 // The hero: enters large, then steps back as the card rises (a short camera pull-back).
                 val enter = DoneCardRules.beat(p, 0.08f, 0.18f)
                 val pull = 1.18f - 0.18f * DoneCardRules.beat(p, 0.28f, 0.24f)
-                val breath = if (moving && resting) 1f + 0.008f * sin(t * 1.6f) else 1f
                 if (figure != null) Image(
                     figure, null,
                     Modifier.align(Alignment.BottomCenter).fillMaxHeight(0.74f).padding(bottom = 10.dp)
                         .graphicsLayer {
+                            val breath = if (moving && resting) 1f + 0.008f * sin(tNow() * 1.6f) else 1f
                             alpha = enter; scaleX = pull; scaleY = pull * breath
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                             translationY = (1f - enter) * 40f
@@ -270,6 +294,7 @@ private fun DoneCardOverlay(s: DoneSession) {
                 )
                 // The moment's light on top of the hero: a burst for a find or a win, a lantern glow at night.
                 Canvas(Modifier.fillMaxSize()) {
+                    val t = tNow()
                     val hand = Offset(size.width * 0.62f, size.height * 0.62f)
                     if (calm) {
                         val a = 0.22f + 0.06f * sin(t * 2.1f)
@@ -295,8 +320,8 @@ private fun DoneCardOverlay(s: DoneSession) {
                 }
                 if (!resting) Text(
                     "Skip ›", color = C.Muted, style = W1.meta,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
-                        .clickable(onClickLabel = "Skip the animation", role = Role.Button) { skip() }.padding(8.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(onClickLabel = "Skip the animation", role = Role.Button) { skip() }.padding(12.dp),
                 )
             }
             // ---- the card: what you did, what it earned, the next step
@@ -306,7 +331,7 @@ private fun DoneCardOverlay(s: DoneSession) {
                 Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp).fillMaxWidth()
                     .graphicsLayer { translationY = (1f - up) * 900f; alpha = if (up > 0f) 1f else 0f }
                     .background(C.Sheet.copy(alpha = 0.94f), shape).border(1.dp, C.Line, shape)
-                    .heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(18.dp),
+                    .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f).dp).verticalScroll(rememberScrollState()).padding(18.dp),
             ) {
                 Text(if (calm) "SAVED FOR TONIGHT" else "WHAT YOU DID", color = look.accent, style = W1.meta.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp))
                 Text(DoneCardRules.minutes(s.minutes), color = C.Text, style = W1.page.copy(fontSize = 28.sp, lineHeight = 32.sp))
@@ -337,7 +362,7 @@ private fun DoneCardOverlay(s: DoneSession) {
                         if (l.kind == "found" && l === s.lines.firstOrNull { it.kind == "found" }) {
                             val landed = !flies || p >= 0.9f
                             Box(Modifier.size(width = 34.dp, height = 48.dp).onGloballyPositioned { target = it.boundsInRoot() }.graphicsLayer { alpha = if (landed) 1f else 0f }) {
-                                Canvas(Modifier.fillMaxSize()) { goldCard(look.accent, if (moving) t * 40f else 0f) }
+                                Canvas(Modifier.fillMaxSize()) { goldCard(look.accent, if (moving) tNow() * 40f else 0f) }
                             }
                         }
                     }
@@ -368,7 +393,11 @@ private fun DoneCardOverlay(s: DoneSession) {
                                 // A tap while the buttons are still fading in only skips the show (no surprise new timer).
                                 if (!resting) { skip(); return@clickable }
                                 DoneCard.oneMore++; close()
-                                scope.launch { com.hobbies.tracker.system.Timer.start(ctx.applicationContext, s.itemId) }
+                                // On the app's scope (it outlives this card), with the same words as Home's timer (D924).
+                                app.scope.launch {
+                                    val ok = com.hobbies.tracker.system.Timer.start(ctx.applicationContext, s.itemId)
+                                    app.toast(if (ok) "Timer started. It keeps running in your notifications." else com.hobbies.tracker.ui.NOT_SAVED)
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) { Text("One more", color = C.Violet, style = W1.action.copy(fontWeight = FontWeight.ExtraBold)) }
@@ -407,12 +436,14 @@ private fun rememberDoneFigure(level: Int): ImageBitmap? {
 }
 
 private fun lineIcon(kind: String) = when (kind) {
-    "xp" -> "⭐"; "level" -> "⬆️"; "gold" -> "🪙"; "found" -> "🃏"; "streak" -> "🔥"; else -> "🎁"
+    "xp" -> "⭐"; "level" -> "⬆️"; "gold" -> "🪙"; "found" -> "🃏"; "streak" -> "🔥"; "waiting" -> "🌙"; else -> "🎁"
 }
 
 /** "+120 XP" counted up from 0 with [f] (other text is shown as it is). */
+private val XP_TEXT = Regex("^(\\D*)(\\d+)( XP.*)$")
+
 private fun countUp(text: String, f: Float): String {
-    val m = Regex("^(\\D*)(\\d+)( XP.*)$").find(text) ?: return text
+    val m = XP_TEXT.find(text) ?: return text
     val n = m.groupValues[2].toIntOrNull() ?: return text
     return m.groupValues[1] + (n * f).toInt() + m.groupValues[3]
 }
@@ -428,8 +459,8 @@ private fun DrawScope.drawPlate(img: ImageBitmap, zoom: Float, alpha: Float) {
 }
 
 /** D991: the skin's opener. Arena: a spotlight snaps on. Archipelago: a sun path on the water. Orbit: the ring ignites. */
-private fun DrawScope.opener(look: DoneLook, mode: DoneCardRules.Mode, on0: Float, t: Float) {
-    val on = if (mode == DoneCardRules.Mode.CALM) on0 * 0.4f else on0
+private fun DrawScope.opener(look: DoneLook, night: Boolean, full: Boolean, on0: Float, t: Float) {
+    val on = if (night) on0 * 0.4f else on0
     if (on <= 0f) return
     val cx = size.width / 2f
     val fy = size.height * look.floor
@@ -451,7 +482,7 @@ private fun DrawScope.opener(look: DoneLook, mode: DoneCardRules.Mode, on0: Floa
             drawArc(look.glow.copy(alpha = 0.9f * on), -90f, sweep, false, c - Offset(r, r), Size(2 * r, 2 * r), style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round))
             val r2 = r + 12.dp.toPx()
             drawArc(look.glow.copy(alpha = 0.35f * on), 90f, sweep, false, c - Offset(r2, r2), Size(2 * r2, 2 * r2), style = Stroke(1.2.dp.toPx()))
-            if (mode == DoneCardRules.Mode.FULL) {
+            if (full && !night) {
                 val a = (-90f + sweep + t * 90f) * PI.toFloat() / 180f
                 drawCircle(Color.White, 4.5.dp.toPx(), c + Offset(r * cos(a), r * sin(a)))
             }

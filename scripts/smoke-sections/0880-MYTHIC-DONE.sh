@@ -12,6 +12,9 @@ dc_alive() { [ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo ye
 dc_val() { echo "$1" | grep "^$2=" | head -1 | cut -d= -f2-; }
 dc_bounds() { grep -o "$2[^>]*bounds=\"[^\"]*\"" "smoke/$1-ui.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '; }
 dc_tap() { local b; b=$(dc_bounds "$1" "$2"); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
+# The CI emulator starts with every animation scale at 0 (Android then ends each animation at once and the card would be
+# still): on for this section, back to 0 at the end (like P6-03). Force-stopped below, so the app reads the new scales.
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 1; done
 r=$(hook --es test_create_hero KNIGHT); echo "$r" | head -1
 r=$(hook --es test_p8home wyrm); echo "$r" | head -2
 for s in ARENA ARCHIPELAGO ORBIT; do
@@ -56,9 +59,18 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   adb exec-out screencap -p > "smoke/dc-$s-calm.png"
   hook --es test_donecard close > /dev/null
 done
-# 4. The real Save: a running timer on the Quick pick, saved through the card's own path; nothing pops up in the car
+# 4. One more: the button starts a new timer on the same title (on the app's own scope, so it survives the card closing).
+r=$(hook --es test_skin untimer)
+r=$(hook --es test_donecard sample:FULL); om0=$(dc_val "$r" ONEMORE); sleep 6; dump_ui "dc-onemore" > /dev/null
+if dc_tap "dc-onemore" 'text="One more"'; then
+  sleep 3; r=$(hook --es test_donecard state)
+  dc "one more: the card closes" "$(dc_val "$r" OPEN)" "no"
+  [ "$(dc_val "$r" ONEMORE)" -gt "${om0:-0}" ] && echo "OK: one more: counted" || { echo "FAILED: one more: not counted"; dc_fail=$((dc_fail + 1)); }
+  r=$(hook --es test_skin snap)
+  [ -n "$(dc_val "$r" TIMER)" ] && [ "$(dc_val "$r" TIMER)" != "none" ] && echo "OK: one more: a timer runs ($(dc_val "$r" TIMER))" || { echo "FAILED: one more: no timer (TIMER=$(dc_val "$r" TIMER))"; dc_fail=$((dc_fail + 1)); }
+else echo "FAILED: one more: no One more button"; dc_fail=$((dc_fail + 1)); hook --es test_skin timer > /dev/null; fi
+# 5. The real Save: that running timer, saved through the card's own path; nothing pops up in the car
 #    (not testable without a drive: the rule is unit-tested), otherwise the card opens with the saved minutes.
-r=$(hook --es test_skin timer); echo "$r" | grep '^TIMER=' | head -1
 r=$(hook --es test_donecard stop)
 dc "real save: saved (1 minute at least)" "$(dc_val "$r" SAVED)" "1"
 dc "real save: the card opened" "$(dc_val "$r" OPEN)" "yes"
@@ -67,6 +79,7 @@ r=$(hook --es test_skin snap); dc "real save: the timer is cleared" "$(dc_val "$
 hook --es test_donecard close > /dev/null
 dc "the app is still running at the end" "$(dc_alive)" "yes"
 hook --es test_skin "set:CLASSIC" > /dev/null
+for k in animator_duration_scale transition_animation_scale window_animation_scale; do adb shell settings put global $k 0; done
 r=$(hook --es test_p8home clean); echo "$r" | head -1
 echo "MYTHIC-DONE device checks failed: $dc_fail"
 crashes=$((crashes + dc_fail))

@@ -70,11 +70,11 @@ class DoneCardRulesTest {
     @Test
     fun theHeroMomentFitsWhatHappened() {
         val found = DoneCardRules.Line("found", "x", "y")
-        assertEquals(Action.LANTERN, DoneCardRules.action(Mode.CALM, listOf(found)))
-        assertEquals(Action.CHEST, DoneCardRules.action(Mode.FULL, listOf(found)))
-        assertEquals(Action.VICTORY, DoneCardRules.action(Mode.FULL, listOf(DoneCardRules.Line("level", "x", "y"))))
-        assertEquals(Action.VICTORY, DoneCardRules.action(Mode.FULL, listOf(found.copy(rare = true))))
-        assertEquals(Action.PRIZE, DoneCardRules.action(Mode.STILL, emptyList()))
+        assertEquals(Action.LANTERN, DoneCardRules.action(true, listOf(found)))
+        assertEquals(Action.CHEST, DoneCardRules.action(false, listOf(found)))
+        assertEquals(Action.VICTORY, DoneCardRules.action(false, listOf(DoneCardRules.Line("level", "x", "y"))))
+        assertEquals(Action.VICTORY, DoneCardRules.action(false, listOf(found.copy(rare = true))))
+        assertEquals(Action.PRIZE, DoneCardRules.action(false, emptyList()))
     }
 
     @Test
@@ -83,10 +83,31 @@ class DoneCardRulesTest {
         assertEquals("1 h 05", DoneCardRules.minutes(65))
         assertEquals(0, DoneCardRules.showMs(Mode.STILL))
         assertTrue(DoneCardRules.showMs(Mode.CALM) in 1 until DoneCardRules.showMs(Mode.FULL))
-        assertEquals("Round clear", DoneCardRules.header(0, Mode.FULL).first)
-        assertEquals("Lanterns lit", DoneCardRules.header(1, Mode.CALM).first)
-        assertEquals("Orbit complete", DoneCardRules.header(2, Mode.FULL).first)
+        assertEquals("Round clear", DoneCardRules.header(0, false).first)
+        assertEquals("Lanterns lit", DoneCardRules.header(1, true).first)
+        assertEquals("Orbit complete", DoneCardRules.header(2, false).first)
         assertEquals(0f, DoneCardRules.beat(0.1f, 0.2f, 0.1f), 0f)
         assertEquals(1f, DoneCardRules.beat(0.9f, 0.2f, 0.1f), 0f)
+    }
+
+    @Test
+    fun nightWithReducedMotionIsStillButKeepsTheNightWords() {
+        // D991: quiet hours or Bedtime + Reduced motion = no movement, but the night wording and lantern stay.
+        assertEquals(Mode.STILL, DoneCardRules.mode(driving = false, night = true, systemOff = false, pref = MotionPref.REDUCED))
+        assertEquals(Mode.STILL, DoneCardRules.mode(driving = false, night = true, systemOff = true, pref = MotionPref.FULL))
+        assertEquals("Good night", DoneCardRules.header(0, true).first)
+        assertEquals(Action.LANTERN, DoneCardRules.action(true, listOf(DoneCardRules.Line("level", "x", "y", rare = true))))
+    }
+
+    @Test
+    fun atNightASurpriseKeptForTheMorningIsNotNamed() {
+        val n = Nums(3, 300, 30, 200, 10, 2)
+        val finds = listOf(e("w", "surprise", 5, state = Vault.WAITING, title = "Secret"), e("r", "sticker", 6, title = "Shown"))
+        val night = DoneCardRules.lines(n, n.copy(xp = 320, xpThisLevel = 50), finds, night = true)
+        assertEquals(listOf("xp", "found", "waiting", "streak"), night.map { it.kind })
+        assertTrue(night.none { it.title == "Secret" })
+        assertEquals("1 surprise waits", night[2].title)
+        val day = DoneCardRules.lines(n, n.copy(xp = 320, xpThisLevel = 50), finds)
+        assertEquals(listOf("xp", "found", "found", "streak"), day.map { it.kind })
     }
 }

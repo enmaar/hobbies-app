@@ -14,9 +14,12 @@ card instead of the "Saved 45 min" toast (`ui/screens/DoneCard.kt`, rules in `Do
 
 ## Calm and safety (D991, D992)
 - Car: no card (toast as before). Motion Reduced/Off or "Remove animations": finished card, nothing moves.
-- Night: slower calm card, lantern glow, no burst or flight, only **Good night**. No sound or buzz anywhere.
+- Night (quiet hours or a Bedtime title): slower calm card, lantern glow, no burst or flight, only **Good night**;
+  a surprise kept for the morning shows as "1 surprise waits". Night + Reduced keeps the night words, still.
+  No sound or buzz anywhere.
 - Presentation only: nothing is paid, marked shown or taken back by the card; closing or never seeing it changes nothing.
-  Big moments from the same save wait while the card is open and play after it (vault rules unchanged).
+  Big moments and banners from the same save wait from the save until the card closes and play after it (vault rules
+  unchanged). The hero numbers are read off the main thread; One more runs on the app's scope and says "Timer started".
 - The card's state is a plain StateFlow (D437/D580 lesson), never a Compose state in an object.
 
 ## Blender later
@@ -29,6 +32,12 @@ Notification-shade Stop and widgets keep the toast (no app screen). Big moments 
 Companion pet on the card (comes with the Blender layer).
 
 ## Evidence
-- Unit: `DoneCardRulesTest` (7 tests). CI `Build APK` on the branch head (local Gradle could not reach the plugin
-  repository in this session).
-- Emulator: targeted `[smoke][smoke-only:MYTHIC-DONE]`.
+- Unit: `DoneCardRulesTest` (9 tests), local and CI `Build APK` on the branch head.
+- Emulator: targeted `[smoke][smoke-only:MYTHIC-DONE]` (animation scales on for the section; full card, Skip, night,
+  One more starts a timer, real Save opens the card, in all three skins).
+
+## Review
+Two fresh reviewers (8.2 / 8.4, one round, LOW-RISK). Fixes applied: Skip check with animations on, One more on the
+app scope with feedback, Bedtime = night and night words kept under Reduced, big moments and banners held from the
+save, hero numbers off the main thread and none in the car, waiting surprises not named at night, Skip touch target
+48 dp, pane title, resting card redraws without recomposing. Deferred: card restarts after a screen rotation.

@@ -33,11 +33,13 @@ object DoneCardHooks {
                 if (pick == null) { line("ERROR", "no title"); return }
                 val before = DoneCardRules.Nums(11, 6000, 500, 1100, 1750, 7)
                 val after = DoneCardRules.Nums(11, 6120, 620, 1100, 1785, 8)
-                val finds = if (parts.getOrNull(1) == "found") listOf(
+                // CALM is the night card; "night" adds the night wording to another mode (night + Reduced motion = STILL).
+                val night = mode == DoneCardRules.Mode.CALM || "night" in parts
+                val finds = if ("found" in parts) listOf(
                     com.hobbies.tracker.rpg.VaultEntry("vault:test", "test", "sticker", 1L, com.hobbies.tracker.rpg.Vault.READY,
                         com.hobbies.tracker.rpg.Vault.PREVIEW, "Test card", "A made-up find", "EPIC"),
                 ) else emptyList()
-                withContext(Dispatchers.Main) { DoneCard.show(DoneCard.build(pick, 45, before, after, finds, mode)) }
+                withContext(Dispatchers.Main) { DoneCard.show(DoneCard.build(pick, 45, before, after, finds, mode, night)) }
             }
             arg == "stop" -> {
                 var toast: String? = null

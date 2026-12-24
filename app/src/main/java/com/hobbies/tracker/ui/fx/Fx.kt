@@ -222,8 +222,12 @@ fun BoxScope.FxHost() {
     val current = queue.firstOrNull()
     var visible by remember { mutableStateOf(false) }
     var still by remember { mutableStateOf(false) }
-    LaunchedEffect(current, motion) {
+    // D992: while a session is being saved into the done card, or the card is open, the card itself shows the gold and the
+    // streak: those banners are dropped. A surprise banner waits (it marks its vault lines only once really on screen).
+    val doneHeld by com.hobbies.tracker.ui.screens.DoneCard.held.collectAsState()
+    LaunchedEffect(current, motion, doneHeld) {
         if (current == null) return@LaunchedEffect
+        if (doneHeld) { queue.removeAll { it !is FxEvent.Surprise }; return@LaunchedEffect }
         // P7-09 A11Y-8: Reduced/Off motion now gets a still banner (loot, streak) instead of nothing; see Motion.banner.
         val calm = runCatching { Motion.nightOrDriving(ctx.repo.prefs.get()) }.getOrDefault(true)
         val style = Motion.banner(motion, calm, current)
