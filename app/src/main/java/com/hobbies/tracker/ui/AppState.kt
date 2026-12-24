@@ -310,7 +310,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         when (com.hobbies.tracker.system.Timer.begin(context, itemId)) {
             com.hobbies.tracker.system.Timer.Start.STARTED -> toast(started)
             // D966: a forgotten timer (over 6 h) is checked first instead of being saved by the new start.
-            com.hobbies.tracker.system.Timer.Start.CHECK_FIRST -> askAboutRunningTimer(null)
+            com.hobbies.tracker.system.Timer.Start.CHECK_FIRST -> askAboutRunningTimer(null, fromStart = true)
             com.hobbies.tracker.system.Timer.Start.REFUSED -> toast(NOT_SAVED) // D924: the running timer couldn't be saved yet
         }
     }
@@ -378,18 +378,40 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      */
     fun stopTimer(title: String? = null) = scope.launch {
         if (askAboutRunningTimer(title)) return@launch
-        val m = com.hobbies.tracker.system.Timer.stop(context)
-        toast(if (m == null) NOT_SAVED else if (title != null) "Saved ${Progress.duration(m)} for $title" else "Saved ${Progress.duration(m)}")
+        com.hobbies.tracker.ui.screens.DoneCard.stop(context, title) { toast(it) } // D990: the done card (the toast in the car)
     }
 
-    /** Shows the forgotten-timer question when the running timer is over 6 hours; true when it did. */
-    private suspend fun askAboutRunningTimer(title: String?): Boolean {
+    /**
+     * Shows the forgotten-timer question when the running timer needs a check (D966: over 6 hours; D985: over 4 hours
+     * since its start or the last "Still playing" tap); true when it did. D986: with an "about X" offer when shorter.
+     * [fromStart]: asked because another timer was started; "Keep running" then only leaves the old timer alone.
+     */
+    private suspend fun askAboutRunningTimer(title: String?, fromStart: Boolean = false): Boolean {
         val note = runCatching { context.repo.runningTimer() }.getOrNull() ?: return false
-        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(note.start, System.currentTimeMillis())
-        if (com.hobbies.tracker.data.TimerLength.of(minutes) == com.hobbies.tracker.data.TimerLength.Kind.NORMAL) return false
-        val name = title ?: runCatching { context.repo.get(note.itemId)?.title }.getOrNull() ?: "a title"
-        timerCheck = TimerCheck(name, minutes, note)
+        val now = System.currentTimeMillis()
+        if (!runCatching { com.hobbies.tracker.system.Timer.needsCheck(context, now) }.getOrDefault(false)) return false
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(note.start, now)
+        val item = runCatching { context.repo.get(note.itemId) }.getOrNull()
+        val name = title ?: item?.title ?: "a title"
+        val about = item?.let { i ->
+            val recent = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.repo.allLogsOnce() } }.getOrDefault(emptyList())
+                .filter { it.itemId == i.id && it.kind == "TIMER" }.sortedBy { it.at }.map { it.minutes }
+            com.hobbies.tracker.data.TimerNudge.about(note.start, com.hobbies.tracker.data.TimerNudge.sureAt(context, note.start), minutes, recent, i.type)
+        }
+        timerCheck = TimerCheck(name, minutes, note, about, fromStart)
         return true
+    }
+
+    /**
+     * D984: "Keep running" on the question counts as "Still playing": no new question for the next 3 hours (not past
+     * 6 hours, see Timer.stillPlaying). Asked because another timer was started, it only closes the question: the next
+     * Start must ask again instead of saving the forgotten time.
+     */
+    fun keepTimerRunning() {
+        val check = timerCheck ?: return
+        timerCheck = null
+        if (check.fromStart) return
+        scope.launch { runCatching { com.hobbies.tracker.system.Timer.stillPlaying(context, check.note.start) } }
     }
 
     /** D966: the answer to [timerCheck]: [minutes] to save (the measured or the typed time), or null to stop without saving.
@@ -400,7 +422,10 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         scope.launch {
             if (minutes == null) {
                 val done = runCatching { context.repo.discardTimer(check.note) }.getOrDefault(false)
-                if (done) com.hobbies.tracker.system.Notifier.cancel(context, com.hobbies.tracker.system.Notifier.ID_TIMER)
+                if (done) {
+                    com.hobbies.tracker.system.Notifier.cancel(context, com.hobbies.tracker.system.Notifier.ID_TIMER)
+                    if (runCatching { context.repo.runningTimer() }.getOrNull() == null) com.hobbies.tracker.system.Timer.forgetNudge(context)
+                }
                 toast(if (done) "Timer stopped. Nothing was saved." else "That timer already stopped.")
                 return@launch
             }
@@ -442,5 +467,5 @@ fun replayWord(i: Item): String = when (i.type) {
 private fun Context.rpgStoreRuns(itemId: Long): Int? = (applicationContext as com.hobbies.tracker.HobbiesApp).rpg.runsOf(itemId)?.let { it.run + (if (it.pending != null) 1 else 0) }
 
 /** D966: the forgotten-timer question: which title, and how long the timer ran (minutes). */
-data class TimerCheck(val title: String, val minutes: Int, val note: com.hobbies.tracker.data.TimerNote)
+data class TimerCheck(val title: String, val minutes: Int, val note: com.hobbies.tracker.data.TimerNote, val about: Int? = null, val fromStart: Boolean = false)
 

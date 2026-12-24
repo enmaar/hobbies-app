@@ -109,6 +109,11 @@ class HobbiesApp : Application() {
             runCatching { repo.enrichPrefillOnce() }
             runCatching { rpg.process() }
         } finally { startupDone.complete(Unit) } }
+        // D984: a running timer's quiet "Still playing?" alarm is set again whenever the app starts (a force-stop clears it).
+        scope.launch(Dispatchers.IO) {
+            runCatching { com.hobbies.tracker.system.Timer.armNudge(this@HobbiesApp) }
+                .onFailure { CrashLog.error(this@HobbiesApp, "timer nudge", it) }
+        }
         // P4-11 (D152): only if a picture library exists (the real app has none yet): clean unfinished downloads,
         // re-queue interrupted ones and flag missing files. Never deletes a picture or a row.
         scope.launch(Dispatchers.IO) {

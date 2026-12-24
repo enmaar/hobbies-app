@@ -357,6 +357,34 @@ object Notifier {
         post(c, ID_TIMER, b.build())
     }
 
+    /**
+     * D984: the quiet "Still playing?" form of the timer note after 3 hours (same notification, low channel, alert once:
+     * no sound or buzz). "Still playing" keeps it going; "Stop" asks how long it really was when it was long.
+     */
+    fun timerStill(c: Context, item: Item, start: Long, minutes: Int) {
+        val sure = PendingIntent.getBroadcast(c, 4003, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TIMER_SURE)
+            .putExtra(ActionReceiver.EXTRA_START, start), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Stop opens the app in one tap: it saves at once, or asks first when the timer was forgotten (D985).
+        val stop = PendingIntent.getActivity(c, 4001, Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_TIMER_CHECK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val verb = com.hobbies.tracker.data.TimerNudge.verb(item.type)
+        val b = NotificationCompat.Builder(c, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(item.moment.color.toInt())
+            .setContentTitle("${item.moment.emoji} Still $verb ${item.title}?")
+            .setContentText("The timer has run ${com.hobbies.tracker.data.Progress.duration(minutes)}. Stop it if you're done.")
+            .setWhen(start)
+            .setUsesChronometer(true)
+            .setShowWhen(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(openApp(c, item.id, 5))
+            .addAction(0, if (item.type == com.hobbies.tracker.data.MediaType.GAME) "Still playing" else "Still going", sure)
+            .addAction(0, "Stop", stop)
+        post(c, ID_TIMER, b.build())
+    }
+
     /** D966: the timer ran over 6 hours: the timer note asks to check the time in the app (it keeps running until then). */
     fun timerCheck(c: Context, item: Item, start: Long, minutes: Int) {
         val i = Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_TIMER_CHECK)
