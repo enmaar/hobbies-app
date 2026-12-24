@@ -647,7 +647,9 @@ class Repository(
         // B04b closeout: the list is from this moment's save; if a backup is restored meanwhile, the rest is left for the
         // next start (it would be the old save's list).
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
-        val r = StartupLookups.run(items.allOnce().filter { it.coverUrl == null }.map { it.id }, timeLeft,
+        // D968 review: a random order each start, so titles that never match can't use up the budget ahead of the others
+        // every time (titles that got a cover drop out of the list).
+        val r = StartupLookups.run(items.allOnce().filter { it.coverUrl == null }.map { it.id }.shuffled(), timeLeft,
             stop = { com.hobbies.tracker.backup.RestoreGuard.generation != gen || com.hobbies.tracker.backup.RestoreGuard.active }) { enrich(it) }
         if (r.found > 0 && !r.cutShort) prefs.setEnriched()
         changed()
@@ -660,7 +662,8 @@ class Repository(
         // DEFERRED (P7-09): the writes run inside the edit gate, so a restore that starts meanwhile waits for them (or they
         // are skipped and tried again at the next start); the guard check above alone could race a restore.
         val added = edits.run(emptyList<Long>()) { seedLocked() }
-        // D968: within start-up's look-up budget; a new title left without a cover is filled by enrichPrefillOnce or by hand.
+        // D968: within start-up's look-up budget. A new title left without a cover is tried by enrichPrefillOnce on a phone
+        // whose one-time fill isn't done yet (a first install), otherwise by "Find info" (DEFERRED: retry after a seed bump).
         StartupLookups.run(added, timeLeft) { enrich(it) }
         if (added.isNotEmpty()) changed()
     }
