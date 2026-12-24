@@ -20,8 +20,8 @@ tn "the tap is remembered" "$(tn_v "$r" SURE)" "true"
 r=$(hook --es test_tnudge unsure)
 tn "without the tap the check is back" "$(tn_v "$r" NEEDS_CHECK)" "true"
 # Stopping from the app (the timer note's "check the time" link) asks first, with the "about" offer (no history: 2 h).
-timeout 60 adb shell am start -W -n $ACT -a com.hobbies.tracker.TIMER_CHECK > /dev/null; sleep 5
-dump_ui "tn-ask" > /dev/null
+timeout 60 adb shell am start -W -n $ACT -a com.hobbies.tracker.TIMER_CHECK > /dev/null; sleep 3
+for _ in 1 2 3 4 5; do dump_ui "tn-ask" > /dev/null; grep -q 'text="Did you forget the timer?"' smoke/tn-ask-ui.xml && break; sleep 2; done
 tn_has "the question" 'text="Did you forget the timer?"' "tn-ask"
 tn_has "save the measured time" 'text="Save 5h' "tn-ask"
 tn_has "save about 2 h" 'text="Save about 2h"' "tn-ask"

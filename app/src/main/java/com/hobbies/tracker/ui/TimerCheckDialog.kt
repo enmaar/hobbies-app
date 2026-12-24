@@ -24,7 +24,7 @@ import com.hobbies.tracker.data.TimerLength
 import com.hobbies.tracker.ui.theme.C
 
 /**
- * D966 (owner 2026-12-24): a timer that ran over 6 hours (D985: or over 3 hours since the last "Still playing") is checked before it is saved: save the measured time (only up
+ * D966 (owner 2026-12-24): a timer that ran over 6 hours (D985: or over 4 hours since the last "Still playing") is checked before it is saved: save the measured time (only up
  * to 24 h), type the real time, or stop it without saving. Closing the question keeps the timer running.
  */
 @Composable

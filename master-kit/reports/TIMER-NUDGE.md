@@ -15,10 +15,11 @@
 
 ## Review (D110, LOW-RISK: one round)
 - Reviewer A 8.6, reviewer B 8.6; fix check 9.2. Fixed on the final code: Stop asks after 4 h, not 3 (A1); the quiet note's Stop opens the app in one tap (A1); the verb follows the kind (A2); a note posted for a timer that stopped or changed meanwhile is put right (A3, B4); a nudge for an older timer re-arms the current one (A4); stop, cancel and "stop without saving" clear the alarm and the tap memory (A5); the tap memory writes off the main thread (`apply`) and the check is guarded (A6, B5); "roughly" wording (A7); a tap past 6 h remembers nothing, so the "about" offer survives (B1); *Keep running* from the start-another-timer question no longer unlocks a silent full save (B2); a last wake at 6 h brings the D966 note (B3); the test hook waits up to 2 s for the note (B6); "at least 10 min shorter" now matches the code (B7). After the fix check: a "Still playing" tap between 3 and 6 h no longer delays the 6-hour note.
+- Final-code review (fresh reviewer) 9.2: fixed its points too (alarm set again at app start, wording, smoke waits for the question).
 - Left for the owner: the 4 h Stop threshold is Claude's pick and easy to move.
 
 ## Evidence
-- Unit tests: `TimerNudgeTest` (8), `BugHuntChoicesTest` source check updated to the shared `Timer.needsCheck` (same rule, one place). Full local suite on the final code 3,029 tests, 0 failures.
+- Unit tests: `TimerNudgeTest` (7), `BugHuntChoicesTest` source check updated to the shared `Timer.needsCheck` (same rule, one place). Full local suite on the final code 3,036 tests (after integration with idea 8), 0 failures.
 - Emulator: `[smoke][smoke-only:TNUDGE]`: see the PR.
 
 ## R1-R6
