@@ -125,7 +125,10 @@ class HobbiesApp : Application() {
                 runCatching { com.hobbies.tracker.rituals.RitualEngine.reschedule(this@HobbiesApp) }
             }
             step("seed")
-            runCatching { repo.seedOnce() }
+            // D968: the cover look-ups below (seed and one-time fill) share one time budget, so a slow network never keeps
+            // start-up busy for long; the rest is tried at the next start.
+            val lookups = com.hobbies.tracker.data.StartupLookups.budget()
+            runCatching { repo.seedOnce(lookups) }
             // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.
             step("moment-switch")
             runCatching { repo.settleMomentSwitch() }.onFailure { CrashLog.error(this@HobbiesApp, "moment switch", it) }
@@ -134,7 +137,7 @@ class HobbiesApp : Application() {
             step("releases")
             runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(this@HobbiesApp) }
             step("covers")
-            runCatching { repo.enrichPrefillOnce() }
+            runCatching { repo.enrichPrefillOnce(lookups) }
             step("rewards")
             runCatching { rpg.process() }
             step("done")

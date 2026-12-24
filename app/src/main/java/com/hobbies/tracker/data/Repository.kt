@@ -641,28 +641,27 @@ class Repository(
         true
     }
 
-    suspend fun enrichPrefillOnce() {
+    /** D968: [timeLeft] is start-up's shared look-up budget ([StartupLookups]); cut short = tried again at the next start. */
+    suspend fun enrichPrefillOnce(timeLeft: () -> Boolean = StartupLookups.NO_LIMIT) {
         if (prefs.get().enrichedPrefill) return
         // B04b closeout: the list is from this moment's save; if a backup is restored meanwhile, the rest is left for the
         // next start (it would be the old save's list).
         val gen = com.hobbies.tracker.backup.RestoreGuard.generation
-        var ok = 0
-        for (it in items.allOnce().filter { it.coverUrl == null }) {
-            if (com.hobbies.tracker.backup.RestoreGuard.generation != gen || com.hobbies.tracker.backup.RestoreGuard.active) break
-            if (runCatching { enrich(it.id) }.getOrDefault(false)) ok++
-        }
-        if (ok > 0) prefs.setEnriched()
+        val r = StartupLookups.run(items.allOnce().filter { it.coverUrl == null }.map { it.id }, timeLeft,
+            stop = { com.hobbies.tracker.backup.RestoreGuard.generation != gen || com.hobbies.tracker.backup.RestoreGuard.active }) { enrich(it) }
+        if (r.found > 0 && !r.cutShort) prefs.setEnriched()
         changed()
     }
 
     /** Adds the user's lists once (see [Seed]) and fetches covers in the background. */
-    suspend fun seedOnce() {
+    suspend fun seedOnce(timeLeft: () -> Boolean = StartupLookups.NO_LIMIT) {
         if (prefs.get().seedVersion >= Seed.VERSION) return
         if (com.hobbies.tracker.backup.RestoreGuard.active) return // tried again at the next start
         // DEFERRED (P7-09): the writes run inside the edit gate, so a restore that starts meanwhile waits for them (or they
         // are skipped and tried again at the next start); the guard check above alone could race a restore.
         val added = edits.run(emptyList<Long>()) { seedLocked() }
-        added.forEach { runCatching { enrich(it) } }
+        // D968: within start-up's look-up budget; a new title left without a cover is filled by enrichPrefillOnce or by hand.
+        StartupLookups.run(added, timeLeft) { enrich(it) }
         if (added.isNotEmpty()) changed()
     }
 
