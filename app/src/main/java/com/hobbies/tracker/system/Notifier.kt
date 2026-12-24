@@ -292,8 +292,12 @@ object Notifier {
         post(c, ID_RELEASES, b.build())
     }
 
-    fun milestone(c: Context, emoji: String, text: String, moment: Moment, detail: String? = null) {
-        if (QuietHours.isQuiet()) return // the moment is still saved; it just doesn't buzz at night
+    /** Bug hunt D920: reward-style notifications (milestones, achievements) stay silent at night AND while driving
+     *  (rule 10, the same calm rule RpgStore uses for reward notes); the moment itself is still saved and listed. */
+    fun buzzAllowed(quiet: Boolean, driving: Boolean): Boolean = !quiet && !driving
+
+    fun milestone(c: Context, emoji: String, text: String, moment: Moment, detail: String? = null, driving: Boolean = false) {
+        if (!buzzAllowed(QuietHours.isQuiet(), driving)) return // the moment is still saved; it just doesn't buzz at night or in the car
         val b = NotificationCompat.Builder(c, CH_ACH)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(moment.color.toInt())
@@ -353,8 +357,8 @@ object Notifier {
         post(c, ID_TIMER, b.build())
     }
 
-    fun achievement(c: Context, a: Achievement) {
-        if (QuietHours.isQuiet()) return // still unlocked and listed in the app, just no buzz at night
+    fun achievement(c: Context, a: Achievement, driving: Boolean = false) {
+        if (!buzzAllowed(QuietHours.isQuiet(), driving)) return // still unlocked and listed in the app, just no buzz at night
         val b = NotificationCompat.Builder(c, CH_ACH)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFFFFB454.toInt())

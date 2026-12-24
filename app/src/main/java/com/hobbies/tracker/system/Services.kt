@@ -42,12 +42,17 @@ object Timer {
         val item = repo.get(itemId) ?: return false
         if (item.setAside) return false
         val cur = repo.prefs.get()
-        if (cur.timerItemId > 0) stop(c)
+        // Bug hunt D924: when the running timer can't be saved yet (a restore is running), the new timer is refused
+        // instead of overwriting the old one's start, which lost that session's minutes.
+        if (!mayReplace(cur.timerItemId > 0) { stop(c) }) return false
         val now = System.currentTimeMillis()
         repo.prefs.setTimer(itemId, now)
         Notifier.timer(c, item, now)
         return true
     }
+
+    /** True when a new timer may start: nothing runs, or the running one was saved first ([stopRunning] not null). */
+    suspend fun mayReplace(running: Boolean, stopRunning: suspend () -> Int?): Boolean = !running || stopRunning() != null
 
     /** Stops the running timer and saves the time. Returns minutes saved (0: nothing to save), null: not saved yet. */
     suspend fun stop(c: Context): Int? {
@@ -165,6 +170,16 @@ object WindDown {
             }
         }
         Notifier.goodnight(c, s.bedtimeEpisodes, dnd)
+    }
+
+    /** Bug hunt D921: Android drops alarms on a restart but keeps Do Not Disturb. True = the 07:00 morning has already
+     *  passed for the night we switched DND on, so end it now; false = still that night, so set the 07:00 alarm again. */
+    fun endDndNowAfterBoot(now: java.time.LocalTime): Boolean = now.hour in 7..18
+
+    /** After a restart: a DND we switched on is ended (past 07:00) or its 07:00 alarm is set again (still night). */
+    suspend fun afterBoot(c: Context, now: LocalDateTime = LocalDateTime.now()) {
+        if (!c.repo.prefs.get().dndByUs) return
+        if (endDndNowAfterBoot(now.toLocalTime())) morning(c) else scheduleMorning(c)
     }
 
     private fun scheduleMorning(c: Context) {
