@@ -24,6 +24,7 @@ Two independent reviewers on c16c8b6: **A 9.0**, **B 8.0**. Fixes applied in the
   B3 the buttons answer only after 0.7 s (no stray Home tap); A1 Swap leaves exactly one pick (an older client's second pick steps to Up next);
   A6/B5 Swap only while the named title is still first in Up next; A4/B8 reads off the main thread, nothing once asked today, memory written only when changed;
   A5 still on Home when it shows (`canAsk`, B6 unit-tested); A2/B4 the emulator run keeps the question off in every other section (`no_backup/quiet-titles-off`, set in `media_auto_off`), QUIET lifts it and leaves "asked today".
+- Fix verification on 3b5b866: **9.2** (reviewer B's findings all fixed); its one should-fix (closing the question by a stray tap in the first moment) applied too.
 - Deferred (DEFERRED "Quiet titles"): rotation loses an open question (A3), a later recap can stack (B7), first-run edge cases (B9).
 
 ## Evidence

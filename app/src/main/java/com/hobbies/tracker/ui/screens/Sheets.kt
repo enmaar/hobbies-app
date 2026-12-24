@@ -374,7 +374,7 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
             var ready by remember(p) { mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(p) { kotlinx.coroutines.delay(700); ready = true }
             AlertDialog(
-            onDismissRequest = { state.prompt = null },
+            onDismissRequest = { if (ready) state.prompt = null }, // a stray tap outside in the first moment never loses it
             title = { Text("💭 Still into ${p.item.title}?") },
             text = {
                 Column {
