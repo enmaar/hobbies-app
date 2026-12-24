@@ -32,6 +32,25 @@ class HobbiesApp : Application() {
         private set
     /** Completed when the start-up work below (recovery, seeding, cover look-ups, rewards) has finished. */
     val startupDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+    /**
+     * D968: which start-up step is running and how long each one took (ms), so a Hobbies Test hook that times out waiting
+     * for [startupDone] can say where start-up is. Memory only, never saved or shown.
+     */
+    private val startupTrace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile private var startupStep = "start"
+    @Volatile private var startupStepAt = 0L
+    private val startupAt = android.os.SystemClock.elapsedRealtime()
+    private fun step(name: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (startupStepAt > 0) startupTrace.add("$startupStep:${now - startupStepAt}")
+        startupStep = name; startupStepAt = now
+    }
+    /** D968: the "still running" line of a hook that gave up waiting for start-up, with the step it is on. */
+    fun startupStillRunning(): String {
+        val now = android.os.SystemClock.elapsedRealtime()
+        return "STARTUP=still running (step $startupStep for ${now - startupStepAt} ms, ${now - startupAt} ms since the app started)\n" +
+            "STARTUP_STEPS=${startupTrace.joinToString(",")}\n"
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -72,19 +91,24 @@ class HobbiesApp : Application() {
                 .collect { (items, running) -> if (!running) runCatching { completions.reconcile(items) }.onFailure { e -> CrashLog.error(this@HobbiesApp, "recaps", e) } }
         }
         scope.launch { try {
+            step("restore-recovery")
             if (interrupted) {
                 val r = runCatching { com.hobbies.tracker.backup.Backups.recoverOnStart(this@HobbiesApp) }
                     .getOrElse { com.hobbies.tracker.backup.RestoreResult.NeedsRecovery(it.message ?: "error") }
                 com.hobbies.tracker.backup.Backups.showNotice(r)
             }
             // P4-12b (D159): an interrupted private box restore is settled before anything uses the box (no-op without a box).
+            step("private-box")
             runCatching { com.hobbies.tracker.privatebox.PrivateBox.recoverOnStart(this@HobbiesApp) }
             // P4-15 (D161): private habits read the box once it is settled (pays a live mark that lost its claim; no-op without a box).
+            step("habits")
             runCatching { com.hobbies.tracker.habit.Habits.onStart(this@HobbiesApp) }
             // B03b: remember once when the one day rule arrived (saves without a hero use it for their streak).
+            step("prefs")
             runCatching { repo.prefs.markDayRule(System.currentTimeMillis()) }
             // B05a: a RAWG key from an older version moves out of the backed-up settings into the secrets.
             runCatching { repo.prefs.moveRawgKeyToSecrets() }.onFailure { CrashLog.error(this@HobbiesApp, "move RAWG key", it) }
+            step("schedules")
             Midnight.schedule(this@HobbiesApp)
             com.hobbies.tracker.system.Shortcuts.publish(this@HobbiesApp)
             // Hobbies Test (BuildConfig.IS_TEST) has no background reminders, linked-app syncs or daily backups,
@@ -100,14 +124,20 @@ class HobbiesApp : Application() {
                 // P7-02 (D274 A): the next ritual window alarm; nothing is armed until the owner makes a ritual.
                 runCatching { com.hobbies.tracker.rituals.RitualEngine.reschedule(this@HobbiesApp) }
             }
+            step("seed")
             runCatching { repo.seedOnce() }
             // P4-03 (D101): the save matches the Kobo switch (off by default) before the first reward round.
+            step("moment-switch")
             runCatching { repo.settleMomentSwitch() }.onFailure { CrashLog.error(this@HobbiesApp, "moment switch", it) }
             // P4-05 (D123): release memory takes the fingerprint of its title (B25 files) or is dropped for another save's.
             // Closeout (correction 1): tied to the restore generation (nothing at all while a restore or recovery runs).
+            step("releases")
             runCatching { com.hobbies.tracker.system.ReleaseAlerts.reconcile(this@HobbiesApp) }
+            step("covers")
             runCatching { repo.enrichPrefillOnce() }
+            step("rewards")
             runCatching { rpg.process() }
+            step("done")
         } finally { startupDone.complete(Unit) } }
         // D984: a running timer's quiet "Still playing?" alarm is set again whenever the app starts (a force-stop clears it).
         scope.launch(Dispatchers.IO) {

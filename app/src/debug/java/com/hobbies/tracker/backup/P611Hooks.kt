@@ -51,7 +51,7 @@ object P611Hooks {
         app.appScope.launch {
             val out = StringBuilder()
             kotlinx.coroutines.withTimeoutOrNull(45_000) { (app as com.hobbies.tracker.HobbiesApp).startupDone.await() }
-                ?: out.append("STARTUP=still running\n")
+                ?: out.append((app as com.hobbies.tracker.HobbiesApp).startupStillRunning())
             runCatching { step(app, arg, out) }
                 .onFailure { out.append("ERROR=").append(it.javaClass.simpleName).append(' ').append(it.message).append('\n') }
             java.io.File(app.filesDir, "test_hook_result.txt").writeText(out.toString())
