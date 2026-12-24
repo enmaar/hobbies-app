@@ -357,8 +357,13 @@ class Repository(
         if (expected != null && peek != expected) return null
         val minutes = typed ?: TimerLength.elapsed(peek.start, System.currentTimeMillis())
         if (TimerLength.of(minutes) == TimerLength.Kind.TOO_LONG) return null
-        val r = ops.stopTimer(prefs.timerNote) { n -> if (n == peek) minutes else TimerLength.elapsed(n.start, System.currentTimeMillis()) }
-        if (r is ProgressOps.Result.Done) { afterLog(); minutes } else 0
+        // A timer that changed in between is never saved here (0 = refused, its note stays): Stop can be tapped again.
+        val r = ops.stopTimer(prefs.timerNote) { n -> if (n == peek) minutes else 0 }
+        when {
+            r is ProgressOps.Result.Done -> { afterLog(); minutes }
+            r is ProgressOps.Result.Refused && r.reason == ProgressRules.Reason.INVALID -> null
+            else -> 0
+        }
     } }
 
     /** D966: "Stop without saving" for exactly the timer that was asked about (a newer timer is never touched). */
