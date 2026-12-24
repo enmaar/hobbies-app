@@ -59,7 +59,8 @@ step (P7-13 L3), owner-pressed.
   (F1-SKIN, nothing written by a switch) green; part 1: P7-07 green, WIDGET-SKIN drew every skin without errors or
   fallbacks and the later switches repainted all seventeen widgets, but the first switch counted only the four
   previews the lab had built (it builds a view when its group is shown). Test-script fix f0dcf59 shows all groups first
-  and checks each widget by itself; re-run `[smoke-only:WIDGET-SKIN,P7-07]` on that head (app code unchanged).
+  and checks each widget by itself; 38dbd91 counts only previews the lab has drawn (one sits below the list edge and never gets a view). Final run
+  `[smoke-only:WIDGET-SKIN,P7-07]` on 38dbd91: GREEN, build green (app code unchanged since cb7d537).
 
 ## Reviews (rule 19, LOW-RISK: one round)
 - Reviewer A 9.2, reviewer B 8.4. Fixed: B F1 (a KDoc named the skin file, which `SkinsTest` forbids outside the theme;
