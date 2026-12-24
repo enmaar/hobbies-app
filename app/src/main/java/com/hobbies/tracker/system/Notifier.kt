@@ -357,6 +357,26 @@ object Notifier {
         post(c, ID_TIMER, b.build())
     }
 
+    /** D966: the timer ran over 6 hours: the timer note asks to check the time in the app (it keeps running until then). */
+    fun timerCheck(c: Context, item: Item, start: Long, minutes: Int) {
+        val i = Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_TIMER_CHECK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open = PendingIntent.getActivity(c, 4001, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(c, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(item.moment.color.toInt())
+            .setContentTitle("${item.moment.emoji} ${item.title}: timer ran ${com.hobbies.tracker.data.Progress.duration(minutes)}")
+            .setContentText("Tap to check the time before it is saved")
+            .setWhen(start)
+            .setUsesChronometer(true)
+            .setShowWhen(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .addAction(0, "Check time", open)
+        post(c, ID_TIMER, b.build())
+    }
+
     fun achievement(c: Context, a: Achievement, driving: Boolean = false) {
         if (!buzzAllowed(QuietHours.isQuiet(), driving)) return // still unlocked and listed in the app, just no buzz at night
         val b = NotificationCompat.Builder(c, CH_ACH)

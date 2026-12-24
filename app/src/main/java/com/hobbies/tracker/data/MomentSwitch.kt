@@ -118,13 +118,21 @@ object MomentSwitch {
         val front = (mine.filter { it.status == Status.UP_NEXT }.minOfOrNull { it.queueOrder } ?: 0).coerceAtMost(archived.minOf { it.queueOrder }) - 1
         // Other former picks (only when a pick exists meanwhile) go to the front of Up next, in id order.
         val extraPicks = archived.filter { it.shelf == Shelf.ARCHIVED_PICK && it.id != pick?.id }.sortedWith(compareBy<Item>({ it.startedAt ?: Long.MAX_VALUE }, { it.id }))
-        return archived.map { i ->
+        val back = archived.map { i ->
             when {
                 i.id == pick?.id -> i.copy(status = Status.ACTIVE, shelf = "")
                 i.shelf == Shelf.ARCHIVED_PICK -> i.copy(status = Status.UP_NEXT, shelf = "", queueOrder = front - (extraPicks.size - 1 - extraPicks.indexOf(i)))
                 else -> i.copy(status = Status.UP_NEXT, shelf = "")
             }
         }
+        if (hasPick || pick != null) return back
+        // D965 (owner 2026-12-24): the former pick was finished or moved away while the moment was off, so none comes back:
+        // the front of Up next (lowest queue order, then oldest, then lowest id) becomes the pick, like after finishing (D60);
+        // only its status changes here (its start date is set by its first progress, as for any pick).
+        val upNext = back.filter { it.status == Status.UP_NEXT } + mine.filter { it.status == Status.UP_NEXT }
+        val first = upNext.minWithOrNull(compareBy<Item>({ it.queueOrder }, { it.addedAt }, { it.id })) ?: return back
+        val promoted = first.copy(status = Status.ACTIVE)
+        return if (back.any { it.id == first.id }) back.map { if (it.id == first.id) promoted else it } else back + promoted
     }
 
     /**

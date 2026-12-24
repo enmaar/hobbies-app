@@ -36,30 +36,48 @@ object Launcher {
 }
 
 object Timer {
+    /** D966: why a timer did or didn't start. */
+    enum class Start { STARTED, REFUSED, CHECK_FIRST }
+
     /** Starts a session timer. B18 closeout F04: refused (false) for a Someday or Abandoned title; stopping is always allowed. */
-    suspend fun start(c: Context, itemId: Long): Boolean {
+    suspend fun start(c: Context, itemId: Long): Boolean = begin(c, itemId) == Start.STARTED
+
+    /**
+     * Like [start], with the reason when it doesn't start. D966: a running timer over 6 hours is never saved by starting
+     * another one (CHECK_FIRST: its question is asked first; nothing changes).
+     */
+    suspend fun begin(c: Context, itemId: Long): Start {
         val repo = c.repo
-        val item = repo.get(itemId) ?: return false
-        if (item.setAside) return false
-        val cur = repo.prefs.get()
+        val item = repo.get(itemId) ?: return Start.REFUSED
+        if (item.setAside) return Start.REFUSED
+        val running = repo.runningTimerMinutes()
+        if (running != null && com.hobbies.tracker.data.TimerLength.of(running) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) return Start.CHECK_FIRST
         // Bug hunt D924: when the running timer can't be saved yet (a restore is running), the new timer is refused
         // instead of overwriting the old one's start, which lost that session's minutes.
-        if (!mayReplace(cur.timerItemId > 0) { stop(c) }) return false
+        if (!mayReplace(running != null) { stop(c) }) return Start.REFUSED
         val now = System.currentTimeMillis()
         repo.prefs.setTimer(itemId, now)
         Notifier.timer(c, item, now)
-        return true
+        return Start.STARTED
+    }
+
+    /** D966: the timer note asks to check a forgotten timer in the app (from a tile, shortcut or notification). */
+    suspend fun askInNotification(c: Context) {
+        val s = c.repo.prefs.get()
+        val minutes = c.repo.runningTimerMinutes() ?: return
+        val item = c.repo.get(s.timerItemId)
+        if (item != null) Notifier.timerCheck(c, item, s.timerStart, minutes) else cancel(c) // deleted title: nothing left to save it on
     }
 
     /** True when a new timer may start: nothing runs, or the running one was saved first ([stopRunning] not null). */
     suspend fun mayReplace(running: Boolean, stopRunning: suspend () -> Int?): Boolean = !running || stopRunning() != null
 
     /** Stops the running timer and saves the time. Returns minutes saved (0: nothing to save), null: not saved yet. */
-    suspend fun stop(c: Context): Int? {
+    suspend fun stop(c: Context, typed: Int? = null, expected: com.hobbies.tracker.data.TimerNote? = null): Int? {
         // B04a closeout: the session is saved first and the timer cleared after; a second Stop (double tap,
         // notification + app) is recognised by its operation id and saves nothing. If the save fails or a restore
         // is running, the timer keeps running (null) so nothing is lost.
-        val minutes = c.repo.stopTimer() ?: return null
+        val minutes = c.repo.stopTimer(typed, expected) ?: return null
         Notifier.cancel(c, Notifier.ID_TIMER)
         return minutes
     }
