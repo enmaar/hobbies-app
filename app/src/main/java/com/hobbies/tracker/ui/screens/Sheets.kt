@@ -278,7 +278,7 @@ fun AmountSheet(state: AppState) {
         MediaType.GAME -> "Total hours played"
         MediaType.ANIME, MediaType.SERIES -> "I've watched episode…"
     }
-    ModalBottomSheet(onDismissRequest = { state.amountFor = null }, containerColor = C.Surface) {
+    ModalBottomSheet(onDismissRequest = { state.amountFor = null; state.amountAsked = null }, containerColor = C.Surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
             Text("${item.moment.emoji} ${item.title}", style = MaterialTheme.typography.titleMedium, color = C.Text)
             Text("Now: ${Progress.main(item)}", color = C.Muted, fontSize = 13.sp)
@@ -288,7 +288,12 @@ fun AmountSheet(state: AppState) {
                     Box(
                         Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.18f))
                             // P7-09e (A11Y-5): a button that names the title it adds to.
-                            .clickable(role = Role.Button, onClickLabel = "Add to ${item.title}") { state.amountFor = null; state.addAmount(item, amount) }
+                            .clickable(role = Role.Button, onClickLabel = "Add to ${item.title}") {
+                                state.amountFor = null
+                                // D970: opened from "How far?": added only if no linked app moved the title meanwhile.
+                                val asked = state.amountAsked?.takeIf { it.item.id == item.id }
+                                if (asked != null) state.answerHowFar(asked, amount) else state.addAmount(item, amount)
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) { Text(label, color = accent, fontWeight = FontWeight.Bold) }
                 }
@@ -306,7 +311,7 @@ fun AmountSheet(state: AppState) {
                     enabled = exact.toDoubleOrNull() != null,
                     onClick = {
                         val v = exact.toDoubleOrNull() ?: return@Button
-                        state.amountFor = null
+                        state.amountFor = null; state.amountAsked = null
                         scope.launch {
                             val i = ctx.repo.get(item.id) ?: return@launch
                             val diff = when (i.type) {

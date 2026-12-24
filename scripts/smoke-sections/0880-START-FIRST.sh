@@ -71,6 +71,16 @@ sf "already moved: no question" "$(sf_n sf-moved 'text="How far did you get?"')"
 sf "already moved: the way back said Already counted" "$(sf_get "$s" LAST)" "COUNTED"
 sf "already moved: nothing added" "$(sf_get "$s" CHAPTER)" "$c1"
 sf "already moved: the trip is forgotten" "$(sf_get "$s" PENDING)" "false"
+# 4b. A late sync while "Other amount" is open: the chosen amount is checked again, so the chapter counts once.
+hook --es test_startfirst clear > /dev/null
+hook --es test_startfirst away > /dev/null
+sf_back sf-late
+if sf_tap sf-late 'text="Other amount"'; then sleep 3; else echo "FAILED: no Other amount"; sf_fail=$((sf_fail + 1)); fi
+c2=$(sf_get "$(hook --es test_startfirst landed)" CHAPTER)
+sf "late sync: the title moved one chapter" "$c2" "$((c1 + 1))"
+dump_ui sf-late2 > /dev/null
+if sf_tap sf-late2 'text="+1 chapter"'; then sleep 3; else echo "FAILED: no +1 chapter in the amount sheet"; sf_fail=$((sf_fail + 1)); fi
+sf "late sync: the chosen amount adds nothing on top" "$(sf_get "$(hook --es test_startfirst state)" CHAPTER)" "$c2"
 hook --es test_startfirst clear > /dev/null
 # 5. D971: a Steam Deck game: the big button starts the timer and the time runs on it; tap again saves.
 G="P8 Start-first game"
@@ -85,7 +95,7 @@ if sf_tap sf-game "content-desc=\"Start a session timer for $G\""; then sleep 4;
 dump_ui sf-game-run > /dev/null
 adb exec-out screencap -p > smoke/sf-game-run.png
 sf "game: the time runs on the button" "$(sf_n sf-game-run "content-desc=\"Session running: $G, ")" "1"
-sf "game: the timer runs for the game" "$(sf_get "$(hook --es test_startfirst state)" TIMER)" "8800000020"
+sf "game: the timer runs for the game" "$(sf_get "$(hook --es test_startfirst state)" TIMER)" "8800000040"
 sf "game: no second Stop on the card" "$(sf_n sf-game-run 'content-desc="Stop the session timer"')" "0"
 dump_ui sf-game-run2 > /dev/null
 if sf_tap sf-game-run2 "content-desc=\"Session running: $G, "; then sleep 4; else echo "FAILED: no running game button"; sf_fail=$((sf_fail + 1)); fi

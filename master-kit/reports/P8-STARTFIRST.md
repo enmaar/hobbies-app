@@ -38,8 +38,8 @@ Trakt is ahead, so no double counting with a +1. Owner steps (given in the threa
   the button, no second Stop, tap saves). Deferred: none blocking.
 
 ## Evidence
-- Unit tests: `StartFirstTest` (rules, Done by, fold). Local Gradle can't reach Maven Central in this session: CI is the
-  evidence of record.
+- Unit tests: `StartFirstTest` (rules, Done by, fold). Run locally and in CI (`Build APK`, the evidence
+  of record).
 - Emulator: new section `START-FIRST` (dock, How far → +1 saves exactly one chapter, no question without a trip, no
   question and nothing added when already moved); `W1-B1B` and `P1-SKIN` updated for the new dock (the Mihon title's dock
   opens Mihon; the timer is the panel's). Targeted run: `[smoke][smoke-only:START-FIRST,W1-B1B|P1-SKIN]`.
@@ -68,3 +68,9 @@ Trakt is ahead, so no double counting with a +1. Owner steps (given in the threa
 - `Sync.kt` is now identical to `integration`; coming back calls the existing full sync. Accepted cost: with several
   linked apps, Trakt can finish after the 6 s wait, so the question may appear for an episode Trakt already saw. The
   answer is still checked against the title's progress when given (`stillAsked`).
+- Verification of that change (reviewers 8.8 and 8.7) found one real hole: "Other amount" checked the title when the
+  sheet opened, not when the amount was chosen, so a late Trakt could be counted twice. Fixed: the sheet remembers the
+  question and the amount goes through the same check; a second quick tap on an answer does nothing. New emulator check:
+  START-FIRST 4b (late sync while the sheet is open adds nothing on top).
+- Deferred (low): the check and the save are two steps, so a sync landing in the split second between them is not seen
+  (a plain +1 has the same gap).

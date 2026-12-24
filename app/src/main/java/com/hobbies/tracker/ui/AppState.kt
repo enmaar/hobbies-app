@@ -78,6 +78,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var dockOwner: Any? = null
     /** D970: the "How far?" question after coming back from Mihon or Nuvio (null = none). Not saved anywhere. */
     var howFar by mutableStateOf<HowFar?>(null)
+    /** D970: the question whose "Other amount" opened the amount sheet, so the chosen amount is checked again too. */
+    var amountAsked: HowFar? = null
     /** D974: the manga whose big button waits on the "switch on the helper" note (Mihon can't open it exactly without it). */
     var mihonHelp by mutableStateOf<Item?>(null)
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
@@ -336,21 +338,26 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * D970 review F1: an answer to "How far?" (null amount = Other amount). Added only when the title is still where it
      * was when we asked; a linked app (Trakt, also from the TV) that moved it meanwhile already counted it.
      */
-    fun answerHowFar(h: HowFar, amount: Double?) = scope.launch {
-        howFar = null
+    fun answerHowFar(h: HowFar, amount: Double?) {
+        if (howFar !== h && amountAsked !== h) return // already answered: a second quick tap adds nothing
+        howFar = null; amountAsked = null
+        scope.launch { addAnswer(h, amount) }
+    }
+
+    private suspend fun addAnswer(h: HowFar, amount: Double?) {
         val cur = repo.get(h.item.id)
         when {
             !com.hobbies.tracker.data.StartFirst.stillAsked(h.mark, cur) ->
                 cur?.let { toast("✓ Already counted: ${com.hobbies.tracker.data.ProgressView.of(it).main}") }
-            amount == null -> amountFor = cur
+            amount == null -> { amountAsked = h; amountFor = cur }
             else -> addAmount(cur!!, amount)
         }
     }
 
     /**
      * D970: back in Hobbies after [startFirst]. Linked apps sync first (at most a few seconds: Trakt also counts what you
-     * watched on the TV, AniList what Mihon read), so a title they already moved is reported, never asked again or
-     * counted twice. Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
+     * watched on the TV, AniList what Mihon read), so a title they already moved is reported instead of asked about.
+     * A slow sync can land after the question; the answer is then checked again ([answerHowFar]). Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
      */
     fun checkReturn() {
         // D974: back from Settings with the helper switched on: the waiting note gives way to the manga itself.

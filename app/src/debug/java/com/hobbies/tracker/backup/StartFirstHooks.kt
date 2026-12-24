@@ -18,12 +18,13 @@ import com.hobbies.tracker.repo
  *   unarmed noted 5 minutes ago but never armed (Mihon couldn't open): the next return must ask nothing: ITEM
  *   state   the Quick pick's chapter, whether a trip is still noted, the last way back, the running timer:
  *           CHAPTER, PENDING, LAST, TIMER (item id or -1), GAME_HOURS
+ *   landed  the Quick pick moves one chapter on now, as a late sync would while the question or sheet is open: CHAPTER
  *   clear   forgets any noted trip and the last way back: PENDING
  *   game    makes "P8 Start-first game" the Steam Deck pick (the old pick steps to Up next): GAME
  *   clean   removes the made-up game and gives the old Deck pick back: CLEAN_ITEMS
  */
 object StartFirstHooks {
-    private const val GAME = 8_800_000_020L
+    private const val GAME = 8_800_000_040L
     private var oldDeck: Long? = null
 
     suspend fun step(c: Context, arg: String, out: StringBuilder) {
@@ -50,6 +51,10 @@ object StartFirstHooks {
                     line("CHAPTER", pick?.chapter ?: "none"); line("PENDING", StartFirstStore.pending(app)); line("LAST", StartFirstStore.last(app).ifEmpty { "-" }); line("HELP_DONE", StartFirstStore.helpDone(app))
                     line("TIMER", repo.prefs.get().timerItemId.takeIf { it > 0 } ?: -1)
                     line("GAME_HOURS", repo.get(GAME)?.hoursPlayed ?: "none")
+                }
+                "landed" -> {
+                    if (pick == null) { line("ITEM", "none"); continue }
+                    repo.save(pick.copy(chapter = pick.chapter + 1)); line("CHAPTER", repo.get(pick.id)?.chapter)
                 }
                 "clear" -> { StartFirstStore.forget(app); line("PENDING", StartFirstStore.pending(app)) }
                 "game" -> {
