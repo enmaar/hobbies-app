@@ -204,7 +204,9 @@ class QuickPlusWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- All moments, compact: one small row per moment (4×2), no covers ----
 
 class MomentsListWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(180.dp, 100.dp), DpSize(250.dp, 100.dp), DpSize(250.dp, 150.dp), DpSize(250.dp, 200.dp), DpSize(250.dp, 260.dp)))
+    // Exact (review fix): the lines must be counted on the widget's real size; a Responsive bucket can be ~25 dp smaller.
+    // Cheap: no covers, one backdrop at the old size.
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetData.load(context)
@@ -249,12 +251,13 @@ class MomentsListWidget : GlanceAppWidget() {
                     Text((if (today >= goal) "✓ " else "") + "$today/$goal", style = style(if (today >= goal) (if (pal.isClassic) Color(0xFF7BE495) else pal.good) else pal.muted, 12, true))
                 }
                 val cells: List<Moment?> = shown + (if (sharedUndo) listOf(null) else emptyList())
+                if (cells.isEmpty()) Text("All moments are off", style = style(pal.muted, 12), maxLines = 1)
                 cells.chunked(cols).forEach { line ->
                     Row(modifier = GlanceModifier.fillMaxWidth().height(rowH), verticalAlignment = Alignment.CenterVertically) {
                         line.forEachIndexed { i, m ->
                             if (i > 0) Spacer(GlanceModifier.width(8.dp))
                             Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                                if (m == null) UndoPill(st.settings.undoLabel, pal.primary ?: part.accent) else Cell(st, m, pal, driving, cols == 1)
+                                if (m == null) { if (cols == 1) UndoPill(st.settings.undoLabel, pal.primary ?: part.accent) else UndoMini(pal.primary ?: part.accent) } else Cell(st, m, pal, driving, cols == 1)
                             }
                         }
                         if (line.size < cols) { Spacer(GlanceModifier.width(8.dp)); Box(modifier = GlanceModifier.defaultWeight()) {} }
@@ -310,7 +313,7 @@ class StreakMiniWidget : GlanceAppWidget() {
         val today = st.snap.momentsToday
         Framed(pal, GlanceModifier.fillMaxSize().clickable(actionStartActivity(whatNowIntent(c))), pal.outer - 6.dp, pal.bg) {
             CompactBackdrop(c, pal, DayPart.of(st.now))
-            Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(contentAlignment = Alignment.Center, modifier = GlanceModifier.size(38.dp)) {
                     Image(ImageProvider(Art.ring(c, today, goal, 38, pal)), contentDescription = "Daily goal", modifier = GlanceModifier.fillMaxSize())
                     Text(if (today >= goal) "✓" else "$today/$goal", style = style(pal.text, 10, true))
