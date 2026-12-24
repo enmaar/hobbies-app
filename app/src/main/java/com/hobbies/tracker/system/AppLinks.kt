@@ -73,7 +73,7 @@ object AppLinks {
 
     /**
      * Opens the manga's own page in your Mihon library: Mihon opens on its Library, and the scroll catcher
-     * searches it for the title and taps the manga. Without the scroll catcher, Mihon searches all sources for
+     * searches it for the title, taps the manga and then its Resume button (D974). Without the scroll catcher, Mihon searches all sources for
      * the title instead. With no manga known, Mihon opens on "Recently read".
      */
     suspend fun openMihon(c: Context, pkg: String, item: Item?) {

@@ -44,3 +44,20 @@ Trakt is ahead, so no double counting with a +1. Owner steps (given in the threa
   opens Mihon; the timer is the panel's). Targeted run: `[smoke][smoke-only:START-FIRST,W1-B1B|P1-SKIN]`.
 - Round 1 CI: Build APK 51575474979 green (unit tests), smoke 51575475052 green (both parts).
 - Not covered on the emulator: Done by (clock-dependent; unit tests), the fold on screen (unit tests).
+
+## D974 follow-up: Mihon opens your manga and taps Resume (LOW-RISK)
+- Owner (2026-12-24): the big button opened Mihon on its "pinned" page. Cause: the scroll catcher was greyed out by
+  Android's restricted settings (apps installed from a file), so Mihon fell back to a search of all sources.
+- `MihonOpener` step 3: after the manga is tapped, tap Mihon's Resume/Start button (exact `action_resume`/`action_start`
+  label in en/nl/de/fr/es/it/pt-BR, text only, lower right only, at most 6 s, then stop). Nothing on screen is stored.
+- Helper off: the big Mihon button shows "Open your exact manga?" with the three steps (try the switch once, App info ›
+  ⋮ › Allow restricted settings, switch on) and buttons for Accessibility and App info; "Open Mihon" opens as before,
+  "Don't ask again" also remembers that (phone-only prefs, not in backups). No trip is noted while it shows; coming back
+  with the helper on opens the manga.
+- Reviews: A 9.1, B 9.0 (accepted; LOW-RISK fix list applied without another round): steps reordered for Android 13+,
+  note gives way when the helper is on, plain "Open Mihon", full word table and button-spot unit tests, emulator checks
+  "Don't ask again". Deferred: none blocking (the note also shows when Mihon isn't installed; harmless).
+- Evidence: `MihonOpenerTest`; START-FIRST 1b (note shown, no trip, Don't ask again remembered, clear resets).
+  Resume tap itself needs Mihon, so it is an owner phone step: helper on › big Quick button › Mihon opens the manga and
+  starts the reader; an all-read manga is left on its page.
+

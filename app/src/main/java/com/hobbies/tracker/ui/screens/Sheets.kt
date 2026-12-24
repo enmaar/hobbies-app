@@ -484,23 +484,30 @@ fun MihonHelpDialog(state: AppState) {
             Column {
                 Text("Hobbies can open your own copy of ${item.title} in Mihon's library and tap Resume for you. It needs \"$helper\" switched on.", color = C.Text)
                 Spacer(Modifier.height(10.dp))
-                Text("1. App info › ⋮ (top right) › Allow restricted settings.", color = C.Muted)
-                Text("2. Accessibility › Installed apps › $helper › On.", color = C.Muted)
+                // Android only offers "Allow restricted settings" after a first try at the switch, so that try is step 1.
+                Text("1. Accessibility › Installed apps › $helper: tap it once (Android says it's restricted).", color = C.Muted)
+                Text("2. App info › the ⋮ menu (top right) › Allow restricted settings.", color = C.Muted)
+                Text("3. Accessibility again › $helper › On. Then come back here.", color = C.Muted)
                 Spacer(Modifier.height(10.dp))
-                TextButton(onClick = {
-                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("App info", color = C.Text) }
                 TextButton(onClick = {
                     ctx.startActivity(com.hobbies.tracker.system.ScrollCatcherService.settingsIntent())
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Accessibility", color = C.Text) }
+                TextButton(onClick = {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("App info", color = C.Text) }
             }
         },
         confirmButton = {
+            TextButton(onClick = { state.mihonHelp = null; state.startFirst(item, skipHelp = true) }) {
+                Text("Open Mihon", color = com.hobbies.tracker.ui.theme.skinTint(item.moment.accent), fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
             TextButton(onClick = {
                 state.mihonHelp = null
                 com.hobbies.tracker.data.StartFirstStore.setHelpDone(ctx)
                 state.startFirst(item, skipHelp = true)
-            }) { Text("Open Mihon, don't ask again", color = C.Muted) }
+            }) { Text("Don't ask again", color = C.Muted) }
         },
         containerColor = C.Surface2,
     )

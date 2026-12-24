@@ -353,6 +353,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * counted twice. Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
      */
     fun checkReturn() {
+        // D974: back from Settings with the helper switched on: the waiting note gives way to the manga itself.
+        mihonHelp?.let { m -> if (com.hobbies.tracker.system.ScrollCatcherService.isEnabled(context)) { mihonHelp = null; startFirst(m, skipHelp = true); return } }
         val store = com.hobbies.tracker.data.StartFirstStore
         if (!store.pending(context)) return
         val away = store.take(context) ?: return

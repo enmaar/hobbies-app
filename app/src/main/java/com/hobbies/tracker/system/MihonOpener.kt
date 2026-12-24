@@ -50,6 +50,9 @@ object MihonOpener {
     /** True for exactly the label of Mihon's Resume / Start button (never a chapter name that merely contains it). */
     fun isResumeLabel(text: CharSequence?): Boolean = text != null && norm(text.toString()) in resumeLabels
 
+    /** Where Mihon's Resume button sits: the lower part of the screen, away from the left edge where chapter rows start. */
+    fun inResumeSpot(left: Int, top: Int, screenW: Int, screenH: Int): Boolean = top > screenH * 0.6f && left > screenW * 0.3f
+
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     /** The query to type: the full title, or (after no results) its first meaningful words. */
@@ -114,7 +117,7 @@ object MihonOpener {
                 val r = Rect()
                 val fab = find(root) { n ->
                     if (!n.isVisibleToUser || !isResumeLabel(n.text)) return@find false
-                    n.getBoundsInScreen(r); r.top > screenH * 0.6f && r.left > w * 0.3f
+                    n.getBoundsInScreen(r); inResumeSpot(r.left, r.top, w, screenH)
                 } ?: return
                 clickable(fab)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 cancel()
