@@ -54,7 +54,21 @@ step (P7-13 L3), owner-pressed.
 - Pictures (local only, never CI): widgets drawn by Glance itself in Robolectric (`testShots/WidgetShots.kt`,
   `-Phobbies.shots=true`); web pages in Chromium on an isolated throwaway database with invented titles. Before = the
   current look on `integration`; after = the three skins. Robolectric draws widget corners square: on a phone Android
-  rounds them.
+  rounds them. The emulator run (below) adds real device captures with rounded corners.
+- CI on cb7d537: `Build APK` green (all unit tests). Emulator `[smoke-only:WIDGET-SKIN,P7-07|F1-SKIN]`: part 2
+  (F1-SKIN, nothing written by a switch) green; part 1: P7-07 green, WIDGET-SKIN drew every skin without errors or
+  fallbacks and the later switches repainted all seventeen widgets, but the first switch counted only the four
+  previews the lab had built (it builds a view when its group is shown). Test-script fix f0dcf59 shows all groups first
+  and checks each widget by itself; re-run `[smoke-only:WIDGET-SKIN,P7-07]` on that head (app code unchanged).
+
+## Reviews (rule 19, LOW-RISK: one round)
+- Reviewer A 9.2, reviewer B 8.4. Fixed: B F1 (a KDoc named the skin file, which `SkinsTest` forbids outside the theme;
+  reworded + a stronger widget test), B F2 (chip text contrast), B F3 (fragile regex), A F2 (no device proof of a
+  repaint: new `WIDGET-SKIN` section), A F1 (F1-SKIN in its own part), A F4 (web choice kept in memory when the browser
+  blocks storage), nits.
+- For the owner, not changed: web default Arena while the real app stays Classic until D895 (follows D810); web
+  progress bars and glows use the skin colour, not each moment's colour (D820 direction); widget text uses the system
+  font (Glance can't load app fonts); the Blocker widget keeps its look.
 
 ## Owner stops
 - Visual approval of the widgets and web pages (pictures in the project files, `phase8/widgets-web/`).
