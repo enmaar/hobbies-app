@@ -83,7 +83,8 @@ object ScrollLearning {
         NONE("Find something"),
     }
 
-    enum class Answer { HOBBY, OTHER, SNOOZE, BACK, UNLOCK, PHONE_DOWN }
+    /** DEAL (D1000): "1 chapter first, then 5 min free" (the title opened, like HOBBY). Old apps read it as any other string. */
+    enum class Answer { HOBBY, OTHER, SNOOZE, BACK, UNLOCK, PHONE_DOWN, DEAL }
 
     enum class Outcome { WAITING, SUGGESTED, OTHER_HOBBY, NONE }
 

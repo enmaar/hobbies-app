@@ -145,7 +145,8 @@ class BugHuntNightTest {
     // D928: the open-app card scrolls (big text), and "Something else" / "Find something better" open the normal app task.
     @Test fun scrollCardScrollsAndOpensTheRealApp() {
         val card = src("ui/InterceptActivity.kt")
-        assertTrue(card.contains("if (p != null) Column(Modifier.verticalScroll(rememberScrollState())"))
+        // D1002: the classic card moved into ClassicCard (it also takes a sideways swipe); it still scrolls.
+        assertTrue(card.contains("Column(swipeMod.verticalScroll(rememberScrollState())"))
         val launch = "MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)"
         assertEquals(2, Regex(Regex.escape("$launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)")).findAll(card).count())
         assertEquals(2, Regex(Regex.escape(launch)).findAll(card).count())

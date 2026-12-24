@@ -378,6 +378,8 @@ class P708SaveTest {
             "backup/Backups.kt", "backup/RestoreEngine.kt", "cloud/CloudSync.kt", "data/Repository.kt", "privatebox/BoxEngine.kt",
             "discovery/Discover.kt", "rituals/RitualEngine.kt", "ui/screens/RitualsPage.kt", "system/QuickActions.kt", "system/ReleaseAlerts.kt",
             "system/ScrollCatches.kt", "system/Services.kt", "ui/screens/HistoryImport.kt",
+            // D1000: the pop-up deal looks up its one title by id (no rewards or counts)
+            "system/ScrollDeals.kt", "ui/InterceptActivity.kt",
             // round 2: readers through the repository's flows (hero views via Rpg.hero, finishes via Wellbeing/Completions,
             // museum collections awake-only; the rest are plain lists, pickers and settings)
             "HobbiesApp.kt", "ui/screens/ContinueBarUi.kt", "ui/screens/NextRewardUi.kt", "ui/screens/Week.kt", "widget/HeroWidget.kt",
