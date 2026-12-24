@@ -101,7 +101,25 @@ class AndroidSaveStores(private val c: Context, private val folder: suspend () -
 
 /** One backup you can go back to, kept on the phone. */
 data class RecoveryPoint(val file: File, val kind: Kind, val at: Long, val preview: BackupPreview?, val problem: String?) {
-    enum class Kind(val label: String) { DAILY("Daily backup"), BEFORE_RESTORE("Before a restore"), BEFORE_SIGNIN("Before signing in"), BEFORE_IMPORT("Before an import"), BEFORE_RECOVER("Before using the online profile") }
+    enum class Kind(val label: String) { DAILY("Daily backup"), BEFORE_RESTORE("Before a restore"), BEFORE_SIGNIN("Before signing in"), BEFORE_IMPORT("Before an import"), BEFORE_RECOVER("Before using the online profile"), BEFORE_CHANGE("Before an update or a big change") }
+
+    companion object {
+        /**
+         * Which copies Backup history offers, by file name. D967 (owner 2026-12-24): every automatic safety copy
+         * ("before-<tag>-…", e.g. before an update's rollout or a history import) is listed too, not only the five
+         * named kinds; they are full backups written and checked like the others ([Backups.safetyCopy]).
+         */
+        fun kindOf(name: String): Kind? = when {
+            !name.endsWith(".json") -> null
+            name.startsWith("hobbies-") -> Kind.DAILY
+            name.startsWith("before-restore-") -> Kind.BEFORE_RESTORE
+            name.startsWith("before-signin-") -> Kind.BEFORE_SIGNIN
+            name.startsWith("before-import-") -> Kind.BEFORE_IMPORT
+            name.startsWith("before-recover-") -> Kind.BEFORE_RECOVER // D45: unsent changes live here
+            name.startsWith("before-") -> Kind.BEFORE_CHANGE
+            else -> null
+        }
+    }
 }
 
 /**
@@ -483,14 +501,7 @@ object Backups {
     /** Copies on the phone you can go back to, newest first. */
     suspend fun recoveryPoints(c: Context): List<RecoveryPoint> = withContext(Dispatchers.IO) {
         dir(c).listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull { f ->
-            val kind = when {
-                f.name.startsWith("hobbies-") -> RecoveryPoint.Kind.DAILY
-                f.name.startsWith("before-restore-") -> RecoveryPoint.Kind.BEFORE_RESTORE
-                f.name.startsWith("before-signin-") -> RecoveryPoint.Kind.BEFORE_SIGNIN
-                f.name.startsWith("before-import-") -> RecoveryPoint.Kind.BEFORE_IMPORT
-                f.name.startsWith("before-recover-") -> RecoveryPoint.Kind.BEFORE_RECOVER // D45: unsent changes live here
-                else -> return@mapNotNull null
-            }
+            val kind = RecoveryPoint.kindOf(f.name) ?: return@mapNotNull null
             when (val i = inspectFile(f)) {
                 is Inspection.Ok -> RecoveryPoint(f, kind, i.preview.createdAt ?: f.lastModified(), i.preview, null)
                 is Inspection.Problem -> RecoveryPoint(f, kind, f.lastModified(), null, i.reason)

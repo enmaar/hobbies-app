@@ -139,8 +139,9 @@ object WidgetSkin {
                     app.appScope.launch { runCatching { WidgetUpdater.update(app) } }
                 }
             }
+            // Review 2 L4: only a listener that really registered counts, so a failed try is retried on the next call.
             runCatching { app.getSharedPreferences(Skins.FILE, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(l) }
-            watching = l
+                .onSuccess { watching = l }
         }
     }
 
