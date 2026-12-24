@@ -315,7 +315,7 @@ fun homeActions(state: AppState, settings: Settings) = CardActions(
     openApp = { state.openExternal(it.moment, settings, it) },
     toggleTimer = { item, running ->
         state.scope.launch {
-            if (running) { val m = Timer.stop(state.context); state.toast(if (m == null) com.hobbies.tracker.ui.NOT_SAVED else "Saved ${Progress.duration(m)}") }
+            if (running) { DoneCard.stop(state.context, item.title) { state.toast(it) } }
             else state.toast(if (Timer.start(state.context, item.id)) "Timer started. It keeps running in your notifications." else com.hobbies.tracker.ui.NOT_SAVED) // D924
         }
     },

@@ -251,10 +251,9 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         }
     }
 
-    /** Stops the running session timer and saves the time. */
+    /** Stops the running session timer and saves the time, then shows the done card (D990; the toast in the car). */
     fun stopTimer(title: String) = scope.launch {
-        val m = com.hobbies.tracker.system.Timer.stop(context)
-        toast(if (m == null) NOT_SAVED else "Saved ${Progress.duration(m)} for $title")
+        com.hobbies.tracker.ui.screens.DoneCard.stop(context, title) { toast(it) }
     }
 
     /** Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. */
