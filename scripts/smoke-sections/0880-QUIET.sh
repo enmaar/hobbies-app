@@ -17,6 +17,8 @@ qt "made-up titles planted" "$plant" "ok"
 qt "the check picks the long-quiet title" "$ask" "Quiet test manga"
 # Leave Home and come back: the question comes a moment after Home opens.
 qt_open library 2; qt_open home 6; dump_ui "qt-ask" > /dev/null
+r=$(hook --es test_quiet state); echo "$r" | grep -E '^(LAST_CHECK|DRIVING)='
+grep -q 'Still into' smoke/qt-ask-ui.xml || { echo "On screen:"; grep -o 'text="[^"]\+"' smoke/qt-ask-ui.xml | head -25; }
 qt_has "the question names the title" 'Still into Quiet test manga?"' "qt-ask"
 qt_has "Keep it" 'text="Keep it"' "qt-ask"
 qt_has "Swap names the first Up next title" 'text="Swap for Quiet test next"' "qt-ask"

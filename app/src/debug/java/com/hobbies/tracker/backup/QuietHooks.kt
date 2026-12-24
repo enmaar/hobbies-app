@@ -46,6 +46,7 @@ object QuietHooks {
                 val seen = items.filter { it.status == Status.ACTIVE }.associate { it.id to (if (it.id == OLD) now - 30 * DAY else now) }
                 val mem = QuietTitles.Memory(v = 1, seen = seen)
                 QuietTitles.writeForTest(app, mem)
+                QuietTitles.lastCheckForTest = "none"
                 line("PLANT", "ok")
                 line("ASK", QuietTitles.check(mem, repo.allItemsOnce(), repo.offMoments(), now).second?.item?.title ?: "none")
             }
@@ -57,6 +58,8 @@ object QuietHooks {
                 val q = all.filter { it.moment == Moment.QUICK && it.status == Status.UP_NEXT }
                 line("OLD_LAST", if (o != null && q.maxByOrNull { it.queueOrder }?.id == OLD) "yes" else "no")
                 line("CHAPTER", o?.chapter)
+                line("LAST_CHECK", QuietTitles.lastCheckForTest)
+                line("DRIVING", com.hobbies.tracker.ui.fx.Motion.driving(repo.prefs.get()))
             }
             "clean" -> {
                 val all = repo.allItemsOnce()

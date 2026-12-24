@@ -221,18 +221,23 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         val Q = com.hobbies.tracker.data.QuietTitles
         fun calm(driving: Boolean) = Q.canAsk(onHome, com.hobbies.tracker.system.QuietHours.isQuiet(), driving, prompt != null,
             com.hobbies.tracker.ui.screens.RecapGate.showing)
-        if (!calm(false) || Q.mutedForTest(context)) return@launch
+        if (!calm(false) || Q.mutedForTest(context)) {
+            Q.lastCheckForTest = "not calm: home=$onHome night=${com.hobbies.tracker.system.QuietHours.isQuiet()} prompt=${prompt != null} recap=${com.hobbies.tracker.ui.screens.RecapGate.showing} muted=${Q.mutedForTest(context)}"
+            return@launch
+        }
         val settings = runCatching { repo.prefs.get() }.getOrNull() ?: return@launch
-        if (com.hobbies.tracker.ui.fx.Motion.driving(settings)) return@launch
+        if (com.hobbies.tracker.ui.fx.Motion.driving(settings)) { Q.lastCheckForTest = "driving"; return@launch }
         // Review A4/B8: the reads and the small memory write stay off the main thread; nothing at all once asked today.
         val data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            if (Q.askedToday(context)) null
+            if (Q.askedToday(context)) { Q.lastCheckForTest = "asked today"; null }
             else runCatching { repo.allItemsOnce() to Q.lastLogs(repo.allLogsOnce()) }.getOrNull()
         } ?: return@launch
         val (items, lastLog) = data
+        Q.lastCheckForTest = "no title"
         Q.next(context, items, settings.ui.offMoments, lastLog, settings.timerItemId) { a ->
             // Review A5: still on Home and still calm when the answer is ready.
-            if (!calm(com.hobbies.tracker.ui.fx.Motion.driving(settings))) false else {
+            if (!calm(com.hobbies.tracker.ui.fx.Motion.driving(settings))) { Q.lastCheckForTest = "not calm at show"; false } else {
+                Q.lastCheckForTest = "shown ${a.item.id}"
                 val next = items.filter { it.moment == a.item.moment && it.status == com.hobbies.tracker.data.Status.UP_NEXT }.minByOrNull { it.queueOrder }
                 prompt = Prompt.StillInto(a.item, next, a.days); true
             }

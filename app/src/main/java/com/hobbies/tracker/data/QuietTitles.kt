@@ -122,6 +122,9 @@ object QuietTitles {
     /** Hobbies Test hooks only: start from a made-up memory. */
     fun writeForTest(c: Context, m: Memory) = write(c, m)
 
+    /** Hobbies Test hooks only: why the last Home check asked or didn't (memory only, never saved). */
+    @Volatile var lastCheckForTest: String = "none"
+
     /** Hobbies Test only: the emulator run's sections keep the question off with this marker (QUIET lifts it). */
     fun mutedForTest(c: Context): Boolean = com.hobbies.tracker.BuildConfig.IS_TEST && java.io.File(c.noBackupFilesDir, "quiet-titles-off").exists()
     fun muteForTest(c: Context, on: Boolean) { java.io.File(c.noBackupFilesDir, "quiet-titles-off").let { if (on) it.writeText("1") else it.delete() } }
