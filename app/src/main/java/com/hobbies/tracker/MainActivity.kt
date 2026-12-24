@@ -528,6 +528,14 @@ class MainActivity : ComponentActivity() {
             }
             if (state.showWhatNow) WhatNowSheet(state, ::openItem) { state.showWhatNow = false }
             PromptDialog(state, onChooseOther = ::library)
+            // D970: back from Mihon or Nuvio after Home's big button: "How far?" (or "already counted" by Trakt/AniList).
+            val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(life) {
+                val o = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) state.checkReturn() }
+                life.lifecycle.addObserver(o)
+                onDispose { life.lifecycle.removeObserver(o) }
+            }
+            com.hobbies.tracker.ui.screens.HowFarDialog(state)
             // B17: the one Boss defeated recap of every completion (any device), and "did you finish it?" from linked apps.
             com.hobbies.tracker.ui.screens.CompletionRecaps(state, onAdd = ::add, onChoose = ::library)
             AmountSheet(state)

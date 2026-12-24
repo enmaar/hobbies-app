@@ -53,7 +53,7 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   p1_has "$s: the boss with its real name and HP" 'content-desc="Boss Ink Wyrm' "p1-$s-home"
   if p1_find "p1-$s-ft" "text=\"$T\""; then echo "OK: $s: the focus title"; else echo "FAILED: $s: the focus title"; p1_fail=$((p1_fail + 1)); fi
   p1_has "$s: the dock's +1 for the focus title" "content-desc=\"Add 1 chapter to $T\"" "p1-$s-home"
-  p1_has "$s: the dock's timer for the focus title" "Start a session timer for $T" "p1-$s-home"
+  p1_has "$s: the dock opens Mihon for the focus title (D970)" "Open Mihon for $T." "p1-$s-home"
   for tab in Home Hero Library Stats Settings; do p1_has "$s: the $tab tab" "text=\"$tab\"" "p1-$s-home"; done
   # Plus (D828): the quiet row's Today cell says "Today, N of M moments" (was "moments done today").
   if p1_find "p1-$s-low" 'moments done today\|Today, [0-9]* of [0-9]* moments'; then echo "OK: $s: Today's fraction"; else echo "FAILED: $s: Today's fraction"; p1_fail=$((p1_fail + 1)); fi

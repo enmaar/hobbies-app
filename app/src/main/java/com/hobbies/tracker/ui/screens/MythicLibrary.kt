@@ -130,6 +130,11 @@ fun MythicLibraryScreen(
     val filter = LibraryQuery.Filter(text = text, moment = moment, places = shelf.places, types = types, lengths = lengths, platforms = platforms, favoritesOnly = favorites, sort = sort, tags = tagSel)
     val list = remember(all, filter) { LibraryQuery.apply(all, filter) }
     val grid = view == LibraryView.GRID
+    // D973 (owner pick 10): on the Up next shelf each moment shows its top 3; the rest is folded under "Later (n)".
+    var laterOpen by rememberSaveable { mutableStateOf(false) }
+    val folding = shelf == MythicShelf.UP_NEXT && !filter.searching
+    val (top, later) = remember(list, folding) { if (folding) com.hobbies.tracker.data.UpNextFold.split(list) else list to emptyList() }
+    val strips = if (laterOpen || later.isEmpty()) list else top
 
     MythicPage("Library", onBack = null, actions = {
         MythicIconButton(if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView, if (grid) "Show as strips" else "Show as a cover grid", {
@@ -173,18 +178,24 @@ fun MythicLibraryScreen(
                     GridCells.Adaptive(104.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(list, key = { it.id }) { item ->
+                    items(strips, key = { it.id }) { item ->
                         Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open ${item.title}") { onOpenItem(item.id) }) {
                             Cover(item, Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(12.dp)), emojiSize = 30)
                             Text(item.title, color = t.text, style = Mythic.small, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
+                    if (later.isNotEmpty()) item(key = "later", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        MythicSecondary(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), { laterOpen = !laterOpen }, Modifier.fillMaxWidth())
+                    }
                 }
                 else LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    itemsIndexed(list, key = { _, it -> it.id }) { i, item ->
+                    itemsIndexed(strips, key = { _, it -> it.id }) { i, item ->
                         StoryStrip(item, Modifier.mythicEnter(enter, i.coerceAtMost(8)), light, i, onOpen = { onOpenItem(item.id) },
                             onFavorite = { scope.launch { repo.toggleFavorite(item.id) } },
                             onUpNext = { scope.launch { repo.moveTo(item.id, Place.UP_NEXT, false) } })
+                    }
+                    if (later.isNotEmpty()) item(key = "later") {
+                        MythicSecondary(com.hobbies.tracker.data.UpNextFold.label(later.size, laterOpen), { laterOpen = !laterOpen }, Modifier.fillMaxWidth())
                     }
                 }
             }

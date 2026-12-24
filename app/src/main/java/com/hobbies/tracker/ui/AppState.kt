@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.appScope
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Settings
@@ -63,6 +64,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var focusTitleReadable by mutableStateOf(true)
     /** Which dock (Home/Hero bar or the village's) last set the values above; only that one clears them. */
     var dockOwner: Any? = null
+    /** D970: the "How far?" question after coming back from Mihon or Nuvio (null = none). Not saved anywhere. */
+    var howFar by mutableStateOf<Item?>(null)
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 
@@ -70,7 +73,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     /** B2a: one +1 at a time takes its "before" picture and saves (memory only), and which +1 is the newest. */
     private val plusLock = kotlinx.coroutines.sync.Mutex()
     private var plusSeq = 0
-    private companion object { const val HIT_WAIT_MS = 400L }
+    private companion object { const val HIT_WAIT_MS = 400L; const val SYNC_WAIT_MS = 6_000L }
 
     fun toast(msg: String) = scope.launch { snackbar.showSnackbar(msg) }
 
@@ -248,6 +251,39 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         } else {
             if (com.hobbies.tracker.system.Timer.start(context, item.id)) toast("${item.moment.emoji} Timer on for ${item.title}. Stop it here when you're done.")
             else toast(NOT_SAVED) // D924: the running timer couldn't be saved yet; it keeps running
+        }
+    }
+
+    /**
+     * D970 (owner pick 1): Home's big button for Mihon and Nuvio. Notes where you were (outside the save) and opens the
+     * app; [checkReturn] asks "How far?" when you come back. Never for a Someday or Abandoned title (B18 F04).
+     */
+    fun startFirst(item: Item) = scope.launch {
+        if (item.setAside) return@launch
+        com.hobbies.tracker.data.StartFirstStore.put(context, com.hobbies.tracker.data.StartFirst.Away(item.id, System.currentTimeMillis(), com.hobbies.tracker.data.StartFirst.mark(item)))
+        AppLinks.open(context, item.moment, item)
+    }
+
+    /**
+     * D970: back in Hobbies after [startFirst]. Linked apps sync first (at most a few seconds: Trakt also counts what you
+     * watched on the TV, AniList what Mihon read), so a title they already moved is reported, never asked again or
+     * counted twice. Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
+     */
+    fun checkReturn() {
+        if (!com.hobbies.tracker.data.StartFirstStore.pending(context)) return
+        val away = com.hobbies.tracker.data.StartFirstStore.take(context) ?: return
+        scope.launch {
+            val gone = System.currentTimeMillis() - away.at
+            if (gone < com.hobbies.tracker.data.StartFirst.MIN_AWAY_MS || gone > com.hobbies.tracker.data.StartFirst.MAX_AWAY_MS) return@launch
+            // The sync runs on its own (never cut off half way); we only wait for it a few seconds.
+            val sync = context.appScope.launch { runCatching { com.hobbies.tracker.sync.Sync.syncAll(context) } }
+            kotlinx.coroutines.withTimeoutOrNull(SYNC_WAIT_MS) { sync.join() }
+            val item = runCatching { repo.get(away.itemId) }.getOrNull()
+            when (val o = com.hobbies.tracker.data.StartFirst.onReturn(away, item, System.currentTimeMillis())) {
+                is com.hobbies.tracker.data.StartFirst.Outcome.Ask -> howFar = o.item
+                is com.hobbies.tracker.data.StartFirst.Outcome.Counted -> toast("✓ Already counted: ${o.now}")
+                com.hobbies.tracker.data.StartFirst.Outcome.None -> {}
+            }
         }
     }
 

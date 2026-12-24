@@ -1158,7 +1158,10 @@ private fun SkinFocus(
     }
     val v = ProgressView.of(item)
     val running = settings.timerItemId == item.id
+    // D972: "Done by 22:54" for the next episode (moves on with the clock).
+    val clock = rememberMinuteClock()
     val info = CardInfo(
+        doneBy = com.hobbies.tracker.data.DoneBy.clock(item, clock),
         tonight = tonight,
         episodesGoal = settings.bedtimeEpisodes,
         timerRunning = running,
@@ -1170,7 +1173,7 @@ private fun SkinFocus(
     val extra = tonightText(info)?.let(::homeTonight)
         ?: (if (state.homeFocusItemId == item.id && settings.timerItemId == item.id) "Session running · Save is in the bar below" else null)
         ?: (if (golden) "✨ Golden day: double surprises" else null)
-        ?: (if (tonight == null) finish else null)
+        ?: (if (tonight == null) (com.hobbies.tracker.data.DoneBy.line(item, clock) ?: finish) else null)
         ?: v.next?.takeIf { focusLine(v) == null }?.let(::homeNext)
     val app = m.externalAppName()
     Box(Modifier.titleWatch(info)) {
@@ -1183,7 +1186,7 @@ private fun SkinFocus(
     // +1 and the timer, only while the dock doesn't carry them (cramped or small bar, bar off or hidden, keyboard open,
     // another title's session): the current look's rule, so the focus title never loses its actions.
     val showPlus = !info.dockPlus && !info.dockRest
-    val showTimer = !(info.timerRunning && info.dockSession) && !info.dockRest
+    val showTimer = !(info.timerRunning && info.dockSession) && !(info.dockRest && com.hobbies.tracker.data.StartFirst.dockHasTimer(item.moment))
     if (showPlus || showTimer) {
         val actions = homeActions(state, settings)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

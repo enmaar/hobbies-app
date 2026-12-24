@@ -91,6 +91,8 @@ class CardInfo(
     val timerRunning: Boolean = false,
     /** B20: "Done in 3–5 weeks" when your measured pace allows it (Normal and Large cards only; never at night). */
     val finish: String? = null,
+    /** D972: "22:54", when the next episode would end if started now (shows only; null for other kinds). */
+    val doneBy: String? = null,
     /**
      * Wave 1 (D786): the bottom dock shows this very session right now (same title, its Save and +1). The card then
      * hides its own Stop and +1 so the same action is never on screen twice; the dock carries them (one tap each).
@@ -246,7 +248,18 @@ private fun EmptyMoment(moment: Moment, onOpen: () -> Unit, onAdd: () -> Unit, p
 
 /** The line about tonight's episodes on the Bedtime card at night. */
 internal fun tonightText(info: CardInfo): String? = info.tonight?.let { t ->
-    if (t >= info.episodesGoal) "✓ $t of ${info.episodesGoal} tonight. Sleep well 🌙" else "Episode ${t + 1} of ${info.episodesGoal} tonight"
+    if (t >= info.episodesGoal) "✓ $t of ${info.episodesGoal} tonight. Sleep well 🌙"
+    else "Episode ${t + 1} of ${info.episodesGoal} tonight" + (info.doneBy?.let { " · done by $it" } ?: "")
+}
+
+/** D972: the clock, moved on every minute (and at once when the screen comes back), for "Done by 22:54". */
+@Composable
+internal fun rememberMinuteClock(): Long {
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L); now = System.currentTimeMillis() }
+    }
+    return now
 }
 
 @Composable
@@ -478,7 +491,7 @@ private fun FocusPanel(moment: Moment, item: Item?, info: CardInfo, actions: Car
         // +1 and the timer, only while the dock doesn't carry them. While the dock shows this same session, its Save and
         // +1 are the ones on screen; while another title's session runs, the dock's Save is the one filled button.
         val showPlus = !info.dockPlus && !info.dockRest
-        val showTimer = !(info.timerRunning && info.dockSession) && !info.dockRest
+        val showTimer = !(info.timerRunning && info.dockSession) && !(info.dockRest && com.hobbies.tracker.data.StartFirst.dockHasTimer(item.moment))
         if (showPlus || showTimer) Row(Modifier.fillMaxWidth().padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showPlus) Plus(item, actions, short = false, quiet = topPick)
             Spacer(Modifier.weight(1f))
@@ -548,7 +561,7 @@ private fun LargeCard(moment: Moment, item: Item?, info: CardInfo, actions: Card
                 if (!info.dockPlus && !info.dockRest) Plus(item, actions, short = false, quiet = topPick)
                 Spacer(Modifier.weight(1f))
                 AppButton(item, actions)
-                if (!(info.timerRunning && info.dockSession) && !info.dockRest) TimerButton(item, info, actions)
+                if (!(info.timerRunning && info.dockSession) && !(info.dockRest && com.hobbies.tracker.data.StartFirst.dockHasTimer(item.moment))) TimerButton(item, info, actions)
             }
             androidx.compose.material3.HorizontalDivider(color = C.Line)
             UpNextLink(moment, info.next, onQueue, onAdd)
@@ -581,4 +594,4 @@ internal fun homeShort(v: ProgressView): String = v.short.removeSuffix(" · % un
 internal fun homeExtra(v: ProgressView): String? = v.extra?.takeUnless { it.startsWith("Whole series") }
 
 /** Home only: "Episode 1 of 2 tonight" reads "1 of 2 tonight"; the "done for tonight" line is unchanged. */
-internal fun homeTonight(line: String): String = Regex("^Episode (\\d+) of (\\d+) tonight$").replace(line) { "${it.groupValues[1]} of ${it.groupValues[2]} tonight" }
+internal fun homeTonight(line: String): String = Regex("^Episode (\\d+) of (\\d+) tonight(?= · done by |$)").replace(line) { "${it.groupValues[1]} of ${it.groupValues[2]} tonight" }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -411,4 +412,33 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
             )
         }
     }
+}
+
+/**
+ * D970 (owner pick 1): back from Mihon or Nuvio after Home's big button: "How far did you get?" +1, +2, Other amount
+ * (the usual sheet) or Not yet. Each answer is the same +1 as anywhere else (one save, one Undo in the lane).
+ */
+@Composable
+fun HowFarDialog(state: AppState) {
+    val item = state.howFar ?: return
+    val accent = com.hobbies.tracker.ui.theme.skinTint(item.moment.accent)
+    AlertDialog(
+        onDismissRequest = { state.howFar = null },
+        title = { Text("How far did you get?") },
+        text = {
+            Column {
+                Text(item.title, color = C.Text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(com.hobbies.tracker.data.ProgressView.of(item).main, color = C.Muted)
+                Spacer(Modifier.height(10.dp))
+                com.hobbies.tracker.data.StartFirst.choices(item.type).forEach { (label, amount) ->
+                    TextButton(onClick = { state.howFar = null; state.addAmount(item, amount) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(label, color = accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(onClick = { state.howFar = null; state.amountFor = item }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Other amount", color = C.Text) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { state.howFar = null }) { Text("Not yet", color = C.Muted) } },
+        containerColor = C.Surface2,
+    )
 }

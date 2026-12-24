@@ -486,6 +486,8 @@ object TestHooks {
         "test_p8home" to { app, arg, out -> P8HomeHooks.step(app, arg, out) },
         // Phase 8 F1 (D816): the skin switch and its safety check (see SkinHooks).
         "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
+        // D970: a noted trip to Mihon for the Quick pick, so the run checks "How far?" on the way back (see StartFirstHooks).
+        "test_startfirst" to { app, arg, out -> StartFirstHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

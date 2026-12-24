@@ -22,7 +22,7 @@ more_t=$(bb_top b1b-dock-ui.xml 'content-desc="Continue bar options"')
 plus_t=$(bb_top b1b-dock-ui.xml "content-desc=\"Add 1 chapter to $T\"")
 echo "dock menu top $more_t, +1 top $plus_t"
 bb "default: the +1 is the dock's (same row as its menu)" "$([ -n "$more_t" ] && [ -n "$plus_t" ] && [ $((plus_t - more_t)) -le 40 ] && [ $((more_t - plus_t)) -le 40 ] && echo yes || echo no)" "yes"
-bb "default: the dock's timer names its title" "$(grep -cF "content-desc=\"Start a session timer for $T\"" smoke/b1b-dock-ui.xml)" "1"
+bb "default: the dock opens Mihon for its title (D970; the panel keeps the timer)" "$(grep -cF "content-desc=\"Open Mihon for $T." smoke/b1b-dock-ui.xml)" "1"
 adb exec-out screencap -p > smoke/b1b-dock.png
 for c in "onHome=false" "small=true" "hiddenOn=today"; do
   hook --es test_bar "set:$c" > /dev/null
