@@ -1000,6 +1000,23 @@ class Repository(
         changed()
     } }
 
+    /**
+     * D905 review: the Add page's Undo. Deletes a title just added only while it is still that title, has no log and no
+     * restore came in between; the check and the delete are one locked step, so a +1 that lands first keeps it.
+     */
+    suspend fun undoFreshAdd(id: Long, title: String, restoreGen: Long): Boolean { return edits.run(false) {
+        val gone = ops.exclusive {
+            if (com.hobbies.tracker.backup.RestoreGuard.active || com.hobbies.tracker.backup.RestoreGuard.generation != restoreGen) return@exclusive false
+            db.withTransaction {
+                val i = items.get(id)
+                if (i == null || i.title != title || logs.forItemOnce(id).isNotEmpty()) false
+                else { opDao.clearOutboxFor(id); items.delete(i); true }
+            }
+        }
+        if (gone) changed()
+        gone
+    } }
+
     // ---------- Backup ----------
     suspend fun allItemsOnce(): List<Item> = items.allOnce()
     suspend fun allLogsOnce(): List<LogEntry> = logs.allOnce()

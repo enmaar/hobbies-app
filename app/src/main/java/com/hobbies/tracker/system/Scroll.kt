@@ -321,6 +321,14 @@ class ScrollCatcherService : AccessibilityService() {
             // YouTube and Reddit only get stopped on Shorts / the video feed, never just for opening them.
             if (s.shortsBlock && ShortsDetector.isTarget(pkg)) return@launch
             if (now < s.snoozeUntil || now - lastShown < 20_000) return@launch
+            // Pop-up deal (D1000): your step is done, so the free minutes start now and no pop-up shows.
+            if (ScrollDeals.check(ctx, now) == com.hobbies.tracker.data.ScrollDeal.Verdict.GRANT) {
+                lastShown = now
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    runCatching { android.widget.Toast.makeText(ctx, "Deal kept 🎉 ${com.hobbies.tracker.data.ScrollDeal.FREE_MS / 60_000} minutes free", android.widget.Toast.LENGTH_LONG).show() }
+                }
+                return@launch
+            }
             lastShown = now
             ctx.repo.prefs.addCaught()
             val i = Intent(ctx, InterceptActivity::class.java)

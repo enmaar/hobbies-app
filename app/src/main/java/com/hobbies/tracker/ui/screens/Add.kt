@@ -77,6 +77,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddScreen(initialMoment: Moment, attachTo: Long?, state: AppState, onBack: () -> Unit, onBulk: (Moment) -> Unit) {
+    // Restyle (D905): in a new skin you type first and every kind is searched at once ("Find cover & info" keeps this page).
+    if (attachTo == null && Mythic.on) { MythicAddBody(initialMoment, state, onBack, onBulk); return }
     val ctx = LocalContext.current
     val repo = ctx.repo
     val scope = rememberCoroutineScope()

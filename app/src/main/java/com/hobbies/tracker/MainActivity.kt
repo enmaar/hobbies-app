@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
         }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && (it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN || Moment.entries.any { m -> it == "add?moment=${m.name}" })) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         if (intent.action == ACTION_TIMER_CHECK) pendingTimerCheck.value = true
@@ -365,6 +365,8 @@ class MainActivity : ComponentActivity() {
         val motion = com.hobbies.tracker.ui.fx.LocalMotion.current
         fun settingsPage(p: com.hobbies.tracker.ui.screens.SettingsPage) = nav.navigate("settings/${p.key}") { launchSingleTop = true }
         fun add(m: Moment) = nav.navigate("add?moment=${m.name}")
+        // Restyle (D908): the Recap switch swaps Week / Month / Year in place (Back then leaves the Recap page).
+        fun recapSwitch(route: String) = nav.navigate(route) { nav.currentDestination?.id?.let { popUpTo(it) { inclusive = true } }; launchSingleTop = true }
         fun bulk(m: Moment) = nav.navigate("bulk?moment=${m.name}")
         // B12: tabs pop back to the start tab (Home unless another start tab was chosen), as Android's tabs do.
         fun library(m: Moment) = nav.navigate("library?moment=${m.name}") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) }
@@ -482,13 +484,13 @@ class MainActivity : ComponentActivity() {
                     else StatsScreen(pad, onHall = { nav.navigate("hall") }, onRecap = { nav.navigate("recap") }, onWeek = { nav.navigate("week") }, onYear = { nav.navigate("year") })
                 }
                 // P6-10: the year in review (D266-D268).
-                composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }) }
+                composable("year") { com.hobbies.tracker.ui.screens.YearReviewScreen(state, onBack = { if (!nav.popBackStack()) nav.navigate("stats") }, onSwitch = ::recapSwitch) }
                 // P6-08: the museum replaces the Hall of Fame where it is switched on (Hobbies Test until the P6-08+09 switch-on).
                 composable("hall") { if (com.hobbies.tracker.museum.Museum.enabled) com.hobbies.tracker.ui.screens.MuseumScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) else HallOfFameScreen(onBack = { nav.popBackStack() }, onOpenItem = ::openItem) }
-                composable("recap") { RecapScreen(onBack = { nav.popBackStack() }) }
+                composable("recap") { RecapScreen(onBack = { nav.popBackStack() }, onSwitch = ::recapSwitch) }
                 // P6-08p: the museum proof, Hobbies Test only (the screen draws nothing and the deep link is refused in the real app).
                 composable(com.hobbies.tracker.ui.screens.MuseumProof.ROUTE) { com.hobbies.tracker.ui.screens.MuseumProofScreen(onBack = { if (!nav.popBackStack()) nav.navigate("settings") }) }
-                composable("week") { WeekScreen(onBack = { nav.popBackStack() }) }
+                composable("week") { WeekScreen(onBack = { nav.popBackStack() }, onSwitch = ::recapSwitch) }
                 // B25 (D89): followed titles by Out now / Coming up / No date yet / Can't check.
                 composable("releases") { com.hobbies.tracker.ui.screens.ReleasesScreen(onBack = { if (!nav.popBackStack()) nav.navigate("home") }, onOpenItem = ::openItem, onSettings = { settingsPage(com.hobbies.tracker.ui.screens.SettingsPage.NOTIFICATIONS) }) }
                 composable("settings") {

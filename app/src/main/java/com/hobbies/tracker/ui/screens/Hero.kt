@@ -984,7 +984,8 @@ private fun ShopCard(h: Hero, state: AppState) {
         is RpgStore.Buy.Ok -> state.toast(r.text)
         is RpgStore.Buy.No -> state.toast(r.why)
     }
-    Section("🛒 Shop · 🪙 ${h.state.gold}") {
+    // Restyle (D911): in a skin the page's gold badge already shows the total, so the card says only "Shop".
+    Section(if (Mythic.on) "🛒 Shop" else "🛒 Shop · 🪙 ${h.state.gold}") {
         val next = Gear.homes.getOrNull(h.state.home + 1)
         val cost = Gear.homeCost.getOrNull(h.state.home)
         ShopRow("🏠", if (next != null) "Upgrade to $next" else "Your home is a Sky Castle", "Now: ${h.homeName}", cost) { val home = h.state.home; scope.launch { handle(ctx.rpgStore.buyHome(home)) } }
@@ -1017,7 +1018,12 @@ private fun ShopRow(emoji: String, title: String, sub: String, cost: Int?, onBuy
         Text(emoji, fontSize = 24.sp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) { Text(title, color = C.Text); Text(sub, color = C.Muted, fontSize = 12.sp) }
-        if (cost != null) Button(onClick = onBuy, colors = ButtonDefaults.buttonColors(containerColor = C.Amber, contentColor = C.Bg)) { Text("🪙 $cost") }
+        if (cost != null) Button(onClick = onBuy, colors = ButtonDefaults.buttonColors(containerColor = C.Amber, contentColor = C.Bg)) {
+            // Restyle (D911): the same drawn coin as the gold badge in a skin; TalkBack reads "<n> gold".
+            if (Mythic.on) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$cost gold" }, verticalAlignment = Alignment.CenterVertically) {
+                GoldCoin(14.dp); Spacer(Modifier.width(5.dp)); Text("$cost")
+            } else Text("🪙 $cost")
+        }
     }
 }
 

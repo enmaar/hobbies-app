@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -142,7 +143,7 @@ private fun FameTile(i: Item, onClick: () -> Unit) {
 
 /** A pretty card of your month, ready to save or share. */
 @Composable
-fun RecapScreen(onBack: () -> Unit) {
+fun RecapScreen(onBack: () -> Unit, onSwitch: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val snap by ctx.repo.snapshot.collectAsState(initial = null)
     var monthsBack by remember { mutableIntStateOf(0) }
@@ -157,11 +158,7 @@ fun RecapScreen(onBack: () -> Unit) {
         val s = snap ?: return@LaunchedEffect
         bmp = Recap.draw(ctx, s, month)
     }
-    Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
-            Text("📅 Monthly recap", style = MaterialTheme.typography.headlineMedium, color = C.Text)
-        }
+    val body: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
             (0..2).forEach { n ->
                 val m = base.minusMonths(n.toLong())
@@ -178,6 +175,23 @@ fun RecapScreen(onBack: () -> Unit) {
             ) { Text("Save or share", fontWeight = FontWeight.Bold) }
         }
         Spacer(Modifier.height(24.dp))
+    }
+    // Restyle (D908): in a new skin the month card is the Month part of the one Recap page.
+    if (Mythic.on) {
+        MythicPage("Recap", onBack) { top ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = top + 6.dp, bottom = 16.dp)) {
+                RecapTabs(RecapTabs.MONTH, onSwitch)
+                body()
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = C.Text) }
+            Text("📅 Monthly recap", style = MaterialTheme.typography.headlineMedium, color = C.Text)
+        }
+        body()
     }
 }
 
