@@ -13,13 +13,21 @@
 - At most one question a day; never in quiet hours (21:00-04:00), while driving, over another question or a finish recap; never for switched-off moments or set-aside titles.
 
 ## Where
-- `data/QuietTitles.kt`: pure rules (`check`, `asked`, `swap`) + phone-only memory (SharedPreferences `quiet_titles`).
+- `data/QuietTitles.kt`: pure rules (`check`, `asked`, `swap`, `canAsk`, `lastLogs`) + phone-only memory (SharedPreferences `quiet_titles`).
 - `data/Repository.kt`: `swapPick` (one edit-gated, progress-locked step).
 - `ui/AppState.kt`: `Prompt.StillInto`, `checkQuiet`, `keepQuiet`, `swapQuiet`; `ui/screens/Sheets.kt`: the dialog; `MainActivity.kt`: the Home trigger.
 - Hobbies Test: hook `test_quiet` (`QuietHooks.kt`), smoke section `QUIET` (`scripts/smoke-sections/0880-QUIET.sh`).
 
+## Review (rule 29: LOW-RISK, one round)
+Two independent reviewers on c16c8b6: **A 9.0**, **B 8.0**. Fixes applied in the follow-up commit and covered by tests:
+- B1 a logged session (minutes only, e.g. the car audiobook) counts as activity (`lastLogs`); B2 never about a title whose timer runs;
+  B3 the buttons answer only after 0.7 s (no stray Home tap); A1 Swap leaves exactly one pick (an older client's second pick steps to Up next);
+  A6/B5 Swap only while the named title is still first in Up next; A4/B8 reads off the main thread, nothing once asked today, memory written only when changed;
+  A5 still on Home when it shows (`canAsk`, B6 unit-tested); A2/B4 the emulator run keeps the question off in every other section (`no_backup/quiet-titles-off`, set in `media_auto_off`), QUIET lifts it and leaves "asked today".
+- Deferred (DEFERRED "Quiet titles"): rotation loses an open question (A3), a later recap can stack (B7), first-run edge cases (B9).
+
 ## Evidence
-- Unit tests: `QuietTitlesTest` (11 cases: first run, thresholds, fresh clock for a resumed pick, once per stretch and per day, set-aside/switched-off/non-picks, swap order and progress, swap refusal, memory JSON). Full local suite 3,007 tests, 0 failures.
+- Unit tests: `QuietTitlesTest` (16 cases: first run, thresholds, fresh clock for a resumed pick, once per stretch and per day, set-aside/switched-off/non-picks, swap order and progress, swap refusal, memory JSON). Full local suite 3,012 tests, 0 failures.
 - Emulator: targeted run `[smoke][smoke-only:QUIET]` (core set + QUIET): see the PR.
 
 ## Recurring-findings checklist (R1-R6)

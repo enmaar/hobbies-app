@@ -338,6 +338,7 @@ class MainActivity : ComponentActivity() {
         // Fresh-eyes idea 8 (D983): "Still into it?" is asked only on Home, a moment after it opens (a finish recap or
         // another question goes first), at most once a day.
         LaunchedEffect(route) {
+            state.onHome = route == "home"
             if (route != "home") return@LaunchedEffect
             kotlinx.coroutines.delay(1500)
             state.checkQuiet()

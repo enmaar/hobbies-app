@@ -14,7 +14,9 @@ import com.hobbies.tracker.repo
  *          pick steps to the head of Up next) and "Quiet test next" heads Up next; the memory says every other pick was
  *          just seen, so only the made-up one is asked about: PLANT, ASK (the pure check's answer)
  *   state  PICK (Quick pick title), OLD (the made-up pick's status), OLD_LAST (it is the end of Up next), CHAPTER (kept)
- *   clean  removes both made-up titles, gives the Quick pick back, forgets the memory, real clock: CLEAN_ITEMS
+ *   clean  removes both made-up titles, gives the Quick pick back, memory "all seen now, asked today", the question
+ *          off again for the other sections (marker), real clock: CLEAN_ITEMS
+ * The smoke run keeps the question off everywhere else with the no_backup/quiet-titles-off marker (smoke.sh); plant lifts it.
  */
 object QuietHooks {
     private const val OLD = 8_800_000_020L
@@ -29,6 +31,7 @@ object QuietHooks {
         for (cmd in arg.split(',').map { it.trim() }.filter { it.isNotEmpty() }) when (cmd) {
             "plant" -> {
                 com.hobbies.tracker.system.QuietHours.clockForTest = java.time.LocalTime.NOON
+                QuietTitles.muteForTest(app, false)
                 val now = System.currentTimeMillis()
                 var all = repo.allItemsOnce().filter { it.id != OLD && it.id != NEXT }
                 all.firstOrNull { it.moment == Moment.QUICK && it.status == Status.ACTIVE }?.let { if (oldPick == null) oldPick = it.id }
@@ -65,7 +68,11 @@ object QuietHooks {
                         ?.filter { it.moment == Moment.QUICK && it.status == Status.UP_NEXT }?.minByOrNull { it.queueOrder }
                 back?.let { repo.moveTo(it.id, com.hobbies.tracker.data.Place.NOW) }
                 oldPick = null
-                QuietTitles.resetForTest(app)
+                // Review A2: the next sections find a quiet memory ("every pick just seen, asked today") and the marker back.
+                val now = System.currentTimeMillis()
+                QuietTitles.writeForTest(app, QuietTitles.Memory(v = 1, seen = repo.allItemsOnce().filter { it.status == Status.ACTIVE }.associate { it.id to now },
+                    day = QuietTitles.today(now, java.time.ZoneId.systemDefault())))
+                QuietTitles.muteForTest(app, true)
                 com.hobbies.tracker.system.QuietHours.clockForTest = null
                 line("CLEAN_ITEMS", n)
             }

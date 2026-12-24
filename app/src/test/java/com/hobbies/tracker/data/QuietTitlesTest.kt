@@ -1,6 +1,7 @@
 package com.hobbies.tracker.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -108,5 +109,47 @@ class QuietTitlesTest {
         val m = QuietTitles.Memory(1, mapOf(1L to 5L), mapOf(1L to 4L), 20000)
         val j = kotlinx.serialization.json.Json
         assertEquals(m, j.decodeFromString(QuietTitles.Memory.serializer(), j.encodeToString(QuietTitles.Memory.serializer(), m)))
+    }
+
+    @Test fun aLoggedSessionCountsEvenWithoutNewUnits() {
+        // Review B1: the car audiobook logs minutes every drive while the chapter stays the same.
+        val book = Item(7, "Audiobook", MediaType.AUDIOBOOK, Moment.CAR, Status.ACTIVE, startedAt = now - 60 * day, lastActivityAt = now - 60 * day, addedAt = 0)
+        val logs = listOf(LogEntry(0, 7, Moment.CAR, MediaType.AUDIOBOOK, now - 2 * day, 35, 0.0, "TIMER"),
+            LogEntry(0, 7, Moment.CAR, MediaType.AUDIOBOOK, now - 1 * day, 0, 0.0, "FINISH"))
+        val last = QuietTitles.lastLogs(logs)
+        assertEquals(now - 2 * day, last[7L])
+        assertNull(QuietTitles.check(QuietTitles.Memory(), listOf(book), emptySet(), now, zone, lastLog = last).second)
+        assertNotNull(QuietTitles.check(QuietTitles.Memory(), listOf(book), emptySet(), now, zone).second)
+    }
+
+    @Test fun neverAboutATitleWhoseTimerRuns() {
+        val g = game(4, now - 40 * day)
+        assertNull(QuietTitles.check(QuietTitles.Memory(), listOf(g), emptySet(), now, zone, timerItemId = 4).second)
+    }
+
+    @Test fun calmTimesOnly() {
+        assertTrue(QuietTitles.canAsk(onHome = true, quietHours = false, driving = false, otherPrompt = false, recap = false))
+        assertFalse(QuietTitles.canAsk(false, false, false, false, false))
+        assertFalse(QuietTitles.canAsk(true, true, false, false, false))
+        assertFalse(QuietTitles.canAsk(true, false, true, false, false))
+        assertFalse(QuietTitles.canAsk(true, false, false, true, false))
+        assertFalse(QuietTitles.canAsk(true, false, false, false, true))
+    }
+
+    @Test fun swapRefusesWhenTheNamedTitleIsNoLongerFirst() {
+        val old = manga(1, now - 30 * day)
+        val a = manga(2, null, null, status = Status.UP_NEXT, order = 3)
+        val b = manga(3, null, null, status = Status.UP_NEXT, order = 1)
+        assertTrue(QuietTitles.swap(listOf(old, a, b), 1, 2, now).isEmpty())
+    }
+
+    @Test fun swapLeavesOnePickWhenAnOlderClientLeftTwo() {
+        val old = manga(1, now - 30 * day)
+        val other = manga(4, now - day)
+        val a = manga(2, null, null, status = Status.UP_NEXT, order = 3)
+        val b = manga(3, null, null, status = Status.UP_NEXT, order = 5)
+        val ch = QuietTitles.swap(listOf(old, other, a, b), 1, 2, now).associateBy { it.id }
+        assertEquals(Status.UP_NEXT, ch.getValue(4).status); assertEquals(4, ch.getValue(4).queueOrder)
+        assertEquals(6, ch.getValue(1).queueOrder); assertEquals(Status.ACTIVE, ch.getValue(2).status)
     }
 }

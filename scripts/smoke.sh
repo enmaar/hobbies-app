@@ -11,6 +11,8 @@ ACT=$PKG/com.hobbies.tracker.MainActivity
 media_auto_off() {
   local f; f=$(adb shell "run-as $PKG sh -c 'mkdir -p no_backup && touch no_backup/media-lists-auto-off && ls no_backup/media-lists-auto-off'" 2>&1 | tr -d '\r')
   echo "Media lists automatic pass off: $(echo "$f" | grep -q 'media-lists-auto-off$' && echo yes || echo "NO ($f)")"
+  # D983 review: the "Still into it?" question stays off in every section but QUIET (the fixtures' picks are weeks old).
+  adb shell "run-as $PKG sh -c 'mkdir -p no_backup && touch no_backup/quiet-titles-off'" > /dev/null 2>&1
 }
 APK=app/build/outputs/apk/debug/app-debug.apk
 mkdir -p smoke

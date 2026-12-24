@@ -43,6 +43,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var amountFor by mutableStateOf<Item?>(null)
     /** B14: the moment card at the top of Home (mostly on screen), so the Continue bar doesn't repeat it. */
     var homeTopMoment by mutableStateOf<Moment?>(null)
+    /** D983: Home is the screen on show (set by MainActivity); "Still into it?" is asked only there. Not saved. */
+    var onHome = false
     /**
      * Wave 1 (D786): the title whose running session the bottom dock shows right now (-1 = none). Home then hides
      * the same Stop and +1 on that title's card, so one action is never on screen twice. Not saved anywhere.
@@ -216,12 +218,21 @@ class AppState(val context: Context, val scope: CoroutineScope) {
      * progress for a long stretch. Never at night (quiet hours), while driving, or over another question.
      */
     fun checkQuiet() = scope.launch {
-        if (prompt != null || com.hobbies.tracker.system.QuietHours.isQuiet()) return@launch
+        val Q = com.hobbies.tracker.data.QuietTitles
+        fun calm(driving: Boolean) = Q.canAsk(onHome, com.hobbies.tracker.system.QuietHours.isQuiet(), driving, prompt != null,
+            com.hobbies.tracker.ui.screens.RecapGate.showing)
+        if (!calm(false) || Q.mutedForTest(context)) return@launch
         val settings = runCatching { repo.prefs.get() }.getOrNull() ?: return@launch
         if (com.hobbies.tracker.ui.fx.Motion.driving(settings)) return@launch
-        val items = runCatching { repo.allItemsOnce() }.getOrNull() ?: return@launch
-        com.hobbies.tracker.data.QuietTitles.next(context, items, settings.ui.offMoments) { a ->
-            if (prompt != null || com.hobbies.tracker.ui.screens.RecapGate.showing) false else {
+        // Review A4/B8: the reads and the small memory write stay off the main thread; nothing at all once asked today.
+        val data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (Q.askedToday(context)) null
+            else runCatching { repo.allItemsOnce() to Q.lastLogs(repo.allLogsOnce()) }.getOrNull()
+        } ?: return@launch
+        val (items, lastLog) = data
+        Q.next(context, items, settings.ui.offMoments, lastLog, settings.timerItemId) { a ->
+            // Review A5: still on Home and still calm when the answer is ready.
+            if (!calm(com.hobbies.tracker.ui.fx.Motion.driving(settings))) false else {
                 val next = items.filter { it.moment == a.item.moment && it.status == com.hobbies.tracker.data.Status.UP_NEXT }.minByOrNull { it.queueOrder }
                 prompt = Prompt.StillInto(a.item, next, a.days); true
             }

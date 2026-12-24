@@ -34,8 +34,19 @@ object QuietTitles {
 
     data class Ask(val item: Item, val since: Long, val days: Int)
 
-    /** When the quiet stretch of [i] started: its newest progress, or when it became the pick here, whichever is later. */
-    fun since(i: Item, seenAt: Long): Long = maxOf(i.lastActivityAt ?: 0L, seenAt)
+    /**
+     * When the quiet stretch of [i] started: its newest progress, its newest logged session ([lastLog]: minutes only
+     * count too, e.g. a long audiobook chapter listened to in the car), or when it became the pick here, whichever is latest.
+     */
+    fun since(i: Item, seenAt: Long, lastLog: Long? = null): Long = maxOf(i.lastActivityAt ?: 0L, lastLog ?: 0L, seenAt)
+
+    /** Review B6: the calm-time rules of D983 (Home only, not at night, driving, over another question or recap). */
+    fun canAsk(onHome: Boolean, quietHours: Boolean, driving: Boolean, otherPrompt: Boolean, recap: Boolean): Boolean =
+        onHome && !quietHours && !driving && !otherPrompt && !recap
+
+    /** [logs] -> item id -> its newest log with minutes or units (for [check]). */
+    fun lastLogs(logs: List<LogEntry>): Map<Long, Long> =
+        logs.filter { it.minutes > 0 || it.units > 0 }.groupBy { it.itemId }.mapValues { (_, l) -> l.maxOf { it.at } }
 
     /**
      * Brings [mem] up to date with the current picks (forgets titles that are no longer the pick, so a title that comes
@@ -43,7 +54,8 @@ object QuietTitles {
      * The first run on a phone starts each pick's clock at its own dates (newest progress or start), so a long-quiet pick
      * is noticed at once; later a new pick starts at the moment it is first seen.
      */
-    fun check(mem: Memory, items: List<Item>, off: Set<Moment>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<Memory, Ask?> {
+    fun check(mem: Memory, items: List<Item>, off: Set<Moment>, now: Long, zone: ZoneId = ZoneId.systemDefault(),
+              lastLog: Map<Long, Long> = emptyMap(), timerItemId: Long = -1): Pair<Memory, Ask?> {
         val picks = items.filter { it.status == Status.ACTIVE && !it.setAside && it.moment !in off }
         val first = mem.v == 0
         val seen = picks.associate { i ->
@@ -53,7 +65,8 @@ object QuietTitles {
         val next = Memory(v = 1, seen = seen, asked = asked, day = mem.day)
         if (next.day == today(now, zone)) return next to null
         val ask = picks.mapNotNull { i ->
-            val s = since(i, seen.getValue(i.id))
+            if (i.id == timerItemId) return@mapNotNull null // review B2: never about a title whose timer runs
+            val s = since(i, seen.getValue(i.id), lastLog[i.id])
             val days = ((now - s) / DAY).toInt()
             if (days < quietDays(i.moment)) return@mapNotNull null
             if ((asked[i.id] ?: Long.MIN_VALUE) >= s) return@mapNotNull null // this stretch was already asked about
@@ -77,12 +90,21 @@ object QuietTitles {
         val old = all.firstOrNull { it.id == oldId } ?: return emptyList()
         val new = all.firstOrNull { it.id == newId } ?: return emptyList()
         if (old.status != Status.ACTIVE || old.setAside || new.status != Status.UP_NEXT || new.moment != old.moment) return emptyList()
-        val end = (all.filter { it.status == Status.UP_NEXT && it.id != newId }.maxOfOrNull { it.queueOrder } ?: 0) + 1
+        val queue = all.filter { it.moment == old.moment && it.status == Status.UP_NEXT }
+        // Review A6/B5: [new] must still be the front of Up next (the title the button named first).
+        if (queue.minByOrNull { it.queueOrder }?.id != newId) return emptyList()
+        val rest = queue.filter { it.id != newId }
+        val end = (rest.maxOfOrNull { it.queueOrder } ?: 0) + 1
+        val front = (rest.minOfOrNull { it.queueOrder } ?: end) - 1
         val cleared = if (new.shelf != null) "" else null
+        // Review A1: any other pick an older client left in this moment steps to the front of Up next (one pick, as
+        // PlaceRules.move(NOW) does).
+        val others = all.filter { it.moment == old.moment && it.status == Status.ACTIVE && it.id != oldId && it.id != newId }
+            .map { it.copy(status = Status.UP_NEXT, queueOrder = front) }
         return listOf(
             new.copy(status = Status.ACTIVE, shelf = cleared, startedAt = new.startedAt ?: now, finishedAt = null),
             old.copy(status = Status.UP_NEXT, queueOrder = end),
-        )
+        ) + others
     }
 
     // ---- phone-only memory -------------------------------------------------------------------------------------------
@@ -97,20 +119,27 @@ object QuietTitles {
 
     private fun write(c: Context, m: Memory) { prefs(c).edit().putString("m", json.encodeToString(Memory.serializer(), m)).commit() }
 
-    /** Hobbies Test hooks only: forget everything (as on a phone that never ran this). */
-    fun resetForTest(c: Context) { prefs(c).edit().clear().commit() }
-
     /** Hobbies Test hooks only: start from a made-up memory. */
     fun writeForTest(c: Context, m: Memory) = write(c, m)
 
+    /** Hobbies Test only: the emulator run's sections keep the question off with this marker (QUIET lifts it). */
+    fun mutedForTest(c: Context): Boolean = com.hobbies.tracker.BuildConfig.IS_TEST && java.io.File(c.noBackupFilesDir, "quiet-titles-off").exists()
+    fun muteForTest(c: Context, on: Boolean) { java.io.File(c.noBackupFilesDir, "quiet-titles-off").let { if (on) it.writeText("1") else it.delete() } }
+
+    /** Review A4/B8: nothing to do today (the day's question was already asked); a cheap read, no database. */
+    fun askedToday(c: Context, now: Long = System.currentTimeMillis()): Boolean = read(c).day == today(now, ZoneId.systemDefault())
+
     /**
-     * The phone side of [check], under one lock: reads and updates the memory, offers the question to [show] and marks it
-     * as asked only when [show] really showed it (returned true).
+     * The phone side of [check], under one lock: reads and updates the memory (written only when it changed), offers the
+     * question to [show] and marks it as asked only when [show] really showed it (returned true).
      */
-    suspend fun next(c: Context, items: List<Item>, off: Set<Moment>, now: Long = System.currentTimeMillis(), show: (Ask) -> Boolean): Ask? = lock.withLock {
-        val (m, ask) = check(read(c), items, off, now)
+    suspend fun next(c: Context, items: List<Item>, off: Set<Moment>, lastLog: Map<Long, Long>, timerItemId: Long,
+                     now: Long = System.currentTimeMillis(), show: (Ask) -> Boolean): Ask? = lock.withLock {
+        val old = read(c)
+        val (m, ask) = check(old, items, off, now, lastLog = lastLog, timerItemId = timerItemId)
         val shown = ask != null && show(ask)
-        write(c, if (shown) asked(m, ask!!, now) else m)
+        val new = if (shown) asked(m, ask!!, now) else m
+        if (new != old) write(c, new)
         ask.takeIf { shown }
     }
 }

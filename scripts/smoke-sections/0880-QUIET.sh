@@ -10,6 +10,7 @@ qt_not() { if grep -q -- "$2" "smoke/$3-ui.xml"; then echo "FAILED: $1 (still on
 qt_open() { timeout 60 adb shell am start -W -n $ACT --es open_route "$1" > /dev/null; sleep "${2:-3}"; }
 qt_tap() { local b; b=$(grep -o "$2[^>]*bounds=\"[^\"]*\"" "smoke/$1-ui.xml" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '); [ -z "$b" ] && return 1; set -- $b; adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
 timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
+dump_ui "qt-start" > /dev/null; grep -q 'Still into' smoke/qt-start-ui.xml && { adb shell input keyevent 4; sleep 1; }  # left open earlier
 r=$(hook --es test_quiet plant)
 plant=$(echo "$r" | grep '^PLANT=' | cut -d= -f2); ask=$(echo "$r" | grep '^ASK=' | cut -d= -f2-)
 qt "made-up titles planted" "$plant" "ok"
@@ -29,6 +30,7 @@ qt "its progress is kept" "$(echo "$r" | grep '^CHAPTER=' | cut -d= -f2)" "12"
 # Asked once a day: Home again shows no question.
 qt_open library 2; qt_open home 6; dump_ui "qt-again" > /dev/null
 qt_not "no second question the same day" 'Still into' "qt-again"
+dump_ui "qt-end" > /dev/null; grep -q 'Still into' smoke/qt-end-ui.xml && { adb shell input keyevent 4; sleep 1; }
 qt "the app is still running" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
 r=$(hook --es test_quiet clean); echo "$r" | head -1
 echo "QUIET device checks failed: $qt_fail"

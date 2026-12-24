@@ -1390,3 +1390,6 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8 animations (D942) | Boss Motion on the GPU (`Canvas.drawVertices` + `BitmapShader`, as D932 plans) would cost far less CPU but is not pixel-identical (no depth buffer, other filtering): needs a look check | With the Blender build | Open |
 | P8 animations (D942) | Companions still throws away about 100 KB per frame (layered pet art); caching it needs its own picture check | Later speed pass | Open |
 | P8 animations (D941) | Phone frame time, heat and battery of the animated looks are not measured (host and emulator numbers only) | Ultimate Bug Check | Open |
+| Quiet titles (D983 review) | A screen rotation while "Still into it?" is open closes it, and that quiet stretch counts as asked (no repeat, but the question is lost) | Later polish | Open |
+| Quiet titles (D983 review) | A finish recap that arrives after "Still into it?" opened can stack over it (same as the older prompts) | Later polish | Open |
+| Quiet titles (D983 review) | First run after the update: a title resumed from Someday shortly before, with old progress and an old start date, is asked about at once; an unreadable memory file starts over (asks again) | Known limit | Open |
