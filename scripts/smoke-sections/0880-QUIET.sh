@@ -15,8 +15,10 @@ r=$(hook --es test_quiet plant)
 plant=$(echo "$r" | grep '^PLANT=' | cut -d= -f2); ask=$(echo "$r" | grep '^ASK=' | cut -d= -f2-)
 qt "made-up titles planted" "$plant" "ok"
 qt "the check picks the long-quiet title" "$ask" "Quiet test manga"
-# Leave Home and come back: the question comes a moment after Home opens.
-qt_open library 2; qt_open home 6; dump_ui "qt-ask" > /dev/null
+# Leave Home and come back (the Home tab; an open_route "home" leaves Library on screen): the question comes a moment
+# after Home opens.
+qt_home() { qt_open library 3; dump_ui "qt-lib" > /dev/null; qt_tap "qt-lib" 'text="Home"' || adb shell input keyevent 4; sleep 6; }
+qt_home; dump_ui "qt-ask" > /dev/null
 r=$(hook --es test_quiet state); echo "$r" | grep -E '^(LAST_CHECK|DRIVING)='
 grep -q 'Still into' smoke/qt-ask-ui.xml || { echo "On screen:"; grep -o 'text="[^"]\+"' smoke/qt-ask-ui.xml | head -25; }
 qt_has "the question names the title" 'Still into Quiet test manga?"' "qt-ask"
@@ -30,7 +32,7 @@ qt "the old pick waits in Up next" "$(echo "$r" | grep '^OLD=' | cut -d= -f2)" "
 qt "at the end of Up next" "$(echo "$r" | grep '^OLD_LAST=' | cut -d= -f2)" "yes"
 qt "its progress is kept" "$(echo "$r" | grep '^CHAPTER=' | cut -d= -f2)" "12"
 # Asked once a day: Home again shows no question.
-qt_open library 2; qt_open home 6; dump_ui "qt-again" > /dev/null
+qt_home; dump_ui "qt-again" > /dev/null
 qt_not "no second question the same day" 'Still into' "qt-again"
 dump_ui "qt-end" > /dev/null; grep -q 'Still into' smoke/qt-end-ui.xml && { adb shell input keyevent 4; sleep 1; }
 qt "the app is still running" "$([ -n "$(timeout 15 adb shell pidof $PKG | tr -d '\r')" ] && echo yes || echo no)" "yes"
