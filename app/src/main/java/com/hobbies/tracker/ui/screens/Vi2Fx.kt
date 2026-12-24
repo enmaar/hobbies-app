@@ -69,8 +69,8 @@ internal object Vi2Fx {
     fun loop(sec: Float): Float = ((sec % LOOP) + LOOP) % LOOP
 
     // One halo brush per tint (a unit radial gradient at the origin, scaled per call): built once, reused every frame.
-    private val brushes = HashMap<ULong, Brush>()
-    private fun haloBrush(tint: Color): Brush = brushes.getOrPut(tint.value) {
+    // D940: looked up without boxing (a HashMap<ULong, _> made a new key object for each of the hundreds of halos a frame).
+    private val brushes = ColorCache { tint ->
         Brush.radialGradient(
             0f to tint, 0.24f to tint.copy(alpha = 0xAE / 255f), 0.67f to tint.copy(alpha = 0x38 / 255f), 1f to tint.copy(alpha = 0f),
             center = Offset.Zero, radius = 1f,
@@ -82,7 +82,7 @@ internal object Vi2Fx {
         lateinit var d: DrawScope
         var ga = 1.0
         private val flame = Path()
-        private val strokes = HashMap<Float, Stroke>()
+        private val strokes = FloatCache { Stroke(it) }
         private val poly = Path()
 
         fun halo(x: Double, y: Double, w: Double, h: Double, tint: Color, q: Double, rot: Double = 0.0) {
@@ -92,7 +92,7 @@ internal object Vi2Fx {
             d.translate(x.toFloat(), y.toFloat()) {
                 rotateRad(rot.toFloat(), Offset.Zero) {
                     scale(w.toFloat(), h.toFloat(), Offset.Zero) {
-                        drawRect(haloBrush(tint), Offset(-1f, -1f), Size(2f, 2f), alpha = a)
+                        drawRect(brushes[tint], Offset(-1f, -1f), Size(2f, 2f), alpha = a)
                     }
                 }
             }
@@ -162,12 +162,13 @@ internal object Vi2Fx {
             poly.close()
         }
 
-        fun ellipse(x: Double, y: Double, rx: Double, ry: Double, rot: Double, col: Color, alpha: Double, stroke: Float? = null) {
+        /** [stroke] = the outline width, or 0 for a filled ellipse (D940: a plain Float, so a call boxes nothing). */
+        fun ellipse(x: Double, y: Double, rx: Double, ry: Double, rot: Double, col: Color, alpha: Double, stroke: Float = 0f) {
             if (alpha < 0.004) return
             d.translate(x.toFloat(), y.toFloat()) {
                 rotateRad(rot.toFloat(), Offset.Zero) {
                     drawOval(col, Offset((-rx).toFloat(), (-ry).toFloat()), Size((2 * rx).toFloat(), (2 * ry).toFloat()), alpha = (sat(alpha) * ga).toFloat(),
-                        style = if (stroke != null) strokes.getOrPut(stroke) { Stroke(stroke) } else androidx.compose.ui.graphics.drawscope.Fill)
+                        style = if (stroke > 0f) strokes[stroke] else androidx.compose.ui.graphics.drawscope.Fill)
                 }
             }
         }
@@ -542,4 +543,38 @@ internal object Vi2Fx {
     }
 
     @Suppress("unused") private val keepBlend = BlendMode.Screen
+}
+
+/**
+ * D940: a small draw-time cache keyed by a colour, searched without allocating (the recipes use a handful of fixed
+ * colours, so a short list beats a HashMap that boxes its key on every lookup). Main thread only, like the drawing.
+ */
+internal class ColorCache<T : Any>(private val make: (Color) -> T) {
+    private var keys = LongArray(8)
+    private var vals = arrayOfNulls<Any>(8)
+    private var n = 0
+
+    @Suppress("UNCHECKED_CAST")
+    operator fun get(c: Color): T {
+        val k = c.value.toLong()
+        for (i in 0 until n) if (keys[i] == k) return vals[i] as T
+        if (n == keys.size) { keys = keys.copyOf(n * 2); vals = vals.copyOf(n * 2) }
+        val v = make(c); keys[n] = k; vals[n] = v; n++
+        return v
+    }
+}
+
+/** D940: the same for a Float key (stroke widths). */
+internal class FloatCache<T : Any>(private val make: (Float) -> T) {
+    private var keys = FloatArray(4)
+    private var vals = arrayOfNulls<Any>(4)
+    private var n = 0
+
+    @Suppress("UNCHECKED_CAST")
+    operator fun get(f: Float): T {
+        for (i in 0 until n) if (keys[i].toRawBits() == f.toRawBits()) return vals[i] as T
+        if (n == keys.size) { keys = keys.copyOf(n * 2); vals = vals.copyOf(n * 2) }
+        val v = make(f); keys[n] = f; vals[n] = v; n++
+        return v
+    }
 }

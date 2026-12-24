@@ -70,6 +70,24 @@ class BossRasterTest {
         }
     }
 
+    @Test fun aClippedFrameIsTheWholeFrameInsideTheBoxAndClearOutside() {
+        val m = FloatArray(Spec.MAT)
+        val rig = mesh(7L, 300); val tx = tex(7L)
+        val fast = BossRaster(rig, tx, 0.9f, 384, 480); val ref = BossRasterRef(rig, tx, 0.9f, 384, 480)
+        val boxes = listOf(intArrayOf(0, 0, 383, 200), intArrayOf(50, 120, 300, 479), intArrayOf(-5, -9, 999, 999), intArrayOf(100, 100, 100, 100))
+        for (f in 0 until 24) {
+            pose(f, m)
+            val box = boxes[f % boxes.size]
+            val a = fast.render(m, box).copyOf(); val b = ref.render(m)
+            for (y in 0 until 480) for (x in 0 until 384) {
+                val inside = x in box[0].coerceAtLeast(0)..box[2].coerceAtMost(383) && y in box[1].coerceAtLeast(0)..box[3].coerceAtMost(479)
+                assertTrue("frame $f ($x,$y)", a[y * 384 + x] == (if (inside) b[y * 384 + x] else 0))
+            }
+            // And the next whole frame is exact again.
+            assertArrayEquals(ref.render(m), fast.render(m))
+        }
+    }
+
     // ------------------------------------------------------------- the real 24 poses (local only, private pack)
     private val pack = System.getenv("BOSSMOTION_RIGS")?.let(::File)?.takeIf { File(it, "templates.json").isFile }
     private val alpha = System.getenv("BOSSMOTION_ALPHA")?.let(::File)?.takeIf { it.isDirectory }

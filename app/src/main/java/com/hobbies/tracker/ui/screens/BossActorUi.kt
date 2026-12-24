@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntSize
 import com.hobbies.tracker.rpg.BossStages
 import com.hobbies.tracker.ui.bossmotion.BossMotion
@@ -146,7 +147,7 @@ internal fun BossActor(a: BossMotion.Assets, hb: HomeBoss, crop: FigureCrop, mod
                 }
             }
         }
-        ActorFrames(player, pl, crop, Modifier.fillMaxSize())
+        ActorFrames(player, pl, crop, size, Modifier.fillMaxSize())
     }
 }
 
@@ -157,14 +158,18 @@ internal fun BossFinal(player: Player, crop: FigureCrop, modifier: Modifier) {
     Box(modifier.onSizeChanged { size = it }) {
         if (size == IntSize.Zero) return@Box
         val pl = remember(player, size, crop) { place(player.assets, size, crop) }
-        ActorFrames(player, pl, crop, Modifier.fillMaxSize())
+        ActorFrames(player, pl, crop, size, Modifier.fillMaxSize())
     }
 }
 
 /** The clock, the render requests and the two layers (actor, effects) of one player. */
 @Composable
-private fun ActorFrames(player: Player, pl: Place, crop: FigureCrop, modifier: Modifier) {
+private fun ActorFrames(player: Player, pl: Place, crop: FigureCrop, slot: IntSize, modifier: Modifier) {
     val motion = LocalMotion.current
+    // D940: a bust or waist slot clips the figure at its edges (the Canvas below clips too): only the part it can
+    // show is drawn. A full figure may reach past its slot during a hit, so it is always drawn whole.
+    val view = remember(player, pl, slot, crop) { if (crop == FigureCrop.FULL) null else visibleRows(player, pl, slot) }
+    androidx.compose.runtime.SideEffect { player.view = view }
     var frame by remember(player) { mutableStateOf<Player.Frame?>(null) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycle, player) {
@@ -214,7 +219,7 @@ private fun ActorFrames(player: Player, pl: Place, crop: FigureCrop, modifier: M
         }
     }
     val waist = crop == FigureCrop.WAIST
-    Canvas(modifier.let { if (waist) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
+    Canvas(modifier.let { if (view != null) it.clipToBounds() else it }.let { if (waist) it.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else it }) {
         val f = frame ?: return@Canvas
         if (player.released) return@Canvas
         val kick = BossMotion.kickPx
@@ -231,6 +236,20 @@ private fun ActorFrames(player: Player, pl: Place, crop: FigureCrop, modifier: M
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+}
+
+/**
+ * D940: the part of [p]'s frame (raster px, left/top/right/bottom inclusive) that a slot of [s] clipping to its bounds
+ * can show, with room for the largest stage kick (14 × 8 reference px) and the bitmap filter's neighbours; null when
+ * that is the whole frame.
+ */
+private fun visibleRows(p: Player, pl: Place, s: IntSize): IntArray? {
+    val sx = Spec.REF_W * pl.k / p.rw; val sy = Spec.REF_H * pl.k / p.rh
+    val m = 16f * pl.k
+    val l = kotlin.math.floor((-pl.ox - m) / sx).toInt() - 3; val r = kotlin.math.ceil((s.width - pl.ox + m) / sx).toInt() + 3
+    val t = kotlin.math.floor((-pl.oy - m) / sy).toInt() - 3; val b = kotlin.math.ceil((s.height - pl.oy + m) / sy).toInt() + 3
+    if (l <= 0 && t <= 0 && r >= p.rw - 1 && b >= p.rh - 1) return null
+    return intArrayOf(l.coerceAtLeast(0), t.coerceAtLeast(0), r.coerceAtMost(p.rw - 1), b.coerceAtMost(p.rh - 1))
 }
 
 /** The stage shake for the boss stage's own scenery (actor and local scenery move together; text and controls stay). */

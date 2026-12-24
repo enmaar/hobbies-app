@@ -57,6 +57,8 @@ class MotionCost {
         val c = Canvas(bmp)
         val warm = (System.getenv("COST_WARM") ?: "90").toInt(); val n = (System.getenv("COST_FRAMES") ?: "240").toInt()
         repeat(warm) { step(8); v.draw(c) }
+        // COST_SHOTS=<dir>: the frame at this exact clock time as a PNG (before/after pixel comparison of a change).
+        System.getenv("COST_SHOTS")?.let { d -> File(d).mkdirs(); File(d, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         System.gc()
         var stepNs = 0L; var drawNs = 0L
         val id = Thread.currentThread().id
@@ -67,13 +69,27 @@ class MotionCost {
             stepNs += t1 - t0; drawNs += t2 - t1; samples[i] = t2 - t0
         }
         val alloc = (allocated(id) - a0) / n
+        // Which composables ran again during the measured frames (a light look should redraw, not recompose).
+        val rec = HashMap<String, Int>(); tracing = rec
+        repeat(60) { step(8); v.draw(c) }
+        tracing = null
+        val top = rec.entries.filter { it.key.contains("hobbies") }.sortedByDescending { it.value }.take(8)
+        for ((k, cnt) in top) println("MOTIONREC $name ${"%.1f".format(cnt / 60.0)}/frame $k")
         samples.sort()
         val line = "%-24s step %6.2f ms  draw %6.2f ms  p95 %6.2f ms  alloc %7d B/frame".format(name, stepNs / n / 1e6, drawNs / n / 1e6, samples[(n * 95) / 100] / 1e6, alloc)
         println("MOTIONCOST $line"); out.appendLine(line)
     }
 
+    @Volatile private var tracing: HashMap<String, Int>? = null
+
+    @OptIn(androidx.compose.runtime.InternalComposeTracingApi::class)
     @Test fun cost() {
         if (System.getenv("MOTION_COST") != "1") return
+        androidx.compose.runtime.Composer.setTracer(object : androidx.compose.runtime.CompositionTracer {
+            override fun isTraceInProgress() = tracing != null
+            override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) { tracing?.merge(info, 1, Int::plus) }
+            override fun traceEventEnd() {}
+        })
         rule.mainClock.autoAdvance = false
         val ctl = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
         ctl.windowFocusChanged(true)

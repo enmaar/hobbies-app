@@ -52,8 +52,17 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
     var dr = -1; private set
     var db = -1; private set
 
-    /** Renders the pose [m] (168 floats) into [out]. */
-    fun render(m: FloatArray): IntArray {
+    // The box this frame draws in (D940): the whole frame, or only the part the screen can show ([render]'s clip).
+    private var cl = 0; private var ct = 0; private var cr = w - 1; private var cb = h - 1
+
+    /**
+     * Renders the pose [m] (168 floats) into [out]. [clip] (left, top, right, bottom, inclusive) limits the drawing to
+     * that box (D940: the part of the frame the slot shows); every pixel inside it is exactly the pixel of a whole
+     * frame, and everything outside stays clear. Null = the whole frame.
+     */
+    fun render(m: FloatArray, clip: IntArray? = null): IntArray {
+        if (clip == null) { cl = 0; ct = 0; cr = w - 1; cb = h - 1 }
+        else { cl = clip[0].coerceIn(0, w - 1); ct = clip[1].coerceIn(0, h - 1); cr = clip[2].coerceIn(cl, w - 1); cb = clip[3].coerceIn(ct, h - 1) }
         if (dl <= dr && dt <= db) {
             val n = dr - dl + 1
             for (y in dt..db) { val o = y * w + dl; java.util.Arrays.fill(out, o, o + n, 0); java.util.Arrays.fill(depth, o, o + n, -10000f) }
@@ -96,8 +105,8 @@ class BossRaster(private val rig: Rig, private val tex: IntArray, private val sc
         val det = ax * by - bx * ay
         if (abs(det) < 0.001f) return
         val inv = 1f / det
-        val x0 = max(0, ceil(min(ex, min(mx, ox))).toInt()); val x1 = min(w - 1, max(ex, max(mx, ox)).toInt())
-        val y0 = max(0, ceil(min(ey, min(my, oy))).toInt()); val y1 = min(h - 1, max(ey, max(my, oy)).toInt())
+        val x0 = max(cl, ceil(min(ex, min(mx, ox))).toInt()); val x1 = min(cr, max(ex, max(mx, ox)).toInt())
+        val y0 = max(ct, ceil(min(ey, min(my, oy))).toInt()); val y1 = min(cb, max(ey, max(my, oy)).toInt())
         if (x0 > x1 || y0 > y1) return
         if (x0 < dl) dl = x0; if (x1 > dr) dr = x1; if (y0 < dt) dt = y0; if (y1 > db) db = y1
         val v = rig.v

@@ -260,6 +260,13 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
     data class Req(val t: Double, val age: Int, val heavy: Boolean, val calm: Boolean, val mode: Int, val captureT: Double, val gen: Int = 0)
     fun req() = Req(t, kotlin.math.floor(age).toInt(), heavy, calm, mode, captureT, gen)
 
+    /**
+     * D940: the part of the frame (raster px, left/top/right/bottom inclusive) its slot can show, or null for the whole
+     * frame. Set by a slot that clips to its own bounds; the frame is then drawn only there (the final hit's capture
+     * for an ending is always drawn whole, as its pieces fly).
+     */
+    @Volatile var view: IntArray? = null
+
     @Volatile var released = false
     private var serial = 0L
 
@@ -287,7 +294,7 @@ class Player(val assets: BossMotion.Assets, val res: Float, val ending: Int) {
             val ev = Timeline.event(q.t, a, q.heavy, q.calm)
             // The contact point is frozen at age 0 (taken from the age-0 pose even when that display frame was skipped).
             if (aim == null && a >= 0) aim = Timeline.point(assets.rig, contact(), assets.actor.pose.scale, Timeline.solve(assets.rig.anim, Timeline.event(q.t, 0, q.heavy, q.calm), m0))
-            val px = raster.render(Timeline.solve(assets.rig.anim, ev, m))
+            val px = raster.render(Timeline.solve(assets.rig.anim, ev, m), view)
             copy(px, f)
         }
         f.actor = showActor
