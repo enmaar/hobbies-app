@@ -331,8 +331,10 @@ private fun DoneCardOverlay(s: DoneSession, app: com.hobbies.tracker.ui.AppState
                 Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp).fillMaxWidth()
                     .graphicsLayer { translationY = (1f - up) * 900f; alpha = if (up > 0f) 1f else 0f }
                     .background(C.Sheet.copy(alpha = 0.94f), shape).border(1.dp, C.Line, shape)
-                    .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f).dp).verticalScroll(rememberScrollState()).padding(18.dp),
+                    .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f).dp).padding(18.dp),
             ) {
+              // The lines scroll on a short screen; the buttons below always stay in view.
+              Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Text(if (calm) "SAVED FOR TONIGHT" else "WHAT YOU DID", color = look.accent, style = W1.meta.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp))
                 Text(DoneCardRules.minutes(s.minutes), color = C.Text, style = W1.page.copy(fontSize = 28.sp, lineHeight = 32.sp))
                 Text("${s.title} · ${s.moment.label}", color = C.Muted, style = W1.secondary, maxLines = 2)
@@ -378,6 +380,7 @@ private fun DoneCardOverlay(s: DoneSession, app: com.hobbies.tracker.ui.AppState
                         Column { Text(if (calm) "Next time (tomorrow)" else "Next time", color = C.Muted, style = W1.meta); Text(n, color = C.Text, style = W1.action.copy(fontWeight = FontWeight.Bold)) }
                     }
                 }
+              }
                 val bk = DoneCardRules.beat(p, 0.75f, 0.12f)
                 Row(Modifier.padding(top = 14.dp).fillMaxWidth().graphicsLayer { alpha = bk; translationY = (1f - bk) * 20f }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val btn = RoundedCornerShape(com.hobbies.tracker.ui.theme.Radius.button)
