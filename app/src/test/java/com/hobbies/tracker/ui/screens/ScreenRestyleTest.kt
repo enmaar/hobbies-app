@@ -101,4 +101,10 @@ class ScreenRestyleTest {
         assertEquals("Added to Bedtime, up next", MythicAddRules.addedLine(Moment.BEDTIME, Status.UP_NEXT, false))
         assertEquals("Added, waiting on Someday", MythicAddRules.addedLine(Moment.KOBO, Status.ON_HOLD, true))
     }
+
+    @Test fun addRecentIsNewestFirstAndShort() {
+        val items = (1..6).map { Item(id = it.toLong(), title = "T$it", type = MediaType.MANGA, moment = Moment.QUICK, addedAt = it * 1000L) }
+        assertEquals(listOf(6L, 5L, 4L, 3L), MythicAddRules.recent(items.shuffled()).map { it.id })
+        assertTrue(MythicAddRules.recent(emptyList()).isEmpty())
+    }
 }

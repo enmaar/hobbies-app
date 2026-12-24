@@ -383,6 +383,8 @@ class P708SaveTest {
             "HobbiesApp.kt", "ui/screens/ContinueBarUi.kt", "ui/screens/NextRewardUi.kt", "ui/screens/Week.kt", "widget/HeroWidget.kt",
             "ui/screens/Museum.kt", "ui/screens/MuseumProof.kt", "ui/screens/Library.kt", "ui/screens/MomentSwitchUi.kt",
             "ui/screens/ReleasesUi.kt", "ui/screens/SettingsHome.kt", "ui/screens/Sheets.kt",
+            // D905 Add a title: "Recently added" is a plain read-only list of every title (imported ones too, so nothing is added twice)
+            "ui/screens/MythicAdd.kt",
         )
         assertEquals("new or moved library readers: check them for dormant imported titles, then list them here", emptySet<String>(), found - checked)
     }

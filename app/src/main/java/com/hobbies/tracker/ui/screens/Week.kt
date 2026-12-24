@@ -27,7 +27,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
+import com.hobbies.tracker.ui.components.LocalMythicFrame
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,7 +81,10 @@ fun WeekScreen(onBack: () -> Unit, onSwitch: (String) -> Unit = {}) {
     var weeksBack by remember { mutableIntStateOf(0) }
     val tick = minuteTicker()
     val chips: @Composable () -> Unit = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+        if (Mythic.on) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp).selectableGroup()) {
+            MythicChip("This week", weeksBack == 0) { weeksBack = 0 }
+            MythicChip("Last week", weeksBack == 1) { weeksBack = 1 }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
             FilterChip(selected = weeksBack == 0, onClick = { weeksBack = 0 }, label = { Text("This week") })
             FilterChip(selected = weeksBack == 1, onClick = { weeksBack = 1 }, label = { Text("Last week") })
         }
@@ -142,6 +147,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.WeekBody(
         w.bestMoment?.let { m ->
             WCard {
                 WLabel("BEST MOMENT OF THE WEEK")
+                if (LocalMythicFrame.current) Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
                     Text(m.emoji, fontSize = 30.sp)
                     Spacer(Modifier.width(10.dp))

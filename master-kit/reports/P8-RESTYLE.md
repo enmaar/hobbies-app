@@ -44,12 +44,23 @@ Branch `claude/project-thread-y67qdv` from `integration` 6b041f8 (includes PR 29
   - The finish screen has no separate Skip: Done with nothing touched saves nothing.
   - The finish screen is not driven on the emulator (local captures only).
 
+## Polish after the owner's 1430 screenshots (2026-12-24)
+Enmaar approved the look on 2026-12-24 at 11:02 UTC ("1 yes (but we'll change things to them later)"). The finish screen and the search results count as approved without screenshots. The coordinator's notes on the screenshots were fixed:
+- **Shop:** the card no longer repeats the gold total (the page badge shows it), and the price buttons use the same drawn coin.
+- **Recap:** "This week" / "Last week" use the skin's chip (`MythicChip`), and there is more room under "BEST MOMENT OF THE WEEK".
+- **Museum:** "Walk in" is centred on the title line in the skin's accent colour. The totals line, the chips and the texts all start at the page's 16 dp edge. Its chips are the skin chip.
+- **Empty pages** (`MythicEmpty`):
+  - Add a title shows a "Find a title" panel and the last four titles added.
+  - Discover shows a panel with "Refresh now".
+  - The empty trophy room is a lit panel.
+- `P708SaveTest` lists the new read-only "Recently added" reader (every title, imported ones too, so nothing is added twice).
+
 ## Not changed (deferred)
 - The card pop-ups that follow a finish are still separate: they are a shown/marked queue in `MainActivity`. Folding them in touches reward-shown marking, so they need their own small batch.
 - Releases, Habits, the old Village, old full lists and the first-start class picker keep the shared frame (PR 297) and were not redrawn.
 
 ## Evidence
-- Unit tests: local `testDebugUnitTest` **2991 run, 0 failed, 20 skipped** after the review fixes (CI repeats them). New: `ScreenRestyleTest` (10). `P404Test` stays green: the ServiceCard source line is kept as it was.
+- Unit tests: local `testDebugUnitTest` **3002 run, 0 failed, 20 skipped** after the polish (2991 after the review fixes) (CI repeats them). New: `ScreenRestyleTest` (11). `P404Test` stays green: the ServiceCard source line is kept as it was.
 - `test_hooks.py` 97/97, `check-test-hooks.sh` ok, `check-private-boundary.sh` ok, `smoke-select.sh --self-test` 0 failures.
 - Emulator: the new section `0876-MYTHIC-RESTYLE` (Add, Recap switch, Discover, Connected apps, gold badge in every skin) plus `MYTHIC-FIX`, `MYTHIC`, `P1-SKIN` and the core set on the head (`[smoke-only:MYTHIC-RESTYLE,MYTHIC-FIX|MYTHIC|P1-SKIN]`, three parts: MYTHIC and P1-SKIN together ran past the part time limit).
 - Local Robolectric captures (S26 size, synthetic titles) were checked for every changed screen. They are not committed.

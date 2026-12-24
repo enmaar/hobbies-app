@@ -48,6 +48,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -112,6 +113,10 @@ internal object MythicAddRules {
     }
 
     /** One list from several searches: the best match of each kind first, then the second of each, and so on. */
+    /** The last [max] titles added, newest first (the empty Add page shows them so nothing is added twice). */
+    fun recent(items: List<com.hobbies.tracker.data.Item>, max: Int = 4): List<com.hobbies.tracker.data.Item> =
+        items.sortedByDescending { it.addedAt }.take(max)
+
     /** The banner's first line, from what was really saved. */
     fun addedLine(m: Moment, status: com.hobbies.tracker.data.Status?, someday: Boolean): String = when {
         someday -> "Added, waiting on Someday"
@@ -160,6 +165,10 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
     var job by remember { mutableStateOf<Job?>(null) }
     var added by remember { mutableStateOf<JustAdded?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The last titles added (read only), shown while the search is empty; refreshed after each add or undo.
+    val recent by androidx.compose.runtime.produceState(emptyList<com.hobbies.tracker.data.Item>(), added) {
+        value = runCatching { MythicAddRules.recent(repo.allItemsOnce()) }.getOrDefault(emptyList())
+    }
     // A result's moment, when changed by hand ("change"): keyed by the result.
     val chosen = remember { mutableStateMapOf<MetaResult, Pair<Moment, MediaType>>() }
 
@@ -226,9 +235,15 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                             onUndo = { scope.launch { if (repo.undoFreshAdd(a.id, a.title, a.restoreGen)) state.toast("Removed ${a.title}") else state.toast("${a.title} stays: it already has progress") }; added = null })
                     }
                 }
-                if (query.isBlank()) item(key = "hint") {
-                    Text("Type a title. Anime, manga, series, books and games are searched at once, and each one goes to its own moment.",
-                        color = t.muted, style = Mythic.small, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 8.dp))
+                if (query.isBlank()) {
+                    // Restyle polish: a calm panel and the last titles added (so nothing is added twice) fill the empty page.
+                    item(key = "hint") {
+                        MythicEmpty("🔎", "Find a title", "Anime, manga, series, books and games are searched at once, and each one goes to its own moment.", Modifier.padding(top = 4.dp))
+                    }
+                    if (recent.isNotEmpty()) item(key = "recentLabel") {
+                        Text("RECENTLY ADDED", color = t.muted, style = Mythic.eyebrow, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
+                    }
+                    items(recent, key = { "recent" + it.id }) { i -> RecentRow(i) }
                 } else if (!loading) item(key = "count") {
                     Text(if (hits.isEmpty() && searched) "No matches found online." else if (kind == null) "Everything that matches, any kind" else "Only ${MythicAddRules.KINDS.first { it.second == kind }.first.lowercase()}",
                         color = t.muted, style = Mythic.small, modifier = Modifier.padding(horizontal = 4.dp))
@@ -297,6 +312,22 @@ private fun HitRow(h: AddHit, target: Pair<Moment, MediaType>, choices: List<Pai
                     .semantics { contentDescription = if (done) "${h.r.title} added" else "Add ${h.r.title}" },
                 contentAlignment = Alignment.Center,
             ) { Icon(if (done) Icons.Filled.Check else Icons.Filled.Add, null, tint = t.onAccent, modifier = Modifier.size(26.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun RecentRow(i: com.hobbies.tracker.data.Item) {
+    val t = LocalMythic.current
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(36.dp).height(50.dp).clip(RoundedCornerShape(7.dp)).background(Brushes.cover(t, i.moment)), contentAlignment = Alignment.Center) {
+            Text(i.moment.emoji, modifier = Modifier.clearAndSetSemantics { })
+            AsyncImage(i.coverUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(i.title, color = t.text, style = Mythic.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${i.moment.label} · ${i.type.label}", color = t.muted, style = Mythic.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

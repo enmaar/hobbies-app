@@ -39,6 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -236,7 +238,7 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
     val mythic = Mythic.on
     val lazy: @Composable (Modifier, PaddingValues) -> Unit = { mod, pad ->
         LazyColumn(state = list, modifier = mod, contentPadding = pad) {
-            item(key = "top") { if (mythic) Column(Modifier.padding(horizontal = 8.dp)) { Totals(d) } else Header(d, onBack) }
+            item(key = "top") { if (mythic) Column(Modifier.padding(start = 4.dp, end = 8.dp, bottom = 4.dp)) { Totals(d) } else Header(d, onBack) }
             item(key = "tabs") { TabRow() }
             if (d == null) item(key = "wait") { Note("Opening the museum…", Modifier.padding(16.dp)) }
             else when (MuseumUi.tab) {
@@ -249,8 +251,9 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
         }
     }
     if (mythic) MythicPage("Museum", onBack, actions = {
-        Text("Walk in", color = Gold, style = Mythic.bodyBold, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { MuseumUi.room = true }
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 14.dp))
+        Text("Walk in", color = LocalMythic.current.accent, style = Mythic.bodyBold, modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(12.dp))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { MuseumUi.room = true }
+            .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 12.dp))
     }) { top ->
         androidx.compose.runtime.CompositionLocalProvider(com.hobbies.tracker.ui.components.LocalMythicFrame provides true) {
             lazy(Modifier.fillMaxSize().navigationBarsPadding(), PaddingValues(top = top, bottom = 32.dp))
@@ -293,13 +296,18 @@ private fun Totals(d: MuseumData?) {
 
 @Composable
 private fun MChip(label: String, on: Boolean, onClick: () -> Unit) {
+    // Restyle polish: the skin's own chip in a new skin (same labels, same order).
+    if (Mythic.on) { MythicChip(label, on, onClick); return }
     FilterChip(selected = on, onClick = onClick, label = { Text(label, fontSize = 13.sp) },
         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = C.Violet.copy(alpha = 0.25f), labelColor = C.Muted, selectedLabelColor = C.Text))
 }
 
 @Composable
 private fun MChipRow(content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    // In a new skin every museum line starts at the page's 16 dp edge (owner's 1430 screenshot).
+    val mythic = Mythic.on
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = if (mythic) 16.dp else 12.dp).let { if (mythic) it.padding(vertical = 3.dp).selectableGroup() else it },
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 
 @Composable
@@ -359,7 +367,11 @@ private fun LazyListScope.trophyItems(d: MuseumData, onOpenItem: (Long) -> Unit)
         val rated = list.mapNotNull { it.rating }
         Note("${list.size} shown" + (if (rated.isNotEmpty()) " · average ${"%.1f".format(rated.average())}★" else ""), Modifier.padding(horizontal = 16.dp))
     }
-    if (list.isEmpty()) item(key = "tnone") { Note("Nothing here yet. Your first finished title will shine here.", Modifier.padding(16.dp)) }
+    if (list.isEmpty()) item(key = "tnone") {
+        // Restyle polish: in a new skin the empty trophy room is a lit plinth, not a bare line.
+        if (Mythic.on) MythicEmpty("🏆", "Your trophy room is waiting", "Finish a title and its trophy stands here, with your stars and your note.", Modifier.padding(16.dp))
+        else Note("Nothing here yet. Your first finished title will shine here.", Modifier.padding(16.dp))
+    }
     items(list, key = { "t" + it.item.id }) { f ->
         Row(Modifier.fillMaxWidth().clickable { onOpenItem(f.item.id) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(f.item, Modifier.size(44.dp, 62.dp).clip(RoundedCornerShape(6.dp)), emojiSize = 18)

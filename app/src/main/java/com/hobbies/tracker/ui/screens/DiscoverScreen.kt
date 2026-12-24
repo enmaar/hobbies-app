@@ -111,7 +111,15 @@ fun DiscoverScreen(onBack: () -> Unit) {
         }
         ui.message?.let { m -> item { HCard { Note(m); TextAction("OK", { Discover.message = null }) } } }
         val list = Discover.ranked(ui)[ui.category].orEmpty()
-        if (list.isEmpty()) item { HCard { Note(if (ui.state.categories[ui.category] == null) "Tap Refresh to fetch new titles." else "Nothing new to show here (all hidden, already in your lists, or the source gave nothing).") } }
+        if (list.isEmpty()) item {
+            val never = ui.state.categories[ui.category] == null
+            // Restyle polish: in a new skin the empty list is one calm panel with the Refresh button in it.
+            if (mythic) MythicEmpty("🧭", if (never) "Nothing fetched yet" else "Nothing new here",
+                if (never) "Refresh looks up new ${Discover.categoryLabel(ui.category).lowercase()} that fit what you finished and liked. Nothing joins your lists unless you add it."
+                else "Everything it found is hidden, already in your lists, or the source gave nothing. Try another kind or refresh later.",
+                action = if (ui.busy) null else "Refresh now", onAction = { scope.launch { Discover.refresh(ctx) } })
+            else HCard { Note(if (never) "Tap Refresh to fetch new titles." else "Nothing new to show here (all hidden, already in your lists, or the source gave nothing).") }
+        }
         list.forEachIndexed { i, r -> item(key = r.candidate.key) { DiscoverRow(i + 1, r) } }
         if (mythic && !settingsOpen) item { HCard {
             com.hobbies.tracker.ui.components.SettingRow("Settings and feedback", "List size, daily refresh, your likes and hidden titles", onClick = { settingsOpen = true })
