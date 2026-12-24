@@ -187,5 +187,11 @@ object WidgetUpdater {
         run(HeroWidget::class.java) { HeroWidget() }
         run(BlockerWidget::class.java) { BlockerWidget() }
         run(HeroSceneWidget::class.java) { HeroSceneWidget() }
+        // D955: the compact widgets.
+        run(NowStripWidget::class.java) { NowStripWidget() }
+        run(QuickPlusWidget::class.java) { QuickPlusWidget() }
+        run(MomentsListWidget::class.java) { MomentsListWidget() }
+        run(StreakMiniWidget::class.java) { StreakMiniWidget() }
+        run(HeroMiniWidget::class.java) { HeroMiniWidget() }
     }
 }
