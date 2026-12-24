@@ -1390,3 +1390,5 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | P8 animations (D942) | Boss Motion on the GPU (`Canvas.drawVertices` + `BitmapShader`, as D932 plans) would cost far less CPU but is not pixel-identical (no depth buffer, other filtering): needs a look check | With the Blender build | Open |
 | P8 animations (D942) | Companions still throws away about 100 KB per frame (layered pet art); caching it needs its own picture check | Later speed pass | Open |
 | P8 animations (D941) | Phone frame time, heat and battery of the animated looks are not measured (host and emulator numbers only) | Ultimate Bug Check | Open |
+| P8 widgets/web (D945-D950, review 2) | `web/style.css` skin styling uses `color-mix()`: browsers older than ~2023 drop the scene, veil and borders (page stays readable) | Later polish pass | Open |
+| P8 widgets/web (D945-D950, review 2) | `HeroWidget`/`HeroSceneWidget` `Framed(...)`: clickable now before cornerRadius/background; expected no visible or tap difference, traceability only | Later polish pass | Open |

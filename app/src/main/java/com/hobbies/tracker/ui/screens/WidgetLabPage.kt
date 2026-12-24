@@ -39,7 +39,19 @@ import com.hobbies.tracker.ui.components.Note
 import com.hobbies.tracker.ui.components.PrimaryButton
 import com.hobbies.tracker.ui.theme.Space
 import com.hobbies.tracker.BuildConfig
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import com.hobbies.tracker.widget.HeroMiniWidget
+import com.hobbies.tracker.widget.HeroMiniWidgetReceiver
 import com.hobbies.tracker.widget.HeroSceneWidget
+import com.hobbies.tracker.widget.MomentsListWidget
+import com.hobbies.tracker.widget.MomentsListWidgetReceiver
+import com.hobbies.tracker.widget.NowStripWidget
+import com.hobbies.tracker.widget.NowStripWidgetReceiver
+import com.hobbies.tracker.widget.QuickPlusWidget
+import com.hobbies.tracker.widget.QuickPlusWidgetReceiver
+import com.hobbies.tracker.widget.StreakMiniWidget
+import com.hobbies.tracker.widget.StreakMiniWidgetReceiver
 import com.hobbies.tracker.widget.HeroSceneWidgetReceiver
 import com.hobbies.tracker.widget.HobbyWidget
 import com.hobbies.tracker.widget.MomentWidget
@@ -65,18 +77,31 @@ object WidgetLabHost {
     /** This app's own widget host (a launcher uses its own number; this one only holds lab previews). */
     const val HOST_ID = WidgetLooks.LAB_HOST_ID
 
-    /** [kind] null = the hero scene. */
-    data class Slot(val key: String, val kind: WidgetKind?, val group: Int, val wDp: Int, val hDp: Int, val style: WidgetStyle? = null, val sky: String? = null)
+    /** [kind] null = the hero scene, or with [compact] one of the compact widgets (D955: no looks). */
+    data class Slot(
+        val key: String, val kind: WidgetKind?, val group: Int, val wDp: Int, val hDp: Int, val style: WidgetStyle? = null, val sky: String? = null,
+        val compact: Class<out GlanceAppWidgetReceiver>? = null, val make: (() -> GlanceAppWidget)? = null,
+    )
 
-    val GROUPS = listOf("Now", "Tiles", "Streak + list", "Hero scene")
+    val GROUPS = listOf("Now", "Tiles", "Streak + list", "Hero scene", "Compact")
 
-    /** Every look each widget offers (D462) + the hero scene at four times of day: seventeen previews. */
+    /** D955: the five compact widgets, each once (they follow the skin and have no look picker). */
+    private val compactSlots = listOf(
+        Slot("compact-now", null, 4, 300, 64, compact = NowStripWidgetReceiver::class.java, make = { NowStripWidget() }),
+        Slot("compact-all", null, 4, 300, 220, compact = MomentsListWidgetReceiver::class.java, make = { MomentsListWidget() }),
+        Slot("compact-plus", null, 4, 90, 90, compact = QuickPlusWidgetReceiver::class.java, make = { QuickPlusWidget() }),
+        Slot("compact-streak", null, 4, 150, 64, compact = StreakMiniWidgetReceiver::class.java, make = { StreakMiniWidget() }),
+        Slot("compact-hero", null, 4, 150, 64, compact = HeroMiniWidgetReceiver::class.java, make = { HeroMiniWidget() }),
+    )
+
+    /** Every look each widget offers (D462) + the hero scene at four times of day + the five compact widgets: twenty-two previews. */
     val slots: List<Slot> =
         WidgetKind.NOW.looks.map { Slot("now-${it.key}", WidgetKind.NOW, 0, 300, 150, style = it) } +
             WidgetKind.MOMENT.looks.map { Slot("moment-${it.key}", WidgetKind.MOMENT, 1, 150, 150, style = it) } +
             WidgetKind.STREAK.looks.map { Slot("streak-${it.key}", WidgetKind.STREAK, 2, 300, 70, style = it) } +
             WidgetKind.ALL.looks.map { Slot("all-${it.key}", WidgetKind.ALL, 2, 300, 250, style = it) } +
-            HeroSceneWidget.SKIES.map { Slot("hero-$it", null, 3, 340, 190, sky = it) }
+            HeroSceneWidget.SKIES.map { Slot("hero-$it", null, 3, 340, 190, sky = it) } +
+            compactSlots
 
     var group by mutableIntStateOf(0)
     var needsConsent by mutableStateOf(false)
@@ -105,7 +130,7 @@ object WidgetLabHost {
 
     fun host(ctx: Context): AppWidgetHost = host ?: LabHost(ctx.applicationContext).also { host = it }
 
-    private fun provider(ctx: Context, k: WidgetKind?) = ComponentName(ctx, k?.let { WidgetLooks.receiverOf(it) } ?: HeroSceneWidgetReceiver::class.java)
+    private fun provider(ctx: Context, s: Slot) = ComponentName(ctx, s.compact ?: s.kind?.let { WidgetLooks.receiverOf(it) } ?: HeroSceneWidgetReceiver::class.java)
 
     private fun options(s: Slot) = Bundle().apply {
         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, s.wDp); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, s.wDp)
@@ -128,13 +153,13 @@ object WidgetLabHost {
                 val awm = AppWidgetManager.getInstance(app)
                 val h = host(app)
                 val existing = h.appWidgetIds.sorted()
-                val reuse = existing.size == slots.size && existing.zip(slots).all { (id, s) -> awm.getAppWidgetInfo(id)?.provider == provider(app, s.kind) }
+                val reuse = existing.size == slots.size && existing.zip(slots).all { (id, s) -> awm.getAppWidgetInfo(id)?.provider == provider(app, s) }
                 val list = if (reuse) existing else { h.deleteHost(); slots.map { h.allocateAppWidgetId() } }
                 for ((id, s) in list.zip(slots)) {
-                    if (!reuse && !awm.bindAppWidgetIdIfAllowed(id, provider(app, s.kind), options(s))) {
+                    if (!reuse && !awm.bindAppWidgetIdIfAllowed(id, provider(app, s), options(s))) {
                         // Review F2/F4: keep this id alive for Android's permission screen (it binds it); the next set-up
                         // after the answer starts clean. Only "Always allow" lets all twelve previews bind.
-                        consentSlot = id to provider(app, s.kind)
+                        consentSlot = id to provider(app, s)
                         ids = emptyMap(); needsConsent = true; ready = false
                         return@runCatching false
                     }
@@ -148,10 +173,10 @@ object WidgetLabHost {
                         s.style?.let { p[WidgetLooks.KEY] = it.key }
                         s.sky?.let { p[WidgetLooks.SKY] = it }
                     }
-                    when (s.kind) {
+                    (s.make?.invoke() ?: when (s.kind) {
                         WidgetKind.NOW -> NowWidget(); WidgetKind.MOMENT -> MomentWidget(); WidgetKind.STREAK -> StreakWidget()
                         WidgetKind.ALL -> HobbyWidget(); null -> HeroSceneWidget()
-                    }.update(app, gid)
+                    }).update(app, gid)
                 }
                 // Review F1: (re)start listening after every set-up: deleteHost() drops the host's callbacks on the system
                 // side, so a listener started before it would never hear the previews again. Kept running while Hobbies

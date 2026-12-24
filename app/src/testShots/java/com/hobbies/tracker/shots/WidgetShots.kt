@@ -15,6 +15,11 @@ import com.hobbies.tracker.repo
 import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.ui.theme.Skin
 import com.hobbies.tracker.ui.theme.Skins
+import com.hobbies.tracker.widget.HeroMiniWidget
+import com.hobbies.tracker.widget.MomentsListWidget
+import com.hobbies.tracker.widget.NowStripWidget
+import com.hobbies.tracker.widget.QuickPlusWidget
+import com.hobbies.tracker.widget.StreakMiniWidget
 import com.hobbies.tracker.widget.HeroSceneWidget
 import com.hobbies.tracker.widget.HeroWidget
 import com.hobbies.tracker.widget.HobbyWidget
@@ -96,6 +101,12 @@ class WidgetShots {
                 }
                 safe("hero") { shot(HeroWidget(), "${k}_hero", DpSize(320.dp, 180.dp), null) }
                 safe("scene") { shot(HeroSceneWidget(), "${k}_scene", DpSize(320.dp, 180.dp), null) }
+                // D955: the compact widgets (no looks).
+                safe("c-now") { shot(NowStripWidget(), "${k}_c_now", DpSize(320.dp, 64.dp), null) }
+                safe("c-all") { shot(MomentsListWidget(), "${k}_c_all", DpSize(320.dp, 220.dp), null) }
+                safe("c-plus") { shot(QuickPlusWidget(), "${k}_c_plus", DpSize(80.dp, 80.dp), null) }
+                safe("c-streak") { shot(StreakMiniWidget(), "${k}_c_streak", DpSize(150.dp, 64.dp), null) }
+                safe("c-hero") { shot(HeroMiniWidget(), "${k}_c_hero", DpSize(150.dp, 64.dp), null) }
             }
         }
     }
