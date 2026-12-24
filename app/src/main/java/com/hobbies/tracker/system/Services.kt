@@ -51,14 +51,102 @@ object Timer {
         val item = repo.get(itemId) ?: return Start.REFUSED
         if (item.setAside) return Start.REFUSED
         val running = repo.runningTimerMinutes()
-        if (running != null && com.hobbies.tracker.data.TimerLength.of(running) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) return Start.CHECK_FIRST
+        if (running != null && needsCheck(c)) return Start.CHECK_FIRST
         // Bug hunt D924: when the running timer can't be saved yet (a restore is running), the new timer is refused
         // instead of overwriting the old one's start, which lost that session's minutes.
         if (!mayReplace(running != null) { stop(c) }) return Start.REFUSED
         val now = System.currentTimeMillis()
         repo.prefs.setTimer(itemId, now)
         Notifier.timer(c, item, now)
+        com.hobbies.tracker.data.TimerNudge.forget(c)
+        armNudge(c)
+        settleNote(c, now)
         return Start.STARTED
+    }
+
+    /**
+     * D966 + D985: the running timer must be checked before it is saved: over 6 hours, or more than 4 hours since its
+     * start / the last "Still playing" tap (the quiet note went unanswered for an hour).
+     */
+    suspend fun needsCheck(c: Context, now: Long = System.currentTimeMillis()): Boolean {
+        val n = c.repo.runningTimer() ?: return false
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(n.start, now)
+        return com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL ||
+            com.hobbies.tracker.data.TimerNudge.askAtStop(n.start, com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start), now)
+    }
+
+    /** D984: wakes the app (inexactly: roughly on time, later when an idle phone dozes) when the quiet note is due. */
+    suspend fun armNudge(c: Context) {
+        val n = c.repo.runningTimer() ?: return
+        // The next quiet note, but never later than the D966 6-hour note.
+        val sixHours = n.start + (com.hobbies.tracker.data.TimerLength.ASK_ABOVE_MINUTES + 1) * 60_000L
+        armAt(c, n.start, minOf(com.hobbies.tracker.data.TimerNudge.dueAt(n.start, com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start)), sixHours))
+    }
+
+    private fun nudgeIntent(c: Context, start: Long?, flags: Int): PendingIntent? {
+        val i = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TIMER_NUDGE)
+        if (start != null) i.putExtra(ActionReceiver.EXTRA_START, start)
+        return PendingIntent.getBroadcast(c, 4002, i, flags or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun armAt(c: Context, start: Long, at: Long) {
+        val pi = nudgeIntent(c, start, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+        runCatching { c.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC_WAKEUP, maxOf(at, System.currentTimeMillis() + 60_000L), 10 * 60_000L, pi) }
+    }
+
+    /** No timer left: the nudge alarm and the "Still playing" memory go too. */
+    fun forgetNudge(c: Context) {
+        nudgeIntent(c, null, PendingIntent.FLAG_NO_CREATE)?.let { pi ->
+            runCatching { c.getSystemService(AlarmManager::class.java).cancel(pi) }
+            pi.cancel()
+        }
+        com.hobbies.tracker.data.TimerNudge.forget(c)
+    }
+
+    /** A note was posted for the timer that started at [start]: if that timer stopped or changed meanwhile, the note is put right. */
+    private suspend fun settleNote(c: Context, start: Long) {
+        val now = c.repo.runningTimer()
+        if (now == null) Notifier.cancel(c, Notifier.ID_TIMER)
+        else if (now.start != start) c.repo.get(now.itemId)?.let { Notifier.timer(c, it, now.start) }
+    }
+
+    /**
+     * D984: the alarm fired. Only for the timer it was set for, and only when the note is really due: over 6 hours the
+     * D966 "check the time" note, else the quiet "Still playing?" note (no sound, same notification), and a last wake
+     * when the timer passes 6 hours so the D966 note replaces it.
+     */
+    suspend fun nudge(c: Context, start: Long, now: Long = System.currentTimeMillis()) {
+        val n = c.repo.runningTimer() ?: return
+        if (n.start != start) { armNudge(c); return }
+        val sure = com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start)
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(n.start, now)
+        val over = com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL
+        // Over 6 hours the D966 note is due whatever the last tap; before that only once the quiet note is due.
+        if (!over && now < com.hobbies.tracker.data.TimerNudge.dueAt(n.start, sure) - 60_000L) { armNudge(c); return }
+        val item = c.repo.get(n.itemId) ?: return
+        if (over) Notifier.timerCheck(c, item, n.start, minutes)
+        else {
+            Notifier.timerStill(c, item, n.start, minutes)
+            armAt(c, n.start, n.start + (com.hobbies.tracker.data.TimerLength.ASK_ABOVE_MINUTES + 1) * 60_000L)
+        }
+        settleNote(c, n.start)
+    }
+
+    /**
+     * D984: "Still playing" on the note: remembered for this timer, the normal note is back, the next check in 3 hours.
+     * Past 6 hours a tap can't vouch for the whole time (D966): nothing is remembered and the "check the time" note stays.
+     */
+    suspend fun stillPlaying(c: Context, start: Long, now: Long = System.currentTimeMillis()) {
+        val n = c.repo.runningTimer()
+        if (n == null) { Notifier.cancel(c, Notifier.ID_TIMER); return }
+        if (n.start != start) return
+        val item = c.repo.get(n.itemId) ?: return
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(n.start, now)
+        if (com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) { Notifier.timerCheck(c, item, n.start, minutes); settleNote(c, n.start); return }
+        com.hobbies.tracker.data.TimerNudge.markSure(c, n.start, now)
+        Notifier.timer(c, item, n.start)
+        armNudge(c)
+        settleNote(c, n.start)
     }
 
     /** D966: the timer note asks to check a forgotten timer in the app (from a tile, shortcut or notification). */
@@ -79,12 +167,14 @@ object Timer {
         // is running, the timer keeps running (null) so nothing is lost.
         val minutes = c.repo.stopTimer(typed, expected) ?: return null
         Notifier.cancel(c, Notifier.ID_TIMER)
+        if (c.repo.runningTimer() == null) forgetNudge(c)
         return minutes
     }
 
     suspend fun cancel(c: Context) {
         c.repo.prefs.clearTimer()
         Notifier.cancel(c, Notifier.ID_TIMER)
+        forgetNudge(c)
     }
 }
 
