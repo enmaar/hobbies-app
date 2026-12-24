@@ -1,6 +1,9 @@
 package com.hobbies.tracker.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,7 +65,38 @@ object ScrollCardLook {
     }
 
     /** The answers that mean you chose a hobby (or the calm night choice) over the feed. */
-    private val CHOSE = setOf(ScrollLearning.Answer.HOBBY.name, ScrollLearning.Answer.OTHER.name, ScrollLearning.Answer.PHONE_DOWN.name)
+    private val CHOSE = setOf(ScrollLearning.Answer.HOBBY.name, ScrollLearning.Answer.OTHER.name, ScrollLearning.Answer.PHONE_DOWN.name, ScrollLearning.Answer.DEAL.name)
+
+    /** Pop-up swipe (D1002): at most this many titles to swipe through. */
+    const val MAX_SWIPE = 5
+
+    /**
+     * Pop-up swipe (D1002): [first] (the card's suggestion), then the other current picks you could start now, in moment
+     * order: never the car, a switched-off or hidden moment, or a set-aside title. At most [MAX_SWIPE].
+     */
+    fun swipeTitles(first: Item, active: List<Item>, off: Set<Moment>, hidden: Set<Moment>): List<Item> {
+        val rest = com.hobbies.tracker.data.MomentSwitch.eligibleActive(active, off)
+            .filter { it.id != first.id && it.moment != Moment.CAR && it.moment !in hidden }
+            .sortedWith(compareBy<Item>({ it.moment.ordinal }, { it.id }))
+            .distinctBy { it.moment }
+        return (listOf(first) + rest).take(MAX_SWIPE)
+    }
+
+    /**
+     * "Done by 22:54" (D1003): the clock time the next step ends if you start now (its usual minutes, an episode's own
+     * length). Null for a game (a session has no set length) or a step without minutes.
+     */
+    fun doneBy(pick: Item, now: Long, zone: java.time.ZoneId, is24: Boolean): String? {
+        if (pick.type == MediaType.GAME) return null
+        val mins = com.hobbies.tracker.data.Suggest.stepMinutes(pick)
+        if (mins <= 0) return null
+        val t = java.time.Instant.ofEpochMilli(now + mins * 60_000L).atZone(zone).toLocalTime()
+        val f = java.time.format.DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a", java.util.Locale.ENGLISH)
+        return "Done by " + t.format(f)
+    }
+
+    /** The swipe hint under the picture: "Swipe for another · 2 of 4". */
+    fun swipeHint(index: Int, size: Int): String? = if (size < 2) null else "Swipe for another · ${index + 1} of $size"
 
     /**
      * "This week you chose a hobby 4 of 6 times": the pop-ups of the last 7 days (the open one [except] not counted, night
@@ -87,21 +121,49 @@ fun MythicCatchCard(
     pick: Item?, moment: Moment, night: Boolean, heading: String, story: String?, why: String,
     primary: String, onPrimary: () -> Unit, secondary: List<Pair<String, () -> Unit>>, weekLine: String?,
     extra: @Composable ColumnScope.() -> Unit = {},
+    /** Pop-up deal (D1000): "1 chapter, then 5 min free", a full-width choice under the big button. */
+    deal: Pair<String, () -> Unit>? = null,
+    /** Pop-up swipe (D1002): called with +1 (next) or -1 (back) on a sideways swipe; null: no swipe. */
+    onSwipe: ((Int) -> Unit)? = null,
+    swipeHint: String? = null,
 ) {
     val t = Mythic.current
     CompositionLocalProvider(LocalMythic provides t) {
         Box(Modifier.fillMaxSize().background(t.canvas)) {
-            CatchPicture(pick, moment, night, t)
+            // D1002: the picture slides with the swipe (a short move you made yourself; nothing moves on its own).
+            androidx.compose.animation.AnimatedContent(
+                targetState = pick,
+                contentKey = { it?.id },
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)))
+                },
+                label = "catch-picture",
+            ) { p -> CatchPicture(p, moment, night, t) }
+            val swipeMod = if (onSwipe == null) Modifier else Modifier.pointerInput(onSwipe) {
+                var total = 0f
+                val need = 64.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (kotlin.math.abs(total) > need) onSwipe(if (total < 0) 1 else -1); total = 0f },
+                    onDragCancel = { total = 0f },
+                ) { change, dx -> total += dx; change.consume() }
+            }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 24.dp),
+                Modifier.fillMaxSize().then(swipeMod).verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(330.dp))
+                Spacer(Modifier.height(if (swipeHint != null) 306.dp else 330.dp))
+                swipeHint?.let { Text(it, color = t.muted, style = Mythic.small, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 6.dp)) }
                 Text(heading, color = t.text, style = Mythic.h2, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 story?.let { Text(it, color = t.text.copy(alpha = 0.86f), style = Mythic.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }
                 Text(why, color = t.muted, style = Mythic.small, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
                 Spacer(Modifier.height(40.dp))
                 MythicPrimary(primary, onPrimary, Modifier.fillMaxWidth(), minHeight = 58.dp)
+                deal?.let { (label, go) ->
+                    Spacer(Modifier.height(10.dp))
+                    MythicSecondary(label, go, Modifier.fillMaxWidth(), minHeight = 52.dp)
+                }
                 if (secondary.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -98,6 +98,7 @@ import java.io.File
  *   P6-05p (D255/D256): test_p605p get | set:sky=dusk,weather=PETALS,crowd=N,tour=1,companions=1,gate=1,tier=N,style=CINEMATIC | walk:<x> | probe (see P605pHooks)
  *   P6-10: test_p610 get | set:demo=1|0,year=YYYY,month=N,parts=…,welcome=1|0,breakdays=N (year in review; see P610Hooks)
  *   P7-02 proof: test_p702 <steps> (Rituals page: reset, load, sample, clock:, drive:, notify:, add:, idea:, fire, nottoday, get; see P702Hooks)
+ *   Pop-up deal/swipe (D1000-D1002): test_popup run | card | card_deal | reset (see PopupDealHooks)
  *   P7-03: test_p703 target:<paste> | open:ok|failfirst|failall|missing[:<paste>] | pending (see P703Hooks)
  *   P6-04a: test_p604a on | off | get | get:awake | get:normal | get:silent (see P604aHooks)
  *   P6-04a save part: test_p604m get | v2 | failcopy | events | talk | keep | edit | del (memories; see P604a2Hooks)
@@ -484,6 +485,8 @@ object TestHooks {
         "test_p709m" to { app, arg, out -> P709mHooks.step(app, arg, out) },
         // Phase 8 B1a Sanctuary (D788): a made-up manga with a real Ink Wyrm fight for the Home boss pictures (see P8HomeHooks).
         "test_p8home" to { app, arg, out -> P8HomeHooks.step(app, arg, out) },
+        // Pop-up deal and swipe (D1000-D1002, see PopupDealHooks).
+        "test_popup" to { app, arg, out -> PopupDealHooks.step(app, arg, out) },
         // Phase 8 F1 (D816): the skin switch and its safety check (see SkinHooks).
         "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
     )

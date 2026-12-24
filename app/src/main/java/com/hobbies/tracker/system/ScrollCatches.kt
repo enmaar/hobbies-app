@@ -93,7 +93,7 @@ object ScrollCatches {
     suspend fun delete(c: Context) { update(c) { ScrollLearning.deleted(it) } }
 
     /** What a card should suggest right now, and the catch to save for it (null: not recorded, e.g. while driving). */
-    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?, val replayed: Boolean = false) {
+    data class Plan(val style: Style, val moment: Moment, val item: Item?, val reason: String?, val catch: Catch?, val replayed: Boolean = false, val driving: Boolean = false) {
         /** P4-04 (D116): what the card shows, kept in its saved state. */
         val shown: ScrollLearning.Shown get() = ScrollLearning.Shown(style, moment, item?.id, reason)
     }
@@ -123,6 +123,16 @@ object ScrollCatches {
     fun creationsOf(catchId: String): List<String> = synchronized(creations) { creations[catchId]?.toList() ?: emptyList() }
 
     /**
+     * Pop-up swipe (D1002): the titles you can swipe through on a daytime card, the suggestion first. Read fresh from the
+     * library; the rules are [com.hobbies.tracker.ui.ScrollCardLook.swipeTitles].
+     */
+    suspend fun swipeTitles(c: Context, first: Item): List<Item> {
+        val repo = c.repo
+        val s = repo.prefs.get()
+        return com.hobbies.tracker.ui.ScrollCardLook.swipeTitles(first, repo.activeNow(), s.ui.offMoments, s.ui.hiddenMoments)
+    }
+
+    /**
      * P4-04 (D116, DEF-30): the plan of a re-created card: exactly what it showed first ([shown]), or the calm card when
      * that title can no longer be suggested. Never records again (the first showing was the catch) and never rolls.
      */
@@ -133,6 +143,7 @@ object ScrollCatches {
         val r = ScrollLearning.replay(shown, items, s.ui.offMoments, s.ui.hiddenMoments)
         val item = r.itemId?.let { id -> items.firstOrNull { it.id == id } }
         return Plan(r.style, r.moment, item, r.reason, null, replayed = true)
+            .copy(driving = com.hobbies.tracker.ui.fx.Motion.driving(s, System.currentTimeMillis()))
     }
 
     /**
@@ -180,9 +191,9 @@ object ScrollCatches {
             f.records, logs, ScrollLearning.Part.of(lt.hour), manga != null, bestDiffers, f.learn, now, Math.random(),
         )
         return when (style) {
-            Style.BEST -> Plan(style, best!!.moment, best, pick?.reason, catchOf(style, best.moment, best, false, pick?.reason))
-            Style.MANGA -> Plan(style, Moment.QUICK, manga, null, catchOf(style, Moment.QUICK, manga, false))
-            else -> Plan(Style.NONE, Moment.QUICK, null, null, catchOf(Style.NONE, null, null, false))
+            Style.BEST -> Plan(style, best!!.moment, best, pick?.reason, catchOf(style, best.moment, best, false, pick?.reason), driving = driving)
+            Style.MANGA -> Plan(style, Moment.QUICK, manga, null, catchOf(style, Moment.QUICK, manga, false), driving = driving)
+            else -> Plan(Style.NONE, Moment.QUICK, null, null, catchOf(Style.NONE, null, null, false), driving = driving)
         }
     }
 }

@@ -59,6 +59,9 @@ data class Settings(
     // Scroll catcher
     val scrollApps: Set<String> = emptySet(),
     val snoozeUntil: Long = 0,
+    /** Pop-up deal (D1000): the title of the open deal (0: none) and when it was made. This phone only, never backed up. */
+    val dealItem: Long = 0,
+    val dealAt: Long = 0,
     val caught: Int = 0,
     val choseHobby: Int = 0,
     /** Break days (holiday, sick) as ISO dates, comma separated: no streak loss, no HP or XP loss. */
@@ -146,6 +149,8 @@ class Prefs(private val context: Context) {
         val driveStart = longPreferencesKey("drive_start")
         val scrollApps = stringSetPreferencesKey("scroll_apps")
         val snooze = longPreferencesKey("snooze_until")
+        val dealItem = longPreferencesKey("deal_item")
+        val dealAt = longPreferencesKey("deal_at")
         val caught = intPreferencesKey("caught")
         val caughtWeek = stringPreferencesKey("caught_week")
         val caughtPrevWeek = stringPreferencesKey("caught_prev_week")
@@ -216,6 +221,8 @@ class Prefs(private val context: Context) {
         driveStart = this[K.driveStart] ?: 0,
         scrollApps = this[K.scrollApps] ?: emptySet(),
         snoozeUntil = this[K.snooze] ?: 0,
+        dealItem = this[K.dealItem] ?: 0,
+        dealAt = this[K.dealAt] ?: 0,
         caught = this[K.caught] ?: 0,
         choseHobby = this[K.chose] ?: 0,
         pauseDays = this[K.pauseDays] ?: "",
@@ -367,6 +374,10 @@ class Prefs(private val context: Context) {
     suspend fun setDriveStart(v: Long) = context.store.edit { it[K.driveStart] = v }
     suspend fun setScrollApps(v: Set<String>) = context.store.edit { it[K.scrollApps] = v }
     suspend fun setSnooze(v: Long) = context.store.edit { it[K.snooze] = v }
+    /** Pop-up deal (D1000): open a deal on [itemId] (0 ends it). */
+    suspend fun setDeal(itemId: Long, at: Long) = context.store.edit { it[K.dealItem] = itemId; it[K.dealAt] = at }
+    /** Pop-up deal kept: the free minutes start and the deal ends, in one step. */
+    suspend fun grantDeal(until: Long) = context.store.edit { it[K.snooze] = until; it[K.dealItem] = 0; it[K.dealAt] = 0 }
     suspend fun addCaught() = context.store.edit {
         it[K.caught] = (it[K.caught] ?: 0) + 1
         // Also count this week's catches for the weekly recap.
