@@ -246,8 +246,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         if (item.moment.externalAppName() != null) {
             AppLinks.open(context, item.moment, item)
         } else {
-            com.hobbies.tracker.system.Timer.start(context, item.id)
-            toast("${item.moment.emoji} Timer on for ${item.title}. Stop it here when you're done.")
+            if (com.hobbies.tracker.system.Timer.start(context, item.id)) toast("${item.moment.emoji} Timer on for ${item.title}. Stop it here when you're done.")
+            else toast(NOT_SAVED) // D924: the running timer couldn't be saved yet; it keeps running
         }
     }
 

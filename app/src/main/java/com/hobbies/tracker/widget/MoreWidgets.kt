@@ -196,7 +196,7 @@ class NowWidget : GlanceAppWidget() {
     private fun NowActions(st: WidgetState, item: com.hobbies.tracker.data.Item, accent: Color, plus: Boolean, small: Boolean, text: Color, pal: WPal) {
         val c = LocalContext.current
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (st.undoVisible) UndoPill(st.settings.undoLabel, accent)
+            if (st.undoVisibleFor(item.id)) UndoPill(st.settings.undoLabel, accent)
             else {
                 if (plus) PlusCircle(item, accent, if (small) 34.dp else 42.dp, ink = pal.onAccent)
                 val ext = externalIntent(c, item.moment, st.settings, item.id)
@@ -282,7 +282,7 @@ class MomentWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.defaultWeight())
                     if (item != null) {
                         // P7-09a: the row keeps its small look; the 48 dp touch box is laid over the corner below.
-                        if (st.undoVisible) Box(
+                        if (st.undoVisibleFor(item.id)) Box(
                             modifier = GlanceModifier.cornerRadius(14.dp).background(if (pal.isClassic) Color(0xCC130F1A) else pal.bg.copy(alpha = 0.8f)).padding(horizontal = 8.dp, vertical = 5.dp),
                         ) { Text("Undo", style = style(accent, 11, true)) }
                         else if (plus) PlusCircle(item, accent, 34.dp, clickable = false, ink = pal.onAccent)
@@ -305,12 +305,13 @@ class MomentWidget : GlanceAppWidget() {
                 }
             }
             // P7-09a A11Y-2: a 48 dp touch box over the small +1 / Undo in the corner (the tile's top row keeps its size).
-            if (item != null && (plus || st.undoVisible)) Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-                val spoken = if (st.undoVisible) "Undo the last +1" else com.hobbies.tracker.ui.screens.plusSpoken(item.type.plusLabel, item.title)
+            val undoHere = item != null && st.undoVisibleFor(item.id)
+            if (item != null && (plus || undoHere)) Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+                val spoken = if (undoHere) "Undo the last +1" else com.hobbies.tracker.ui.screens.plusSpoken(item.type.plusLabel, item.title)
                 Box(
-                    modifier = GlanceModifier.width(if (st.undoVisible) 64.dp else WidgetTouch).height(WidgetTouch)
+                    modifier = GlanceModifier.width(if (undoHere) 64.dp else WidgetTouch).height(WidgetTouch)
                         .semantics { contentDescription = spoken }
-                        .clickable(if (st.undoVisible) androidx.glance.appwidget.action.actionRunCallback<UndoAction>() else plusAction(item)),
+                        .clickable(if (undoHere) androidx.glance.appwidget.action.actionRunCallback<UndoAction>() else plusAction(item)),
                 ) {}
             }
         }

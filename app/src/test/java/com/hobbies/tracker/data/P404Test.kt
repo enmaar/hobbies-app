@@ -679,7 +679,7 @@ class P404Test {
         val block = src("java/com/hobbies/tracker/ui/BlockActivity.kt")
         assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> \"✨ Find something better\""))
         assertTrue(block.contains("ScrollLearning.shortsButton(it, moment, pick != null, calmCard)") && block.contains("calmCard = p.reason == ScrollLearning.CALM_REASON"))
-        assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }"))
+        assertTrue(block.contains("ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }"))
         assertTrue(block.contains("answer(if (button == ScrollLearning.ShortsButton.PHONE_DOWN) ScrollLearning.Answer.PHONE_DOWN else ScrollLearning.Answer.HOBBY)"))
     }
 

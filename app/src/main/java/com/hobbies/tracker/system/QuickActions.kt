@@ -123,7 +123,7 @@ class QuickActionActivity : Activity() {
             val msg = when {
                 moment != null && moment in off -> com.hobbies.tracker.data.MomentSwitch.offText(moment)
                 item == null -> "Nothing picked for ${moment?.label ?: "that moment"} yet"
-                action == ACTION_TIMER -> { Timer.start(ctx, item.id); "⏱️ ${item.title}: session started" }
+                action == ACTION_TIMER -> if (Timer.start(ctx, item.id)) "⏱️ ${item.title}: session started" else "Not saved yet, try again" // D924
                 else -> ctx.repo.plusOne(item.id)?.let { "${moment.emoji} ${it.item.title} · ${Progress.short(it.item)}" } ?: "Couldn't add"
             }
             withContext(Dispatchers.Main) { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }

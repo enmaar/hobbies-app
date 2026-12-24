@@ -122,9 +122,7 @@ class PlusOneAction : ActionCallback {
 
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[KEY] ?: return
-        context.repo.plusOne(id)
-        // Hide the Undo button again after a little while.
-        context.appScope.launch { delay(12_500); context.repo.prefs.touchWidget() }
+        context.repo.plusOne(id) // Repository hides the Undo button again after a little while (D923).
     }
 }
 
