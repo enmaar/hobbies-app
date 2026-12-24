@@ -57,6 +57,11 @@ for s in ARENA ARCHIPELAGO ORBIT; do
   mf_has "$s tools: one Back lands on the new Hero page" 'text="Your world"' "mf-$s-back"
   # 5. The scroll pop-up in the skin (the D116 test card): the title, one big button, the two small choices.
   r=$(hook --es test_p404 card); sleep 5; dump_ui "mf-$s-card" > /dev/null
+  # Since the pop-up deal (D1000) the two small choices can sit under the big buttons: the card scrolls (D928), so
+  # scroll it down once when they are not on screen yet, then look (like 0880-POPUP.sh).
+  if ! grep -q 'text="5 more minutes"' "smoke/mf-$s-card-ui.xml"; then
+    adb shell input swipe $((W / 2)) $((H * 80 / 100)) $((W / 2)) $((H * 20 / 100)) 600; sleep 2; dump_ui "mf-$s-card" > /dev/null
+  fi
   mf_has "$s pop-up: Something else" 'text="Something else"' "mf-$s-card"
   mf_has "$s pop-up: 5 more minutes" 'text="5 more minutes"' "mf-$s-card"
   adb shell input keyevent 4; sleep 1
