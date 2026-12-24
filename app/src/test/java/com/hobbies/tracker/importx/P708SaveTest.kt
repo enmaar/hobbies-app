@@ -383,6 +383,8 @@ class P708SaveTest {
             // round 2: readers through the repository's flows (hero views via Rpg.hero, finishes via Wellbeing/Completions,
             // museum collections awake-only; the rest are plain lists, pickers and settings)
             "HobbiesApp.kt", "ui/screens/ContinueBarUi.kt", "ui/screens/NextRewardUi.kt", "ui/screens/Week.kt", "widget/HeroWidget.kt",
+            // D955 compact widgets: the hero tile through Rpg.hero like HeroWidget.kt; the rest read WidgetData like the big widgets
+            "widget/CompactWidgets.kt",
             "ui/screens/Museum.kt", "ui/screens/MuseumProof.kt", "ui/screens/Library.kt", "ui/screens/MomentSwitchUi.kt",
             "ui/screens/ReleasesUi.kt", "ui/screens/SettingsHome.kt", "ui/screens/Sheets.kt",
         )

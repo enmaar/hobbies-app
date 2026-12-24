@@ -226,6 +226,41 @@
         <receiver android:name=".system.MidnightReceiver" android:exported="false" />
         <receiver android:name=".system.BlockerResumeReceiver" android:exported="false" />
 
+        <!-- D955: a compact widget (owner 2026-12-24), its own entry in the widget list. -->
+        <receiver android:name=".widget.NowStripWidgetReceiver" android:exported="true" android:label="Hobbies · Now, compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/now_strip_widget_info" />
+        </receiver>
+        <!-- D955: a compact widget (owner 2026-12-24), its own entry in the widget list. -->
+        <receiver android:name=".widget.QuickPlusWidgetReceiver" android:exported="true" android:label="Hobbies · Quick +1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_plus_widget_info" />
+        </receiver>
+        <!-- D955: a compact widget (owner 2026-12-24), its own entry in the widget list. -->
+        <receiver android:name=".widget.MomentsListWidgetReceiver" android:exported="true" android:label="Hobbies · All moments, compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/moments_list_widget_info" />
+        </receiver>
+        <!-- D955: a compact widget (owner 2026-12-24), its own entry in the widget list. -->
+        <receiver android:name=".widget.StreakMiniWidgetReceiver" android:exported="true" android:label="Hobbies · Streak, compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/streak_mini_widget_info" />
+        </receiver>
+        <!-- D955: a compact widget (owner 2026-12-24), its own entry in the widget list. -->
+        <receiver android:name=".widget.HeroMiniWidgetReceiver" android:exported="true" android:label="Hobbies · Hero, compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/hero_mini_widget_info" />
+        </receiver>
         <receiver android:name=".widget.HobbyWidgetReceiver" android:exported="true" android:label="Hobbies · All moments">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

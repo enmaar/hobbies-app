@@ -19,7 +19,7 @@ import com.hobbies.tracker.widget.WidgetWording
  *                                widget's own Glance state), RENDERS and PAYLOAD per kind:look, CAP, FALLBACKS, HERO_SKIES,
  *                                HERO_PAYLOAD, PLUS_SHOWN, PLUS_HIDDEN, PLACED (home-screen widgets with looks, lab left out), ...
  *   test_p707 setup            : binds (or reuses) the seventeen previews and gives each its look / time of day (SETUP=true|false).
- *   test_p707 group:0..3       : which previews the page shows, like the chips.
+ *   test_p707 group:0..4       : which previews the page shows, like the chips (4 = the compact widgets, D955).
  *   test_p707 cycle:<slot>     : the next look that widget offers, through [WidgetLooks.set] (the pickers' own path).
  *   test_p707 set:<slot>:<look>: one look through [WidgetLooks.set]; SET=false when that widget doesn't offer it.
  *   test_p707 reset            : clears the in-memory counters.

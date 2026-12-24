@@ -82,7 +82,8 @@ class BugHuntNightTest {
         assertFalse(Timer.mayReplace(true) { stops++; null })
         assertEquals(3, stops)
         // Review: the Home card's timer button only says "Timer started" when it did.
-        assertTrue(src("ui/screens/Home.kt").contains("state.toast(if (Timer.start(state.context, item.id)) \"Timer started. It keeps running in your notifications.\" else com.hobbies.tracker.ui.NOT_SAVED)"))
+        assertTrue(src("ui/screens/Home.kt").contains("else state.startTimer(item.id)"))
+        assertTrue(src("ui/AppState.kt").contains("com.hobbies.tracker.system.Timer.Start.REFUSED -> toast(NOT_SAVED)"))
     }
 
     // D925: "Did you finish it?" once, when a +1 reaches the end; not again at each +1 past a too-short listed length.

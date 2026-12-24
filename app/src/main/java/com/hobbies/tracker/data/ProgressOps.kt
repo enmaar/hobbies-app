@@ -252,6 +252,8 @@ class ProgressOps(
     suspend fun stopTimer(note: PendingNote<TimerNote>, minutesOf: (TimerNote) -> Int): Result? {
         val n = note.peek() ?: return null
         val r = timer(n.itemId, minutesOf(n), timerOpId(n))
+        // D966 review: an invalid length is refused WITHOUT clearing the note, so the session can still be checked and saved.
+        if (r is Result.Refused && r.reason == ProgressRules.Reason.INVALID) return r
         note.clearIf(n)
         return r
     }

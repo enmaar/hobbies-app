@@ -337,16 +337,41 @@ class Repository(
         if (ops.timer(id, minutes, opId) is ProgressOps.Result.Done) afterLog()
     } }
 
+    /** The running timer (which title, since when), or null when no timer runs. */
+    suspend fun runningTimer(): TimerNote? = prefs.timerNote.peek()
+
+    /** The running timer's measured minutes so far (at least 1), or null when no timer runs. */
+    suspend fun runningTimerMinutes(): Int? = runningTimer()?.let { TimerLength.elapsed(it.start, System.currentTimeMillis()) }
+
     /**
-     * Stops the running session timer and saves its measured minutes (B04a closeout: the timer is cleared only once
-     * the session is saved, so a failed or interrupted save never loses it). Returns the minutes saved, 0 if there was
-     * nothing to save or it is already saved, null if it could not be saved now (Stop can be tapped again).
+     * Stops the running session timer and saves its minutes (B04a closeout: the timer is cleared only once the session is
+     * saved, so a failed or interrupted save never loses it). Returns the minutes saved, 0 if there was nothing to save or
+     * it is already saved, null if it could not be saved now (the timer keeps running).
+     * D966 (owner 2026-12-24): [typed] = the minutes the owner typed for a forgotten timer; [expected] = the timer the
+     * question was about (any other timer is left alone). A measured time over 24 h is never saved (null): it is asked
+     * about in the app. The time is read once, so the check and the saved minutes always agree.
      */
-    suspend fun stopTimer(): Int? { return edits.run(null) {
-        var minutes = 0
-        val r = ops.stopTimer(prefs.timerNote) { n -> ((System.currentTimeMillis() - n.start) / 60000.0).roundToInt().coerceAtLeast(1).also { minutes = it } }
-        if (r is ProgressOps.Result.Done) { afterLog(); minutes } else 0
+    suspend fun stopTimer(typed: Int? = null, expected: TimerNote? = null): Int? { return edits.run(null) {
+        if (typed != null && typed !in 1..ProgressRules.MAX_REPORTED_MINUTES) return null
+        val peek = prefs.timerNote.peek() ?: return 0
+        if (expected != null && peek != expected) return null
+        val minutes = typed ?: TimerLength.elapsed(peek.start, System.currentTimeMillis())
+        if (TimerLength.of(minutes) == TimerLength.Kind.TOO_LONG) return null
+        // A timer that changed in between is never saved here (0 = refused, its note stays): Stop can be tapped again.
+        val r = ops.stopTimer(prefs.timerNote) { n -> if (n == peek) minutes else 0 }
+        when {
+            r is ProgressOps.Result.Done -> { afterLog(); minutes }
+            r is ProgressOps.Result.Refused && r.reason == ProgressRules.Reason.INVALID -> null
+            else -> 0
+        }
     } }
+
+    /** D966: "Stop without saving" for exactly the timer that was asked about (a newer timer is never touched). */
+    suspend fun discardTimer(expected: TimerNote): Boolean = edits.run(false) {
+        if (prefs.timerNote.peek() != expected) return@run false
+        prefs.timerNote.clearIf(expected)
+        true
+    }
 
     /** B04b: a changed progress field (a typed correction) also goes to the online profile as an operation. */
     suspend fun save(item: Item) { edits.run(Unit) {
@@ -777,6 +802,25 @@ class Repository(
     } }
 
     /**
+     * Fresh-eyes idea 8 (D982): "Swap" on the "Still into it?" question. [newId] (the first Up next title) becomes the
+     * pick and [oldId] goes to the end of Up next, in one locked step ([QuietTitles.swap]). False when nothing changed
+     * (the titles moved meanwhile, or the moment is switched off).
+     */
+    suspend fun swapPick(oldId: Long, newId: Long): Boolean { return edits.run(false) {
+        val off = offMoments()
+        val done = ops.exclusive {
+            val old = items.get(oldId) ?: return@exclusive false
+            if (old.moment in off) return@exclusive false
+            val all = Status.entries.flatMap { items.byMomentStatus(old.moment, it) }
+            val changes = QuietTitles.swap(all, oldId, newId, System.currentTimeMillis())
+            changes.forEach { items.update(it) }
+            changes.isNotEmpty()
+        }
+        if (done) changed()
+        return done
+    } }
+
+    /**
      * P5-09+10 ChatGPT F02/F03: runs [block] while title [id] is Abandoned, inside the edit gate and the progress lock, so
      * no other title change (a resume, a sync write) lands between the check and [block]'s save; null when it isn't
      * Abandoned (or a restore runs).
@@ -1062,3 +1106,24 @@ data class BackupData(
 internal object PlusAsk {
     fun finish(before: Item, after: Item, reachedEnd: Boolean): Boolean = reachedEnd && !Progress.atEnd(before) && !CaughtUp.ongoing(after)
 }
+
+/** D966 (owner 2026-12-24): forgotten timers. Up to 6 h is saved as measured; above 6 h the app asks first; above 24 h
+ *  the measured time is never saved (type the real time or discard the session). */
+object TimerLength {
+    const val ASK_ABOVE_MINUTES = 6 * 60
+    enum class Kind { NORMAL, ASK, TOO_LONG }
+    fun elapsed(start: Long, now: Long): Int = ((now - start) / 60000.0).roundToInt().coerceAtLeast(1)
+    fun of(minutes: Int): Kind = when {
+        minutes > ProgressRules.MAX_REPORTED_MINUTES -> Kind.TOO_LONG
+        minutes > ASK_ABOVE_MINUTES -> Kind.ASK
+        else -> Kind.NORMAL
+    }
+    /** "7 h 5" / "26 h" style for the question. */
+    fun typedMinutes(hours: String, mins: String): Int? {
+        val h = hours.trim().ifEmpty { "0" }.toIntOrNull() ?: return null
+        val m = mins.trim().ifEmpty { "0" }.toIntOrNull() ?: return null
+        if (h < 0 || m < 0 || m > 59) return null
+        return (h * 60 + m).takeIf { it in 1..ProgressRules.MAX_REPORTED_MINUTES }
+    }
+}
+
