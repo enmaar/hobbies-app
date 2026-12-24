@@ -94,4 +94,11 @@ class ScreenRestyleTest {
         assertEquals("week", RecapTabs.route(9))
         assertEquals(3, RecapTabs.LABELS.size)
     }
+
+    @Test fun addBannerSaysWhatWasSaved() {
+        // Review: an empty moment makes the title its pick; a switched-off moment puts it on Someday.
+        assertEquals("Added as your Bedtime pick", MythicAddRules.addedLine(Moment.BEDTIME, Status.ACTIVE, false))
+        assertEquals("Added to Bedtime, up next", MythicAddRules.addedLine(Moment.BEDTIME, Status.UP_NEXT, false))
+        assertEquals("Added, waiting on Someday", MythicAddRules.addedLine(Moment.KOBO, Status.ON_HOLD, true))
+    }
 }

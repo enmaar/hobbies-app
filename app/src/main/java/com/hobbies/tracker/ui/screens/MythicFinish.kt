@@ -3,6 +3,8 @@ package com.hobbies.tracker.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -215,12 +217,12 @@ private fun LootTiles(tiles: List<MythicFinishRules.Tile>) {
 @Composable
 private fun FinishStars(stars: Int, onStars: (Int) -> Unit) {
     val t = LocalMythic.current
-    Row(Modifier.semantics { contentDescription = "How was it? (optional)" }) {
+    Row(Modifier.selectableGroup().semantics { contentDescription = "How was it? (optional)" }) {
         (1..5).forEach { n ->
-            Text(if (n <= stars) "★" else "☆", color = if (n <= stars) com.hobbies.tracker.ui.theme.C.Amber else t.muted, fontSize = 38.sp,
+            Text(if (n <= stars) "★" else "☆", color = if (n <= stars) com.hobbies.tracker.ui.theme.C.Amber else t.muted, fontSize = capSp(38.sp),
                 modifier = Modifier.clip(RoundedCornerShape(50))
                     .semantics { contentDescription = "$n star${if (n == 1) "" else "s"}"; starState(n, stars)?.let { stateDescription = it } }
-                    .clickable(role = Role.RadioButton) { onStars(if (stars == n) 0 else n) }.padding(5.dp))
+                    .selectable(selected = stars == n, role = Role.RadioButton) { onStars(if (stars == n) 0 else n) }.padding(5.dp))
         }
     }
 }

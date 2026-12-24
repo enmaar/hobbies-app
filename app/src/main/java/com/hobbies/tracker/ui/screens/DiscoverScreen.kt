@@ -1,5 +1,8 @@
 package com.hobbies.tracker.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,14 +79,14 @@ fun DiscoverScreen(onBack: () -> Unit) {
             val t = LocalMythic.current
             Column {
                 val cats = Discovery.categories(ui.koboOn)
-                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     cats.forEach { c ->
                         val on = c == ui.category
                         Text(Discover.categoryLabel(c), color = if (on) t.onAccent else t.text, style = Mythic.label,
                             modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) t.accent else t.surface.copy(alpha = 0.85f))
                                 .border(1.dp, if (on) t.accent else t.line, RoundedCornerShape(18.dp))
-                                .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { Discover.category = c; Discover.askingFor = null }
-                                .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 13.dp))
+                                .selectable(selected = on, role = androidx.compose.ui.semantics.Role.RadioButton) { Discover.category = c; Discover.askingFor = null }
+                                .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 14.dp, vertical = 13.dp))
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

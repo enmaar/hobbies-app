@@ -236,7 +236,7 @@ fun MuseumScreen(onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
     val mythic = Mythic.on
     val lazy: @Composable (Modifier, PaddingValues) -> Unit = { mod, pad ->
         LazyColumn(state = list, modifier = mod, contentPadding = pad) {
-            item(key = "top") { if (mythic) Totals(d) else Header(d, onBack) }
+            item(key = "top") { if (mythic) Column(Modifier.padding(horizontal = 8.dp)) { Totals(d) } else Header(d, onBack) }
             item(key = "tabs") { TabRow() }
             if (d == null) item(key = "wait") { Note("Opening the museum…", Modifier.padding(16.dp)) }
             else when (MuseumUi.tab) {
@@ -277,7 +277,7 @@ private fun Header(d: MuseumData?, onBack: () -> Unit) {
 /** The museum's totals line (under the header). */
 @Composable
 private fun Totals(d: MuseumData?) {
-    Column(Modifier.padding(horizontal = 8.dp)) {
+    Column {
         val t = d?.totals
         if (t != null) {
             Text(

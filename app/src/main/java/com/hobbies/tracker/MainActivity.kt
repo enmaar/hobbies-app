@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
         }
         // B11: also a Settings page ("settings/bedtime", …), for shortcuts and the screenshot/test scripts.
         intent.getStringExtra(EXTRA_ROUTE)?.takeIf {
-            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && (it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN || it.matches(Regex("add\\?moment=[A-Z_]+")))) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
+            com.hobbies.tracker.ui.screens.SettingsRoutes.topRouteAllowed(it, BuildConfig.IS_TEST) || (it == "world" && com.hobbies.tracker.ui.screens.WorldLive.live) || com.hobbies.tracker.ui.screens.MuseumProof.allowedRoute(it) || (it == "hall" && com.hobbies.tracker.museum.Museum.enabled) || com.hobbies.tracker.ui.screens.HeroSections.allowedRoute(it) || (BuildConfig.IS_TEST && (it in com.hobbies.tracker.ui.screens.MythicRoutes.TEST_OPEN || Moment.entries.any { m -> it == "add?moment=${m.name}" })) || com.hobbies.tracker.ui.screens.SettingsRoutes.allowedRoute(it, BuildConfig.IS_TEST, com.hobbies.tracker.generation.Generation.enabled)
         }?.let { pendingRoute = it }
         if (intent.action == ACTION_WHAT_NOW) pendingWhatNow = true
         // B19: a shared link (or links, or a title) opens Quick Add; a shared list of several plain lines keeps the

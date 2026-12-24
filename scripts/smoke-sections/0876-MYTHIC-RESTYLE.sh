@@ -34,12 +34,20 @@ for s in ARENA ARCHIPELAGO ORBIT; do
     mr_alive "$s recap: Year opens"
     mr_has "$s recap: still the Recap page" 'text="Recap"' "mr-$s-year"
     mr_has "$s recap: the Week part to go back" 'text="Week"' "mr-$s-year"
+    # Back leaves the Recap page at once (the switch replaced the part, it did not stack it).
+    adb shell input keyevent 4; sleep 2; dump_ui "mr-$s-recapback" > /dev/null
+    mr_not "$s recap: Back leaves the Recap page" 'text="Recap"' "mr-$s-recapback"
   else echo "FAILED: $s recap: no Year switch"; mr_fail=$((mr_fail + 1)); fi
   # D909: Discover: titles first, its settings and feedback folded into one row.
   mr_open discover; dump_ui "mr-$s-discover" > /dev/null
   mr_alive "$s discover: the app is still running"
   mr_has "$s discover: Refresh above the list" 'text="Refresh"' "mr-$s-discover"
   mr_not "$s discover: the list size is folded away" 'text="List size"' "mr-$s-discover"
+  # D909: Museum: the skin page with Walk in; the trophy sort and filters fold behind one chip.
+  mr_open hall; dump_ui "mr-$s-hall" > /dev/null
+  mr_alive "$s museum: the app is still running"
+  mr_has "$s museum: Walk in at the top" 'text="Walk in"' "mr-$s-hall"
+  mr_has "$s museum: sort and filters folded" 'Sort and filters' "mr-$s-hall"
   # D907: Connected apps: the overview of what works first; the services' steps open on tap.
   mr_open settings/apps; dump_ui "mr-$s-apps" > /dev/null
   mr_alive "$s apps: the app is still running"

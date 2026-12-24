@@ -26,12 +26,30 @@ Branch `claude/project-thread-y67qdv` from `integration` 6b041f8 (includes PR 29
 7. **Gold coin (D911).** A drawn gold coin replaces the ring in the gold badge (Hero and Hero tools) and in the finish screen's gold tile. TalkBack still says "<n> gold". It is drawn rather than an emoji, so no phone font can turn it into an empty box.
 8. **Small fixes:** the Stats week columns' minutes stay on one line (bug-hunt item 1). Finish texts name the moment as written ("Steam Deck", not "steam deck").
 
+## Reviews (rule 19, two fresh-context reviewers, one LOW-RISK round)
+- Both reviewers scored **8.8** on `bc673ba`. Neither found a data, sync, ID, reward, restore, signing, privacy or money risk. The finish screen keeps the same close path.
+- Fixed in the review-fix commit:
+  - **Touch targets:** the Add kind chips, the "change" link and the Discover chips are 48 dp.
+  - **TalkBack:** chips and finish stars use `selectable` in a `selectableGroup`, so TalkBack says which is selected.
+  - **Add banner:** it says what was really saved (current pick / up next / Someday). It offers only the steps that can still change something. Toasts appear only when the change happened.
+  - **Undo:** it is one locked step (`Repository.undoFreshAdd`: same title, no log, no restore in between). A +1 that lands first keeps the title.
+  - **No duplicate adds:** search hits are de-duplicated by key, so the list can't crash. The hit just added shows a check.
+  - **Museum (CLASSIC):** the totals indent is back to exactly what it was.
+  - **Test build:** the `add?moment=` route accepts only real moments.
+  - **Emulator section:** it adds Museum and the Back-after-switch check.
+- Both reviewers expected 9.3 with these fixes. LOW-RISK gets one round (rule 29), so there is no re-score.
+- Deferred, noted by the reviewers:
+  - Discover's "nothing joins your lists" line and the network note now sit behind the settings row.
+  - Long switch-row texts stop at three lines (TalkBack reads them whole).
+  - The finish screen has no separate Skip: Done with nothing touched saves nothing.
+  - The finish screen is not driven on the emulator (local captures only).
+
 ## Not changed (deferred)
 - The card pop-ups that follow a finish are still separate: they are a shown/marked queue in `MainActivity`. Folding them in touches reward-shown marking, so they need their own small batch.
 - Releases, Habits, the old Village, old full lists and the first-start class picker keep the shared frame (PR 297) and were not redrawn.
 
 ## Evidence
-- Unit tests: local `testDebugUnitTest` **2990 run, 0 failed, 20 skipped** (CI repeats them). New: `ScreenRestyleTest` (9). `P404Test` stays green: the ServiceCard source line is kept as it was.
+- Unit tests: local `testDebugUnitTest` **2991 run, 0 failed, 20 skipped** after the review fixes (CI repeats them). New: `ScreenRestyleTest` (10). `P404Test` stays green: the ServiceCard source line is kept as it was.
 - `test_hooks.py` 97/97, `check-test-hooks.sh` ok, `check-private-boundary.sh` ok, `smoke-select.sh --self-test` 0 failures.
 - Emulator: the new section `0876-MYTHIC-RESTYLE` (Add, Recap switch, Discover, Connected apps, gold badge in every skin) plus `MYTHIC-FIX`, `MYTHIC`, `P1-SKIN` and the core set on the head (`[smoke-only:MYTHIC-RESTYLE,MYTHIC-FIX|MYTHIC,P1-SKIN]`).
 - Local Robolectric captures (S26 size, synthetic titles) were checked for every changed screen. They are not committed.

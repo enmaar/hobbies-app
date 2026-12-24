@@ -44,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -109,6 +112,13 @@ internal object MythicAddRules {
     }
 
     /** One list from several searches: the best match of each kind first, then the second of each, and so on. */
+    /** The banner's first line, from what was really saved. */
+    fun addedLine(m: Moment, status: com.hobbies.tracker.data.Status?, someday: Boolean): String = when {
+        someday -> "Added, waiting on Someday"
+        status == com.hobbies.tracker.data.Status.ACTIVE -> "Added as your ${m.label} pick"
+        else -> "Added to ${m.label}, up next"
+    }
+
     fun <T> merge(lists: List<List<T>>, max: Int = 24): List<T> {
         val out = mutableListOf<T>()
         var i = 0
@@ -124,7 +134,10 @@ internal object MythicAddRules {
 private data class AddHit(val r: MetaResult, val type: MediaType)
 
 /** What was just added (for its banner: start now, Someday, Undo). */
-private data class JustAdded(val id: Long, val title: String, val moment: Moment)
+private data class JustAdded(val id: Long, val title: String, val moment: Moment, val status: com.hobbies.tracker.data.Status?, val someday: Boolean, val moOff: Boolean, val restoreGen: Long, val key: String?)
+
+/** The key of one search hit (also its list key; review: a source that sends the same id twice must not crash the list). */
+private fun hitKey(h: AddHit) = h.type.name + "|" + h.r.source + "|" + (h.r.externalId ?: h.r.title)
 
 /**
  * Restyle (D905): "Add a title" in a new skin. The search line comes first and searches every kind at once; each result
@@ -161,22 +174,27 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
             val lists = coroutineScope {
                 MythicAddRules.searches(k, initialMoment).map { s -> async { runCatching { Metadata.search(q, s, key) }.getOrDefault(emptyList()).map { AddHit(it, s) } } }.awaitAll()
             }
-            hits = MythicAddRules.merge(lists)
+            hits = MythicAddRules.merge(lists).distinctBy { hitKey(it) }
             loading = false; searched = true
         }
     }
 
-    fun add(r: MetaResult?, target: Pair<Moment, MediaType>) {
+    fun add(r: MetaResult?, target: Pair<Moment, MediaType>, key: String? = null) {
         if (busy) return
         val title = r?.title ?: query.trim()
         if (title.isBlank()) return
         busy = true
         scope.launch {
             try {
+                val gen = com.hobbies.tracker.backup.RestoreGuard.generation
                 val full = r?.let { runCatching { Metadata.details(it) }.getOrDefault(it) }
                 val id = repo.add(title, target.second, target.first, full)
-                if (id > 0) added = JustAdded(id, title, target.first)
-                state.toast("${target.first.emoji} Added $title")
+                if (id > 0) {
+                    // Review: the banner says what was really saved (current pick, up next, or Someday while the moment is off).
+                    val saved = repo.get(id)
+                    added = JustAdded(id, title, target.first, saved?.status, saved?.shelf == com.hobbies.tracker.data.Shelf.SOMEDAY, target.first in off, gen, key)
+                    state.toast("${target.first.emoji} Added $title")
+                }
             } finally { busy = false }
         }
     }
@@ -188,14 +206,14 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                 Spacer(Modifier.height(4.dp))
                 SearchField(query, { query = it; search(true) }, "Search any title", false, null)
                 // The kind is optional: Everything by default.
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MythicAddRules.KINDS.forEach { (label, k) ->
                         val on = kind == k
                         Text(label, color = if (on) t.onAccent else t.text, style = Mythic.label,
                             modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) t.accent else t.surface.copy(alpha = 0.8f))
                                 .border(1.dp, if (on) t.accent else t.line, RoundedCornerShape(18.dp))
-                                .clickable(role = Role.RadioButton, onClickLabel = "Search $label") { kind = k; search(false) }
-                                .heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 11.dp))
+                                .selectable(selected = on, role = Role.RadioButton) { kind = k; search(false) }
+                                .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 14.dp, vertical = 11.dp))
                     }
                 }
             }
@@ -203,9 +221,9 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                 added?.let { a ->
                     item(key = "added") {
                         AddedBanner(a,
-                            onStart = { scope.launch { repo.makeActive(a.id); state.toast("${a.moment.emoji} ${a.title} is your current pick") }; added = null },
-                            onSomeday = { scope.launch { repo.moveTo(a.id, Place.SOMEDAY); state.toast("✨ ${a.title} saved for Someday") }; added = null },
-                            onUndo = { scope.launch { if (repo.get(a.id) != null && repo.allLogsOnce().none { it.itemId == a.id }) { repo.delete(a.id); state.toast("Removed ${a.title}") } }; added = null })
+                            onStart = { scope.launch { repo.makeActive(a.id); if (repo.get(a.id)?.status == com.hobbies.tracker.data.Status.ACTIVE) state.toast("${a.moment.emoji} ${a.title} is your current pick") }; added = null },
+                            onSomeday = { scope.launch { if (repo.moveTo(a.id, Place.SOMEDAY) != null) state.toast("✨ ${a.title} saved for Someday") }; added = null },
+                            onUndo = { scope.launch { if (repo.undoFreshAdd(a.id, a.title, a.restoreGen)) state.toast("Removed ${a.title}") else state.toast("${a.title} stays: it already has progress") }; added = null })
                     }
                 }
                 if (query.isBlank()) item(key = "hint") {
@@ -218,9 +236,11 @@ internal fun MythicAddBody(initialMoment: Moment, state: AppState, onBack: () ->
                 if (loading) item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp, color = t.accent) }
                 }
-                items(hits, key = { it.type.name + "|" + it.r.source + "|" + (it.r.externalId ?: it.r.title) }) { h ->
+                items(hits, key = { hitKey(it) }) { h ->
                     val target = chosen[h.r] ?: MythicAddRules.pick(h.type, initialMoment, off)
-                    HitRow(h, target, MythicAddRules.choices(h.type, off), off, enabled = !busy, onChange = { chosen[h.r] = it }, onAdd = { add(h.r, target) })
+                    val k = hitKey(h)
+                    // Review: the hit just added shows a check, so a second tap can't add it twice.
+                    HitRow(h, target, MythicAddRules.choices(h.type, off), off, enabled = !busy, done = added?.key == k, onChange = { chosen[h.r] = it }, onAdd = { add(h.r, target, k) })
                 }
             }
             // Not found? Add it by hand, or paste a whole list.
@@ -244,7 +264,7 @@ private fun LinkText(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HitRow(h: AddHit, target: Pair<Moment, MediaType>, choices: List<Pair<Moment, MediaType>>, off: Set<Moment>, enabled: Boolean, onChange: (Pair<Moment, MediaType>) -> Unit, onAdd: () -> Unit) {
+private fun HitRow(h: AddHit, target: Pair<Moment, MediaType>, choices: List<Pair<Moment, MediaType>>, off: Set<Moment>, enabled: Boolean, done: Boolean, onChange: (Pair<Moment, MediaType>) -> Unit, onAdd: () -> Unit) {
     val t = LocalMythic.current
     var menu by remember { mutableStateOf(false) }
     MythicPanel(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp)) {
@@ -261,7 +281,7 @@ private fun HitRow(h: AddHit, target: Pair<Moment, MediaType>, choices: List<Pai
                 Box {
                     Text(MythicAddRules.goesTo(target.first, off) + if (choices.size > 1) " · change" else "", color = t.accent, style = Mythic.small,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).let { if (choices.size > 1) it.clickable(role = Role.Button, onClickLabel = "Change the moment") { menu = true } else it }
-                            .heightIn(min = 32.dp).padding(vertical = 7.dp))
+                            .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(vertical = 7.dp))
                     DropdownMenu(menu, { menu = false }, containerColor = t.surface) {
                         choices.forEach { c ->
                             DropdownMenuItem(text = { Text("${c.first.emoji} ${c.first.label} (${c.second.label.lowercase()})", color = t.text, style = Mythic.body) },
@@ -272,11 +292,11 @@ private fun HitRow(h: AddHit, target: Pair<Moment, MediaType>, choices: List<Pai
             }
             Spacer(Modifier.width(8.dp))
             Box(
-                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(t.accent.copy(alpha = if (enabled) 1f else 0.45f))
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Add ${h.r.title} to ${target.first.label}", onClick = onAdd)
-                    .semantics { contentDescription = "Add ${h.r.title}" },
+                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(t.accent.copy(alpha = if (enabled && !done) 1f else 0.45f))
+                    .clickable(enabled = enabled && !done, role = Role.Button, onClickLabel = "Add ${h.r.title} to ${target.first.label}", onClick = onAdd)
+                    .semantics { contentDescription = if (done) "${h.r.title} added" else "Add ${h.r.title}" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Add, null, tint = t.onAccent, modifier = Modifier.size(26.dp)) }
+            ) { Icon(if (done) Icons.Filled.Check else Icons.Filled.Add, null, tint = t.onAccent, modifier = Modifier.size(26.dp)) }
         }
     }
 }
@@ -289,11 +309,14 @@ private fun AddedBanner(a: JustAdded, onStart: () -> Unit, onSomeday: () -> Unit
         Modifier.fillMaxWidth().clip(shape).background(androidx.compose.ui.graphics.Color(0xFF123F35)).border(1.dp, androidx.compose.ui.graphics.Color(0xFF2F7A66), shape)
             .padding(horizontal = 14.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
     ) {
-        Text("Added to ${a.moment.label}, up next", color = t.text, style = Mythic.bodyBold, modifier = Modifier.padding(top = 4.dp))
+        Text(MythicAddRules.addedLine(a.moment, a.status, a.someday), color = t.text, style = Mythic.bodyBold, modifier = Modifier.padding(top = 4.dp))
         Text(a.title, color = t.muted, style = Mythic.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            LinkText("Start it now", onStart)
-            LinkText("Someday", onSomeday)
+            // Only the steps that can still change something: a current pick can't start again, a title on Someday or
+            // in a switched-off moment can't start or move there again.
+            val waiting = a.status == com.hobbies.tracker.data.Status.UP_NEXT && !a.someday
+            if (waiting && !a.moOff) LinkText("Start it now", onStart)
+            if (waiting) LinkText("Someday", onSomeday)
             LinkText("Undo", onUndo)
         }
     }
