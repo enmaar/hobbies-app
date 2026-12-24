@@ -489,6 +489,8 @@ object TestHooks {
         "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
         // Fresh-eyes idea 7 (D990-D993): the done card at the end of a timed session (see DoneCardHooks).
         "test_donecard" to { app, arg, out -> DoneCardHooks.step(app, arg, out) },
+        // Fresh-eyes idea 8 (D980-D983): "Still into it?" on made-up titles (see QuietHooks).
+        "test_quiet" to { app, arg, out -> QuietHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

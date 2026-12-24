@@ -348,6 +348,14 @@ class MainActivity : ComponentActivity() {
         // changes nothing for the current look's own routes).
         val tabRoute = com.hobbies.tracker.ui.screens.MythicRoutes.tabOf(route)
         val showBar = tabs.any { it.route == tabRoute }
+        // Fresh-eyes idea 8 (D983): "Still into it?" is asked only on Home, a moment after it opens (a finish recap or
+        // another question goes first), at most once a day.
+        LaunchedEffect(route) {
+            state.onHome = route == "home"
+            if (route != "home") return@LaunchedEffect
+            kotlinx.coroutines.delay(1500)
+            state.checkQuiet()
+        }
 
         // B16: a double tap on a card opens its page once, not twice.
         fun openItem(id: Long) {

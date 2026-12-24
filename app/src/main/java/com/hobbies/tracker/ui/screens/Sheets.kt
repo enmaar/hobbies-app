@@ -367,6 +367,28 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
                 containerColor = C.Surface2,
             )
         }
+        // Fresh-eyes idea 8 (D980): "Still into it?" One calm question; every answer keeps the progress.
+        is Prompt.StillInto -> {
+            // Review B3: the buttons answer only after a short moment, so a tap meant for Home (it opens ~1.5 s after
+            // Home) can't move a title by accident.
+            var ready by remember(p) { mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(p) { kotlinx.coroutines.delay(700); ready = true }
+            AlertDialog(
+            onDismissRequest = { if (ready) state.prompt = null }, // a stray tap outside in the first moment never loses it
+            title = { Text("💭 Still into ${p.item.title}?") },
+            text = {
+                Column {
+                    Text("No progress for ${p.days} days. That's fine. Your progress stays saved, whatever you pick.", color = C.Muted)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = { if (ready) { state.prompt = null; state.keepQuiet(p.item) } }) { Text("Keep it", fontWeight = FontWeight.Bold) }
+                    p.next?.let { n -> TextButton(onClick = { if (ready) { state.prompt = null; state.swapQuiet(p.item, n) } }) { Text("Swap for ${n.title}") } }
+                    TextButton(onClick = { if (ready) { state.prompt = null; state.moveTo(p.item, com.hobbies.tracker.data.Place.SOMEDAY) } }) { Text("Rest it in Someday", color = C.Muted) }
+                }
+            },
+            confirmButton = {},
+            containerColor = C.Surface2,
+        )
+        }
         is Prompt.Next -> {
             val next: Item? = p.next
             // At night the next show is set up for tomorrow, never started now.
