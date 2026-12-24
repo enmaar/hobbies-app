@@ -491,6 +491,8 @@ object TestHooks {
         "test_donecard" to { app, arg, out -> DoneCardHooks.step(app, arg, out) },
         // Fresh-eyes idea 8 (D980-D983): "Still into it?" on made-up titles (see QuietHooks).
         "test_quiet" to { app, arg, out -> QuietHooks.step(app, arg, out) },
+        // Fresh-eyes idea 5 (D984-D987): the forgotten timer's quiet note and "Save about X" (see TimerNudgeHooks).
+        "test_tnudge" to { app, arg, out -> TimerNudgeHooks.step(app, arg, out) },
     )
 
     private fun soloHook(app: Context, arg: String, step: suspend (Context, String, StringBuilder) -> Unit) {

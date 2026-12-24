@@ -24,7 +24,7 @@ import com.hobbies.tracker.data.TimerLength
 import com.hobbies.tracker.ui.theme.C
 
 /**
- * D966 (owner 2026-12-24): a timer that ran over 6 hours is checked before it is saved: save the measured time (only up
+ * D966 (owner 2026-12-24): a timer that ran over 6 hours (D985: or over 4 hours since the last "Still playing") is checked before it is saved: save the measured time (only up
  * to 24 h), type the real time, or stop it without saving. Closing the question keeps the timer running.
  */
 @Composable
@@ -42,8 +42,8 @@ fun TimerCheckDialog(state: AppState) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "The timer for ${check.title} ran ${Progress.duration(check.minutes)}." +
-                        if (canKeep) " Save it all, or type how long it really was."
-                        else " That is more than one day, so type how long it really was.",
+                        if (canKeep) " Save it all${if (check.about != null) ", about ${Progress.duration(check.about)}" else ""}, or type how long it really was."
+                        else " That is more than one day, so ${if (check.about != null) "save about ${Progress.duration(check.about)} or " else ""}type how long it really was.",
                     color = C.Text,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -53,6 +53,8 @@ fun TimerCheckDialog(state: AppState) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
                 if (typing && typed == null) Text("Type between 1 minute and 24 hours.", color = C.Muted)
+                // D986: one tap for the likely real length (the last "Still playing" tap, or your usual session).
+                if (!typing) check.about?.let { a -> TextButton(onClick = { state.answerTimerCheck(a) }) { Text("Save about ${Progress.duration(a)}") } }
                 TextButton(onClick = { state.answerTimerCheck(null) }) { Text("Stop without saving", color = C.Muted) }
             }
         },
@@ -60,7 +62,7 @@ fun TimerCheckDialog(state: AppState) {
             if (typing) TextButton(onClick = { typed?.let { state.answerTimerCheck(it) } }, enabled = typed != null) { Text(if (typed != null) "Save ${Progress.duration(typed)}" else "Save") }
             else if (canKeep) TextButton(onClick = { state.answerTimerCheck(check.minutes) }) { Text("Save ${Progress.duration(check.minutes)}") }
         },
-        dismissButton = { TextButton(onClick = { state.timerCheck = null }) { Text("Keep running") } },
+        dismissButton = { TextButton(onClick = { state.keepTimerRunning() }) { Text("Keep running") } },
         containerColor = C.Surface2,
     )
 }
