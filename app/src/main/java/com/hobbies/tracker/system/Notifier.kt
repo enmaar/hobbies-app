@@ -357,6 +357,32 @@ object Notifier {
         post(c, ID_TIMER, b.build())
     }
 
+    /**
+     * D984: the quiet "Still playing?" form of the timer note after 3 hours (same notification, low channel, alert once:
+     * no sound or buzz). "Still playing" keeps it going; "Stop" asks how long it really was when it was long.
+     */
+    fun timerStill(c: Context, item: Item, start: Long, minutes: Int) {
+        val sure = PendingIntent.getBroadcast(c, 4003, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TIMER_SURE)
+            .putExtra(ActionReceiver.EXTRA_START, start), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getBroadcast(c, 4000, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TIMER_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(c, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(item.moment.color.toInt())
+            .setContentTitle("${item.moment.emoji} Still playing ${item.title}?")
+            .setContentText("The timer has run ${com.hobbies.tracker.data.Progress.duration(minutes)}. Stop it if you're done.")
+            .setWhen(start)
+            .setUsesChronometer(true)
+            .setShowWhen(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(openApp(c, item.id, 5))
+            .addAction(0, "Still playing", sure)
+            .addAction(0, "Stop", stop)
+        post(c, ID_TIMER, b.build())
+    }
+
     /** D966: the timer ran over 6 hours: the timer note asks to check the time in the app (it keeps running until then). */
     fun timerCheck(c: Context, item: Item, start: Long, minutes: Int) {
         val i = Intent(c, MainActivity::class.java).setAction(MainActivity.ACTION_TIMER_CHECK)

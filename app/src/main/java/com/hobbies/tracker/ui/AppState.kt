@@ -319,14 +319,31 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         toast(if (m == null) NOT_SAVED else if (title != null) "Saved ${Progress.duration(m)} for $title" else "Saved ${Progress.duration(m)}")
     }
 
-    /** Shows the forgotten-timer question when the running timer is over 6 hours; true when it did. */
+    /**
+     * Shows the forgotten-timer question when the running timer needs a check (D966: over 6 hours; D985: over 3 hours
+     * since its start or the last "Still playing" tap); true when it did. D986: with an "about X" offer when shorter.
+     */
     private suspend fun askAboutRunningTimer(title: String?): Boolean {
         val note = runCatching { context.repo.runningTimer() }.getOrNull() ?: return false
-        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(note.start, System.currentTimeMillis())
-        if (com.hobbies.tracker.data.TimerLength.of(minutes) == com.hobbies.tracker.data.TimerLength.Kind.NORMAL) return false
-        val name = title ?: runCatching { context.repo.get(note.itemId)?.title }.getOrNull() ?: "a title"
-        timerCheck = TimerCheck(name, minutes, note)
+        val now = System.currentTimeMillis()
+        if (!com.hobbies.tracker.system.Timer.needsCheck(context, now)) return false
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(note.start, now)
+        val item = runCatching { context.repo.get(note.itemId) }.getOrNull()
+        val name = title ?: item?.title ?: "a title"
+        val about = item?.let { i ->
+            val recent = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.repo.allLogsOnce() } }.getOrDefault(emptyList())
+                .filter { it.itemId == i.id && it.kind == "TIMER" }.sortedBy { it.at }.map { it.minutes }
+            com.hobbies.tracker.data.TimerNudge.about(note.start, com.hobbies.tracker.data.TimerNudge.sureAt(context, note.start), minutes, recent, i.type)
+        }
+        timerCheck = TimerCheck(name, minutes, note, about)
         return true
+    }
+
+    /** D984: "Keep running" on the question counts as "Still playing": no new question for the next 3 hours. */
+    fun keepTimerRunning() {
+        val check = timerCheck ?: return
+        timerCheck = null
+        scope.launch { com.hobbies.tracker.system.Timer.stillPlaying(context, check.note.start) }
     }
 
     /** D966: the answer to [timerCheck]: [minutes] to save (the measured or the typed time), or null to stop without saving.
@@ -375,5 +392,5 @@ fun replayWord(i: Item): String = when (i.type) {
 private fun Context.rpgStoreRuns(itemId: Long): Int? = (applicationContext as com.hobbies.tracker.HobbiesApp).rpg.runsOf(itemId)?.let { it.run + (if (it.pending != null) 1 else 0) }
 
 /** D966: the forgotten-timer question: which title, and how long the timer ran (minutes). */
-data class TimerCheck(val title: String, val minutes: Int, val note: com.hobbies.tracker.data.TimerNote)
+data class TimerCheck(val title: String, val minutes: Int, val note: com.hobbies.tracker.data.TimerNote, val about: Int? = null)
 

@@ -51,14 +51,60 @@ object Timer {
         val item = repo.get(itemId) ?: return Start.REFUSED
         if (item.setAside) return Start.REFUSED
         val running = repo.runningTimerMinutes()
-        if (running != null && com.hobbies.tracker.data.TimerLength.of(running) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) return Start.CHECK_FIRST
+        if (running != null && needsCheck(c)) return Start.CHECK_FIRST
         // Bug hunt D924: when the running timer can't be saved yet (a restore is running), the new timer is refused
         // instead of overwriting the old one's start, which lost that session's minutes.
         if (!mayReplace(running != null) { stop(c) }) return Start.REFUSED
         val now = System.currentTimeMillis()
         repo.prefs.setTimer(itemId, now)
         Notifier.timer(c, item, now)
+        com.hobbies.tracker.data.TimerNudge.forget(c)
+        armNudge(c)
         return Start.STARTED
+    }
+
+    /**
+     * D966 + D985: the running timer must be checked before it is saved: over 6 hours, or more than 3 hours since its
+     * start / the last "Still playing" tap.
+     */
+    suspend fun needsCheck(c: Context, now: Long = System.currentTimeMillis()): Boolean {
+        val n = c.repo.runningTimer() ?: return false
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(n.start, now)
+        return com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL ||
+            com.hobbies.tracker.data.TimerNudge.askAtStop(n.start, com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start), now)
+    }
+
+    /** D984: wakes the app (inexactly, within 10 minutes) when the quiet "Still playing?" note is due. */
+    suspend fun armNudge(c: Context) {
+        val n = c.repo.runningTimer() ?: return
+        val at = com.hobbies.tracker.data.TimerNudge.dueAt(n.start, com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start))
+        val pi = PendingIntent.getBroadcast(c, 4002, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TIMER_NUDGE)
+            .putExtra(ActionReceiver.EXTRA_START, n.start), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        runCatching { c.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC_WAKEUP, maxOf(at, System.currentTimeMillis() + 60_000L), 10 * 60_000L, pi) }
+    }
+
+    /**
+     * D984: the alarm fired. Only for the timer it was set for, and only when the note is really due: over 6 hours the
+     * D966 "check the time" note, else the quiet "Still playing?" note (no sound, same notification).
+     */
+    suspend fun nudge(c: Context, start: Long, now: Long = System.currentTimeMillis()) {
+        val n = c.repo.runningTimer() ?: return
+        if (n.start != start) return
+        val sure = com.hobbies.tracker.data.TimerNudge.sureAt(c, n.start)
+        if (now < com.hobbies.tracker.data.TimerNudge.dueAt(n.start, sure) - 60_000L) { armNudge(c); return }
+        val item = c.repo.get(n.itemId) ?: return
+        val minutes = com.hobbies.tracker.data.TimerLength.elapsed(n.start, now)
+        if (com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL) Notifier.timerCheck(c, item, n.start, minutes)
+        else Notifier.timerStill(c, item, n.start, minutes)
+    }
+
+    /** D984: "Still playing" on the note: remembered for this timer, the normal note is back, the next check in 3 hours. */
+    suspend fun stillPlaying(c: Context, start: Long, now: Long = System.currentTimeMillis()) {
+        val n = c.repo.runningTimer() ?: return
+        if (n.start != start) return
+        com.hobbies.tracker.data.TimerNudge.markSure(c, n.start, now)
+        c.repo.get(n.itemId)?.let { Notifier.timer(c, it, n.start) }
+        armNudge(c)
     }
 
     /** D966: the timer note asks to check a forgotten timer in the app (from a tile, shortcut or notification). */
@@ -79,6 +125,7 @@ object Timer {
         // is running, the timer keeps running (null) so nothing is lost.
         val minutes = c.repo.stopTimer(typed, expected) ?: return null
         Notifier.cancel(c, Notifier.ID_TIMER)
+        if (c.repo.runningTimer() == null) com.hobbies.tracker.data.TimerNudge.forget(c)
         return minutes
     }
 
