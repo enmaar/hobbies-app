@@ -166,9 +166,10 @@ internal fun BossFinal(player: Player, crop: FigureCrop, modifier: Modifier) {
 @Composable
 private fun ActorFrames(player: Player, pl: Place, crop: FigureCrop, slot: IntSize, modifier: Modifier) {
     val motion = LocalMotion.current
-    // D940: a bust or waist slot clips the figure at its edges (the Canvas below clips too): only the part it can
-    // show is drawn. A full figure may reach past its slot during a hit, so it is always drawn whole.
-    val view = remember(player, pl, slot, crop) { if (crop == FigureCrop.FULL) null else visibleRows(player, pl, slot) }
+    // D940: the waist slot (Orbit) already clips the figure at its edges, so only the rows it can show are drawn
+    // (the Canvas below clips at the same bounds). The bust card (Archipelago) lets the figure reach past its
+    // panel and a full figure may reach past its slot during a hit: both are always drawn whole.
+    val view = remember(player, pl, slot, crop) { if (crop == FigureCrop.WAIST) visibleRows(player, pl, slot) else null }
     androidx.compose.runtime.SideEffect { player.view = view }
     var frame by remember(player) { mutableStateOf<Player.Frame?>(null) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current

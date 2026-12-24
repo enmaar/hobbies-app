@@ -61,4 +61,18 @@ class Vi2FxTest {
         assertEquals(233.75f, tall[3], 1e-3f)
         assertEquals(((342.125 + 233.75) * 1.2).toFloat(), tall[1] + tall[3], 1e-2f)
     }
+
+    @Test fun lightCachesMakeOneValuePerKeyAndKeepThem() {
+        // D940: the halo brushes and stroke widths are looked up without boxing; each key is made once and kept.
+        var made = 0
+        val cache = ColorCache { c -> made++; c.value }
+        val colors = listOf(Vi2Fx.SUN, Vi2Fx.ICE, Vi2Fx.VIOLET, Vi2Fx.GOLD, Vi2Fx.WHITE, androidx.compose.ui.graphics.Color(0xFF123456),
+            androidx.compose.ui.graphics.Color(0xFF654321), androidx.compose.ui.graphics.Color(0x80FFFFFF), androidx.compose.ui.graphics.Color(0xFF000001), androidx.compose.ui.graphics.Color.Red)
+        repeat(3) { for (c in colors) assertEquals(c.value, cache[c]) }
+        assertEquals(colors.size, made)
+        var widths = 0
+        val f = FloatCache { w -> widths++; w * 2 }
+        repeat(3) { for (w in listOf(1.25f, 2f, 0.5f, 3f, 4f, 1.25f)) assertEquals(w * 2, f[w], 0f) }
+        assertEquals(5, widths)
+    }
 }
