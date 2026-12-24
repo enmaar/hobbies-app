@@ -459,11 +459,14 @@ internal fun ServiceCard(svc: ConnectedApps.Service, st: ConnectedApps.State, la
     // Round 3: survives scrolling away in the list and rotation, so the person's own fold choice stays.
     var chosen by androidx.compose.runtime.saveable.rememberSaveable(svc.name) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(ready) { if (ready && chosen == null) chosen = st != ConnectedApps.State.SET }
-    val open = chosen ?: false
+    // Restyle (D907): in a new skin every service starts folded (the Overview above says what works); its steps open on tap.
+    val mythic = com.hobbies.tracker.ui.components.LocalMythicFrame.current
+    var mythicOpen by androidx.compose.runtime.saveable.rememberSaveable(svc.name + "|m") { mutableStateOf(false) }
+    val open = if (mythic) mythicOpen else chosen ?: false
     com.hobbies.tracker.ui.components.HCard {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(onClickLabel = if (open) "Fold" else "Unfold", role = androidx.compose.ui.semantics.Role.Button) { chosen = !open }
+                .clickable(onClickLabel = if (open) "Fold" else "Unfold", role = androidx.compose.ui.semantics.Role.Button) { if (mythic) mythicOpen = !open else chosen = !open }
                 .semantics { stateDescription = if (open) "Open" else "Folded" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -471,7 +474,8 @@ internal fun ServiceCard(svc: ConnectedApps.Service, st: ConnectedApps.State, la
                 Text("${svc.emoji} ${svc.title}", color = C.Text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
                 Text(st.label + (lastSync?.let { " · $it" } ?: ""), color = stateColor(st), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
             }
-            Text(if (open) "▲" else "▼", color = C.Faint, modifier = Modifier.clearAndSetSemantics {})
+            if (mythic && !open && st != ConnectedApps.State.SET) Text("Connect", color = com.hobbies.tracker.ui.screens.LocalMythic.current.accent, style = androidx.compose.material3.MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+            else Text(if (open) "▲" else "▼", color = C.Faint, modifier = Modifier.clearAndSetSemantics {})
         }
         if (open) {
             Text(svc.does, color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)

@@ -378,6 +378,8 @@ class P708SaveTest {
             "backup/Backups.kt", "backup/RestoreEngine.kt", "cloud/CloudSync.kt", "data/Repository.kt", "privatebox/BoxEngine.kt",
             "discovery/Discover.kt", "rituals/RitualEngine.kt", "ui/screens/RitualsPage.kt", "system/QuickActions.kt", "system/ReleaseAlerts.kt",
             "system/ScrollCatches.kt", "system/Services.kt", "ui/screens/HistoryImport.kt",
+            // D1000: the pop-up deal looks up its one title by id (no rewards or counts)
+            "system/ScrollDeals.kt", "ui/InterceptActivity.kt",
             // round 2: readers through the repository's flows (hero views via Rpg.hero, finishes via Wellbeing/Completions,
             // museum collections awake-only; the rest are plain lists, pickers and settings)
             "HobbiesApp.kt", "ui/screens/ContinueBarUi.kt", "ui/screens/NextRewardUi.kt", "ui/screens/Week.kt", "widget/HeroWidget.kt",
@@ -385,6 +387,8 @@ class P708SaveTest {
             "widget/CompactWidgets.kt",
             "ui/screens/Museum.kt", "ui/screens/MuseumProof.kt", "ui/screens/Library.kt", "ui/screens/MomentSwitchUi.kt",
             "ui/screens/ReleasesUi.kt", "ui/screens/SettingsHome.kt", "ui/screens/Sheets.kt",
+            // D905 Add a title: "Recently added" is a plain read-only list of every title (imported ones too, so nothing is added twice)
+            "ui/screens/MythicAdd.kt",
         )
         assertEquals("new or moved library readers: check them for dormant imported titles, then list them here", emptySet<String>(), found - checked)
     }

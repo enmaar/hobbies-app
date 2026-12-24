@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.toggleable
@@ -117,7 +118,7 @@ fun HCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(
 fun CardTitle(text: String, subtitle: String? = null, modifier: Modifier = Modifier) {
     Column(modifier.padding(bottom = Space.xs)) {
         Text(text, style = MaterialTheme.typography.titleMedium, color = C.Text, modifier = Modifier.semantics { heading() })
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = C.Muted) }
+        subtitle?.let { FoldText(it, MaterialTheme.typography.bodyMedium, C.Muted) }
     }
 }
 
@@ -133,7 +134,34 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 /** A plain paragraph of help text inside a card. */
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier, color: Color = C.Muted) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = color, modifier = modifier.padding(vertical = Space.xxs))
+    FoldText(text, MaterialTheme.typography.bodyMedium, color, modifier.padding(vertical = Space.xxs))
+}
+
+/** Restyle (D907): when a help text counts as long (it folds to two lines in a new skin, with More / Less). */
+object FoldRules {
+    const val LINES = 2
+    fun long(text: String): Boolean = text.length > 110 || text.count { it == '\n' } >= 2
+}
+
+/**
+ * Restyle (D907): help text on the shared frame's pages. In a new skin a long text shows its first two lines and a
+ * "More" link that opens it in place (nothing is removed; TalkBack always reads the whole text). [tappable] = false inside
+ * a row that is itself one big button or switch: there the text stops at three lines with "…" instead. The current look
+ * ([Skin.CLASSIC]) always shows the whole text, as before.
+ */
+@Composable
+fun FoldText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier, tappable: Boolean = true) {
+    if (!LocalMythicFrame.current || !FoldRules.long(text)) { Text(text, style = style, color = color, modifier = modifier); return }
+    if (!tappable) { Text(text, style = style, color = color, maxLines = FoldRules.LINES + 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = modifier); return }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(text) { androidx.compose.runtime.mutableStateOf(false) }
+    var cut by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(false) }
+    Column(modifier) {
+        Text(text, style = style, color = color, maxLines = if (open) Int.MAX_VALUE else FoldRules.LINES,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, onTextLayout = { if (!open) cut = it.hasVisualOverflow })
+        if (open || cut) Text(if (open) "Less" else "More", style = MaterialTheme.typography.labelLarge, color = com.hobbies.tracker.ui.screens.LocalMythic.current.accent,
+            modifier = Modifier.clip(RoundedCornerShape(Radius.inner)).clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
+                .heightIn(min = Dim.touch).padding(end = Space.s, top = Space.xs, bottom = Space.xs).wrapContentHeight(Alignment.CenterVertically))
+    }
 }
 
 /** A thin line between parts of a card. */
@@ -172,7 +200,7 @@ fun SettingRow(
         icon?.let { IconBadge(it, tint); Spacer(Modifier.width(Space.s)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = C.Text)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = C.Muted) }
+            subtitle?.let { FoldText(it, MaterialTheme.typography.bodyMedium, C.Muted, tappable = onClick == null) }
         }
         if (trailing != null) {
             Spacer(Modifier.width(Space.xs))
@@ -192,7 +220,7 @@ fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, enabled
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) C.Text else C.Faint)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = C.Muted) }
+            subtitle?.let { FoldText(it, MaterialTheme.typography.bodyMedium, C.Muted, tappable = false) }
         }
         Spacer(Modifier.width(Space.s))
         Switch(
@@ -218,7 +246,7 @@ fun StepperRow(title: String, subtitle: String? = null, value: Int, what: String
     // With very large text the hint gets the full width and the − / + buttons move under it.
     if (LocalDensity.current.fontScale >= 1.5f) Column(Modifier.fillMaxWidth().padding(vertical = Space.xs)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = C.Text)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = C.Muted) }
+        subtitle?.let { FoldText(it, MaterialTheme.typography.bodyMedium, C.Muted) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { stepper() }
     } else SettingRow(title, subtitle) { stepper() }
 }
@@ -378,7 +406,7 @@ fun Gap(h: androidx.compose.ui.unit.Dp = Space.s) = Spacer(Modifier.height(h))
 fun ChoiceRow(title: String, hint: String?, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = Space.xs)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = C.Text)
-        hint?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = C.Muted) }
+        hint?.let { FoldText(it, MaterialTheme.typography.bodyMedium, C.Muted) }
         Spacer(Modifier.height(Space.xs))
         androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().selectableGroup(),
