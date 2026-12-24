@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.draw.drawBehind
@@ -115,7 +116,9 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
     val focus = if (screen == BarScreen.HOME) items.firstOrNull { it.id == state.homeFocusItemId && it.status == Status.ACTIVE } else null
     // Review A1: after tonight's episodes the Bedtime pick keeps the calm moon bar (never a big +1 at bedtime).
     val bedtimeDone = focus?.moment == Moment.BEDTIME && WindDown.isNight() && (snap?.bedtimeEpisodesTonight ?: 0) >= settings.bedtimeEpisodes
-    val rest = focus != null && ContinueBar.restDock(screen, settings.bar, today, timed != null, hasFocus = true, keyboardOpen = keyboard, cramped = cramped, bedtimeDone = bedtimeDone)
+    // D971 (owner, 2026-12-24): a game's session runs on the big button itself, so the resting dock stays while it runs.
+    val gameRun = focus != null && timed != null && timed.id == focus.id && com.hobbies.tracker.data.StartFirst.timesOnButton(focus.moment)
+    val rest = focus != null && ContinueBar.restDock(screen, settings.bar, today, timed != null && !gameRun, hasFocus = true, keyboardOpen = keyboard, cramped = cramped, bedtimeDone = bedtimeDone)
     val mode = if (rest) BarMode.FULL else ContinueBar.mode(
         screen = screen, prefs = settings.bar, today = today,
         timerRunning = timed != null, hasPick = item != null,
@@ -155,9 +158,10 @@ fun NowBar(state: AppState, screen: BarScreen, onSettings: () -> Unit, modifier:
         )
         Box(modifier) {
             when {
-                timed != null -> TimerBar(state, timed, settings, small, menu)
                 // B1b round 2 (F01): named as soon as the focus title can't be fully read (shade, list edge, scrolled away).
+                // D971: only a game's own running session keeps the resting dock (rest is false for any other timer).
                 rest -> RestDock(state, focus!!, settings, menu, named = state.homeTopMoment != focus.moment || !state.focusTitleReadable)
+                timed != null -> TimerBar(state, timed, settings, small, menu)
                 item != null -> PickBar(state, item, settings, small, menu, snap?.bedtimeEpisodesTonight ?: 0)
             }
         }
@@ -266,8 +270,7 @@ private fun PickBar(state: AppState, item: Item, settings: Settings, small: Bool
 private fun TimerBar(state: AppState, timed: Item, settings: Settings, small: Boolean, menu: BarMenu) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(settings.timerStart) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-    val secs = ((now - settings.timerStart) / 1000).coerceAtLeast(0)
-    val time = "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60)
+    val time = com.hobbies.tracker.data.StartFirst.elapsed(now - settings.timerStart)
     val accent = timed.moment.accent
     // Wave 1 (D786, owner card 1): the title, a big steady time and ONE Save in your accent (the same handler as
     // before: [AppState.stopTimer] = Timer.stop, the very call the card's Stop made). +1 stays one quiet tap here.
@@ -339,6 +342,31 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
     val planeEdge = C.Line.copy(alpha = 0.55f)
     // Phase 8 P1 (D825): in a skin the dock is the mockups' raised metal plate (lit top, darker foot).
     val planeTop = if (skinned) C.Surface2 else plane
+    // D970/D971 (owner picks 1 and 9, 2026-12-24): start first, log after. Mihon and Nuvio: the big button opens the app
+    // and "How far?" follows when you're back. Games: the big button starts the session timer and the time runs on it
+    // (tap again = Save). Everything else keeps the big +1.
+    val kind = when {
+        com.hobbies.tracker.data.StartFirst.opensApp(item.moment) -> DockKind.OPEN
+        com.hobbies.tracker.data.StartFirst.timesOnButton(item.moment) -> DockKind.GAME
+        else -> DockKind.PLUS
+    }
+    val running = kind == DockKind.GAME && settings.timerItemId == item.id
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (running) LaunchedEffect(settings.timerStart) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val time = com.hobbies.tracker.data.StartFirst.elapsed(now - settings.timerStart)
+    val bigLabel = when {
+        kind == DockKind.OPEN -> com.hobbies.tracker.data.StartFirst.openWords(item.moment, item.title, named)
+        running -> if (named) "■ $time · Save · ${item.title}" else "■ $time · Save"
+        kind == DockKind.GAME -> if (named) "▶ Play · ${item.title}" else "▶ Start playing"
+        else -> label
+    }
+    val spoken = when {
+        kind == DockKind.OPEN -> "Open ${item.moment.externalAppName()} for ${item.title}. You'll be asked how far you got when you come back"
+        // Review F2: the same spoken names as the timer elsewhere ("Start a session timer for …", "Session running: …").
+        running -> "Session running: ${item.title}, $time. Stop and save"
+        kind == DockKind.GAME -> "Start a session timer for ${item.title}"
+        else -> plusSpoken(step, item.title)
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).drawBehind {
             val m = 6.dp.toPx()
@@ -351,7 +379,7 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
         },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
+        if (kind == DockKind.PLUS) Box(
             Modifier.size(56.dp).clip(DockBox).background(boxFill()).border(1.dp, C.Outline, DockBox)
                 .semantics { contentDescription = "Start a session timer for ${item.title}" }
                 .clickable(onClickLabel = "Start a session timer for ${item.title}", role = androidx.compose.ui.semantics.Role.Button) {
@@ -359,30 +387,61 @@ private fun RestDock(state: AppState, item: Item, settings: Settings, menu: BarM
                 },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Outlined.Timer, null, tint = C.Text, modifier = Modifier.size(26.dp)) }
+        // D970/D971: when the big button opens the app or runs the game's timer, +1 moves into this box (one quiet tap,
+        // hold for an amount), so logging stays one tap away.
+        else Box(
+            Modifier.heightIn(min = 56.dp).widthIn(min = 56.dp).pop(popper).clip(DockBox).background(boxFill()).border(1.dp, C.Outline, DockBox)
+                .semantics { contentDescription = plusSpoken(step, item.title) }
+                .combinedClickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClickLabel = "add a different amount",
+                    onClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); popper.pop(); taps++; state.plusOne(item) },
+                    onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = item },
+                )
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(dockPlus(step), color = C.Text, style = W1.action, maxLines = 1, modifier = Modifier.clearAndSetSemantics { })
+            com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())
+        }
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).pop(popper).clip(RoundedCornerShape(18.dp)).background(skinFill())
-                    .semantics { contentDescription = plusSpoken(step, item.title) }
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).let { if (kind == DockKind.PLUS) it.pop(popper) else it }.clip(RoundedCornerShape(18.dp)).background(skinFill())
+                    .semantics { contentDescription = spoken }
                     .combinedClickable(
                         role = androidx.compose.ui.semantics.Role.Button,
-                        onLongClickLabel = "add a different amount",
-                        onClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); popper.pop(); taps++; state.plusOne(item) },
-                        onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = item },
+                        // Review F8: only the +1 button holds for an amount (the box beside Open/Play has it).
+                        onLongClickLabel = if (kind == DockKind.PLUS) "add a different amount" else null,
+                        onClick = {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            when {
+                                kind == DockKind.OPEN -> state.startFirst(item)
+                                kind == DockKind.GAME && running -> state.stopTimer(item.title)
+                                kind == DockKind.GAME -> homeActions(state, settings).toggleTimer(item, false)
+                                else -> { popper.pop(); taps++; state.plusOne(item) }
+                            }
+                        },
+                        onLongClick = if (kind == DockKind.PLUS) ({ haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); state.amountFor = item }) else null,
                     )
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // Review B4: once the title is named, a smaller two-line label so similar titles stay distinguishable.
-                Text(label, color = if (skinned) C.OnPrimary else C.Bg, style = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else if (skinned) (com.hobbies.tracker.ui.theme.SkinType.current?.button ?: W1.dock) else W1.dock, maxLines = if (named) 2 else 1,
+                val bigStyle = if (named) W1.action.copy(fontWeight = FontWeight.Bold) else if (skinned) (com.hobbies.tracker.ui.theme.SkinType.current?.button ?: W1.dock) else W1.dock
+                // Review F11: steady digits, so the running time never jitters or re-wraps each second.
+                Text(bigLabel, color = if (skinned) C.OnPrimary else C.Bg, style = if (running) bigStyle.copy(fontFeatureSettings = "tnum") else bigStyle, maxLines = if (named) 2 else 1,
                     overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.clearAndSetSemantics { })
             }
-            com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())
+            if (kind == DockKind.PLUS) com.hobbies.tracker.ui.fx.FloatingPlus(dockPlus(step), C.Violet, taps, Modifier.matchParentSize())
         }
         Spacer(Modifier.width(10.dp))
         MoreButton(menu, boxed = true)
     }
 }
+
+/** D970/D971: what the resting dock's big button does. */
+private enum class DockKind { PLUS, OPEN, GAME }
 
 /** The dock's short +1 label: "+1 ch", "+1 ep", "+1 h", "+5%". */
 internal fun dockPlus(plusLabel: String): String {

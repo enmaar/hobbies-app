@@ -3,7 +3,8 @@
 if smoke_want "W1-B1B"; then
 step "W1-B1B Phase 8 B1b Home (owner card 2026-12-21): the resting dock carries the focus title's +1 and timer; never zero, never two"
 # Look only: the checks read layout dumps; nothing is saved by them (the bar choices are phone-only and restored).
-# 1. Default: one "Start a session timer" and the focus title's +1 once, both inside the dock (below the list).
+# 1. Default: one "Start a session timer" and the focus title's +1 once; the +1 is the dock's. Since D970 a Mihon title's
+#    dock opens Mihon (its big button) and its focus panel keeps the timer.
 # 2. Bar off on Home, one line, Hide for today: the dock steps aside and the focus panel has its own +1 and timer.
 bb_fail=0
 bb() { if [ "$2" = "$3" ]; then echo "OK: $1"; else echo "FAILED: $1 (got '$2', expected '$3')"; bb_fail=$((bb_fail + 1)); fi; }
@@ -22,7 +23,7 @@ more_t=$(bb_top b1b-dock-ui.xml 'content-desc="Continue bar options"')
 plus_t=$(bb_top b1b-dock-ui.xml "content-desc=\"Add 1 chapter to $T\"")
 echo "dock menu top $more_t, +1 top $plus_t"
 bb "default: the +1 is the dock's (same row as its menu)" "$([ -n "$more_t" ] && [ -n "$plus_t" ] && [ $((plus_t - more_t)) -le 40 ] && [ $((more_t - plus_t)) -le 40 ] && echo yes || echo no)" "yes"
-bb "default: the dock's timer names its title" "$(grep -cF "content-desc=\"Start a session timer for $T\"" smoke/b1b-dock-ui.xml)" "1"
+bb "default: the dock opens Mihon for its title (D970; the panel keeps the timer)" "$(grep -cF "content-desc=\"Open Mihon for $T." smoke/b1b-dock-ui.xml)" "1"
 adb exec-out screencap -p > smoke/b1b-dock.png
 for c in "onHome=false" "small=true" "hiddenOn=today"; do
   hook --es test_bar "set:$c" > /dev/null

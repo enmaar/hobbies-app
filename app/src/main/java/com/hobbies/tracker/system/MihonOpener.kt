@@ -11,7 +11,8 @@ import android.view.accessibility.AccessibilityNodeInfo
  * Mihon has no public link that opens a library manga by its title, so the app opens Mihon's Library,
  * and the scroll catcher (Hobbies' accessibility helper) then types the title into Mihon's library search
  * and taps the matching manga. Library search only shows manga in your library, so it lands on your own copy
- * (with your chapters and the Resume button). Nothing on screen is stored or sent.
+ * (with your chapters and the Resume button). Then it taps that Resume (or Start) button, so the reader opens
+ * at your next chapter (owner ask 2026-12-24, D974). Nothing on screen is stored or sent.
  *
  * Steps run on Mihon's screen events, for at most [WINDOW_MS] after the request.
  */
@@ -21,7 +22,8 @@ object MihonOpener {
     @Volatile private var pkg: String? = null
     @Volatile private var title: String? = null
     @Volatile private var until = 0L
-    private var step = 0          // 0 = open search, 1 = type title, 2 = tap result
+    private const val RESUME_MS = 6_000L // after the manga opens: how long to look for its Resume button
+    private var step = 0          // 0 = open search, 1 = type title, 2 = tap result, 3 = tap Resume
     private var stepAt = 0L
     private var shortQuery = false
 
@@ -38,6 +40,18 @@ object MihonOpener {
     fun isActiveFor(eventPkg: String): Boolean = title != null && eventPkg == pkg && System.currentTimeMillis() < until
 
     private val searchLabels = listOf("search", "zoek", "recherch", "such", "buscar", "cerca", "pesquis")
+
+    /** Mihon's Resume / Start button words (action_resume, action_start) in the languages a phone here may use. */
+    private val resumeLabels = setOf(
+        "resume", "start", "hervatten", "beginnen", "fortfahren", "starten", "reprendre", "commencer",
+        "reanudar", "empezar", "riprendi", "inizia", "retomar", "iniciar",
+    )
+
+    /** True for exactly the label of Mihon's Resume / Start button (never a chapter name that merely contains it). */
+    fun isResumeLabel(text: CharSequence?): Boolean = text != null && norm(text.toString()) in resumeLabels
+
+    /** Where Mihon's Resume button sits: the lower part of the screen, away from the left edge where chapter rows start. */
+    fun inResumeSpot(left: Int, top: Int, screenW: Int, screenH: Int): Boolean = top > screenH * 0.6f && left > screenW * 0.3f
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
@@ -88,12 +102,25 @@ object MihonOpener {
                     txt == want || txt.startsWith(want) || want.startsWith(txt) || (shortQuery && first.length >= 3 && txt.startsWith(first))
                 }
                 if (hit != null) {
-                    clickable(hit)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    cancel()
+                    if (clickable(hit)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
+                        step = 3; stepAt = now; until = minOf(until, now + RESUME_MS)
+                    } else cancel()
                 } else if (!shortQuery && now - stepAt > 2_500) {
                     // Mihon may name it slightly differently: search again with the first words only.
                     shortQuery = true; step = 1; stepAt = now
                 }
+            }
+            3 -> {
+                // The manga's own page: its round Resume button sits at the bottom right. Only that exact label there
+                // is tapped; when it isn't shown (all read, or a different screen), nothing is tapped and the window ends.
+                val w = service.resources.displayMetrics.widthPixels
+                val r = Rect()
+                val fab = find(root) { n ->
+                    if (!n.isVisibleToUser || !isResumeLabel(n.text)) return@find false
+                    n.getBoundsInScreen(r); inResumeSpot(r.left, r.top, w, screenH)
+                } ?: return
+                clickable(fab)?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                cancel()
             }
         }
     }

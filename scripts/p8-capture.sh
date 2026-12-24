@@ -482,7 +482,7 @@ if [ "$PART" = H2 ]; then
   shot B1b-r2-row-plus "B1b-F02: right after the row's +1 on the current title (episode moved on, Undo offered)"; tap_any "Undo" && markt "tap Undo" || mark "MISSED: Undo"; sleep 3
   rec_stop B1b-r2-row "B1b-F02: row Up next opens the queue; row +1 logs the current title, then Undo" "made-up long-title Bedtime series"
   F1=$(fp); same_fp B1b-r2-row "$F0" "$F1"
-  dump | grep -qF 'content-desc="Start a session timer for P8 Sanctuary manga"' || miss "B1b-r2-long*: the focus was not the made-up manga (row shots may show the panel)"
+  dump | grep -qF 'content-desc="Open Mihon for P8 Sanctuary manga.' || miss "B1b-r2-long*: the focus was not the made-up manga (row shots may show the panel)"
   hook --es test_p603 clock:real > /dev/null
   # Shared palette spot check on unchanged tabs (no layout change in this pass).
   home; tap_any "Hero" && { sleep 3; shot B1b-r2-tab-hero "palette spot check: Hero (unchanged layout)"; }

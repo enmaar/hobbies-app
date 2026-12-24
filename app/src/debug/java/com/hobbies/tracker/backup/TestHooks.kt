@@ -490,6 +490,8 @@ object TestHooks {
         "test_popup" to { app, arg, out -> PopupDealHooks.step(app, arg, out) },
         // Phase 8 F1 (D816): the skin switch and its safety check (see SkinHooks).
         "test_skin" to { app, arg, out -> SkinHooks.step(app, arg, out) },
+        // D970: a noted trip to Mihon for the Quick pick, so the run checks "How far?" on the way back (see StartFirstHooks).
+        "test_startfirst" to { app, arg, out -> StartFirstHooks.step(app, arg, out) },
         // Fresh-eyes idea 7 (D990-D993): the done card at the end of a timed session (see DoneCardHooks).
         "test_donecard" to { app, arg, out -> DoneCardHooks.step(app, arg, out) },
         // Fresh-eyes idea 8 (D980-D983): "Still into it?" on made-up titles (see QuietHooks).

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -277,7 +278,7 @@ fun AmountSheet(state: AppState) {
         MediaType.GAME -> "Total hours played"
         MediaType.ANIME, MediaType.SERIES -> "I've watched episode…"
     }
-    ModalBottomSheet(onDismissRequest = { state.amountFor = null }, containerColor = C.Surface) {
+    ModalBottomSheet(onDismissRequest = { state.amountFor = null; state.amountAsked = null }, containerColor = C.Surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
             Text("${item.moment.emoji} ${item.title}", style = MaterialTheme.typography.titleMedium, color = C.Text)
             Text("Now: ${Progress.main(item)}", color = C.Muted, fontSize = 13.sp)
@@ -287,7 +288,13 @@ fun AmountSheet(state: AppState) {
                     Box(
                         Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.18f))
                             // P7-09e (A11Y-5): a button that names the title it adds to.
-                            .clickable(role = Role.Button, onClickLabel = "Add to ${item.title}") { state.amountFor = null; state.addAmount(item, amount) }
+                            .clickable(role = Role.Button, onClickLabel = "Add to ${item.title}") {
+                                if (state.amountFor == null) return@clickable // a second quick tap while the sheet closes adds nothing
+                                state.amountFor = null
+                                // D970: opened from "How far?": added only if no linked app moved the title meanwhile.
+                                val asked = state.amountAsked?.takeIf { it.item.id == item.id }
+                                if (asked != null) state.answerHowFar(asked, amount) else state.addAmount(item, amount)
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) { Text(label, color = accent, fontWeight = FontWeight.Bold) }
                 }
@@ -305,7 +312,7 @@ fun AmountSheet(state: AppState) {
                     enabled = exact.toDoubleOrNull() != null,
                     onClick = {
                         val v = exact.toDoubleOrNull() ?: return@Button
-                        state.amountFor = null
+                        state.amountFor = null; state.amountAsked = null
                         scope.launch {
                             val i = ctx.repo.get(item.id) ?: return@launch
                             val diff = when (i.type) {
@@ -433,4 +440,81 @@ fun PromptDialog(state: AppState, onChooseOther: (Moment) -> Unit) {
             )
         }
     }
+}
+
+/**
+ * D970 (owner pick 1): back from Mihon or Nuvio after Home's big button: "How far did you get?" +1, +2, Other amount
+ * (the usual sheet) or Not yet. Each answer is the same +1 as anywhere else (one save, one Undo in the lane), and only
+ * when the title hasn't moved since we asked (Trakt from the TV may land meanwhile).
+ */
+@Composable
+fun HowFarDialog(state: AppState) {
+    val h = state.howFar ?: return
+    val item = h.item
+    val accent = com.hobbies.tracker.ui.theme.skinTint(item.moment.accent)
+    AlertDialog(
+        onDismissRequest = { state.howFar = null },
+        title = { Text("How far did you get?") },
+        text = {
+            Column {
+                Text(item.title, color = C.Text, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(com.hobbies.tracker.data.ProgressView.of(item).main, color = C.Muted)
+                Spacer(Modifier.height(10.dp))
+                com.hobbies.tracker.data.StartFirst.choices(item.type).forEach { (label, amount) ->
+                    TextButton(onClick = { state.answerHowFar(h, amount) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(label, color = accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(onClick = { state.answerHowFar(h, null) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Other amount", color = C.Text) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { state.howFar = null }) { Text("Not yet", color = C.Muted) } },
+        containerColor = C.Surface2,
+    )
+}
+
+/**
+ * D974: the big button for a manga while the scroll catcher is off. Without it Mihon can only search all sources (its
+ * "pinned" page); with it, Hobbies opens your own copy in Mihon's library and taps Resume. Android greys the switch
+ * out for apps installed from a file, so the steps start at App info.
+ */
+@Composable
+fun MihonHelpDialog(state: AppState) {
+    val item = state.mihonHelp ?: return
+    val ctx = state.context
+    val helper = ctx.getString(com.hobbies.tracker.R.string.scroll_catcher_name)
+    AlertDialog(
+        onDismissRequest = { state.mihonHelp = null },
+        title = { Text("Open your exact manga?") },
+        text = {
+            Column {
+                Text("Hobbies can open your own copy of ${item.title} in Mihon's library and tap Resume for you. It needs \"$helper\" switched on.", color = C.Text)
+                Spacer(Modifier.height(10.dp))
+                // Android only offers "Allow restricted settings" after a first try at the switch, so that try is step 1.
+                Text("1. Accessibility › Installed apps › $helper: tap it once (Android says it's restricted).", color = C.Muted)
+                Text("2. App info › the ⋮ menu (top right) › Allow restricted settings.", color = C.Muted)
+                Text("3. Accessibility again › $helper › On. Then come back here.", color = C.Muted)
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = {
+                    ctx.startActivity(com.hobbies.tracker.system.ScrollCatcherService.settingsIntent())
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Accessibility", color = C.Text) }
+                TextButton(onClick = {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("App info", color = C.Text) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { state.mihonHelp = null; state.startFirst(item, skipHelp = true) }) {
+                Text("Open Mihon", color = com.hobbies.tracker.ui.theme.skinTint(item.moment.accent), fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                state.mihonHelp = null
+                com.hobbies.tracker.data.StartFirstStore.setHelpDone(ctx)
+                state.startFirst(item, skipHelp = true)
+            }) { Text("Don't ask again", color = C.Muted) }
+        },
+        containerColor = C.Surface2,
+    )
 }

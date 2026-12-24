@@ -214,6 +214,7 @@ fun HomeScreen(
         }
         @Composable
         fun androidx.compose.foundation.lazy.LazyItemScope.moment(m: Moment, focus: Boolean, divider: Boolean = false) {
+            val clock = rememberMinuteClock()
             // B16: when the order changes (pinned order, a moment hidden) the cards slide softly to their place.
             androidx.compose.foundation.layout.Column(motionItem()) {
                 if (divider) androidx.compose.material3.HorizontalDivider(color = C.Line.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
@@ -228,7 +229,9 @@ fun HomeScreen(
                         episodesGoal = settings.bedtimeEpisodes,
                         golden = m == golden && active != null,
                         timerRunning = running,
-                        finish = active?.let { a -> snap?.logs?.let { l -> com.hobbies.tracker.data.LengthText.home(a, l, System.currentTimeMillis()) } },
+                        // D972: "Done by 22:54" for the next episode comes first; the measured finish otherwise.
+                        doneBy = active?.let { com.hobbies.tracker.data.DoneBy.clock(it, clock) },
+                        finish = active?.let { a -> com.hobbies.tracker.data.DoneBy.line(a, clock) ?: snap?.logs?.let { l -> com.hobbies.tracker.data.LengthText.home(a, l, System.currentTimeMillis()) } },
                         dockSession = running && state.dockTimerId == active?.id,
                         dockPlus = running && state.dockTimerId == active?.id && state.dockTimerPlus,
                         dockRest = focus && active != null && state.dockRestId == active.id,

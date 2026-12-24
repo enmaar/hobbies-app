@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.rpgStore
+import com.hobbies.tracker.appScope
 import com.hobbies.tracker.data.Moment
 import com.hobbies.tracker.data.Progress
 import com.hobbies.tracker.data.Settings
@@ -34,6 +35,9 @@ sealed interface Prompt {
      */
     data class StillInto(val item: Item, val next: Item?, val days: Int) : Prompt
 }
+
+/** D970: the open "How far?" question: the title and its progress when we asked. */
+data class HowFar(val item: Item, val mark: String)
 
 class AppState(val context: Context, val scope: CoroutineScope) {
     val snackbar = SnackbarHostState()
@@ -72,6 +76,12 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     var focusTitleReadable by mutableStateOf(true)
     /** Which dock (Home/Hero bar or the village's) last set the values above; only that one clears them. */
     var dockOwner: Any? = null
+    /** D970: the "How far?" question after coming back from Mihon or Nuvio (null = none). Not saved anywhere. */
+    var howFar by mutableStateOf<HowFar?>(null)
+    /** D970: the question whose "Other amount" opened the amount sheet, so the chosen amount is checked again too. */
+    var amountAsked: HowFar? = null
+    /** D974: the manga whose big button waits on the "switch on the helper" note (Mihon can't open it exactly without it). */
+    var mihonHelp by mutableStateOf<Item?>(null)
     /** B15: a part of the Hero screen to open (deep link "hero/<part>"); the Hero screen takes it once. */
     var heroSection by mutableStateOf<com.hobbies.tracker.ui.screens.HeroSection?>(null)
 
@@ -79,7 +89,7 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     /** B2a: one +1 at a time takes its "before" picture and saves (memory only), and which +1 is the newest. */
     private val plusLock = kotlinx.coroutines.sync.Mutex()
     private var plusSeq = 0
-    private companion object { const val HIT_WAIT_MS = 400L }
+    private companion object { const val HIT_WAIT_MS = 400L; const val SYNC_WAIT_MS = 6_000L }
 
     fun toast(msg: String) = scope.launch { snackbar.showSnackbar(msg) }
 
@@ -310,6 +320,70 @@ class AppState(val context: Context, val scope: CoroutineScope) {
     }
 
     /**
+     * D970 (owner pick 1): Home's big button for Mihon and Nuvio. Notes where you were (outside the save) and opens the
+     * app; [checkReturn] asks "How far?" when you come back. Never for a Someday or Abandoned title (B18 F04).
+     */
+    fun startFirst(item: Item, skipHelp: Boolean = false) = scope.launch {
+        if (item.setAside) return@launch
+        // Read again: the note must hold the title's progress as it is now, not as the button last drew it.
+        val cur = repo.get(item.id) ?: return@launch
+        // D974: without the scroll catcher Mihon can only search all sources, so first say once how to switch it on.
+        if (!skipHelp && cur.moment == Moment.QUICK && !com.hobbies.tracker.data.StartFirstStore.helpDone(context) &&
+            !com.hobbies.tracker.system.ScrollCatcherService.isEnabled(context)) { mihonHelp = cur; return@launch }
+        com.hobbies.tracker.data.StartFirstStore.put(context, com.hobbies.tracker.data.StartFirst.Away(cur.id, System.currentTimeMillis(), com.hobbies.tracker.data.StartFirst.mark(cur)))
+        AppLinks.open(context, cur.moment, cur)
+    }
+
+    /**
+     * D970 review F1: an answer to "How far?" (null amount = Other amount). Added only when the title is still where it
+     * was when we asked; a linked app (Trakt, also from the TV) that moved it meanwhile already counted it.
+     */
+    fun answerHowFar(h: HowFar, amount: Double?) {
+        if (howFar !== h && amountAsked !== h) return // already answered: a second quick tap adds nothing
+        howFar = null; amountAsked = null
+        scope.launch { addAnswer(h, amount) }
+    }
+
+    private suspend fun addAnswer(h: HowFar, amount: Double?) {
+        val cur = repo.get(h.item.id)
+        when {
+            !com.hobbies.tracker.data.StartFirst.stillAsked(h.mark, cur) ->
+                cur?.let { toast("✓ Already counted: ${com.hobbies.tracker.data.ProgressView.of(it).main}") }
+            amount == null -> { amountAsked = h; amountFor = cur }
+            else -> addAmount(cur!!, amount)
+        }
+    }
+
+    /**
+     * D970: back in Hobbies after [startFirst]. Linked apps sync first (at most a few seconds: Trakt also counts what you
+     * watched on the TV, AniList what Mihon read), so a title they already moved is reported instead of asked about.
+     * A slow sync can land after the question; the answer is then checked again ([answerHowFar]). Otherwise the "How far?" question opens. One question per trip; the note is forgotten here.
+     */
+    fun checkReturn() {
+        // D974: back from Settings with the helper switched on: the waiting note gives way to the manga itself.
+        mihonHelp?.let { m -> if (com.hobbies.tracker.system.ScrollCatcherService.isEnabled(context)) { mihonHelp = null; startFirst(m, skipHelp = true); return } }
+        val store = com.hobbies.tracker.data.StartFirstStore
+        if (!store.pending(context)) return
+        val away = store.take(context) ?: return
+        // Hobbies' own scope (not this screen's), so the short sync wait is never cut off. A rotation during that wait can
+        // still drop the question (this screen's state is new then); nothing is counted twice or lost from the save.
+        context.appScope.launch {
+            val gone = System.currentTimeMillis() - away.at
+            if (gone < com.hobbies.tracker.data.StartFirst.MIN_AWAY_MS || gone > com.hobbies.tracker.data.StartFirst.MAX_AWAY_MS) { store.setLast(context, "NONE"); return@launch }
+            // The normal sync of all linked apps runs first, on its own (never cut off half way), and we wait for it a few
+            // seconds. Trakt or AniList can still land later: an answer is checked again when given.
+            val sync = context.appScope.launch { runCatching { com.hobbies.tracker.sync.Sync.syncAll(context) } }
+            kotlinx.coroutines.withTimeoutOrNull(SYNC_WAIT_MS) { sync.join() }
+            val item = runCatching { repo.get(away.itemId) }.getOrNull()
+            when (val o = com.hobbies.tracker.data.StartFirst.onReturn(away, item, System.currentTimeMillis())) {
+                is com.hobbies.tracker.data.StartFirst.Outcome.Ask -> { howFar = HowFar(o.item, away.mark); store.setLast(context, "ASKED") }
+                is com.hobbies.tracker.data.StartFirst.Outcome.Counted -> { toast("✓ Already counted: ${o.now}"); store.setLast(context, "COUNTED") }
+                com.hobbies.tracker.data.StartFirst.Outcome.None -> store.setLast(context, "NONE")
+            }
+        }
+    }
+
+    /**
      * Stops the running session timer and saves the time. D966 (owner 2026-12-24): a timer that ran over 6 hours is asked
      * about first (save it, type the real time, or stop without saving); over 24 hours it can't be saved as measured.
      */
@@ -371,10 +445,14 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         }
     }
 
-    /** Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. */
+    /**
+     * Opens Listen, Mihon or Nuvio, as close to where you left off as that app allows. D970 review F2: the current Mihon
+     * or Nuvio pick goes through [startFirst], so every in-app "open" of it asks "How far?" on the way back.
+     */
     @Suppress("UNUSED_PARAMETER")
     fun openExternal(moment: Moment, s: Settings, item: Item? = null) {
         if (item?.setAside == true) return // B18 closeout F04: never launched from Someday or Abandoned
+        if (item != null && item.status == com.hobbies.tracker.data.Status.ACTIVE && com.hobbies.tracker.data.StartFirst.opensApp(item.moment)) { startFirst(item); return }
         scope.launch { AppLinks.open(context, moment, item) }
     }
 }
