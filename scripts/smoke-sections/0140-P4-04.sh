@@ -98,9 +98,15 @@ p404 "closeout: the saved title was kept" "$(val "$r" META_TITLE_KEPT)" "true"
 p404 "closeout: the edit made during the look-up was kept" "$(val "$r" META_EDIT_KEPT)" "true"
 p404 "closeout: your own numbers were kept" "$(val "$r" META_OWN_KEPT)" "true"
 p404 "closeout: an empty number was filled in" "$(val "$r" META_EMPTY_FILLED)" "true"
+# D968: the calm button above left What now open on top of every page; close it first.
+for _ in 1 2 3; do
+  dump_ui p404-before-apps > /dev/null; grep -q 'text="✨ What now?"' smoke/p404-before-apps-ui.xml || break
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+done
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/apps > /dev/null; sleep 4
 dump_ui p404-apps > /dev/null
 p404 "D111: Connected apps shows the overview" "$(grep -c 'text="Overview"' smoke/p404-apps-ui.xml)" "1"
+grep -q 'text="Overview"' smoke/p404-apps-ui.xml || { echo "On screen:"; grep -o 'text="[^"]\+"' smoke/p404-apps-ui.xml | head -25; }
 r=$(hook --es test_plus_one 1); echo "$r"
 p404 "core: +1 after the P4-04 checks" "$(val "$r" PLUS)" "ok"
 check p404
