@@ -186,7 +186,7 @@ class BlockActivity : ComponentActivity() {
                     when (button) {
                         ScrollLearning.ShortsButton.READ_MANGA -> { lifecycleScope.launch { AppLinks.openMihon(this@BlockActivity, mihonPkg, p); finish() }; Unit }
                         ScrollLearning.ShortsButton.GO_TO_PICK -> { ScrollCards.go(this@BlockActivity, p!!); finish() }
-                        ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW)); finish() }
+                        ScrollLearning.ShortsButton.FIND_BETTER -> { startActivity(Intent(this@BlockActivity, MainActivity::class.java).setAction(MainActivity.ACTION_WHAT_NOW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
                         else -> goHome()
                     }
                 }

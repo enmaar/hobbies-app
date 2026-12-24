@@ -85,6 +85,18 @@ class BluetoothReceiver : BroadcastReceiver() {
         work(context) {
             val s = context.repo.prefs.get()
             if (s.carBtAddress == null || !s.carBtAddress.equals(address, ignoreCase = true)) return@work
+            // Bug hunt D922: the drive always ends on disconnect, also when the car title was finished during the drive
+            // (no CAR pick left); before, driveStart stayed set and "driving" kept everything calm for up to 4 hours.
+            if (intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+                Notifier.cancel(context, Notifier.ID_CAR)
+                val started = s.driveStart
+                context.repo.prefs.setDriveStart(0)
+                com.hobbies.tracker.widget.WidgetUpdater.update(context)
+                val item = context.repo.activeNow().firstOrNull { it.moment == Moment.CAR } ?: return@work
+                val minutes = if (started > 0) ((System.currentTimeMillis() - started) / 60_000L).toInt().coerceIn(0, 600) else 0
+                if (s.driveEndPrompt) Notifier.driveEnded(context, item, minutes)
+                return@work
+            }
             val item = context.repo.activeNow().firstOrNull { it.moment == Moment.CAR } ?: return@work
             when (intent.action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
@@ -97,14 +109,6 @@ class BluetoothReceiver : BroadcastReceiver() {
                             runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                     }
-                }
-                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    Notifier.cancel(context, Notifier.ID_CAR)
-                    val started = s.driveStart
-                    context.repo.prefs.setDriveStart(0)
-                    com.hobbies.tracker.widget.WidgetUpdater.update(context)
-                    val minutes = if (started > 0) ((System.currentTimeMillis() - started) / 60_000L).toInt().coerceIn(0, 600) else 0
-                    if (s.driveEndPrompt) Notifier.driveEnded(context, item, minutes)
                 }
             }
         }
@@ -151,6 +155,8 @@ class BootReceiver : BroadcastReceiver() {
         // P4-15b (D166): the next prayer reminder after a reboot, an app update or a time / zone change. Safe in Hobbies Test:
         // nothing is scheduled there unless the owner's 14-day test switch is on.
         runCatching { com.hobbies.tracker.habit.Habits.refresh(context); com.hobbies.tracker.prayer.PrayerReminderAlarms.rearm(context) }
+        // Bug hunt D921: a Do Not Disturb we switched on before the restart still gets ended in the morning.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) runCatching { WindDown.afterBoot(context) }
         val s = context.repo.prefs.get()
         if (s.timerItemId > 0) context.repo.get(s.timerItemId)?.let { Notifier.timer(context, it, s.timerStart) }
     }
