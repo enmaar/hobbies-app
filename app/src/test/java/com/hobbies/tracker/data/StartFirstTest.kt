@@ -44,8 +44,6 @@ class StartFirstTest {
         assertFalse(StartFirst.stillAsked(asked, show.copy(episode = 5))) // Trakt from the TV landed while the question was open
         assertFalse(StartFirst.stillAsked(asked, null))
         assertFalse(StartFirst.stillAsked(asked, show.copy(status = Status.FINISHED)))
-        assertEquals("trakt", StartFirst.source(Moment.BEDTIME)); assertEquals("anilist", StartFirst.source(Moment.QUICK))
-        assertNull(StartFirst.source(Moment.DECK))
         assertTrue(StartFirst.dockHasTimer(Moment.DECK)); assertFalse(StartFirst.dockHasTimer(Moment.QUICK))
     }
 

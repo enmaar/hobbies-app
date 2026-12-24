@@ -363,13 +363,10 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         context.appScope.launch {
             val gone = System.currentTimeMillis() - away.at
             if (gone < com.hobbies.tracker.data.StartFirst.MIN_AWAY_MS || gone > com.hobbies.tracker.data.StartFirst.MAX_AWAY_MS) { store.setLast(context, "NONE"); return@launch }
-            // Only the app that can move this title (Trakt for shows, AniList for manga) syncs first; the sync runs on its
-            // own (never cut off half way) and we wait for it a few seconds. An answer is checked again when given.
-            val src = runCatching { repo.get(away.itemId) }.getOrNull()?.moment?.let { com.hobbies.tracker.data.StartFirst.source(it) }
-            if (src != null) {
-                val sync = context.appScope.launch { runCatching { com.hobbies.tracker.sync.Sync.syncAll(context, only = src) } }
-                kotlinx.coroutines.withTimeoutOrNull(SYNC_WAIT_MS) { sync.join() }
-            }
+            // The normal sync of all linked apps runs first, on its own (never cut off half way), and we wait for it a few
+            // seconds. Trakt or AniList can still land later: an answer is checked again when given.
+            val sync = context.appScope.launch { runCatching { com.hobbies.tracker.sync.Sync.syncAll(context) } }
+            kotlinx.coroutines.withTimeoutOrNull(SYNC_WAIT_MS) { sync.join() }
             val item = runCatching { repo.get(away.itemId) }.getOrNull()
             when (val o = com.hobbies.tracker.data.StartFirst.onReturn(away, item, System.currentTimeMillis())) {
                 is com.hobbies.tracker.data.StartFirst.Outcome.Ask -> { howFar = HowFar(o.item, away.mark); store.setLast(context, "ASKED") }

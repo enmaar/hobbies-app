@@ -26,7 +26,8 @@ Trakt is ahead, so no double counting with a +1. Owner steps (given in the threa
 
 ## Review round 1 (two fresh reviewers, 8.6 and 8.4) and fixes
 - F1 (both): an answer to "How far?" could add on top of a Trakt update that landed while the question was open. Fixed:
-  the answer is checked again (`StartFirst.stillAsked`); only the app that matters syncs first (`Sync.syncAll(only=)`).
+  the answer is checked again (`StartFirst.stillAsked`); only the app that matters synced first (`Sync.syncAll(only=)`;
+  taken out again, see "Sync change taken out").
 - F2 (B): the card's own Open skipped the new flow. Fixed: `openExternal` sends the current Mihon/Nuvio pick through
   `startFirst`. (A) game button spoken names now match the timer elsewhere.
 - Trip note armed only when Hobbies leaves within 15 s of the tap (Mihon/Nuvio that couldn't start never asks later);
@@ -61,3 +62,9 @@ Trakt is ahead, so no double counting with a +1. Owner steps (given in the threa
   Resume tap itself needs Mihon, so it is an owner phone step: helper on › big Quick button › Mihon opens the manga and
   starts the reader; an all-read manga is left on its page.
 
+## Sync change taken out (owner card, 2026-12-24 18:45 UTC)
+- The PR body wrongly said "Sync/IDs/save format: no" while `Sync.kt` had a small `only` filter. The merge check refused
+  it (sync work needs a ChatGPT review). The owner chose to take the change out instead of a ChatGPT review.
+- `Sync.kt` is now identical to `integration`; coming back calls the existing full sync. Accepted cost: with several
+  linked apps, Trakt can finish after the 6 s wait, so the question may appear for an episode Trakt already saw. The
+  answer is still checked against the title's progress when given (`stillAsked`).

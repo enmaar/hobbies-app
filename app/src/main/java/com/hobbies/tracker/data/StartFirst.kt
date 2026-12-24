@@ -38,9 +38,6 @@ object StartFirst {
      */
     fun mark(i: Item): String = "${i.season}:${i.episode}:${i.chapter}:${i.percent}:${i.hoursPlayed}"
 
-    /** The linked app that can move this moment's titles by itself, synced first on the way back. */
-    fun source(m: Moment): String? = when (m) { Moment.BEDTIME -> "trakt"; Moment.QUICK -> "anilist"; else -> null }
-
     sealed interface Outcome {
         /** Nothing to ask (too short, too long, the title left, or nothing was away). */
         data object None : Outcome
