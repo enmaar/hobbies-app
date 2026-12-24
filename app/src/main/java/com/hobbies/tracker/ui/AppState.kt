@@ -293,7 +293,8 @@ class AppState(val context: Context, val scope: CoroutineScope) {
         val store = com.hobbies.tracker.data.StartFirstStore
         if (!store.pending(context)) return
         val away = store.take(context) ?: return
-        // Hobbies' own scope (not this screen's): a rotation during the short wait doesn't lose the question.
+        // Hobbies' own scope (not this screen's), so the short sync wait is never cut off. A rotation during that wait can
+        // still drop the question (this screen's state is new then); nothing is counted twice or lost from the save.
         context.appScope.launch {
             val gone = System.currentTimeMillis() - away.at
             if (gone < com.hobbies.tracker.data.StartFirst.MIN_AWAY_MS || gone > com.hobbies.tracker.data.StartFirst.MAX_AWAY_MS) { store.setLast(context, "NONE"); return@launch }

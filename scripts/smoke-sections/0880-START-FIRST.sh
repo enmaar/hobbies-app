@@ -73,7 +73,7 @@ sf "game: the timer runs for the game" "$(sf_get "$(hook --es test_startfirst st
 sf "game: no second Stop on the card" "$(sf_n sf-game-run 'content-desc="Stop the session timer"')" "0"
 dump_ui sf-game-run2 > /dev/null
 if sf_tap sf-game-run2 "content-desc=\"Session running: $G, "; then sleep 4; else echo "FAILED: no running game button"; sf_fail=$((sf_fail + 1)); fi
-sf "game: a tap on the button saves and stops" "$(sf_get "$(hook --es test_startfirst state)" TIMER)" "-1"
+sf "game: a tap on the button stops the session (Save)" "$(sf_get "$(hook --es test_startfirst state)" TIMER)" "-1"
 r=$(hook --es test_startfirst clean); echo "$r" | head -1
 hook --es test_ui set: > /dev/null
 r=$(hook --es test_p8home clean); echo "$r" | head -1
