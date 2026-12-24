@@ -236,8 +236,7 @@ internal object Vi2Isles {
     }
 
     // One unit spot brush per colour, built once (no shader per call).
-    private val spots = HashMap<ULong, Brush>()
-    private fun spotBrush(col: Color): Brush = spots.getOrPut(col.value) {
+    private val spots = ColorCache { col ->
         Brush.radialGradient(0f to col, 0.35f to col.copy(alpha = 0.6f), 0.7f to col.copy(alpha = 0.12f), 1f to col.copy(alpha = 0f), center = Offset.Zero, radius = 1f)
     }
     private val ARMS = intArrayOf(-1, 1, 0)
@@ -248,7 +247,7 @@ internal object Vi2Isles {
         if (alpha <= 0.003) return
         translate(x.toFloat(), y.toFloat()) {
             scale(rx.toFloat() * 2f, ry.toFloat() * 2f, Offset.Zero) {
-                drawCircle(spotBrush(col), 1f, Offset.Zero, alpha = Vi2Fx.sat(alpha).toFloat(), blendMode = blend)
+                drawCircle(spots[col], 1f, Offset.Zero, alpha = Vi2Fx.sat(alpha).toFloat(), blendMode = blend)
             }
         }
     }
@@ -414,14 +413,14 @@ internal object Vi2Isles {
         pen.ga = 1.0
     }
 
-    private val sweepBrush = HashMap<ULong, Brush>()
+    private val sweepBrush = ColorCache { gold -> Brush.radialGradient(listOf(Color(0xFFFFFFDB), gold.copy(alpha = 0.4f), Color.Transparent), center = Offset.Zero, radius = 1f) }
 
     /** The light travelling round the picked island's halo. */
     fun DrawScope.haloSweep(center: Offset, size: Size, t: Float, gold: Color) {
         val a = 2 * PI * (t / 8.0)
         val x = center.x + (size.width / 2f * 0.88f) * sin(2 * a).toFloat()
         val dy = (size.height / 2f) * kotlin.math.sqrt((1 - ((x - center.x) / (size.width / 2f)).let { it * it }).coerceAtLeast(0f))
-        val b = sweepBrush.getOrPut(gold.value) { Brush.radialGradient(listOf(Color(0xFFFFFFDB), gold.copy(alpha = 0.4f), Color.Transparent), center = Offset.Zero, radius = 1f) }
+        val b = sweepBrush[gold]
         val r = 14f * density
         for (k in 0..1) {
             val y = if (k == 0) center.y - dy else center.y + dy

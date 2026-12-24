@@ -49,10 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -230,11 +233,16 @@ fun CardFrame(
     if (art != null) { PaintedCard(e, art, col, tier, time, modifier, big, onOpen, spoken, overlay); return }
     Column(
         modifier.aspectRatio(0.72f)
-            .drawBehind { if (lit) glow(col, tier, time?.value ?: 0f) }
+            .let { if (lit) it.tierGlow(col, tier, time) else it }
             .clip(shape)
             .then(overlay)
             .background(Brush.verticalGradient(listOf(if (lit) col.copy(alpha = 0.20f) else C.Surface, C.Bg)))
-            .drawWithContent { drawContent(); frame(col, tier, lit, big); if (time != null && overlay == Modifier) sparkles(col, tier, time.value, e.id.hashCode()) }
+            .drawWithCache {
+                // D940: the frame's gradients and gem paths are made once per size, not again on every frame of the
+                // sparkles; drawn exactly as before.
+                val frame = framePainter(col, tier, lit, big)
+                onDrawWithContent { drawContent(); frame(); if (time != null && overlay == Modifier) sparkles(col, tier, time.value, e.id.hashCode()) }
+            }
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button) { onOpen() } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
             .padding(if (big) 18.dp else 7.dp),
@@ -268,7 +276,7 @@ private fun PaintedCard(e: CardShelf.Entry, art: String, col: Color, tier: Int, 
     LaunchedEffect(art) { CardArt.drawnForTest++ }
     Box(
         modifier.aspectRatio(0.72f)
-            .drawBehind { glow(col, tier, time?.value ?: 0f) }
+            .tierGlow(col, tier, time)
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button) { onOpen() } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = spoken },
         contentAlignment = Alignment.Center,
@@ -286,32 +294,54 @@ private fun PaintedCard(e: CardShelf.Entry, art: String, col: Color, tier: Int, 
 
 private fun DrawScope.glow(col: Color, tier: Int, t: Float) {
     if (tier == 0) return
+    val (b, r) = glowBrush(col, tier, t, size, center)
+    drawCircle(b, r)
+}
+
+private fun glowBrush(col: Color, tier: Int, t: Float, size: Size, center: Offset): Pair<Brush, Float> {
     val a = 0.06f + 0.05f * tier + if (tier >= 4) 0.06f * sin(t * 2 * PI).toFloat() else 0f
     val r = size.maxDimension * (0.45f + 0.04f * tier)
     val colors = if (tier == 5) listOf(Color(0xFFFFC850).copy(alpha = a), Color(0xFF7AD7FF).copy(alpha = a * 0.6f), Color.Transparent)
     else listOf(col.copy(alpha = a), Color.Transparent)
-    drawCircle(Brush.radialGradient(colors, center, r), r)
+    return Brush.radialGradient(colors, center, r) to r
 }
 
-private fun DrawScope.frame(col: Color, tier: Int, lit: Boolean, big: Boolean) {
+/**
+ * The tier glow behind a card. D940: below Legendary (or standing still) the glow never changes, so its gradient is
+ * made once per size; Legendary and Deity breathe with the card clock and are drawn as before.
+ */
+private fun Modifier.tierGlow(col: Color, tier: Int, time: State<Float>?): Modifier = drawWithCache {
+    val still = if (tier != 0 && (tier < 4 || time == null)) glowBrush(col, tier, 0f, size, size.center) else null
+    onDrawBehind { if (still != null) drawCircle(still.first, still.second) else glow(col, tier, time?.value ?: 0f) }
+}
+
+/** The card's frame, gem and corner ornaments with their gradients and paths made once ([drawWithCache]); same drawing as before. */
+private fun CacheDrawScope.framePainter(col: Color, tier: Int, lit: Boolean, big: Boolean): DrawScope.() -> Unit {
     val s = if (big) 2f else 1f
     val w = (1.5f + 0.7f * tier) * s * density
     val cr = CornerRadius((if (big) 22f else 12f) * density)
     val gold = if (lit) Brush.linearGradient(Gold, Offset.Zero, Offset(size.width, size.height)) else Brush.linearGradient(listOf(C.Line, C.Line))
-    drawRoundRect(gold, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), cr, style = Stroke(w))
-    if (lit) drawRoundRect(col.copy(alpha = 0.6f), Offset(w * 1.6f, w * 1.6f), Size(size.width - w * 3.2f, size.height - w * 3.2f), CornerRadius(cr.x * 0.8f), style = Stroke(0.8f * density * s))
+    val outer = Stroke(w); val inner = Stroke(0.8f * density * s)
     // Corner ornaments (from Very rare up): small gold diamonds.
-    if (lit && tier >= Rarity.VERY_RARE.ordinal) {
+    val corners = if (lit && tier >= Rarity.VERY_RARE.ordinal) {
         val d = (3f + tier) * s * density
-        listOf(Offset(w * 2.4f, w * 2.4f), Offset(size.width - w * 2.4f, w * 2.4f), Offset(w * 2.4f, size.height - w * 2.4f), Offset(size.width - w * 2.4f, size.height - w * 2.4f)).forEach { c ->
-            drawPath(diamond(c, d), Brush.linearGradient(Gold, c - Offset(d, d), c + Offset(d, d)))
+        listOf(Offset(w * 2.4f, w * 2.4f), Offset(size.width - w * 2.4f, w * 2.4f), Offset(w * 2.4f, size.height - w * 2.4f), Offset(size.width - w * 2.4f, size.height - w * 2.4f)).map { c ->
+            diamond(c, d) to Brush.linearGradient(Gold, c - Offset(d, d), c + Offset(d, d))
         }
-    }
+    } else emptyList()
     // The tier gem at the bottom.
     val g = (4f + 1.2f * tier) * s * density
     val gc = Offset(size.width / 2, size.height - w - g * 0.9f)
-    drawPath(diamond(gc, g * 1.15f), Brush.linearGradient(Gold, gc - Offset(g, g), gc + Offset(g, g)))
-    drawPath(diamond(gc, g * 0.8f), if (lit) Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), col, col.copy(alpha = 0.7f)), gc - Offset(g * 0.25f, g * 0.25f), g) else Brush.linearGradient(listOf(C.Surface2, C.Surface2)))
+    val gemOuter = diamond(gc, g * 1.15f); val gemOuterBrush = Brush.linearGradient(Gold, gc - Offset(g, g), gc + Offset(g, g))
+    val gemInner = diamond(gc, g * 0.8f)
+    val gemInnerBrush = if (lit) Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), col, col.copy(alpha = 0.7f)), gc - Offset(g * 0.25f, g * 0.25f), g) else Brush.linearGradient(listOf(C.Surface2, C.Surface2))
+    return {
+        drawRoundRect(gold, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), cr, style = outer)
+        if (lit) drawRoundRect(col.copy(alpha = 0.6f), Offset(w * 1.6f, w * 1.6f), Size(size.width - w * 3.2f, size.height - w * 3.2f), CornerRadius(cr.x * 0.8f), style = inner)
+        for ((p, b) in corners) drawPath(p, b)
+        drawPath(gemOuter, gemOuterBrush)
+        drawPath(gemInner, gemInnerBrush)
+    }
 }
 
 private fun diamond(c: Offset, r: Float) = Path().apply { moveTo(c.x, c.y - r); lineTo(c.x + r * 0.75f, c.y); lineTo(c.x, c.y + r); lineTo(c.x - r * 0.75f, c.y); close() }

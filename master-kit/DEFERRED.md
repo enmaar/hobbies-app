@@ -1386,3 +1386,7 @@ Severity in brackets. Security items are only in the owner's private notes (rule
 | Bug hunt (D923 review) | The 12.5 s widget Undo refresh runs in the app process; if Android stops it right after a notification/tile +1, the pill stays until the next widget update (old limit too) | Later polish | Open |
 | Bug hunt (D924 review) | Detail and Mythic Detail Start timer give no feedback when the start is refused (no wrong message either) | Restyle screens | Open |
 | Bug hunt (review) | Several new fixes are proven by source-text checks (D920, D922, D923, D926, D928, D929); runtime proof comes from the core emulator set and MYTHIC-FIX only | Ultimate Bug Check | Open |
+| P8 animations (D942) | Ambient VI.2 lights could draw at 60 fps on a 120 Hz screen (about half the light work) but move slightly less fluidly: owner taste call | Owner option | Open |
+| P8 animations (D942) | Boss Motion on the GPU (`Canvas.drawVertices` + `BitmapShader`, as D932 plans) would cost far less CPU but is not pixel-identical (no depth buffer, other filtering): needs a look check | With the Blender build | Open |
+| P8 animations (D942) | Companions still throws away about 100 KB per frame (layered pet art); caching it needs its own picture check | Later speed pass | Open |
+| P8 animations (D941) | Phone frame time, heat and battery of the animated looks are not measured (host and emulator numbers only) | Ultimate Bug Check | Open |
