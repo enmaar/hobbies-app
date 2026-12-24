@@ -30,11 +30,15 @@ and the decisions in `master-kit/DECISIONS.md`. If anything here disagrees with 
   the core set (install, update, startup, +1, backup/restore). Static counts are not executed tests.
 - Money: nothing paid outside an approved G07 envelope and the single financial gateway (rule 14).
 - Run the **hobbies-privacy-guard** skill before every commit that adds reports, fixtures or docs.
+- A private test APK for the owner's phone: follow the **hobbies-private-test-app** skill (D1010).
 
 ## 4. Review (D110 Fast plan 2.0)
 - LOW-RISK / DESIGN: at least **two fresh-context reviewer subagents**, each given only the exact diff/commit,
   binding requirements, acceptance criteria, decisions, raw test evidence and read-only surrounding source (brief:
-  `master-kit/INDEPENDENT_REVIEW.md`), never your conclusions or each other's findings. Both must score >= 9.0; the
+  `master-kit/INDEPENDENT_REVIEW.md`), never your conclusions or each other's findings.
+  Use the fixed reviewers `hobbies-reviewer-a` (code and data safety) and `hobbies-reviewer-b` (requirements,
+  tests and the user) from `.claude/agents/` (D1011); pass `effort: high` for sync, IDs, save format, money or
+  migrations (rule 26). Both must score >= 9.0; the
   lower governs; max two internal corrective rounds, then stop and tell the owner.
 - Batches that touch sync, IDs or the save format (whatever the label): the same internal review, then **one external
   ChatGPT implementation review** (short prompt for the owner). All others are accepted on the two reviewers (D144).
