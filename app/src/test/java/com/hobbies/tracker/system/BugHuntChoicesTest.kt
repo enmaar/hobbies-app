@@ -64,7 +64,9 @@ class BugHuntChoicesTest {
         val repo = src("data/Repository.kt")
         assertTrue(repo.contains("if (TimerLength.of(minutes) == TimerLength.Kind.TOO_LONG) return null"))
         assertTrue(repo.contains("if (expected != null && peek != expected) return null"))
-        assertTrue(src("system/Receivers.kt").contains("TimerLength.Kind.NORMAL) Timer.askInNotification(context)"))
+        // D985 moved the notification Stop's check into Timer.needsCheck (the 6 h rule plus the 3 quiet hours).
+        assertTrue(src("system/Receivers.kt").contains("if (Timer.needsCheck(context)) Timer.askInNotification(context)"))
+        assertTrue(src("system/Services.kt").contains("com.hobbies.tracker.data.TimerLength.of(minutes) != com.hobbies.tracker.data.TimerLength.Kind.NORMAL ||"))
         // Every Stop and Start in the app goes through the check; starting never saves a forgotten timer.
         for (p in listOf("ui/screens/Home.kt", "ui/screens/Detail.kt", "ui/screens/MythicDetail.kt", "ui/screens/ContinueBarUi.kt"))
             assertTrue(p, Regex("""state\.stopTimer\(""").containsMatchIn(src(p)) && !src(p).contains("Timer.stop(") && !src(p).contains("Timer.start("))
