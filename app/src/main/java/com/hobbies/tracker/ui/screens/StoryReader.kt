@@ -226,26 +226,41 @@ private fun StoryTestSwitch(onNote: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
     var on by remember { mutableStateOf<Boolean?>(null) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { on = runCatching { com.hobbies.tracker.story.Story.engineReport(ctx).on }.getOrDefault(false) }
+    LaunchedEffect(Unit) { on = runCatching { com.hobbies.tracker.story.Story.engineStarted(ctx) }.getOrDefault(false) }
     fun run(start: Boolean) {
         if (busy) return
         busy = true
+        onNote(if (start) "Starting… (a safety copy of the story comes first)" else "Writing…")
         scope.launch {
-            val msg = runCatching {
-                if (start && !com.hobbies.tracker.story.Story.engineOn(ctx)) "Can't start the story right now (a restore may be running)."
-                else {
-                    repeat(3) { com.hobbies.tracker.story.Story.reconcile(ctx) }
-                    on = com.hobbies.tracker.story.Story.engineReport(ctx).on
-                    if (start) "Story started (test app). Log a session on a title to earn its opening page." else null
+            val before = StoryReader.book?.chapters?.size ?: 0
+            val msg = try {
+                // Off the main thread, like the app's own story pass (review A M1).
+                withContext(Dispatchers.Default) {
+                    if (start && !com.hobbies.tracker.story.Story.engineOn(ctx)) "Can't start the story right now (a restore may be running)."
+                    else {
+                        repeat(3) { com.hobbies.tracker.story.Story.reconcile(ctx) }
+                        on = com.hobbies.tracker.story.Story.engineStarted(ctx)
+                        null
+                    }
                 }
-            }.getOrElse { e -> "The story couldn't run: ${(e as? com.hobbies.tracker.story.StoryError)?.code ?: "error"}." }
-            StoryReader.load(ctx)
-            onNote(msg); busy = false
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e  // leaving the page is not an error
+            } catch (e: Exception) {
+                if (e !is com.hobbies.tracker.story.StoryError) com.hobbies.tracker.system.CrashLog.error(ctx, "story", e)
+                "The story couldn't run: ${(e as? com.hobbies.tracker.story.StoryError)?.code ?: "error"}."
+            }
+            runCatching { StoryReader.load(ctx) }
+            val added = (StoryReader.book?.chapters?.size ?: 0) - before
+            onNote(msg ?: when {
+                start -> "Story started. Log a session on a title: its opening page appears here (if not yet, tap Write now)."
+                added > 0 -> "$added new to read."
+                else -> "Nothing new to write yet."
+            })
+            busy = false
         }
     }
-    Text("Test app only: free writer, text and existing art, nothing paid.", color = C.Muted, fontSize = 12.sp)
+    Text("Test app only. Pages are written on this phone for free; nothing is sent or paid.", color = C.Muted, fontSize = 12.sp)
     when (on) {
-        false -> PrimaryButton("Start the story here", onClick = { run(true) }, enabled = !busy)
+        false -> PrimaryButton("Start the story from now", onClick = { run(true) }, enabled = !busy)
         true -> SecondaryButton("Write now", onClick = { run(false) }, enabled = !busy)
         null -> {}
     }
