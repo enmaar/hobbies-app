@@ -40,7 +40,7 @@ internal class StoryInputs private constructor(
             val imported = com.hobbies.tracker.importx.Imports.isImported(i)
             // A marker that can't be read counts as imported now (nothing of that run pays, D720).
             val importedAt = if (!imported) null else com.hobbies.tracker.importx.Imports.baseOf(i)?.t ?: Long.MAX_VALUE
-            val paged = s.ents.any { it.trigger == StoryPages.KIND && it.id.startsWith("${StoryRules.ENT}:${StoryPages.KIND}:${i.id}:$run:s") }
+            val paged = StoryPages.sessionPaged(s.ents, i.id, run)
             StoryPages.triggers(i, run, tr?.runStart ?: 0, logs[i.id].orEmpty(), s.frontier(i.id, run), StoryRules.position(i), pageFrom, now,
                 importedAt = importedAt, sessionPaged = paged)
         }
@@ -48,7 +48,7 @@ internal class StoryInputs private constructor(
         return StoryEngine.Inputs(
             triggers = StoryRules.triggers(hero) + pages, events = events, scenesFrom = scenesFrom, seen = seen, titles = titles,
             // ChatGPT F02: a title that is gone (deleted, or dormant again) still gets nodes for the pages it earned (0 more).
-            pages = titles.associateWith { id -> byId[id]?.let { StoryPages.pageCount(it) } ?: 0 },
+            pages = StoryPages.perTitle(titles, byId),
             hero = heroName(),
             companion = hero.stable.companions.values.maxByOrNull { it.born }?.name?.ifBlank { null } ?: "the companion",
             companionOf = { id -> hero.stable.companions[id.toString()]?.name?.ifBlank { null } },

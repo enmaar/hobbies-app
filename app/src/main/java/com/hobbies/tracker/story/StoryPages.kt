@@ -115,7 +115,8 @@ object StoryPages {
         // The story's frontier says how far this run was before. None yet = 0 only for a fresh run wholly after the clock
         // (also when the engine first runs after several sessions: ChatGPT F01). Otherwise the grid starts at this position:
         // the imported first run (its imported progress was never earned here, D720), a run already paging by sessions
-        // (its one grid, D1054), and a game with no stored percent (a finish sets 100 % without logged progress: F03).
+        // (its one grid, D1054), and every game with no stored percent (a finish sets 100 % without logged progress, F03; so a
+        // game's percentage pages start at the first percent the story stores, D1056).
         val fOld = when {
             oldPos != null -> fractionAt(i, oldPos) ?: return out
             importedRun || sessionPaged || i.type == MediaType.GAME -> return out
@@ -126,6 +127,15 @@ object StoryPages {
         for (p in steps) if (reached(fNew, p) && !reached(fOld, p)) out += t(String.format(Locale.ROOT, "p%02d", p), now)
         return out
     }
+
+    /** True when run [run] of title [itemId] already earned session pages (`s03`…; never the opening page `start`). */
+    fun sessionPaged(ents: List<Entitlement>, itemId: Long, run: Int): Boolean = ents.any { e ->
+        e.trigger == KIND && e.id.split(':').let { p -> p.size == 5 && p[2] == itemId.toString() && p[3] == run.toString() &&
+            p[4] != START && p[4].startsWith("s") && validStep(p[4]) }
+    }
+
+    /** Pages per run for each planned title; a title that is gone gets 0 more (its earned pages still get nodes, F02). */
+    fun perTitle(titles: List<Long>, byId: Map<Long, Item>): Map<Long, Int> = titles.associateWith { id -> byId[id]?.let(::pageCount) ?: 0 }
 
     private fun reached(f: Float, percent: Int) = f * 100f + 1e-3f >= percent
 

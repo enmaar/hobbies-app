@@ -28,9 +28,10 @@ object Story {
         store ?: RoomStoryStore(StoryDatabase.build(c.applicationContext)).also { store = it }
     }
 
-    /** The spoiler wall. Nothing locked passes: no prepared node, no future fact version, no prepared count. */
     /** D1055: only whether the stored engine's clock is set (yes/no; no locked counts reach the UI, D170 wall). */
     suspend fun engineStarted(c: Context): Boolean = engineAllowed && exists(c) && fixedCodes { lock.withLock { store(c).read() }.scenesFrom > 0 }
+
+    /** The spoiler wall. Nothing locked passes: no prepared node, no future fact version, no prepared count. */
 
     suspend fun visibleStory(c: Context): StoryView = fixedCodes { StoryRules.view(if (exists(c)) lock.withLock { store(c).read() } else StoryState()) }
 

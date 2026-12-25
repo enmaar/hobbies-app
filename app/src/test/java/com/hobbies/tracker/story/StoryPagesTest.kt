@@ -253,4 +253,32 @@ class StoryPagesTest {
         assertTrue(check("sent:page:9101:01:p20", 9101) != null)
         assertNull(check("sent:page:${com.hobbies.tracker.data.Ids.MAX_SAFE}:1:p20", com.hobbies.tracker.data.Ids.MAX_SAFE))
     }
+
+    @Test fun `sessionPaged reads only real session pages of that title and run`() {
+        fun e(id: String) = Entitlement(id, "page", StoryRules.titleArc(1), StoryRules.PANELS, t0, StoryRules.UNLOCKED)
+        assertTrue(!StoryPages.sessionPaged(listOf(e("sent:page:1:1:start")), 1, 1))
+        assertTrue(StoryPages.sessionPaged(listOf(e("sent:page:1:1:start"), e("sent:page:1:1:s03")), 1, 1))
+        assertTrue(!StoryPages.sessionPaged(listOf(e("sent:page:1:2:s03")), 1, 1))
+        assertTrue(!StoryPages.sessionPaged(listOf(e("sent:page:12:1:s03")), 1, 1))
+        assertTrue(!StoryPages.sessionPaged(listOf(e("sent:page:1:1:p20")), 1, 1))
+    }
+
+    @Test fun `an e-book timed first, then given a percent, earns every step from 0`() {
+        val b = Item(id = 9125, title = "Synthetic book", type = MediaType.EBOOK, moment = Moment.KOBO, status = Status.ACTIVE, percent = 35)
+        val ents = listOf(Entitlement("sent:page:9125:1:start", "page", StoryRules.titleArc(9125), StoryRules.PANELS, from + 1, StoryRules.UNLOCKED))
+        val ts = StoryPages.triggers(b, 1, 0, listOf(StoryPages.Log(from + 1, "TIMER"), StoryPages.Log(from + 2, "PLUS")), null, 35.0, from, now,
+            sessionPaged = StoryPages.sessionPaged(ents, 9125, 1))
+        assertEquals(listOf("start", "p10", "p20", "p30"), steps(ts))
+    }
+
+    @Test fun `a title that is gone gets 0 more pages per run, not a missing entry`() {
+        val m = StoryPages.perTitle(listOf(1L, 2L), mapOf(1L to manga(1, 5, 100)))
+        assertEquals(mapOf(1L to 10, 2L to 0), m)
+    }
+
+    @Test fun `a page id run part above the int range is refused`() {
+        val s = StoryRules.ensureArc(StoryRules.activate(StoryState(), t0), StoryRules.titleArc(9101))
+        val bad = s.copy(ents = listOf(Entitlement("sent:page:9101:3000000000:p20", "page", StoryRules.titleArc(9101), StoryRules.PANELS, t0, StoryRules.OWED)))
+        assertTrue(StoryRules.problem(bad) != null)
+    }
 }

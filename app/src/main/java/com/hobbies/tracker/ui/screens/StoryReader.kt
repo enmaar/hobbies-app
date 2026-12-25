@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -215,10 +217,10 @@ internal object StoryArt {
 // ================================================================================================ the list page
 
 /**
- * D1055 (Hobbies Test only, `Story.engineAllowed`): a way to see the story pages on the test phone. "Start the story here"
+ * D1055 (Hobbies Test only, `Story.engineAllowed`): a way to see the story pages on the test phone. "Start the story from now"
  * switches the stored engine on (after its checked safety copy, as the device checks do); from then on every session earns
  * its pages, written by the free mock writer (no AI, no network, nothing paid, nothing leaves the phone). "Write now" runs
- * one more pass at once. The real app never shows this (the engine is test-only).
+ * three more passes at once. The real app never shows this (the engine is test-only).
  */
 @Composable
 private fun StoryTestSwitch(onNote: (String?) -> Unit) {
@@ -293,7 +295,7 @@ private fun StoryShelf() {
             }
             Reader.onTheWayLine(b?.onTheWay ?: 0)?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
             if (com.hobbies.tracker.story.Story.engineAllowed) StoryTestSwitch(onNote = { note = it })
-            note?.let { Text(it, color = C.Amber, fontSize = 13.sp) }
+            note?.let { Text(it, color = C.Amber, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
     }
     b?.shelves?.forEach { sh ->
