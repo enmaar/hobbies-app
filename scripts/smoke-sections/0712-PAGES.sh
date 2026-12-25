@@ -19,6 +19,7 @@ for _ in $(seq 1 24); do
 done
 pg "stored passes settle with the pages" "$settled" "yes"
 pages=$(val "$r" S_PAGES); read=$(val "$r" S_PAGES_READ)
+echo "PAGES info: $(val "$r" S_PG)"
 # The opening page of the title just logged (earned now, or already earlier when the engine was on before).
 pg "the logged title has its opening page" "$([ "${pages:-0}" -ge 1 ] && [ "${pages:-0}" -ge "${pages0:-0}" ] && echo yes || echo no)" "yes"
 pg "every earned page is written and readable" "$read" "$pages"

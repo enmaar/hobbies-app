@@ -2,6 +2,7 @@ package com.hobbies.tracker.backup
 
 import android.content.Context
 import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.story.Story
 import com.hobbies.tracker.story.StoryRules
 import com.hobbies.tracker.story.StoryShadow
@@ -100,8 +101,18 @@ object P601aHooks {
         line("S_LEAK", r.leak); line("S_ERROR", error); line("STORY_DB", Story.exists(c))
         line("S_CANCELLED", r.cancelled); line("TRY_LINES", r.tryLines); line("TRY_MAX", r.tryMax)
         line("S_PAGES", r.pages); line("S_PAGES_READ", r.pagesRead)
+        pageDiag(c, line)
         paidLines(c, line)
         line("COPIES", Backups.dir(c).listFiles().orEmpty().count { it.name.startsWith("before-${Story.SAFETY_TAG}-") })
+    }
+
+    /** D1055 device check aid (numbers only): what the page rule sees for the first title that is going. */
+    private suspend fun pageDiag(c: Context, line: (String, Any?) -> Unit) {
+        val app = c.applicationContext
+        val i = app.repo.activeNow().minByOrNull { it.id } ?: return line("S_PG", "none")
+        val logs = app.repo.snapshotNow().logs.filter { it.itemId == i.id }
+        line("S_PG", Story.pageDiagForTest(app, i, logs.map { com.hobbies.tracker.story.StoryPages.Log(it.at, it.kind) },
+            app.rpgStore.state.value.stable.runs[i.id.toString()]))
     }
 
     /** P6-01b: the story text jobs (numbers only) and the mock gateway's sends so far. */

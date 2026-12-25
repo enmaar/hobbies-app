@@ -220,6 +220,16 @@ object Story {
         val pages: Int = 0, val pagesRead: Int = 0,
     )
 
+    /** D1055 Hobbies Test device check aid: numbers only (counts and yes/no), never story text. */
+    internal suspend fun pageDiagForTest(c: Context, i: com.hobbies.tracker.data.Item, logs: List<StoryPages.Log>, tr: com.hobbies.tracker.rpg.TitleRuns?): String = fixedCodes {
+        val s = readForBackup(c)
+        val run = tr?.run ?: 1
+        val trig = StoryPages.triggers(i, run, tr?.runStart ?: 0, logs, s.frontier(i.id, run), StoryRules.position(i), s.scenesFrom, System.currentTimeMillis())
+        "from=${s.scenesFrom > 0} logs=${logs.size} after=${logs.count { it.at >= s.scenesFrom }} afterStory=${logs.count { it.at >= s.storyFrom }} " +
+            "runStartSet=${(tr?.runStart ?: 0) > 0} run=$run trig=${trig.size} trigAfterStory=${trig.count { it.at >= s.storyFrom }} " +
+            "ents=${s.ents.count { it.arc == StoryRules.titleArc(i.id) }} type=${i.type}"
+    }
+
     internal suspend fun engineReport(c: Context): EngineReport = fixedCodes {
         val v = if (exists(c)) lock.withLock { store(c).storedVersion() } else 0
         val s = readForBackup(c)
