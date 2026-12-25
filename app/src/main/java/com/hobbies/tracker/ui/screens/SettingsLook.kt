@@ -191,6 +191,14 @@ private fun LookSkin() {
             "Boss Motion 03", "Test only: the Home boss fights back, reacts to your progress and falls when you finish. Off shows the still boss.",
             com.hobbies.tracker.ui.bossmotion.BossMotion.on,
         ) { com.hobbies.tracker.ui.bossmotion.BossMotion.set(ctx, it) }
+        // Blender speed test (D937): only with its private pack; opens a full-screen test, nothing is saved.
+        val probe = androidx.compose.runtime.remember { com.hobbies.tracker.ui.blender.BlenderProbe.pack(ctx) }
+        var probeOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        if (probe) {
+            Note("Blender speed test: Blender pets and hero on the Arena place, to see if this phone plays them smoothly. Nothing is saved.")
+            SecondaryButton("Open Blender speed test", { probeOpen = true })
+        }
+        if (probeOpen) com.hobbies.tracker.ui.blender.BlenderProbe.Screen { probeOpen = false }
     }
 }
 
