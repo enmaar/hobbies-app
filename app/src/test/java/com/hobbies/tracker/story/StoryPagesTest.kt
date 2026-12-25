@@ -181,4 +181,18 @@ class StoryPagesTest {
         assertEquals(listOf(50L, 7L, 1L), StoryEngine.titlesToPlan(listOf(50L), setOf(1L, 2L, 7L), 3, owed = setOf(7L)))
         assertEquals(listOf(50L, 1L, 2L), StoryEngine.titlesToPlan(listOf(50L), setOf(1L, 2L, 7L), 3))
     }
+
+    @Test fun `on a phone with the synthetic world the mock writer's pages pass the wall and unlock`() {
+        // D1054 (emulator run on 42048ed): the plain mock beat said "Synthetic", the synthetic world's locked fact name,
+        // so every page past the samples was refused as "locked" and the earned opening page stayed owed.
+        val base = StoryRules.activate(StoryState(), t0)
+        var s = StoryEngine.switchOn(SyntheticWorld.build(base, t0, listOf(1L, 2L, 3L), mediaPos = 1.0), from)
+        val trig = listOf(Trigger(StoryPages.KIND, listOf(1L, 1, "start"), StoryRules.titleArc(1), StoryRules.PANELS, from + 100, true))
+        val titles = listOf(1L, 3L, 4L, 5L, 7L, 8L)
+        val inp = StoryEngine.Inputs(trig, emptyList(), from, listOf(Frontier(1, 1, 5.0)), titles, "the hero", "the companion",
+            now = now, pages = titles.associateWith { 10 })
+        repeat(3) { val p = StoryEngine.passStored(s, inp, StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint); s = p.state; assertTrue(p.codes.isEmpty()) }
+        assertEquals(StoryRules.UNLOCKED, s.ent("sent:page:1:1:start")?.state)
+        assertNull(StoryRules.problem(s))
+    }
 }

@@ -70,7 +70,9 @@ object MockWriter {
         val panels = if (n.kind != "PANELS") emptyList() else (sample?.panels ?: emptyList()).ifEmpty {
             listOf(Pan("A lantern post on a dark road.", "The road goes on.", emptyList()))
         }.map { p -> DraftPanel(p.picture, p.caption, p.lines.mapNotNull { (sp, tx) -> who(sp)?.let { DraftLine(it, tx) } }) }
-        val text = sample?.prose ?: "Synthetic beat ${n.position} of ${n.arc.substringAfter(':')}. The road goes on, and so does the hero."
+        // D1054: the plain beat never says "Synthetic": the synthetic world's facts are named that way and the wall hides a
+        // locked fact's name, so every beat past the samples (the pages along the way) was refused as "locked".
+        val text = sample?.prose ?: "Beat ${n.position} of ${n.arc.substringAfter(':')}. The road goes on, and so does the hero."
         val speakers = panels.flatMap { p -> p.lines.map { it.speaker } }.distinct()
         return json.encodeToString(ProposedDraft.serializer(), ProposedDraft(text, panels, cites = n.facts, speakers = speakers))
     }
