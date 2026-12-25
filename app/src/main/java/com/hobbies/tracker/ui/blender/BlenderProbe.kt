@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ import com.hobbies.tracker.BuildConfig
 import com.hobbies.tracker.ui.components.SecondaryButton
 import com.hobbies.tracker.ui.theme.C
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -64,16 +66,25 @@ object BlenderProbe {
 
     class Actor(val spec: ProbeManifest.Actor, val pictures: List<Bitmap>, val clips: List<ProbeClip>) {
         val names = spec.clips.mapIndexed { i, c -> c.name to clips[i].frames }
-        /** One paint per (layer picture, gain), made once: the draw loop allocates nothing. */
-        val paints = HashMap<Long, Paint>()
-        fun paint(picture: Int, gain: Float): Paint = paints.getOrPut((picture.toLong() shl 32) or gain.toBits().toLong().and(0xffffffffL)) {
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        val breathe = names.indexOfFirst { it.first == "breathe" }.coerceAtLeast(0)
+        /** Calm mode plays only the breathe clip. */
+        val calmNames = listOf(names[breathe])
+        /** Travel speed of the walk = its feet's backward speed on the floor (no sliding); a safe default otherwise. */
+        val walkSpeed = names.indexOfFirst { it.first == "walk" }.let { w -> if (w < 0) 0f else clips[w].groundSpeed() }
+            .let { if (it in 0.3f..12f) it else 2.2f }
+        /** One paint per (clip, layer, picture), made the first time it is needed and then reused (array lookup, no boxing). */
+        private val paints = Array(clips.size) { c -> arrayOfNulls<Paint>(clips[c].layers.size * pictures.size) }
+        fun paint(clip: Int, layer: Int, picture: Int): Paint {
+            val slot = layer * pictures.size + picture
+            paints[clip][slot]?.let { return it }
+            val gain = clips[clip].layers[layer].gain
+            return Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 shader = BitmapShader(pictures[picture], Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                 if (gain != 1f) {
                     val g = (255 * gain.coerceIn(0f, 1f)).toInt()
                     colorFilter = LightingColorFilter(android.graphics.Color.rgb(g, g, g), 0)
                 }
-            }
+            }.also { paints[clip][slot] = it }
         }
         val verts = FloatArray(clips.maxOf { c -> c.layers.maxOf { it.vertices } } * 2)
     }
@@ -84,6 +95,7 @@ object BlenderProbe {
 
     /** Reads and checks the whole pack off the main thread; any fault = an error message, never a crash. */
     suspend fun load(ctx: Context): Pack = withContext(Dispatchers.IO) {
+        val job = coroutineContext
         val am = ctx.assets
         fun bytes(p: String) = am.open("$DIR/$p").use { it.readBytes() }
         var held = 0L
@@ -105,18 +117,25 @@ object BlenderProbe {
                 val pics = a.textures.map { bitmap(it.file, it.w, it.h) }
                 val clips = a.clips.map { c ->
                     ProbeClip.parse(bytes(c.file), pics.size).also { pc ->
+                        // The decoded clip counts against the same memory cap as the pictures.
+                        held += pc.pos.size * 2L + pc.tex.size * 4L + pc.layers.sumOf { it.uv.size * 4L + it.indices.size * 2L }
+                        if (held > MAX_BYTES) throw ProbeError("too big")
                         if (pc.frames != c.frames) throw ProbeError("frames ${c.file}")
                         pc.layers.forEach { l -> l.uv.forEachIndexed { i, u -> if (u > (if (i % 2 == 0) pics.maxOf { it.width } else pics.maxOf { it.height }) + 1) throw ProbeError("uv") } }
                     }
                 }
                 Actor(a, pics, clips)
             }
+            // Closed while loading: free everything here instead of dropping a finished pack.
+            job.ensureActive()
             Pack(m, paint, front, actors)
         } catch (e: Throwable) {
             made.forEach { it.recycle() }
             throw e
         }
     }
+
+    private class Up(val a: Actor, val x: Float, val y: Float, val hgt: Float, val slot: Int)
 
     enum class Mode(val label: String) { FULL("Full"), CALM("Calm"), STILL("Still") }
 
@@ -150,7 +169,7 @@ object BlenderProbe {
                 v[i + 1] = oy + (y0 + (y1 - y0) * t) * px
                 i += 2
             }
-            c.drawVertices(Canvas.VertexMode.TRIANGLES, n, v, 0, l.uv, 0, null, 0, l.indices, 0, l.indices.size, a.paint(pic, l.gain))
+            c.drawVertices(Canvas.VertexMode.TRIANGLES, n, v, 0, l.uv, 0, null, 0, l.indices, 0, l.indices.size, a.paint(clip, li, pic))
         }
     }
 
@@ -166,7 +185,7 @@ object BlenderProbe {
         var pack by remember { mutableStateOf<Pack?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
-            runCatching { load(ctx) }.onSuccess { pack = it }.onFailure { error = it.message ?: "could not load" }
+            try { pack = load(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { error = e.message ?: "could not load" }
         }
         androidx.compose.runtime.DisposableEffect(Unit) { onDispose { pack?.recycle() } }
         Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -184,7 +203,7 @@ object BlenderProbe {
     @Composable
     private fun Stage(p: Pack, vsyncNs: Long, onClose: () -> Unit) {
         val stats = remember { FrameStats() }
-        val test = remember { FrameStats(9000) }
+        val test = remember { FrameStats((60e9 / vsyncNs).toInt() + 120) }
         var count by remember { mutableIntStateOf(3) }
         var hero by remember { mutableStateOf(true) }
         var mode by remember { mutableStateOf(Mode.FULL) }
@@ -214,8 +233,8 @@ object BlenderProbe {
                         lastLabel = t
                         val rt = Runtime.getRuntime()
                         val mb = ((rt.totalMemory() - rt.freeMemory()) + android.os.Debug.getNativeHeapAllocatedSize()) shr 20
-                        shown = if (mode == Mode.STILL) "Still: nothing moves (draw %.1f ms) · %d MB".format(drawNs[0] / 1e6, mb)
-                        else "%.0f fps of %.0f · slow %.1f%% · worst-5%% %.0f ms · draw %.1f ms · %d MB".format(
+                        shown = if (mode == Mode.STILL) "Still: nothing moves (record %.1f ms) · %d MB".format(drawNs[0] / 1e6, mb)
+                        else "%.0f fps of %.0f · slow %.1f%% · worst-5%% %.0f ms · record %.1f ms · %d MB".format(
                             stats.fps(), 1e9 / vsyncNs, stats.slowShare(vsyncNs) * 100, stats.p95Ms(), drawNs[0] / 1e6, mb)
                     }
                 }
@@ -224,8 +243,19 @@ object BlenderProbe {
         val src = remember { Rect() }
         val dst = remember { RectF() }
         val plain = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
-        val pets = p.actors.filter { it.spec.role == "pet" }
-        val heroActor = p.actors.firstOrNull { it.spec.role == "hero" }
+        // Who stands where, back to front: worked out once per (count, hero), so the draw loop only reads it.
+        val ups = remember(count, hero) {
+            val pets = p.actors.filter { it.spec.role == "pet" }
+            val heroActor = p.actors.firstOrNull { it.spec.role == "hero" }
+            val list = ArrayList<Up>(13)
+            if (hero && heroActor != null) p.manifest.place.spots.firstOrNull { it.key == "hero" }?.let { list += Up(heroActor, it.x, it.y, it.height, 99) }
+            if (pets.isNotEmpty()) for (i in 0 until count) {
+                val (x, y, hh) = spot(p.manifest, i, hero)
+                list += Up(pets[i % pets.size], x, y, hh, i)
+            }
+            list.sortBy { it.y }
+            list.toTypedArray()
+        }
         Box(Modifier.fillMaxSize()) {
             ComposeCanvas(Modifier.fillMaxSize()) {
                 val t0 = System.nanoTime()
@@ -241,22 +271,13 @@ object BlenderProbe {
                     val c = cv.nativeCanvas
                     src.set(0, 0, p.paint.width, p.paint.height)
                     c.drawBitmap(p.paint, src, dst, plain)
-                    data class Up(val a: Actor, val x: Float, val y: Float, val hgt: Float, val slot: Int)
-                    val ups = ArrayList<Up>(13)
-                    if (hero && heroActor != null) p.manifest.place.spots.firstOrNull { it.key == "hero" }?.let { ups += Up(heroActor, it.x, it.y, it.height, 99) }
-                    if (pets.isNotEmpty()) for (i in 0 until count) {
-                        val (x, y, hh) = spot(p.manifest, i, hero)
-                        ups += Up(pets[i % pets.size], x, y, hh, i)
-                    }
-                    ups.sortBy { it.y }
                     for (u in ups) {
                         val b = u.a.spec.bounds
                         val px = u.hgt * p.manifest.place.h * s / (b[3] - b[1])
                         val beat = when (mode) {
-                            Mode.FULL -> ProbeScript.beat(u.a.names, secs, u.slot, 60f)
-                            Mode.CALM -> ProbeScript.beat(u.a.names.filter { it.first == "breathe" }.ifEmpty { u.a.names }, secs, u.slot, 0f)
-                                .let { it.copy(clip = u.a.names.indexOfFirst { n -> n.first == "breathe" }.coerceAtLeast(0)) }
-                            Mode.STILL -> ProbeScript.Beat(0, 0f, 0f, 1)
+                            Mode.FULL -> ProbeScript.beat(u.a.names, secs, u.slot, 60f, u.a.walkSpeed)
+                            Mode.CALM -> ProbeScript.beat(u.a.calmNames, secs, u.slot, 0f).let { ProbeScript.Beat(u.a.breathe, it.frame, 0f, 1) }
+                            Mode.STILL -> ProbeScript.Beat(u.a.breathe, 0f, 0f, 1)
                         }
                         drawActor(c, u.a, beat.clip, beat.frame, ox + u.x * p.manifest.place.w * s + beat.dx * px, oy + u.y * p.manifest.place.h * s, px, beat.facing)
                     }
@@ -266,21 +287,22 @@ object BlenderProbe {
                 }
                 drawNs[0] = System.nanoTime() - t0
             }
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color(0xCC0B0A12), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).padding(12.dp),
+            val idle = testFrom == -1L
+            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color(0xCC0B0A12), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).navigationBarsPadding().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(shown, color = C.Text, fontSize = 13.sp)
                 if (Build.VERSION.SDK_INT < 29) Text("This Android version draws these without the graphics chip: the real app would show still pictures here.", color = C.Muted, fontSize = 12.sp)
                 result?.let { Text(it, color = C.Text, fontSize = 13.sp) }
                 if (testFrom != -1L) Text("60 s test running… keep the phone still", color = C.Muted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 3, 6, 12).forEach { n -> SecondaryButton(if (n == count) "[$n]" else "$n", { count = n; stats.clear() }) }
+                    listOf(0, 3, 6, 12).forEach { n -> SecondaryButton(if (n == count) "$n ✓" else "$n", { count = n; stats.clear() }, enabled = idle) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(if (hero) "Hero on" else "Hero off", { hero = !hero; stats.clear() })
-                    SecondaryButton(mode.label, { mode = Mode.entries[(mode.ordinal + 1) % Mode.entries.size]; stats.clear() })
+                    SecondaryButton(if (hero) "Hero on" else "Hero off", { hero = !hero; stats.clear() }, enabled = idle)
+                    SecondaryButton(mode.label, { mode = Mode.entries[(mode.ordinal + 1) % Mode.entries.size]; stats.clear() }, enabled = idle)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton("60 s test", { stats.clear(); result = null; testFrom = -2L; if (mode == Mode.STILL) mode = Mode.FULL })
+                    SecondaryButton("60 s test", { stats.clear(); result = null; testFrom = -2L; if (mode == Mode.STILL) mode = Mode.FULL }, enabled = idle)
                     SecondaryButton("Close", onClose)
                 }
             }
