@@ -18,6 +18,8 @@ internal class StoryInputs private constructor(
     private val items: List<Item>,
     private val events: List<SceneTriggers.Event>,
     private val now: Long,
+    /** D1050: each title's sessions (time and kind only), for the story pages along the way. */
+    private val logs: Map<Long, List<StoryPages.Log>> = emptyMap(),
 ) {
     /** The inputs for [s] (its arcs decide which finished titles stay planned). [scenesFrom] = the D243 clock to use. */
     fun of(s: StoryState, scenesFrom: Long): StoryEngine.Inputs {
@@ -25,8 +27,16 @@ internal class StoryInputs private constructor(
         val arcTitles = s.arcs.mapNotNull { it.itemId }.toSet()
         val titles = StoryEngine.titlesToPlan(items.filter { it.status == Status.ACTIVE }.map { it.id }, arcTitles, StoryShadow.MAX_TITLES)
         val names = items.associate { it.id to it.title }
+        // D1050: pages along the way, from the story's own stored frontier (s) to the position logged now.
+        val pages = items.flatMap { i ->
+            val tr = hero.stable.runs[i.id.toString()]
+            val run = tr?.run ?: 1
+            StoryPages.triggers(i, run, tr?.runStart ?: 0, logs[i.id].orEmpty(), s.frontier(i.id, run), StoryRules.position(i), scenesFrom, now)
+        }
+        val byId = items.associateBy { it.id }
         return StoryEngine.Inputs(
-            triggers = StoryRules.triggers(hero), events = events, scenesFrom = scenesFrom, seen = seen, titles = titles,
+            triggers = StoryRules.triggers(hero) + pages, events = events, scenesFrom = scenesFrom, seen = seen, titles = titles,
+            pages = titles.mapNotNull { id -> byId[id]?.let { id to StoryPages.pageCount(it) } }.toMap(),
             hero = heroName(),
             companion = hero.stable.companions.values.maxByOrNull { it.born }?.name?.ifBlank { null } ?: "the companion",
             companionOf = { id -> hero.stable.companions[id.toString()]?.name?.ifBlank { null } },
@@ -46,7 +56,10 @@ internal class StoryInputs private constructor(
             val streak = SceneEvents.StreakDays(snap.activeDays, snap.pauseDays, snap.savedDays, snap.freeze,
                 snap.gameDayOf(now), firstLog, dayStart = { d -> d.atTime(4, 0).atZone(zone).toInstant().toEpochMilli() })
             // P7-08 (D720): dormant imported history moves no story frontier and plans no title.
-            return StoryInputs(hero, com.hobbies.tracker.importx.Imports.awake(snap.items, snap.logs), SceneEvents.of(hero, streak), now)
+            val items = com.hobbies.tracker.importx.Imports.awake(snap.items, snap.logs)
+            val awake = items.map { it.id }.toSet()
+            val pageLogs = snap.logs.filter { it.itemId in awake }.groupBy({ it.itemId }, { StoryPages.Log(it.at, it.kind) })
+            return StoryInputs(hero, items, SceneEvents.of(hero, streak), now, pageLogs)
         }
     }
 }

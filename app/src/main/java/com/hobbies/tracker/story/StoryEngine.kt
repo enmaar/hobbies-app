@@ -81,6 +81,8 @@ object StoryEngine {
         /** A title's name for the final evolution scene (local text only). */
         val titleName: (Long) -> String = { "" },
         val now: Long,
+        /** D1050: how many pages along the way each planned title gets (opening page included); none = no pages planned. */
+        val pages: Map<Long, Int> = emptyMap(),
     )
 
     data class Pass(
@@ -130,7 +132,7 @@ object StoryEngine {
         val s2 = StoryDesk.writeScenes(s1, inp.hero, inp.companion, mint, SceneEvents::template,
             title = { key -> SceneEvents.itemOf(key)?.let(inp.titleName) ?: "" },
             companionOf = { key -> SceneEvents.itemOf(key)?.let(inp.companionOf) ?: inp.companion })
-        val plan = StoryPlanner.plan(s2, inp.titles, mint)
+        val plan = StoryPlanner.plan(s2, inp.titles, mint, pages = inp.pages)
         var s = plan.state; var desk = desk0
         var stored = 0; var refused = 0; val codes = mutableListOf<String>()
         val todo = s.nodes.filter { it.state == StoryRules.PLANNED && it.kind != "SCENE" }.sortedWith(compareBy({ it.arc }, { it.position }, { it.id }))

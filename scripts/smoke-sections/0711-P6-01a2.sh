@@ -30,7 +30,8 @@ r=$(hook --es test_p601a store:on:all)
 p6012 "switched on after a safety copy" "$(val "$r" S_ON):$(val "$r" S_ERROR):$(val "$r" COPIES)" "true:none:$((copies1 + 1))"
 r=$(hook --es test_p601a store:on); p6012 "switching on again changes nothing (no new copy)" "$(val "$r" S_ON):$(val "$r" COPIES)" "true:$((copies1 + 1))"
 settled=no; prev=""
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+# D1050: the pages along the way add beats to write (at most 8 a pass), so up to 24 passes.
+for _ in $(seq 1 24); do
   r=$(hook --es test_p601a store:run)
   cur="$(val "$r" S_PLANNED):$(val "$r" S_PREPARED):$(val "$r" S_READ):$(val "$r" S_TICKETS)"
   if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur

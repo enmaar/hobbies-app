@@ -1,0 +1,118 @@
+package com.hobbies.tracker.story
+
+import com.hobbies.tracker.data.Item
+import com.hobbies.tracker.data.MediaType
+import com.hobbies.tracker.data.Moment
+import com.hobbies.tracker.data.Status
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** D1050–D1052: story pages along the way (opening page, every 10 % / 25-50-75 % / every 3rd session). Synthetic data only. */
+class StoryPagesTest {
+    private val t0 = 1_800_000_000_000L
+    private val from = t0 + 1_000
+    private val now = t0 + 50_000
+    private var n = 0
+    private fun mint(kind: String) = kind + "_" + "7a" + "%030x".format(++n)
+
+    private fun manga(id: Long, ch: Int, total: Int?) = Item(id = id, title = "Synthetic $id", type = MediaType.MANGA, moment = Moment.QUICK,
+        status = Status.ACTIVE, chapter = ch, totalChapters = total)
+    private fun logs(vararg at: Long) = at.map { StoryPages.Log(it, "PLUS") }
+    private fun steps(ts: List<Trigger>) = ts.map { it.parts[2] as String }
+
+    @Test fun `a long title gets the opening page and every 10 percent it crosses, once`() {
+        val i = manga(9101, 72, 120)
+        val ts = StoryPages.triggers(i, 1, 0, logs(from + 1, from + 2), oldPos = 12.0, newPos = 72.0, from = from, now = now)
+        assertEquals(listOf("start", "p20", "p30", "p40", "p50", "p60"), steps(ts))
+        assertEquals(from + 1, ts.first().at)
+        assertTrue(ts.drop(1).all { it.at == now && it.live && it.cls == StoryRules.PANELS && it.arc == StoryRules.titleArc(9101) })
+        assertEquals("sent:page:9101:1:p20", ts[1].entId)
+        // Same frontier again (nothing new logged): only the opening page, which the canon already has (same id).
+        assertEquals(listOf("start"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1), 72.0, 72.0, from, now)))
+    }
+
+    @Test fun `a short title gets pages at 25, 50 and 75 percent`() {
+        val i = manga(9102, 24, 24)
+        assertTrue(StoryPages.isShort(i))
+        assertEquals(4, StoryPages.pageCount(i))
+        assertEquals(listOf("start", "p25", "p50", "p75"), steps(StoryPages.triggers(i, 1, 0, logs(from + 5), 1.0, 24.0, from, now)))
+        assertEquals(10, StoryPages.pageCount(manga(9103, 1, 120)))
+    }
+
+    @Test fun `no known length gives a page every 3rd counted session, finishes and old sessions not counted`() {
+        val i = manga(9104, 30, null)
+        val l = logs(t0, from + 1, from + 2, from + 3, from + 4, from + 5) + StoryPages.Log(from + 6, "FINISH") + logs(from + 7)
+        val ts = StoryPages.triggers(i, 1, 0, l, null, 30.0, from, now)
+        assertEquals(listOf("start", "s03", "s06"), steps(ts))
+        assertEquals(listOf(from + 1, from + 3, from + 7), ts.map { it.at })
+    }
+
+    @Test fun `nothing before the clock, and a title started before it pages from where the story first saw it`() {
+        val i = manga(9105, 60, 100)
+        // Clock off, or no session after the clock: nothing.
+        assertTrue(StoryPages.triggers(i, 1, 0, logs(from + 1), 0.0, 60.0, 0, now).isEmpty())
+        assertTrue(StoryPages.triggers(i, 1, 0, logs(t0), 0.0, 60.0, from, now).isEmpty())
+        // Started before the clock, no frontier yet: the opening page only (the frontier is stored by this pass).
+        assertEquals(listOf("start"), steps(StoryPages.triggers(i, 1, 0, logs(t0, from + 1), null, 60.0, from, now)))
+        // A run that began after the clock with no frontier counts from 0.
+        assertEquals(listOf("start", "p10", "p20"), steps(StoryPages.triggers(manga(9106, 25, 100), 1, 0, logs(from + 1), null, 25.0, from, now)))
+        // A later run counts only its own sessions.
+        val r2 = StoryPages.triggers(i, 2, from + 10, logs(from + 1, from + 11), null, 10.0, from, now)
+        assertEquals(listOf("start", "p10"), steps(r2)); assertEquals(from + 11, r2.first().at)
+        assertEquals("sent:page:9105:2:start", r2.first().entId)
+    }
+
+    @Test fun `anime positions use the season counts`() {
+        val i = Item(id = 9107, title = "Synthetic anime", type = MediaType.ANIME, moment = Moment.BEDTIME, status = Status.ACTIVE,
+            season = 2, episode = 3, seasonEpisodes = "12,12")
+        assertTrue(StoryPages.isShort(i))
+        assertEquals(0.625f, StoryPages.fractionAt(i, 20003.0)!!, 1e-4f)
+        assertEquals(listOf("start", "p50"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1), 10006.0, 20003.0, from, now)))
+    }
+
+    @Test fun `page ids are checked by the canon rules`() {
+        val s = StoryRules.ensureArc(StoryRules.activate(StoryState(), t0), StoryRules.titleArc(9101))
+        fun with(id: String, cls: String = StoryRules.PANELS) = s.copy(ents = listOf(Entitlement(id, "page", StoryRules.titleArc(9101), cls, t0, StoryRules.OWED)))
+        assertNull(StoryRules.problem(with("sent:page:9101:1:p20")))
+        assertNull(StoryRules.problem(with("sent:page:9101:1:start")))
+        assertNull(StoryRules.problem(with("sent:page:9101:1:s09")))
+        assertEquals("ent-id", StoryRules.problem(with("sent:page:9101:1:p15")))
+        assertEquals("ent-id", StoryRules.problem(with("sent:page:9101:1:s04")))
+        assertEquals("ent-page", StoryRules.problem(with("sent:page:9101:1:p20", StoryRules.CHAPTER)))
+    }
+
+    @Test fun `the engine plans the pages, writes them free and unlocks the earned ones in order`() {
+        val item = manga(9101, 30, 120)
+        val s0 = StoryEngine.switchOn(StoryState(), from).copy(frontiers = listOf(Frontier(9101, 1, 6.0)))
+        val pages = StoryPages.triggers(item, 1, 0, logs(from + 1), 6.0, 30.0, from, now)
+        fun inputs(tr: List<Trigger>, pos: Double) = StoryEngine.Inputs(tr, emptyList(), from, listOf(Frontier(9101, 1, pos)), listOf(9101L), "the hero", "the companion",
+            now = now, pages = mapOf(9101L to StoryPages.pageCount(item)))
+        var p = StoryEngine.pass(s0, StoryDesk.Desk(), inputs(pages, 30.0), StoryEngine.MockStoryWriter, ::mint)
+        // Several passes write ahead and unlock in order (the planner keeps 3 pages ahead, each page needs the one before).
+        repeat(4) { p = StoryEngine.pass(p.state, p.desk, inputs(pages, 30.0), StoryEngine.MockStoryWriter, ::mint) }
+        val s = p.state
+        val ents = s.ents.filter { it.trigger == "page" }
+        assertEquals(listOf("sent:page:9101:1:p10", "sent:page:9101:1:p20", "sent:page:9101:1:start"), ents.map { it.id })
+        assertTrue(ents.all { it.state == StoryRules.UNLOCKED })
+        val pageNodes = s.nodes.filter { it.arc == StoryRules.titleArc(9101) && it.cls == StoryRules.PANELS }
+        assertTrue(pageNodes.size <= StoryPages.pageCount(item))
+        assertNull(StoryRules.problem(s))
+        // The reader shows them as pages 1-3, before any chapter.
+        val shelf = Reader.book(StoryRules.view(s), { "Synthetic 9101" }, emptySet()).shelves.first { it.arc == StoryRules.titleArc(9101) }
+        assertEquals(listOf("Page 1", "Page 2", "Page 3"), shelf.chapters.filter { it.page }.map { it.label })
+        // Undo / a lower position later: pages only move forward, nothing is withdrawn.
+        val back = StoryEngine.pass(s, p.desk, inputs(StoryPages.triggers(item.copy(chapter = 3), 1, 0, logs(from + 1), 30.0, 3.0, from, now), 3.0),
+            StoryEngine.MockStoryWriter, ::mint).state
+        assertTrue(back.ents.filter { it.trigger == "page" }.all { it.state == StoryRules.UNLOCKED })
+    }
+
+    @Test fun `a short title never plans more than its 4 pages`() {
+        val item = manga(9102, 24, 24)
+        val s = StoryPlanner.plan(StoryEngine.switchOn(StoryState(), from), listOf(9102L), ::mint, horizon = 10, pages = mapOf(9102L to StoryPages.pageCount(item))).state
+        assertEquals(4, s.nodes.count { it.arc == StoryRules.titleArc(9102) && it.cls == StoryRules.PANELS })
+        // Chapters are still planned as before, in their own line.
+        assertTrue(s.nodes.any { it.arc == StoryRules.titleArc(9102) && it.cls == StoryRules.CHAPTER })
+    }
+}

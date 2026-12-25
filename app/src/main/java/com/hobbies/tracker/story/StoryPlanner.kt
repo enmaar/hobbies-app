@@ -24,6 +24,9 @@ object StoryPlanner {
     /** Open beats of [arc]: planned or written but not read yet (cancelled and read ones don't count). */
     fun open(s: StoryState, arc: String) = s.nodes.count { it.arc == arc && beat(it) && (it.state == StoryRules.PLANNED || it.state == StoryRules.PREPARED) }
 
+    /** Open beats of [arc] of entitlement class [cls] only (a title's chapters and its pages are planned apart, D1050). */
+    fun open(s: StoryState, arc: String, cls: String) = s.nodes.count { it.arc == arc && it.cls == cls && beat(it) && (it.state == StoryRules.PLANNED || it.state == StoryRules.PREPARED) }
+
     /** A planned story beat (scenes for big achievements share the main arc but are not beats: review B1). */
     private fun beat(n: Node) = n.arc != StoryRules.MAIN || n.cls == StoryRules.PANELS
 
@@ -33,15 +36,15 @@ object StoryPlanner {
      * no main beat cites yet (when there is none, the main beat waits: nothing is planned that would cite nothing).
      * Idempotent at the horizon: calling it twice adds nothing the second time.
      */
-    fun plan(s0: StoryState, titles: List<Long>, mint: (String) -> String, horizon: Int = HORIZON): Plan {
+    fun plan(s0: StoryState, titles: List<Long>, mint: (String) -> String, horizon: Int = HORIZON, pages: Map<Long, Int> = emptyMap()): Plan {
         if (!s0.active) return Plan(s0, emptyList(), emptyList())
         var s = s0
         val added = mutableListOf<String>(); val facts = mutableListOf<String>()
         for (itemId in titles.filter { it > 0 }.distinct().sorted()) {
             val arc = StoryRules.titleArc(itemId)
             s = StoryRules.ensureArc(s, arc)
-            while (open(s, arc) < horizon) {
-                val done = s.nodes.filter { it.arc == arc && it.state != StoryRules.CANCELLED }
+            while (open(s, arc, StoryRules.CHAPTER) < horizon) {
+                val done = s.nodes.filter { it.arc == arc && it.cls == StoryRules.CHAPTER && it.state != StoryRules.CANCELLED }
                 val pos = (s.nodes.filter { it.arc == arc }.maxOfOrNull { it.position } ?: 0) + 1
                 if (done.size >= TITLE_BEATS.size) break  // the adventure's outline is complete
                 val prev = done.maxWithOrNull(compareBy({ it.position }, { it.id }))
@@ -53,6 +56,18 @@ object StoryPlanner {
                     s = StoryRules.addFact(s, f, "character", sideFact(itemId), id, StoryRules.CANON)
                     facts += f
                 }
+            }
+            // D1050: the title's pages along the way (opening page + its grid), planned [horizon] ahead in their own line,
+            // at most [pages] in all for this title; each page follows the previous one. No pages entry = none planned.
+            val cap = pages[itemId] ?: 0
+            while (open(s, arc, StoryRules.PANELS) < horizon) {
+                val made = s.nodes.filter { it.arc == arc && it.cls == StoryRules.PANELS && it.state != StoryRules.CANCELLED }
+                if (made.size >= cap) break
+                val prev = made.maxWithOrNull(compareBy({ it.position }, { it.id }))
+                val pos = (s.nodes.filter { it.arc == arc }.maxOfOrNull { it.position } ?: 0) + 1
+                val id = mint(StoryRules.NODE)
+                s = StoryRules.plan(s, Node(id, arc, pos, "PANELS", StoryRules.PANELS, StoryRules.PLANNED, 1, deps = listOfNotNull(prev?.id)))
+                added += id
             }
         }
         s = StoryRules.ensureArc(s, StoryRules.MAIN)

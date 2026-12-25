@@ -41,8 +41,8 @@ object HeroIdRefs {
     private val ITEM_KINDS = setOf("kill", "drop", "boss", "enc", "stage", "cmp", "cfm", "cml", "evolve")
     /** `finish:<log>` is a story memory's ref (`Memories.events`); story triggers spell a finished title `sent:finish:<title>`. */
     private val LOG_KINDS = setOf("s", "chest", "crit", "lucky", "exp", "finish")
-    /** Story trigger kinds whose first part is a title number (`StoryRules` triggers, companion evolutions). */
-    private val STORY_ITEM_KINDS = setOf("finish", "enc", "cfell", "crise", "evolve")
+    /** Story trigger kinds whose first part is a title number (`StoryRules` triggers, companion evolutions, D1051 pages). */
+    private val STORY_ITEM_KINDS = setOf("finish", "enc", "cfell", "crise", "evolve", "page")
     /**
      * Wrappers around another id: Ledger corrections (`undo:<ref>:<n>`), vault entries (`vault:<reward id>`, also
      * `vault:kills:<kill id>`), ledger issues (`twice:`/`unclaimed:<ref>`) and drop sizes (`size:<drop id>`). Every

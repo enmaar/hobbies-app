@@ -40,8 +40,10 @@ object Reader {
         val isNew: Boolean,
         /** D241 panel script (P6-02a); empty = pair [paragraphs] with [assets]. */
         val script: List<com.hobbies.tracker.story.Panel> = emptyList(),
+        /** D1050: a page along the way of a title (numbered apart from the chapters: "Page 1", "Page 2"…). */
+        val page: Boolean = false,
     ) {
-        val label: String get() = "Chapter $number"
+        val label: String get() = if (page) "Page $number" else "Chapter $number"
         val panels: List<Panel> get() = if (script.isNotEmpty()) scripted(script) else panels(paragraphs, assets)
     }
 
@@ -60,10 +62,16 @@ object Reader {
     fun book(v: StoryView, arcTitle: (String) -> String?, seen: Set<String>): Book {
         val shelves = v.nodes.groupBy { it.arc }.map { (arc, nodes) ->
             val title = if (arc == StoryRules.MAIN) MAIN_TITLE else arcTitle(arc)?.takeIf { it.isNotBlank() } ?: SIDE_TITLE
-            val chapters = nodes.sortedWith(compareBy({ it.position }, { it.id })).mapIndexed { i, n ->
+            // D1050: on a title's shelf its pages along the way come first (the finish chapter carries on from them), and
+            // pages and chapters are numbered apart. The main story keeps one numbering.
+            fun isPage(n: VisibleNode) = arc != StoryRules.MAIN && n.kind == "PANELS"
+            val ordered = nodes.sortedWith(compareBy({ !isPage(it) }, { it.position }, { it.id }))
+            var pages = 0; var others = 0
+            val chapters = ordered.map { n ->
                 // P6-02a: with a panel script, the chapter's pictures are the script's, in panel order.
                 val assets = if (n.panels.isNotEmpty()) n.panels.mapNotNull { it.asset } else n.assets
-                Chapter(n.id, arc, i + 1, n.kind, paragraphs(n.text), assets, n.revised, n.id !in seen, n.panels)
+                val page = isPage(n)
+                Chapter(n.id, arc, if (page) ++pages else ++others, n.kind, paragraphs(n.text), assets, n.revised, n.id !in seen, n.panels, page)
             }
             Shelf(arc, title, chapters)
         }.sortedWith(compareBy({ it.arc != StoryRules.MAIN }, { it.title.lowercase() }, { it.arc }))

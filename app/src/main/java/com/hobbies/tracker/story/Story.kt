@@ -213,6 +213,8 @@ object Story {
         val tickets: Int, val openTickets: Int, val withSrc: Int, val refused: Int, val valid: String, val leak: Boolean,
         /** D596/D597: cancelled tickets, lines in this phone's try list, and the most tries any one node used there. */
         val cancelled: Int = 0, val tryLines: Int = 0, val tryMax: Int = 0,
+        /** D1050: page entitlements along the way, and how many of them are unlocked (readable). */
+        val pages: Int = 0, val pagesRead: Int = 0,
     )
 
     internal suspend fun engineReport(c: Context): EngineReport = fixedCodes {
@@ -229,6 +231,7 @@ object Story {
             valid = StoryRules.problem(s) ?: "ok", leak = DraftCheck.lockedPhrases(s).any { h -> shown.any { it.contains(h) } },
             cancelled = s.tickets.count { it.state == StoryRules.TICKET_CANCELLED },
             tryLines = tl.first, tryMax = tl.second,
+            pages = s.ents.count { it.trigger == StoryPages.KIND }, pagesRead = s.ents.count { it.trigger == StoryPages.KIND && it.state == StoryRules.UNLOCKED },
         )
     }
 

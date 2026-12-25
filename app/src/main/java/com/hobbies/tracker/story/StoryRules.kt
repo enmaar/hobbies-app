@@ -414,6 +414,12 @@ object StoryRules {
             if (parts.size != 4 || item == null || item <= 0 || run == null || run < 1 || ord == null || ord < 1) return "ent-id"
             if (e.arc != titleArc(item) || e.cls != CHAPTER) return "ent-enc"
         }
+        // D1051: a page along the way, `sent:page:<title>:<run>:<step>`, a panels entitlement on the title's own arc.
+        if (e.trigger == StoryPages.KIND) {
+            val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull(); val step = parts.getOrNull(3)
+            if (parts.size != 4 || item == null || item <= 0 || run == null || run < 1 || step == null || !StoryPages.validStep(step)) return "ent-id"
+            if (e.arc != titleArc(item) || e.cls != PANELS) return "ent-page"
+        }
         if (e.trigger == "finish") {
             val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull()
             if (parts.size != 3 || item == null || item <= 0 || run == null || run < 1) return "ent-id"
