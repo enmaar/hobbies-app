@@ -76,6 +76,7 @@ class HeroIdRefsTest {
             "kill:909" to (909L to 0L),
             StoryRules.titleArc(910) to (910L to 0L),
             "sent:finish:911:1" to (911L to 0L),
+            "sent:page:950:1:p20" to (950L to 0L),
             "unlock:crise:912" to (912L to 0L),
             "chest:55" to (0L to 55L),
             Expeditions.id(56) to (0L to 56L),

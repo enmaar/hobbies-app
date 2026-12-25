@@ -2,6 +2,7 @@ package com.hobbies.tracker.backup
 
 import android.content.Context
 import com.hobbies.tracker.repo
+import com.hobbies.tracker.rpgStore
 import com.hobbies.tracker.story.Story
 import com.hobbies.tracker.story.StoryRules
 import com.hobbies.tracker.story.StoryShadow
@@ -31,7 +32,7 @@ import com.hobbies.tracker.story.StoryShadow
  *                               journal keeps every key)
  *   test_p601a store:get      : the stored report
  * Stored report: S_ON, S_VERSION (story.db rows' version, 0 = none), S_PLANNED, S_PREPARED, S_READ, S_OWED, S_SCENES,
- * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies),
+ * S_TICKETS, S_OPEN, S_SRC (nodes with a provenance), S_PAGES / S_PAGES_READ (D1050 pages along the way, unlocked), S_REFUSED, S_VALID, S_LEAK, S_ERROR, STORY_DB, COPIES (story safety copies),
  * S_CANCELLED (cancelled requests), TRY_LINES / TRY_MAX (D596: this phone's try list outside every backup: lines, most
  * tries of one beat); P_ON, P_HISTORY (this save has a history: a hero), P_JOBS, P_READY, P_OPEN (story text jobs), P_SENDS (the mock gateway's paid sends so far).
  */
@@ -99,8 +100,20 @@ object P601aHooks {
         line("S_OPEN", r.openTickets); line("S_SRC", r.withSrc); line("S_REFUSED", r.refused); line("S_VALID", r.valid)
         line("S_LEAK", r.leak); line("S_ERROR", error); line("STORY_DB", Story.exists(c))
         line("S_CANCELLED", r.cancelled); line("TRY_LINES", r.tryLines); line("TRY_MAX", r.tryMax)
+        line("S_PAGES", r.pages); line("S_PAGES_READ", r.pagesRead)
+        pageDiag(c, line)
         paidLines(c, line)
         line("COPIES", Backups.dir(c).listFiles().orEmpty().count { it.name.startsWith("before-${Story.SAFETY_TAG}-") })
+    }
+
+    /** D1055 device check aid (numbers only): what the page rule sees for the first title that is going. */
+    private suspend fun pageDiag(c: Context, line: (String, Any?) -> Unit) {
+        val app = c.applicationContext
+        val i = app.repo.activeNow().minByOrNull { it.id } ?: return line("S_PG", "none")
+        val logs = app.repo.snapshotNow().logs.filter { it.itemId == i.id }
+        val tr = app.rpgStore.state.value.stable.runs[i.id.toString()]
+        line("S_PG", Story.pageDiagForTest(app, i, logs.map { com.hobbies.tracker.story.StoryPages.Log(it.at, it.kind) }, tr))
+        line("S_PG_START", Story.pageStartForTest(app, i.id, tr?.run ?: 1))
     }
 
     /** P6-01b: the story text jobs (numbers only) and the mock gateway's sends so far. */

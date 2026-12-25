@@ -9,7 +9,7 @@ p601c_fail=0
 p601c() { if [ "$2" = "$3" ]; then echo "P6-01b ok: $1"; else echo "P6-01b FAILED: $1 (got '$2', expected '$3')"; p601c_fail=$((p601c_fail + 1)); fi; }
 p601c_settle() {
   settled=no; prev=""
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  for _ in $(seq 1 24); do  # D1054: page beats need up to 24 passes
     r=$(hook --es test_p601a store:run)
     cur="$(val "$r" S_PLANNED):$(val "$r" S_PREPARED):$(val "$r" S_SRC):$(val "$r" S_OPEN):$(val "$r" P_READY):$(val "$r" P_SENDS)"
     if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur

@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -214,6 +216,58 @@ internal object StoryArt {
 
 // ================================================================================================ the list page
 
+/**
+ * D1055 (Hobbies Test only, `Story.engineAllowed`): a way to see the story pages on the test phone. "Start the story from now"
+ * switches the stored engine on (after its checked safety copy, as the device checks do); from then on every session earns
+ * its pages, written by the free mock writer (no AI, no network, nothing paid, nothing leaves the phone). "Write now" runs
+ * three more passes at once. The real app never shows this (the engine is test-only).
+ */
+@Composable
+private fun StoryTestSwitch(onNote: (String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { on = runCatching { com.hobbies.tracker.story.Story.engineStarted(ctx) }.getOrDefault(false) }
+    fun run(start: Boolean) {
+        if (busy) return
+        busy = true
+        onNote(if (start) "Starting… (a safety copy of the story comes first)" else "Writing…")
+        scope.launch {
+            val before = StoryReader.book?.chapters?.size ?: 0
+            val msg = try {
+                // Off the main thread, like the app's own story pass (review A M1).
+                withContext(Dispatchers.Default) {
+                    if (start && !com.hobbies.tracker.story.Story.engineOn(ctx)) "Can't start the story right now (a restore may be running)."
+                    else {
+                        repeat(3) { com.hobbies.tracker.story.Story.reconcile(ctx) }
+                        on = com.hobbies.tracker.story.Story.engineStarted(ctx)
+                        null
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e  // leaving the page is not an error
+            } catch (e: Exception) {
+                if (e !is com.hobbies.tracker.story.StoryError) com.hobbies.tracker.system.CrashLog.error(ctx, "story", e)
+                "The story couldn't run: ${(e as? com.hobbies.tracker.story.StoryError)?.code ?: "error"}."
+            }
+            runCatching { StoryReader.load(ctx) }
+            val added = (StoryReader.book?.chapters?.size ?: 0) - before
+            onNote(msg ?: when {
+                start -> "Story started. Log a session on a title: its opening page appears here (if not yet, tap Write now)."
+                added > 0 -> "$added new to read."
+                else -> "Nothing new to write yet."
+            })
+            busy = false
+        }
+    }
+    Text("Test app only. Pages are written on this phone for free; nothing is sent or paid.", color = C.Muted, fontSize = 12.sp)
+    when (on) {
+        false -> PrimaryButton("Start the story from now", onClick = { run(true) }, enabled = !busy)
+        true -> SecondaryButton("Write now", onClick = { run(false) }, enabled = !busy)
+        null -> {}
+    }
+}
+
 fun LazyListScope.storyReaderItems() {
     storySampleItems()  // P6-02a: Hobbies Test only (the real app adds nothing)
     item { StoryShelf() }
@@ -233,14 +287,15 @@ private fun StoryShelf() {
             when {
                 b == null -> Text("Opening…", color = C.Muted)
                 !b.active -> Text("The story hasn't started yet.", color = C.Muted)
-                b.chapters.isEmpty() -> Text("No chapter to read yet. Keep going: the first one is earned by what you finish.", color = C.Muted)
+                b.chapters.isEmpty() -> Text("Nothing to read yet. Start a title: its first page is earned by your first session.", color = C.Muted)
                 else -> Text(
                     if (b.newCount > 0) "${b.chapters.size} to read · ${b.newCount} new" else "${b.chapters.size} to read",
                     color = C.Muted,
                 )
             }
             Reader.onTheWayLine(b?.onTheWay ?: 0)?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
-            note?.let { Text(it, color = C.Amber, fontSize = 13.sp) }
+            if (com.hobbies.tracker.story.Story.engineAllowed) StoryTestSwitch(onNote = { note = it })
+            note?.let { Text(it, color = C.Amber, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
     }
     b?.shelves?.forEach { sh ->

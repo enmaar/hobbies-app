@@ -28,7 +28,11 @@ object Story {
         store ?: RoomStoryStore(StoryDatabase.build(c.applicationContext)).also { store = it }
     }
 
+    /** D1055: only whether the stored engine's clock is set (yes/no; no locked counts reach the UI, D170 wall). */
+    suspend fun engineStarted(c: Context): Boolean = engineAllowed && exists(c) && fixedCodes { lock.withLock { store(c).read() }.scenesFrom > 0 }
+
     /** The spoiler wall. Nothing locked passes: no prepared node, no future fact version, no prepared count. */
+
     suspend fun visibleStory(c: Context): StoryView = fixedCodes { StoryRules.view(if (exists(c)) lock.withLock { store(c).read() } else StoryState()) }
 
     /** The prologue: titles finished before the story began (legends; they earn nothing). */
@@ -213,7 +217,24 @@ object Story {
         val tickets: Int, val openTickets: Int, val withSrc: Int, val refused: Int, val valid: String, val leak: Boolean,
         /** D596/D597: cancelled tickets, lines in this phone's try list, and the most tries any one node used there. */
         val cancelled: Int = 0, val tryLines: Int = 0, val tryMax: Int = 0,
+        /** D1050: page entitlements along the way, and how many of them are unlocked (readable). */
+        val pages: Int = 0, val pagesRead: Int = 0,
     )
+
+    /** D1055 Hobbies Test device check aid: numbers only (counts and yes/no), never story text. */
+    internal suspend fun pageDiagForTest(c: Context, i: com.hobbies.tracker.data.Item, logs: List<StoryPages.Log>, tr: com.hobbies.tracker.rpg.TitleRuns?): String = fixedCodes {
+        val s = readForBackup(c)
+        val run = tr?.run ?: 1
+        val trig = StoryPages.triggers(i, run, tr?.runStart ?: 0, logs, s.frontier(i.id, run), StoryRules.position(i), if (s.scenesFrom > 0) maxOf(s.scenesFrom, s.storyFrom) else 0L, System.currentTimeMillis())
+        "from=${s.scenesFrom > 0} logs=${logs.size} after=${logs.count { it.at >= s.scenesFrom }} afterStory=${logs.count { it.at >= s.storyFrom }} " +
+            "runStartSet=${(tr?.runStart ?: 0) > 0} run=$run trig=${trig.size} trigAfterStory=${trig.count { it.at >= s.storyFrom }} " +
+            "ents=${s.ents.count { it.arc == StoryRules.titleArc(i.id) }} type=${i.type}"
+    }
+
+    /** ChatGPT N01 (Hobbies Test device check): the state of title [itemId]'s opening page in run [run] (or "none"). */
+    internal suspend fun pageStartForTest(c: Context, itemId: Long, run: Int): String = fixedCodes {
+        readForBackup(c).ent("${StoryRules.ENT}:${StoryPages.KIND}:$itemId:$run:${StoryPages.START}")?.state ?: "none"
+    }
 
     internal suspend fun engineReport(c: Context): EngineReport = fixedCodes {
         val v = if (exists(c)) lock.withLock { store(c).storedVersion() } else 0
@@ -229,6 +250,7 @@ object Story {
             valid = StoryRules.problem(s) ?: "ok", leak = DraftCheck.lockedPhrases(s).any { h -> shown.any { it.contains(h) } },
             cancelled = s.tickets.count { it.state == StoryRules.TICKET_CANCELLED },
             tryLines = tl.first, tryMax = tl.second,
+            pages = s.ents.count { it.trigger == StoryPages.KIND }, pagesRead = s.ents.count { it.trigger == StoryPages.KIND && it.state == StoryRules.UNLOCKED },
         )
     }
 
