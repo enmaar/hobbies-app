@@ -18,6 +18,9 @@
 - `story/Reader.kt`: pages first, `Chapter.page`, label "Page N".
 - Hobbies Test: `test_p601a` reports `S_PAGES` / `S_PAGES_READ`; smoke section `PAGES` (`scripts/smoke-sections/0712-PAGES.sh`); settle loops of P6-01a, P6-01a2, P6-01bs and P6-01b 24 passes.
 
+## Seeing it on the test phone (D1055)
+- Settings > Story > "Start the story here" (Hobbies Test only), then log a session on a title; its opening page appears on that title's shelf ("Page 1"). "Write now" runs the engine at once. Free writer, nothing paid. A separate UI-only commit after the ChatGPT pack (the pack's diffs stay valid).
+
 ## Not in this step
 - Pictures: one painted image per page (D518 batch, own money card). Real-app switch-on of the story and the paid writer (D698, owner step). Ten new chapter pages at the finish need the writer's longer chapter form (paid writer step); the free mock writes one chapter text.
 

@@ -214,6 +214,43 @@ internal object StoryArt {
 
 // ================================================================================================ the list page
 
+/**
+ * D1055 (Hobbies Test only, `Story.engineAllowed`): a way to see the story pages on the test phone. "Start the story here"
+ * switches the stored engine on (after its checked safety copy, as the device checks do); from then on every session earns
+ * its pages, written by the free mock writer (no AI, no network, nothing paid, nothing leaves the phone). "Write now" runs
+ * one more pass at once. The real app never shows this (the engine is test-only).
+ */
+@Composable
+private fun StoryTestSwitch(onNote: (String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { on = runCatching { com.hobbies.tracker.story.Story.engineReport(ctx).on }.getOrDefault(false) }
+    fun run(start: Boolean) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val msg = runCatching {
+                if (start && !com.hobbies.tracker.story.Story.engineOn(ctx)) "Can't start the story right now (a restore may be running)."
+                else {
+                    repeat(3) { com.hobbies.tracker.story.Story.reconcile(ctx) }
+                    on = com.hobbies.tracker.story.Story.engineReport(ctx).on
+                    if (start) "Story started (test app). Log a session on a title to earn its opening page." else null
+                }
+            }.getOrElse { e -> "The story couldn't run: ${(e as? com.hobbies.tracker.story.StoryError)?.code ?: "error"}." }
+            StoryReader.load(ctx)
+            onNote(msg); busy = false
+        }
+    }
+    Text("Test app only: free writer, text and existing art, nothing paid.", color = C.Muted, fontSize = 12.sp)
+    when (on) {
+        false -> PrimaryButton("Start the story here", onClick = { run(true) }, enabled = !busy)
+        true -> SecondaryButton("Write now", onClick = { run(false) }, enabled = !busy)
+        null -> {}
+    }
+}
+
 fun LazyListScope.storyReaderItems() {
     storySampleItems()  // P6-02a: Hobbies Test only (the real app adds nothing)
     item { StoryShelf() }
@@ -240,6 +277,7 @@ private fun StoryShelf() {
                 )
             }
             Reader.onTheWayLine(b?.onTheWay ?: 0)?.let { Text(it, color = C.Muted, fontSize = 13.sp) }
+            if (com.hobbies.tracker.story.Story.engineAllowed) StoryTestSwitch(onNote = { note = it })
             note?.let { Text(it, color = C.Amber, fontSize = 13.sp) }
         }
     }
