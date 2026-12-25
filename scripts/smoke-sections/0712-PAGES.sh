@@ -8,7 +8,6 @@ step "PAGES: story pages along the way (D1050-D1052, Hobbies Test engine, free m
 pg_fail=0
 pg() { if [ "$2" = "$3" ]; then echo "PAGES ok: $1"; else echo "PAGES FAILED: $1 (got '$2', expected '$3')"; pg_fail=$((pg_fail + 1)); fi; }
 r=$(hook --es test_p601a store:on); pg "the stored engine is on" "$(val "$r" S_ON)" "true"
-pages0=$(val "$r" S_PAGES)
 r=$(hook --es test_plus_one 1); pg "+1 after the engine's clock" "$(val "$r" PLUS)" "ok"
 sleep 3
 settled=no; prev=""
@@ -20,8 +19,8 @@ done
 pg "stored passes settle with the pages" "$settled" "yes"
 pages=$(val "$r" S_PAGES); read=$(val "$r" S_PAGES_READ)
 echo "PAGES info: $(val "$r" S_PG)"
-# The opening page of the title just logged (earned now, or already earlier when the engine was on before).
-pg "the logged title has its opening page" "$([ "${pages:-0}" -ge 1 ] && [ "${pages:-0}" -ge "${pages0:-0}" ] && echo yes || echo no)" "yes"
+# ChatGPT N01: the opening page of the very title just logged (earned now, or earlier when the engine was on before), unlocked.
+pg "the logged title has its opening page" "$(val "$r" S_PG_START)" "UNLOCKED"
 pg "every earned page is written and readable" "$read" "$pages"
 pg "canon valid, no leak, no open request, no error" "$(val "$r" S_VALID):$(val "$r" S_LEAK):$(val "$r" S_OPEN):$(val "$r" S_ERROR)" "ok:false:0:none"
 r=$(hook --es test_plus_one 1); sleep 3
@@ -30,7 +29,7 @@ pg "a second +1 never takes a page back" "$([ "$(val "$r" S_PAGES_READ)" -ge "$r
 read=$(val "$r" S_PAGES_READ)
 adb shell am force-stop $PKG; sleep 2; timeout 60 adb shell am start -W -n $ACT > /dev/null; sleep 6
 r=$(hook --es test_p601a store:get)
-pg "a restart keeps the pages and a valid canon" "$(val "$r" S_PAGES_READ):$(val "$r" S_VALID)" "$read:ok"
+pg "a restart keeps the pages and a valid canon" "$(val "$r" S_PAGES_READ):$(val "$r" S_VALID):$(val "$r" S_PG_START)" "$read:ok:UNLOCKED"
 check pg
 echo "PAGES device checks failed: $pg_fail"
 crashes=$((crashes + pg_fail))

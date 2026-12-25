@@ -118,9 +118,9 @@ class StoryPagesTest {
 
     @Test fun `an imported title woken by a session pages from its imported position, never for imported history`() {
         val i = manga(9110, 301, 400)
-        assertEquals(listOf("start"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1), null, 301.0, from, now, imported = true)))
+        assertEquals(listOf("start"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1), null, 301.0, from, now, importedAt = t0)))
         // Once the frontier is stored, later crossings count as usual.
-        assertEquals(listOf("start", "p80"), steps(StoryPages.triggers(i.copy(chapter = 320), 1, 0, logs(from + 1, from + 2), 301.0, 320.0, from, now, imported = true)))
+        assertEquals(listOf("start", "p80"), steps(StoryPages.triggers(i.copy(chapter = 320), 1, 0, logs(from + 1, from + 2), 301.0, 320.0, from, now, importedAt = t0)))
     }
 
     @Test fun `a game logged by hours then finished keeps its one session grid`() {
@@ -194,5 +194,63 @@ class StoryPagesTest {
         repeat(3) { val p = StoryEngine.passStored(s, inp, StoryEngine.MockStoryWriter, StoryEngine.Tries.NONE, ::mint); s = p.state; assertTrue(p.codes.isEmpty()) }
         assertEquals(StoryRules.UNLOCKED, s.ent("sent:page:1:1:start")?.state)
         assertNull(StoryRules.problem(s))
+    }
+
+    // ---------------------------------------------------------------- ChatGPT review round (F01-F05, N01)
+
+    @Test fun `F01 three sessions before the engine's first pass still earn every crossed step`() {
+        val i = manga(9120, 30, 100)
+        assertEquals(listOf("start", "p10", "p20", "p30"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1, from + 2, from + 3), null, 30.0, from, now)))
+        // Only a run that already pages by sessions keeps its one grid.
+        assertEquals(listOf("start"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1, from + 2, from + 3), null, 30.0, from, now, sessionPaged = true)))
+    }
+
+    @Test fun `F01 a replay of an imported title starts its grid fresh`() {
+        val i = manga(9121, 20, 100)
+        val r2 = StoryPages.triggers(i, 2, from + 10, logs(from + 11), null, 20.0, from, now, importedAt = t0)
+        assertEquals(listOf("start", "p10", "p20"), steps(r2))
+    }
+
+    @Test fun `F03 a game finished after zero, one, two, three or six hour sessions gets no percentage burst`() {
+        val g = Item(id = 9122, title = "Synthetic game", type = MediaType.GAME, moment = Moment.DECK, status = Status.FINISHED, percent = 100)
+        for (n in listOf(0, 1, 2, 3, 6)) {
+            val l = logs(*LongArray(n) { from + 1 + it }) + StoryPages.Log(from + 50, "FINISH")
+            val expect = if (n == 0) emptyList() else listOf("start")
+            assertEquals("after $n sessions", expect, steps(StoryPages.triggers(g, 1, 0, l, null, 100.0, from, now)))
+        }
+    }
+
+    @Test fun `F04 an awake imported title counts only sessions after the import and none from the future`() {
+        val i = manga(9123, 10, null)
+        val l = logs(from + 1, from + 2, from + 3) + logs(from + 20, from + 21, from + 22) + logs(now + 1, now + 2, now + 3)
+        // Imported at from + 10: the three sessions before it and the three future ones don't count.
+        assertEquals(listOf("start", "s03"), steps(StoryPages.triggers(i, 1, 0, l, null, 10.0, from, now, importedAt = from + 10)))
+        assertEquals(from + 20, StoryPages.triggers(i, 1, 0, l, null, 10.0, from, now, importedAt = from + 10).first().at)
+    }
+
+    @Test fun `F02 owed titles are planned even when active titles fill every slot`() {
+        val six = listOf(1L, 2L, 3L, 4L, 5L, 6L)
+        assertEquals(six + 9L, StoryEngine.titlesToPlan(six, setOf(1L, 9L, 10L), 6, owed = setOf(9L)))
+    }
+
+    @Test fun `F02 a title that is gone still gets nodes for the pages it earned`() {
+        val arc = StoryRules.titleArc(9124)
+        var s = StoryRules.ensureArc(StoryEngine.switchOn(StoryState(), from), arc)
+        val earned = (listOf("start") + (10..70 step 10).map { "p$it" }).map { Entitlement("sent:page:9124:1:$it", "page", arc, StoryRules.PANELS, from, StoryRules.OWED) }
+        s = s.copy(ents = earned)
+        // The item is gone: its pages entry is 0 more per run, so the cap is what it earned (8), never more.
+        assertEquals(8, StoryPlanner.pageCap(s, arc, 0))
+        val p = StoryPlanner.plan(s, listOf(9124L), ::mint, horizon = 20, pages = mapOf(9124L to 0)).state
+        assertEquals(8, p.nodes.count { it.arc == arc && it.cls == StoryRules.PANELS })
+    }
+
+    @Test fun `F05 page ids use the shared safe number range`() {
+        val s = StoryRules.ensureArc(StoryRules.activate(StoryState(), t0), StoryRules.titleArc(9101))
+        fun check(id: String, item: Long) = StoryRules.problem(StoryRules.ensureArc(s, StoryRules.titleArc(item)).copy(
+            ents = listOf(Entitlement(id, "page", StoryRules.titleArc(item), StoryRules.PANELS, t0, StoryRules.OWED))))
+        val big = com.hobbies.tracker.data.Ids.MAX_SAFE + 1
+        assertTrue(check("sent:page:$big:1:p20", big) != null)
+        assertTrue(check("sent:page:9101:01:p20", 9101) != null)
+        assertNull(check("sent:page:${com.hobbies.tracker.data.Ids.MAX_SAFE}:1:p20", com.hobbies.tracker.data.Ids.MAX_SAFE))
     }
 }

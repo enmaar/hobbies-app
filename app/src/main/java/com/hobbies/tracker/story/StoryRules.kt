@@ -416,7 +416,8 @@ object StoryRules {
         }
         // D1051: a page along the way, `sent:page:<title>:<run>:<step>`, a panels entitlement on the title's own arc.
         if (e.trigger == StoryPages.KIND) {
-            val item = parts.getOrNull(1)?.toLongOrNull(); val run = parts.getOrNull(2)?.toIntOrNull(); val step = parts.getOrNull(3)
+            // ChatGPT F05: the title and run parts are plain numbers in the shared safe range (Ids.number).
+            val item = Ids.number(parts.getOrNull(1)); val run = Ids.number(parts.getOrNull(2))?.takeIf { it <= Int.MAX_VALUE }?.toInt(); val step = parts.getOrNull(3)
             if (parts.size != 4 || item == null || item <= 0 || run == null || run < 1 || step == null || !StoryPages.validStep(step)) return "ent-id"
             if (e.arc != titleArc(item) || e.cls != PANELS) return "ent-page"
         }

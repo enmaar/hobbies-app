@@ -18,6 +18,9 @@
 - `story/Reader.kt`: pages first, `Chapter.page`, label "Page N".
 - Hobbies Test: `test_p601a` reports `S_PAGES` / `S_PAGES_READ`; smoke section `PAGES` (`scripts/smoke-sections/0712-PAGES.sh`); settle loops of P6-01a, P6-01a2, P6-01bs and P6-01b 24 passes.
 
+## ChatGPT review (D1056)
+- ChatGPT 8.2 (owner 2026-12-25 14:27 UTC): F01 pages missed when several sessions came before the first pass or on an imported replay; F02 earned pages unwritten with 6 active titles or a title that is gone; F03 a game finished after fewer than 3 hour sessions got 9 percentage pages, and a finish alone opened a page; F04 imported and future-dated sessions; F05 page id numbers outside the shared safe range; N01 the device check read the global count. All fixed in D1056 with regression tests (StoryPagesTest, `F01`-`F05` cases) and a title-specific device check. Internal check of the fixes below; by D310 no second ChatGPT round.
+
 ## Seeing it on the test phone (D1055)
 - Settings > Story > "Start the story from now" (Hobbies Test only), then log a session on a title; its opening page appears on that title's shelf ("Page 1"). "Write now" runs the engine at once. Free writer, nothing paid. A separate UI-only commit after the ChatGPT pack (the pack's diffs stay valid).
 

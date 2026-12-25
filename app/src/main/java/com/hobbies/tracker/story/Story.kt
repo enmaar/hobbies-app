@@ -224,10 +224,15 @@ object Story {
     internal suspend fun pageDiagForTest(c: Context, i: com.hobbies.tracker.data.Item, logs: List<StoryPages.Log>, tr: com.hobbies.tracker.rpg.TitleRuns?): String = fixedCodes {
         val s = readForBackup(c)
         val run = tr?.run ?: 1
-        val trig = StoryPages.triggers(i, run, tr?.runStart ?: 0, logs, s.frontier(i.id, run), StoryRules.position(i), s.scenesFrom, System.currentTimeMillis())
+        val trig = StoryPages.triggers(i, run, tr?.runStart ?: 0, logs, s.frontier(i.id, run), StoryRules.position(i), if (s.scenesFrom > 0) maxOf(s.scenesFrom, s.storyFrom) else 0L, System.currentTimeMillis())
         "from=${s.scenesFrom > 0} logs=${logs.size} after=${logs.count { it.at >= s.scenesFrom }} afterStory=${logs.count { it.at >= s.storyFrom }} " +
             "runStartSet=${(tr?.runStart ?: 0) > 0} run=$run trig=${trig.size} trigAfterStory=${trig.count { it.at >= s.storyFrom }} " +
             "ents=${s.ents.count { it.arc == StoryRules.titleArc(i.id) }} type=${i.type}"
+    }
+
+    /** ChatGPT N01 (Hobbies Test device check): the state of title [itemId]'s opening page in run [run] (or "none"). */
+    internal suspend fun pageStartForTest(c: Context, itemId: Long, run: Int): String = fixedCodes {
+        readForBackup(c).ent("${StoryRules.ENT}:${StoryPages.KIND}:$itemId:$run:${StoryPages.START}")?.state ?: "none"
     }
 
     internal suspend fun engineReport(c: Context): EngineReport = fixedCodes {

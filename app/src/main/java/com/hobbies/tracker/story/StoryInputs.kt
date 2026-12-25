@@ -30,16 +30,25 @@ internal class StoryInputs private constructor(
         val titles = StoryEngine.titlesToPlan(items.filter { it.status == Status.ACTIVE }.map { it.id }, arcTitles, StoryShadow.MAX_TITLES, owed)
         val names = items.associate { it.id to it.title }
         // D1050: pages along the way, from the story's own stored frontier (s) to the position logged now.
+        // A page is dated at a session, and the story never grants anything before its own start (storyFrom): count pages
+        // from the later of the two clocks (found by the PAGES device check: a scene clock set to "all" counted old sessions,
+        // so the opening page was dated before the story began and silently skipped).
+        val pageFrom = if (scenesFrom > 0) maxOf(scenesFrom, s.storyFrom) else 0L
         val pages = items.flatMap { i ->
             val tr = hero.stable.runs[i.id.toString()]
             val run = tr?.run ?: 1
-            StoryPages.triggers(i, run, tr?.runStart ?: 0, logs[i.id].orEmpty(), s.frontier(i.id, run), StoryRules.position(i), scenesFrom, now,
-                imported = com.hobbies.tracker.importx.Imports.isImported(i))
+            val imported = com.hobbies.tracker.importx.Imports.isImported(i)
+            // A marker that can't be read counts as imported now (nothing of that run pays, D720).
+            val importedAt = if (!imported) null else com.hobbies.tracker.importx.Imports.baseOf(i)?.t ?: Long.MAX_VALUE
+            val paged = s.ents.any { it.trigger == StoryPages.KIND && it.id.startsWith("${StoryRules.ENT}:${StoryPages.KIND}:${i.id}:$run:s") }
+            StoryPages.triggers(i, run, tr?.runStart ?: 0, logs[i.id].orEmpty(), s.frontier(i.id, run), StoryRules.position(i), pageFrom, now,
+                importedAt = importedAt, sessionPaged = paged)
         }
         val byId = items.associateBy { it.id }
         return StoryEngine.Inputs(
             triggers = StoryRules.triggers(hero) + pages, events = events, scenesFrom = scenesFrom, seen = seen, titles = titles,
-            pages = titles.mapNotNull { id -> byId[id]?.let { id to StoryPages.pageCount(it) } }.toMap(),
+            // ChatGPT F02: a title that is gone (deleted, or dormant again) still gets nodes for the pages it earned (0 more).
+            pages = titles.associateWith { id -> byId[id]?.let { StoryPages.pageCount(it) } ?: 0 },
             hero = heroName(),
             companion = hero.stable.companions.values.maxByOrNull { it.born }?.name?.ifBlank { null } ?: "the companion",
             companionOf = { id -> hero.stable.companions[id.toString()]?.name?.ifBlank { null } },

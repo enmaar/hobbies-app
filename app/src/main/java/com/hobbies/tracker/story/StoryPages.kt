@@ -85,22 +85,26 @@ object StoryPages {
     /**
      * The page triggers of run [run] of title [i] now. [logs] = the title's sessions (any order); [runStart] = when this
      * run began (0 = the first run); [oldPos] = the story's stored frontier for this run (null = none yet); [newPos] = the
-     * position logged now; [from] = the engine clock ([StoryState.scenesFrom], 0 = off: no pages); [imported] = the title
-     * came in with history from elsewhere (D720: that history pays nothing).
+     * position logged now; [from] = the engine clock ([StoryState.scenesFrom], 0 = off: no pages); [importedAt] = when the
+     * title came in with history from elsewhere (null = not imported; D720: that history pays nothing, and only the
+     * imported first run carries it, a replay starts fresh); [sessionPaged] = this run already earned session pages.
      */
     fun triggers(i: Item, run: Int, runStart: Long, logs: List<Log>, oldPos: Double?, newPos: Double?, from: Long, now: Long,
-                 imported: Boolean = false): List<Trigger> {
+                 importedAt: Long? = null, sessionPaged: Boolean = false): List<Trigger> {
         if (from <= 0 || i.id <= 0 || run < 1) return emptyList()
         val arc = StoryRules.titleArc(i.id)
         fun t(step: String, at: Long) = Trigger(KIND, listOf(i.id, run, step), arc, StoryRules.PANELS, at, true)
-        val runLogs = (if (runStart <= 0) logs else logs.filter { it.at >= runStart }).sortedBy { it.at }
+        // ChatGPT F04: never a session dated after now, and the imported first run counts only sessions after the import.
+        val importedRun = importedAt != null && run == 1
+        val runLogs = logs.filter { it.at <= now && (runStart <= 0 || it.at >= runStart) && (!importedRun || it.at > importedAt!!) }.sortedBy { it.at }
         val counted = runLogs.filter { it.at >= from }
-        if (counted.isEmpty()) return emptyList()
-        val out = mutableListOf(t(START, counted.first().at))
+        // ChatGPT F03: a finish on its own is no session: it opens no page (the finish chapter is its story).
+        val sessions = counted.filter { it.kind != ProgressRules.KIND_FINISH }
+        if (sessions.isEmpty()) return emptyList()
+        val out = mutableListOf(t(START, sessions.first().at))
         val fNew = newPos?.let { fractionAt(i, it) }
         if (fNew == null) {
             // No known length (or nothing logged as a position): every 3rd counted session.
-            val sessions = counted.filter { it.kind != ProgressRules.KIND_FINISH }
             for (k in 1..sessionPages(i)) {
                 val nth = k * SESSION_EVERY
                 if (sessions.size < nth) break
@@ -108,12 +112,14 @@ object StoryPages {
             }
             return out
         }
-        // The story's frontier says how far this run was before. None yet = 0 only for a fresh run: wholly after the clock,
-        // not imported (its imported progress was never earned here, D720) and not already paging by sessions (a game
-        // logged by hours then finished at 100 % keeps its one grid, D1054). Otherwise the grid starts at this position.
+        // The story's frontier says how far this run was before. None yet = 0 only for a fresh run wholly after the clock
+        // (also when the engine first runs after several sessions: ChatGPT F01). Otherwise the grid starts at this position:
+        // the imported first run (its imported progress was never earned here, D720), a run already paging by sessions
+        // (its one grid, D1054), and a game with no stored percent (a finish sets 100 % without logged progress: F03).
         val fOld = when {
             oldPos != null -> fractionAt(i, oldPos) ?: return out
-            !imported && runLogs.first().at >= from && runLogs.count { it.kind != ProgressRules.KIND_FINISH } < SESSION_EVERY -> 0f
+            importedRun || sessionPaged || i.type == MediaType.GAME -> return out
+            runLogs.first().at >= from -> 0f
             else -> return out
         }
         val steps = if (isShort(i)) SHORT else LONG

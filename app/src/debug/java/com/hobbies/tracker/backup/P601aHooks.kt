@@ -111,8 +111,9 @@ object P601aHooks {
         val app = c.applicationContext
         val i = app.repo.activeNow().minByOrNull { it.id } ?: return line("S_PG", "none")
         val logs = app.repo.snapshotNow().logs.filter { it.itemId == i.id }
-        line("S_PG", Story.pageDiagForTest(app, i, logs.map { com.hobbies.tracker.story.StoryPages.Log(it.at, it.kind) },
-            app.rpgStore.state.value.stable.runs[i.id.toString()]))
+        val tr = app.rpgStore.state.value.stable.runs[i.id.toString()]
+        line("S_PG", Story.pageDiagForTest(app, i, logs.map { com.hobbies.tracker.story.StoryPages.Log(it.at, it.kind) }, tr))
+        line("S_PG_START", Story.pageStartForTest(app, i.id, tr?.run ?: 1))
     }
 
     /** P6-01b: the story text jobs (numbers only) and the mock gateway's sends so far. */
