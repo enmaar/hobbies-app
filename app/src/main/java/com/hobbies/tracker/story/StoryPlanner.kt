@@ -27,6 +27,15 @@ object StoryPlanner {
     /** Open beats of [arc] of entitlement class [cls] only (a title's chapters and its pages are planned apart, D1050). */
     fun open(s: StoryState, arc: String, cls: String) = s.nodes.count { it.arc == arc && it.cls == cls && beat(it) && (it.state == StoryRules.PLANNED || it.state == StoryRules.PREPARED) }
 
+    /** D1054: page nodes a title arc may hold: every page earned on it, plus what its newest earning run can still earn. */
+    internal fun pageCap(s: StoryState, arc: String, perRun: Int): Int {
+        val earned = s.ents.filter { it.arc == arc && it.trigger == StoryPages.KIND && it.state != StoryRules.WITHDRAWN }
+        if (earned.isEmpty()) return perRun
+        val run = earned.mapNotNull { it.id.split(':').getOrNull(3)?.toIntOrNull() }.maxOrNull() ?: 1
+        val inRun = earned.count { it.id.split(':').getOrNull(3)?.toIntOrNull() == run }
+        return earned.size + maxOf(0, perRun - inRun)
+    }
+
     /** A planned story beat (scenes for big achievements share the main arc but are not beats: review B1). */
     private fun beat(n: Node) = n.arc != StoryRules.MAIN || n.cls == StoryRules.PANELS
 
@@ -57,9 +66,11 @@ object StoryPlanner {
                     facts += f
                 }
             }
-            // D1050: the title's pages along the way (opening page + its grid), planned [horizon] ahead in their own line,
-            // at most [pages] in all for this title; each page follows the previous one. No pages entry = none planned.
-            val cap = pages[itemId] ?: 0
+            // D1050: the title's pages along the way (opening page + its grid), planned [horizon] ahead in their own line;
+            // each page follows the previous one. D1054: the cap follows what was earned, so a replay, a length that became
+            // known later or a grid change never leaves an earned page without a node: every page earned so far (all runs)
+            // plus what the newest run can still earn ([pages] = the title's pages per run). No pages entry = none planned.
+            val cap = pages[itemId]?.let { perRun -> pageCap(s, arc, perRun) } ?: 0
             while (open(s, arc, StoryRules.PANELS) < horizon) {
                 val made = s.nodes.filter { it.arc == arc && it.cls == StoryRules.PANELS && it.state != StoryRules.CANCELLED }
                 if (made.size >= cap) break

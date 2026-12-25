@@ -62,7 +62,7 @@ object Reader {
     fun book(v: StoryView, arcTitle: (String) -> String?, seen: Set<String>): Book {
         val shelves = v.nodes.groupBy { it.arc }.map { (arc, nodes) ->
             val title = if (arc == StoryRules.MAIN) MAIN_TITLE else arcTitle(arc)?.takeIf { it.isNotBlank() } ?: SIDE_TITLE
-            // D1050: on a title's shelf its pages along the way come first (the finish chapter carries on from them), and
+            // D1050: on a title's shelf its pages along the way come first (the owner's order: pages, then the finish chapter), and
             // pages and chapters are numbered apart. The main story keeps one numbering.
             fun isPage(n: VisibleNode) = arc != StoryRules.MAIN && n.kind == "PANELS"
             val ordered = nodes.sortedWith(compareBy({ !isPage(it) }, { it.position }, { it.id }))
@@ -78,11 +78,11 @@ object Reader {
         return Book(v.active, shelves, v.owed)
     }
 
-    /** "2 more chapters on their way" (earned, still being written), or null. */
+    /** "2 more pages or chapters on their way" (earned, still being written; D1050 pages count too), or null. */
     fun onTheWayLine(n: Int): String? = when {
         n <= 0 -> null
-        n == 1 -> "1 more chapter on its way"
-        else -> "$n more chapters on their way"
+        n == 1 -> "1 more page or chapter on its way"
+        else -> "$n more pages or chapters on their way"
     }
 
     fun paragraphs(text: String): List<String> = text.split(Regex("\\n\\s*\\n")).map { it.trim().replace(Regex("\\s*\\n\\s*"), " ") }.filter { it.isNotEmpty() }

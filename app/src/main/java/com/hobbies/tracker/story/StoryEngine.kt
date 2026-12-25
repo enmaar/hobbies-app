@@ -115,11 +115,13 @@ object StoryEngine {
 
     /**
      * The titles planned ahead (review B M3): started titles first (they are being read), then titles that already have an
-     * arc (finished ones), at most [max]. Ids only.
+     * arc (finished ones), at most [max]. Ids only. D1054: titles with earned pages or chapters still waiting for their
+     * text ([owed]) come before the other titles with arcs, so nothing earned is left without a planning slot.
      */
-    fun titlesToPlan(active: List<Long>, withArcs: Set<Long>, max: Int): List<Long> {
+    fun titlesToPlan(active: List<Long>, withArcs: Set<Long>, max: Int, owed: Set<Long> = emptySet()): List<Long> {
         val a = active.filter { it > 0 }.distinct().sorted()
-        return (a + withArcs.filter { it > 0 && it !in a }.sorted()).take(max)
+        val o = owed.filter { it > 0 && it !in a && it in withArcs }.sorted()
+        return (a + o + withArcs.filter { it > 0 && it !in a && it !in o }.sorted()).take(max)
     }
 
     fun pass(s0: StoryState, desk0: StoryDesk.Desk, inp: Inputs, writer: Writer, mint: (String) -> String): Pass =

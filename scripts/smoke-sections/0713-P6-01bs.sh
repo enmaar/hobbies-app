@@ -11,7 +11,7 @@ p601b() { if [ "$2" = "$3" ]; then echo "P6-01bs ok: $1"; else echo "P6-01bs FAI
 r=$(hook --es test_p601a store:on:all)
 p601b "the stored engine is on" "$(val "$r" S_ON):$(val "$r" S_ERROR)" "true:none"
 settled=no; prev=""
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for _ in $(seq 1 24); do  # D1054: page beats need up to 24 passes
   r=$(hook --es test_p601a store:run)
   cur="$(val "$r" S_PLANNED):$(val "$r" S_PREPARED):$(val "$r" S_READ):$(val "$r" S_TICKETS)"
   if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur
@@ -28,7 +28,7 @@ p601b "the next reconcile closes it as cancelled, keeps it, canon valid" \
   "$(val "$r" S_OPEN):$(val "$r" S_CANCELLED):$(val "$r" S_VALID):$(val "$r" S_ERROR)" "0:$((cancelled0 + 1)):ok:none"
 # Review M1: the beat freed by the close is asked again in that pass; let the passes settle before counting.
 settled=no; prev=""
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for _ in $(seq 1 24); do  # D1054: page beats need up to 24 passes
   r=$(hook --es test_p601a store:run)
   cur="$(val "$r" S_PLANNED):$(val "$r" S_PREPARED):$(val "$r" S_READ):$(val "$r" S_TICKETS)"
   if [ "$cur" = "$prev" ]; then settled=yes; break; fi; prev=$cur

@@ -233,7 +233,7 @@ private fun StoryShelf() {
             when {
                 b == null -> Text("Opening…", color = C.Muted)
                 !b.active -> Text("The story hasn't started yet.", color = C.Muted)
-                b.chapters.isEmpty() -> Text("No chapter to read yet. Keep going: the first one is earned by what you finish.", color = C.Muted)
+                b.chapters.isEmpty() -> Text("Nothing to read yet. Start a title: its first page is earned by your first session.", color = C.Muted)
                 else -> Text(
                     if (b.newCount > 0) "${b.chapters.size} to read · ${b.newCount} new" else "${b.chapters.size} to read",
                     color = C.Muted,

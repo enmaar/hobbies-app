@@ -20,7 +20,7 @@ p601a "first pass: valid, no error, no leak, story.db untouched" "$(val "$r" VAL
 if [ "$db0" = "false" ]; then p601a "the mock writer's drafts all pass the validator" "$(val "$r" REFUSED)" "0"; fi
 settled=no
 # Bound: 6 titles x 5 beats + 5 main beats at 8 requests a pass, plus the re-plans reading causes.
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for _ in $(seq 1 24); do  # D1054: page beats need up to 24 passes
   r=$(hook --es test_p601a run)
   if [ "$(val "$r" LAST_PLANNED):$(val "$r" LAST_STORED)" = "0:0" ]; then settled=yes; break; fi
 done

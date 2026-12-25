@@ -25,13 +25,16 @@ internal class StoryInputs private constructor(
     fun of(s: StoryState, scenesFrom: Long): StoryEngine.Inputs {
         val seen = items.mapNotNull { i -> StoryRules.position(i)?.let { Frontier(i.id, hero.stable.runs[i.id.toString()]?.run ?: 1, it) } }
         val arcTitles = s.arcs.mapNotNull { it.itemId }.toSet()
-        val titles = StoryEngine.titlesToPlan(items.filter { it.status == Status.ACTIVE }.map { it.id }, arcTitles, StoryShadow.MAX_TITLES)
+        val arcItem = s.arcs.associate { it.id to it.itemId }
+        val owed = s.ents.filter { it.state == StoryRules.OWED || it.state == StoryRules.BOUND }.mapNotNull { arcItem[it.arc] }.toSet()
+        val titles = StoryEngine.titlesToPlan(items.filter { it.status == Status.ACTIVE }.map { it.id }, arcTitles, StoryShadow.MAX_TITLES, owed)
         val names = items.associate { it.id to it.title }
         // D1050: pages along the way, from the story's own stored frontier (s) to the position logged now.
         val pages = items.flatMap { i ->
             val tr = hero.stable.runs[i.id.toString()]
             val run = tr?.run ?: 1
-            StoryPages.triggers(i, run, tr?.runStart ?: 0, logs[i.id].orEmpty(), s.frontier(i.id, run), StoryRules.position(i), scenesFrom, now)
+            StoryPages.triggers(i, run, tr?.runStart ?: 0, logs[i.id].orEmpty(), s.frontier(i.id, run), StoryRules.position(i), scenesFrom, now,
+                imported = com.hobbies.tracker.importx.Imports.isImported(i))
         }
         val byId = items.associateBy { it.id }
         return StoryEngine.Inputs(

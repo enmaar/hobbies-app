@@ -113,8 +113,8 @@ class ReaderTest {
 
     @Test fun theOnTheWayLineCountsOnlyOwedChapters() {
         assertNull(Reader.onTheWayLine(0))
-        assertEquals("1 more chapter on its way", Reader.onTheWayLine(1))
-        assertEquals("3 more chapters on their way", Reader.onTheWayLine(3))
+        assertEquals("1 more page or chapter on its way", Reader.onTheWayLine(1))
+        assertEquals("3 more pages or chapters on their way", Reader.onTheWayLine(3))
     }
 
     @Test fun aRevisedChapterShowsItsNewTextAndSaysSo() {

@@ -115,4 +115,70 @@ class StoryPagesTest {
         // Chapters are still planned as before, in their own line.
         assertTrue(s.nodes.any { it.arc == StoryRules.titleArc(9102) && it.cls == StoryRules.CHAPTER })
     }
+
+    @Test fun `an imported title woken by a session pages from its imported position, never for imported history`() {
+        val i = manga(9110, 301, 400)
+        assertEquals(listOf("start"), steps(StoryPages.triggers(i, 1, 0, logs(from + 1), null, 301.0, from, now, imported = true)))
+        // Once the frontier is stored, later crossings count as usual.
+        assertEquals(listOf("start", "p80"), steps(StoryPages.triggers(i.copy(chapter = 320), 1, 0, logs(from + 1, from + 2), 301.0, 320.0, from, now, imported = true)))
+    }
+
+    @Test fun `a game logged by hours then finished keeps its one session grid`() {
+        val g = Item(id = 9111, title = "Synthetic game", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE, percent = 100)
+        val l = logs(from + 1, from + 2, from + 3, from + 4, from + 5, from + 6) + StoryPages.Log(from + 7, "FINISH")
+        // At the finish (100 %) no percentage grid starts: no p-steps (its session pages were earned before and stay).
+        assertEquals(listOf("start"), steps(StoryPages.triggers(g, 1, 0, l, null, 100.0, from, now)))
+        // While it was logged by hours (no percent): session pages.
+        assertEquals(listOf("start", "s03", "s06"), steps(StoryPages.triggers(g.copy(percent = 0), 1, 0, l.dropLast(1), null, null, from, now)))
+    }
+
+    @Test fun `a short game by its estimated length earns at most 3 session pages`() {
+        val g = Item(id = 9112, title = "Synthetic game", type = MediaType.GAME, moment = Moment.DECK, status = Status.ACTIVE,
+            length = com.hobbies.tracker.data.LengthEstimate(minutes = 360))
+        assertTrue(StoryPages.isShort(g)); assertEquals(4, StoryPages.pageCount(g))
+        val l = logs(*LongArray(15) { from + 1 + it })
+        assertEquals(listOf("start", "s03", "s06", "s09"), steps(StoryPages.triggers(g, 1, 0, l, null, null, from, now)))
+        // An e-book read by timer only (no percent) also pages by sessions.
+        val e = Item(id = 9113, title = "Synthetic book", type = MediaType.EBOOK, moment = Moment.KOBO, status = Status.ACTIVE)
+        assertTrue(!StoryPages.lengthKnown(e))
+        assertEquals(listOf("start", "s03"), steps(StoryPages.triggers(e, 1, 0, logs(from + 1, from + 2, from + 3), null, null, from, now)))
+    }
+
+    @Test fun `the page cap follows what was earned, so a replay and a grid change never strand a page`() {
+        val arc = StoryRules.titleArc(9114)
+        val s0 = StoryRules.ensureArc(StoryEngine.switchOn(StoryState(), from), arc)
+        fun ents(vararg ids: String) = s0.copy(ents = ids.map { Entitlement(it, "page", arc, StoryRules.PANELS, from, StoryRules.UNLOCKED) })
+        assertEquals(10, StoryPlanner.pageCap(s0, arc, 10))
+        val run1 = (listOf("start") + StoryPages.LONG.map { "p$it" }).map { "sent:page:9114:1:$it" }.toTypedArray()
+        assertEquals(10, StoryPlanner.pageCap(ents(*run1), arc, 10))
+        // Run 2 has started: every run-1 page plus a full run 2.
+        assertEquals(20, StoryPlanner.pageCap(ents(*run1, "sent:page:9114:2:start"), arc, 10))
+        // Session pages, then percentage pages once the length is known: never fewer nodes than pages earned.
+        val mixed = (listOf("start", "s03", "s06", "s09", "s12", "s15", "s18", "s21", "s24", "s27", "p50", "p60")).map { "sent:page:9114:1:$it" }.toTypedArray()
+        assertEquals(12, StoryPlanner.pageCap(ents(*mixed), arc, 10))
+    }
+
+    @Test fun `a replay's pages are planned, written and unlocked after a full first run`() {
+        val item = manga(9115, 40, 100)
+        val arc = StoryRules.titleArc(9115)
+        var p = StoryEngine.pass(StoryEngine.switchOn(StoryState(), from), StoryDesk.Desk(),
+            StoryEngine.Inputs(emptyList(), emptyList(), from, emptyList(), listOf(9115L), "the hero", "the companion", now = now, pages = mapOf(9115L to 10)),
+            StoryEngine.MockStoryWriter, ::mint)
+        val run1 = StoryPages.triggers(item.copy(chapter = 100), 1, 0, logs(from + 1), 0.0, 100.0, from, now)
+        assertEquals(10, run1.size)
+        val run2 = StoryPages.triggers(item.copy(chapter = 20), 2, from + 10, logs(from + 1, from + 11), null, 20.0, from, now + 1)
+        assertEquals(listOf("start", "p10", "p20"), steps(run2))
+        fun inputs(tr: List<Trigger>) = StoryEngine.Inputs(tr, emptyList(), from, listOf(Frontier(9115, 1, 100.0), Frontier(9115, 2, 20.0)), listOf(9115L),
+            "the hero", "the companion", now = now + 1, pages = mapOf(9115L to 10))
+        repeat(12) { p = StoryEngine.pass(p.state, p.desk, inputs(run1 + run2), StoryEngine.MockStoryWriter, ::mint) }
+        val ents = p.state.ents.filter { it.arc == arc && it.trigger == "page" }
+        assertEquals(13, ents.size)
+        assertTrue(ents.all { it.state == StoryRules.UNLOCKED })
+        assertNull(StoryRules.problem(p.state))
+    }
+
+    @Test fun `titles with earned but unwritten pages get a planning slot first`() {
+        assertEquals(listOf(50L, 7L, 1L), StoryEngine.titlesToPlan(listOf(50L), setOf(1L, 2L, 7L), 3, owed = setOf(7L)))
+        assertEquals(listOf(50L, 1L, 2L), StoryEngine.titlesToPlan(listOf(50L), setOf(1L, 2L, 7L), 3))
+    }
 }

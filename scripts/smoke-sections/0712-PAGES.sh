@@ -4,7 +4,7 @@ if smoke_want "PAGES"; then
 step "PAGES: story pages along the way (D1050-D1052, Hobbies Test engine, free mock writer)"
 # A title's first session after the engine's clock earns its opening page; the stored engine plans the pages, writes
 # them free and unlocks the earned ones; the canon stays valid, leaks nothing and keeps its pages over a restart.
-# Numbers only (no titles, no story text).
+# Numbers only (no titles, no story text). Runs after P6-01a2 (that section switches the stored engine on): list both.
 pg_fail=0
 pg() { if [ "$2" = "$3" ]; then echo "PAGES ok: $1"; else echo "PAGES FAILED: $1 (got '$2', expected '$3')"; pg_fail=$((pg_fail + 1)); fi; }
 r=$(hook --es test_p601a store:on); pg "the stored engine is on" "$(val "$r" S_ON)" "true"

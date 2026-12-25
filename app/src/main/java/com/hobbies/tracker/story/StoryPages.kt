@@ -3,6 +3,8 @@ package com.hobbies.tracker.story
 import com.hobbies.tracker.data.Item
 import com.hobbies.tracker.data.MediaType
 import com.hobbies.tracker.data.Progress
+import com.hobbies.tracker.data.ProgressRules
+import java.util.Locale
 
 /**
  * D1050 (owner 2026-12-25, "ok good" to pages every 10 %): story PAGES along the way of a title. Pure, unit-tested.
@@ -47,15 +49,18 @@ object StoryPages {
 
     private fun lengthMinutes(i: Item): Int = i.length?.takeIf { it.ongoing != true }?.minutes ?: 0
 
-    /** How many pages a title gets along the way, the opening page included (what the planner prepares at most). */
-    fun pageCount(i: Item): Int = 1 + if (lengthKnown(i) && isShort(i)) SHORT.size else maxOf(LONG.size, SESSION_PAGES)
+    /** How many pages one run of a title gets along the way, the opening page included (a short title: 3 steps, by
+     *  percentage or, when only an estimated length is known, by sessions; D1054). */
+    fun pageCount(i: Item): Int = 1 + if (isShort(i)) SHORT.size else maxOf(LONG.size, SESSION_PAGES)
+
+    /** Session pages a run can earn: a short title (by its estimated length) 3, others [SESSION_PAGES] (D1054). */
+    fun sessionPages(i: Item): Int = if (isShort(i)) SHORT.size else SESSION_PAGES
 
     /** True when [fractionAt] can place a position of this title (its length is known in its own units). */
     fun lengthKnown(i: Item): Boolean = when (i.type) {
         MediaType.MANGA, MediaType.AUDIOBOOK -> (i.totalChapters ?: 0) > 0
         MediaType.ANIME, MediaType.SERIES -> i.seasonCounts.sum() > 0 || i.episodesThisSeason != null
-        MediaType.EBOOK -> true
-        MediaType.GAME -> i.percent > 0
+        MediaType.EBOOK, MediaType.GAME -> i.percent > 0
     }
 
     /**
@@ -80,35 +85,39 @@ object StoryPages {
     /**
      * The page triggers of run [run] of title [i] now. [logs] = the title's sessions (any order); [runStart] = when this
      * run began (0 = the first run); [oldPos] = the story's stored frontier for this run (null = none yet); [newPos] = the
-     * position logged now; [from] = the engine clock ([StoryState.scenesFrom], 0 = off: no pages).
+     * position logged now; [from] = the engine clock ([StoryState.scenesFrom], 0 = off: no pages); [imported] = the title
+     * came in with history from elsewhere (D720: that history pays nothing).
      */
-    fun triggers(i: Item, run: Int, runStart: Long, logs: List<Log>, oldPos: Double?, newPos: Double?, from: Long, now: Long): List<Trigger> {
+    fun triggers(i: Item, run: Int, runStart: Long, logs: List<Log>, oldPos: Double?, newPos: Double?, from: Long, now: Long,
+                 imported: Boolean = false): List<Trigger> {
         if (from <= 0 || i.id <= 0 || run < 1) return emptyList()
         val arc = StoryRules.titleArc(i.id)
         fun t(step: String, at: Long) = Trigger(KIND, listOf(i.id, run, step), arc, StoryRules.PANELS, at, true)
-        val runLogs = (if (runStart <= 0) logs else logs.filter { it.at > runStart }).sortedBy { it.at }
+        val runLogs = (if (runStart <= 0) logs else logs.filter { it.at >= runStart }).sortedBy { it.at }
         val counted = runLogs.filter { it.at >= from }
         if (counted.isEmpty()) return emptyList()
         val out = mutableListOf(t(START, counted.first().at))
         val fNew = newPos?.let { fractionAt(i, it) }
         if (fNew == null) {
             // No known length (or nothing logged as a position): every 3rd counted session.
-            val sessions = counted.filter { it.kind != com.hobbies.tracker.data.ProgressRules.KIND_FINISH }
-            for (k in 1..SESSION_PAGES) {
+            val sessions = counted.filter { it.kind != ProgressRules.KIND_FINISH }
+            for (k in 1..sessionPages(i)) {
                 val nth = k * SESSION_EVERY
                 if (sessions.size < nth) break
-                out += t("s%02d".format(nth), sessions[nth - 1].at)
+                out += t(String.format(Locale.ROOT, "s%02d", nth), sessions[nth - 1].at)
             }
             return out
         }
-        // The story's frontier says how far this run was before; none yet = 0 only when the whole run is after the clock.
+        // The story's frontier says how far this run was before. None yet = 0 only for a fresh run: wholly after the clock,
+        // not imported (its imported progress was never earned here, D720) and not already paging by sessions (a game
+        // logged by hours then finished at 100 % keeps its one grid, D1054). Otherwise the grid starts at this position.
         val fOld = when {
             oldPos != null -> fractionAt(i, oldPos) ?: return out
-            runLogs.first().at >= from -> 0f
+            !imported && runLogs.first().at >= from && runLogs.count { it.kind != ProgressRules.KIND_FINISH } < SESSION_EVERY -> 0f
             else -> return out
         }
         val steps = if (isShort(i)) SHORT else LONG
-        for (p in steps) if (reached(fNew, p) && !reached(fOld, p)) out += t("p%02d".format(p), now)
+        for (p in steps) if (reached(fNew, p) && !reached(fOld, p)) out += t(String.format(Locale.ROOT, "p%02d", p), now)
         return out
     }
 
