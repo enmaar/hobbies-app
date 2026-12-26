@@ -8,7 +8,8 @@ Settings › Look › skin card › "Open Blender speed test" (only on Hobbies T
 public and CI builds show nothing new). A full-screen view draws baked Blender pets and the hero over the Blender Arena
 place with the GPU route (D932: `Canvas.drawVertices` + `BitmapShader`), with the place's front cut drawn over them.
 Controls: 0/3/6/12 creatures, hero on/off, Full/Calm/Still, and a 60 s test (fps = frames / time, slow-frame share
-over 1.5 x the display frame, worst-5 % frame time, smooth verdict at < 2 % slow and >= 90 % of the display rate).
+over 1.5 x the typical frame time, worst-5 % frame time; smooth = < 2 % missed, >= 90 % of the rate the screen runs at,
+and at least 55 Hz; the screen's maximum is shown next to it).
 
 The vertex positions are baked off the phone from the Blender package's own player (private baker in the project
 files, not in the repo); no package code runs on the phone. Walk speed = the baked feet's backward speed on the floor
@@ -31,6 +32,18 @@ files, not in the repo); no package code runs on the phone. Walk speed = the bak
   package `com.hobbies.tracker.test`, same test certificate as 1484, identical files apart from `assets/bossmotion/`.
 - Emulator: the probe needs the private pack, which CI never has; the group's targeted run covers the core set and
   that the Settings card shows no probe entry without it.
+
+## Owner phone result (build 1497, 2026-12-26)
+- 3 pets + hero, Full: 120 fps of 120, 0.0 % slow, worst-5 % 8 ms, 158 MB (live line).
+- 12 pets + hero, Full: a steady 60 fps on the 120 Hz screen, worst-5 % 17 ms, 140 MB (live line). Because 3 pets reach
+  120, the 60 is probably the drawing load halving the rate, not a system cap. The build judged it against 120 Hz, so its
+  "slow 100 %" only says that every frame took two screen beats.
+- Owner: "no stutter at all" (written while looking at the 3-pet run).
+- **Not measured:** the finished 60 s result and the sustained speed with 12 pets (the owner skipped it), heat, and battery.
+- Consequence for the build: normal scenes (up to about 6 creatures) are the target; crowds must be measured again in the
+  real player, which also has to move the bodies itself.
+- Fixed after this run (goes into the next private build): the last button row was below the visible screen, so the panel
+  now sits at the top; the window asks for the fastest screen rate; the verdict uses the rate the screen really runs at.
 
 ## Next (D938)
 If the phone passes: step 2 = the one-time private pack import route (D896/D934), because the 45.8 MB Blender packs

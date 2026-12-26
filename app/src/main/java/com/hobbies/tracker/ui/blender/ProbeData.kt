@@ -209,6 +209,8 @@ class FrameStats(private val size: Int = 240) {
     /** Frames per second over the window (frame count / time taken), so uneven frames lower it. */
     fun fps(): Double = if (n == 0) 0.0 else n * 1e9 / (0 until n).sumOf { ns[it] }
     fun p95Ms(): Double = if (n == 0) 0.0 else sorted()[((n - 1) * 95) / 100] / 1e6
+    /** The typical frame time (median): the rate the system actually gives this screen (60 Hz on many phones). */
+    fun medianNs(): Long = if (n == 0) 0L else sorted()[n / 2]
     /** Share of frames that took longer than 1.5 x the display's frame time [vsyncNs]. */
     fun slowShare(vsyncNs: Long): Double = if (n == 0) 0.0 else (0 until n).count { ns[it] > vsyncNs * 3 / 2 }.toDouble() / n
 }

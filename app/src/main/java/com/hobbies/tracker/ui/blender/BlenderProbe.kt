@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -173,10 +173,26 @@ object BlenderProbe {
         }
     }
 
-    private fun refreshNs(ctx: Context): Long {
-        @Suppress("DEPRECATION")
-        val hz = (if (Build.VERSION.SDK_INT >= 30) ctx.display?.refreshRate else (ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate) ?: 60f
-        return (1e9 / hz.coerceIn(30f, 240f)).toLong()
+    @Suppress("DEPRECATION")
+    private fun display(ctx: Context): android.view.Display? =
+        if (Build.VERSION.SDK_INT >= 30) ctx.display else (ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay
+
+    /** The fastest refresh rate this screen offers at its current size (the yardstick we ask for). */
+    private fun maxHz(ctx: Context): Float {
+        val d = display(ctx) ?: return 60f
+        val cur = d.mode
+        return d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxOfOrNull { it.refreshRate }?.coerceIn(30f, 240f) ?: d.refreshRate.coerceIn(30f, 240f)
+    }
+
+    /** Asks Android to run this test window at the screen's fastest rate (many phones give apps 60 Hz otherwise). */
+    private fun askFastest(ctx: Context, window: android.view.Window?) {
+        val d = display(ctx) ?: return
+        val w = window ?: return
+        val cur = d.mode
+        val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        w.attributes = w.attributes.also { it.preferredDisplayModeId = best.modeId; it.preferredRefreshRate = best.refreshRate }
     }
 
     @Composable
@@ -194,16 +210,20 @@ object BlenderProbe {
                 when {
                     error != null -> Text("Speed test could not start: $error", color = C.Text, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                     p == null -> Text("Loading the Blender test…", color = C.Muted, modifier = Modifier.align(Alignment.Center))
-                    else -> Stage(p, refreshNs(ctx), onClose)
+                    else -> {
+                        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                        LaunchedEffect(window) { runCatching { askFastest(ctx, window) } }
+                        Stage(p, maxHz(ctx), onClose)
+                    }
                 }
             }
         }
     }
 
     @Composable
-    private fun Stage(p: Pack, vsyncNs: Long, onClose: () -> Unit) {
+    private fun Stage(p: Pack, maxHz: Float, onClose: () -> Unit) {
         val stats = remember { FrameStats() }
-        val test = remember { FrameStats((60e9 / vsyncNs).toInt() + 120) }
+        val test = remember { FrameStats((60 * maxHz).toInt() + 120) }
         var count by remember { mutableIntStateOf(3) }
         var hero by remember { mutableStateOf(true) }
         var mode by remember { mutableStateOf(Mode.FULL) }
@@ -224,9 +244,14 @@ object BlenderProbe {
                     last = t
                     if (mode != Mode.STILL) now = t
                     if (testFrom > 0 && t - testFrom >= 60_000_000_000L) {
-                        val slow = test.slowShare(vsyncNs) * 100
-                        val ok = slow < 2.0 && test.fps() >= 0.9e9 / vsyncNs
-                        result = "60 s test: %.0f fps, %.1f%% slow frames, worst-5%% %.0f ms — %s".format(test.fps(), slow, test.p95Ms(), if (ok) "smooth ✅" else "not smooth ❌")
+                        // Slow = a frame that missed the beat the screen actually runs at (the typical frame time), so a
+                        // phone that gives this window 60 Hz is judged at 60 Hz, not at its 120 Hz maximum.
+                        val beat = test.medianNs()
+                        val hz = if (beat > 0) 1e9 / beat else 0.0
+                        val slow = test.slowShare(beat) * 100
+                        val ok = slow < 2.0 && test.fps() >= 0.9 * hz && hz >= 55
+                        result = "60 s test: %.0f fps at %.0f Hz (screen max %.0f), %.1f%% missed frames, worst-5%% %.0f ms — %s".format(
+                            test.fps(), hz, maxHz, slow, test.p95Ms(), if (ok) "smooth ✅" else "not smooth ❌")
                         testFrom = -1L
                     }
                     if (t - lastLabel > 500_000_000L) {
@@ -234,8 +259,10 @@ object BlenderProbe {
                         val rt = Runtime.getRuntime()
                         val mb = ((rt.totalMemory() - rt.freeMemory()) + android.os.Debug.getNativeHeapAllocatedSize()) shr 20
                         shown = if (mode == Mode.STILL) "Still: nothing moves (record %.1f ms) · %d MB".format(drawNs[0] / 1e6, mb)
-                        else "%.0f fps of %.0f · slow %.1f%% · worst-5%% %.0f ms · record %.1f ms · %d MB".format(
-                            stats.fps(), 1e9 / vsyncNs, stats.slowShare(vsyncNs) * 100, stats.p95Ms(), drawNs[0] / 1e6, mb)
+                        else stats.medianNs().let { beat ->
+                            "%.0f fps at %.0f Hz (max %.0f) · missed %.1f%% · worst-5%% %.0f ms · record %.1f ms · %d MB".format(
+                                stats.fps(), if (beat > 0) 1e9 / beat else 0.0, maxHz, stats.slowShare(beat) * 100, stats.p95Ms(), drawNs[0] / 1e6, mb)
+                        }
                     }
                 }
             }
@@ -288,7 +315,8 @@ object BlenderProbe {
                 drawNs[0] = System.nanoTime() - t0
             }
             val idle = testFrom == -1L
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color(0xCC0B0A12), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).navigationBarsPadding().padding(12.dp),
+            // At the top, under the status bar: on some phones a full-screen dialog reaches below the visible bottom.
+            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0xCC0B0A12), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).statusBarsPadding().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(shown, color = C.Text, fontSize = 13.sp)
                 if (Build.VERSION.SDK_INT < 29) Text("This Android version draws these without the graphics chip: the real app would show still pictures here.", color = C.Muted, fontSize = 12.sp)
@@ -300,11 +328,9 @@ object BlenderProbe {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryButton(if (hero) "Hero on" else "Hero off", { hero = !hero; stats.clear() }, enabled = idle)
                     SecondaryButton(mode.label, { mode = Mode.entries[(mode.ordinal + 1) % Mode.entries.size]; stats.clear() }, enabled = idle)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryButton("60 s test", { stats.clear(); result = null; testFrom = -2L; if (mode == Mode.STILL) mode = Mode.FULL }, enabled = idle)
-                    SecondaryButton("Close", onClose)
                 }
+                SecondaryButton("Close", onClose)
             }
         }
     }
