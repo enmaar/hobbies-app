@@ -118,6 +118,8 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
     @Synchronized
     fun tidy() {
         sweep()
+        // A part that was being unpacked when the app was killed.
+        sets().forEach { s -> setDir(s).listFiles().orEmpty().filter { it.name.endsWith(".tmp") }.forEach { it.deleteRecursively() }; setDir(s).delete() }
         val works = index() != null
         val whole = sets().filter { it != current() && build(it) != null }
         if (works) whole.forEach { drop(it) } else whole.firstOrNull()?.let { use(it) }
@@ -137,7 +139,7 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
     }
 
     @Synchronized
-    fun remove() { pointer.delete(); root.deleteRecursively() }
+    fun remove() { sets().forEach { drop(it) }; root.deleteRecursively() } // sets first, so a kill halfway can't bring it back
 
     private fun current(): String? = runCatching { pointer.readText() }.getOrNull()?.takeIf { SET.matches(it) }
 

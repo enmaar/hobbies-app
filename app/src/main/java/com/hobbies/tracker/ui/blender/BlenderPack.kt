@@ -83,7 +83,7 @@ object BlenderPack {
     }
 
     private suspend fun publish(ctx: Context) {
-        val (i, w) = withContext(Dispatchers.IO) { files(ctx).let { it.tidy(); it.index() to it.waiting() } }
+        val (i, w) = withContext(Dispatchers.IO) { files(ctx).let { f -> runCatching { f.tidy() }; runCatching { f.index() to f.waiting() }.getOrDefault(null to null) } }
         withContext(Dispatchers.Main) { index = i; waiting = w }
     }
 

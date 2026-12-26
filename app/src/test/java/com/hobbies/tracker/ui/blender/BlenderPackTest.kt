@@ -145,8 +145,9 @@ class BlenderPackTest {
 
     @Test fun halfDeletedLeftoversAreSweptAndNeverWait() {
         loadA()
-        File(root, "gone-$b/p2").mkdirs(); File(root, "set-$b").mkdirs()
+        File(root, "gone-$b/p2").mkdirs(); File(root, "set-$b/p1.tmp/app").mkdirs()
         assertNull(box.waiting()); box.tidy()
+        assertFalse(File(root, "set-$b").exists())
         assertFalse(File(root, "gone-$b").exists()); assertEquals(a, box.index()!!.set)
     }
 

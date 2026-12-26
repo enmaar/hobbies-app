@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -322,7 +323,7 @@ object BlenderProbe {
             }
             val idle = testFrom == -1L
             // At the top, under the status bar: on some phones a full-screen dialog reaches below the visible bottom.
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0xCC0B0A12), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).statusBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp),
+            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0xCC0B0A12), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(shown, color = C.Text, fontSize = 13.sp)
                 if (Build.VERSION.SDK_INT < 29) Text("This Android version draws these without the graphics chip: the real app would show still pictures here.", color = C.Muted, fontSize = 12.sp)

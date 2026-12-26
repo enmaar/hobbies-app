@@ -61,4 +61,6 @@ files, not in the repo); no package code runs on the phone. Walk speed = the bak
   pack in use is refused before anything is written, and sets are taken away in one step, so no half set is left.
 - **Emulator, first run (eb5e92b):** the import checks passed; "Settings shows the loaded pack" failed because the section
   swiped outside the small screen. The swipes now follow the screen size.
+- **Final reviews (b935193):** A 9.1, B 8.9; the open points (full storage, a kill during Remove, leftovers, bottom padding)
+  were fixed in the commit after it.
 - **Not done yet:** nothing in the app plays the pack except the speed test and the still place viewer. The mover (D933) is step 3.
