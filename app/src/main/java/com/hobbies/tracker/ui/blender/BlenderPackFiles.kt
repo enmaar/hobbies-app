@@ -52,12 +52,11 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
             val m = parse(text) ?: throw IOException("This isn't a Blender pack part (its list of contents can't be read).")
             problem(m)?.let { throw IOException(it) }
             if (names.toSet() != m.files.mapTo(hashSetOf(MANIFEST)) { it.path }) throw IOException("This Blender pack part is damaged (its files don't match its list).")
-            if (current() == m.set && index() != null) return Result(m.part, m.parts, emptyList())
             root.mkdirs()
             val need = m.files.sumOf { it.bytes }
+            // Room is made from an unfinished other import only when it is needed; the pack in use always stays.
+            if (root.usableSpace < need + SPARE) dropOthers(m.set)
             if (root.usableSpace < need + SPARE) throw IOException("Not enough free space on the phone (${need / 1_000_000 + 50} MB needed).")
-            // Another unfinished set, or a leftover of an interrupted import, makes room first; the pack in use stays.
-            root.listFiles()?.forEach { if (it.name.startsWith("set-") && it.name != "set-${m.set}" && it.name != "set-${current()}") it.deleteRecursively() }
             val tmp = File(setDir(m.set), "p${m.part}.tmp")
             tmp.deleteRecursively()
             try {
@@ -66,24 +65,50 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
                     val b = read(z, z.getEntry(e.path)!!, e.bytes)
                     if (b.size.toLong() != e.bytes || sha(b) != e.sha256) throw IOException("This Blender pack part is damaged (${e.path}). Download it again.")
                     if (e.path.endsWith(".webp") && !runCatching { pictureOk(b) }.getOrDefault(false)) throw IOException("A picture in this pack can't be shown (${e.path}).")
-                    File(tmp, e.path).also { it.parentFile!!.mkdirs() }.writeBytes(b)
+                    write(File(tmp, e.path).also { it.parentFile!!.mkdirs() }, b)
                 }
-                File(tmp, MANIFEST).writeBytes(text)
+                write(File(tmp, MANIFEST), text)
+                // The same part again: kept when its content is still right, replaced when it is damaged.
                 val to = partDir(m.set, m.part)
-                to.deleteRecursively()
-                if (!tmp.renameTo(to)) throw IOException("The phone could not store the pack.")
+                if (part(m.set, m.part) == m && m.files.all { e -> File(to, e.path).let { it.length() == e.bytes && sha(it.readBytes()) == e.sha256 } }) tmp.deleteRecursively()
+                else {
+                    to.deleteRecursively()
+                    if (!tmp.renameTo(to)) throw IOException("The phone could not store the pack.")
+                }
+                dropOthers(m.set)
             } catch (t: Throwable) { tmp.deleteRecursively(); throw t }
             m
         }
         val missing = (1..m.parts).filter { n -> part(m.set, n)?.takeIf { it.parts == m.parts && whole(it) } == null }
         if (missing.isEmpty()) {
             build(m.set) ?: run { setDir(m.set).deleteRecursively(); throw IOException("The parts of this pack don't belong together. Load all parts again.") }
-            val next = File(root, "current.tmp")
-            java.io.FileOutputStream(next).use { it.write(m.set.toByteArray()); it.fd.sync() }
-            java.nio.file.Files.move(next.toPath(), pointer.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            root.listFiles()?.forEach { if (it.name.startsWith("set-") && it.name != "set-${m.set}") it.deleteRecursively() }
+            use(m.set)
         }
         return Result(m.part, m.parts, missing)
+    }
+
+    /** Reaches the disk before anything points to it, so a power cut can't leave a pack in use with empty files. */
+    private fun write(f: File, b: ByteArray) = java.io.FileOutputStream(f).use { it.write(b); it.fd.sync() }
+
+    private fun sets() = root.listFiles().orEmpty().filter { it.name.startsWith("set-") }.map { it.name.removePrefix("set-") }
+
+    /** Deletes every set except [keep] and the pack in use. */
+    private fun dropOthers(keep: String) { val c = current(); sets().filter { it != keep && it != c }.forEach { setDir(it).deleteRecursively() } }
+
+    /** Switches to a complete set in one atomic step, then deletes the rest. */
+    private fun use(set: String) {
+        val next = File(root, "current.tmp")
+        write(next, set.toByteArray())
+        java.nio.file.Files.move(next.toPath(), pointer.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        dropOthers(set)
+    }
+
+    /** Finishes what a kill interrupted: a leftover complete set is deleted, or used when there is no working pack. */
+    @Synchronized
+    fun tidy() {
+        val works = index() != null
+        val whole = sets().filter { it != current() && build(it) != null }
+        if (works) whole.forEach { setDir(it).deleteRecursively() } else whole.firstOrNull()?.let { use(it) }
     }
 
     /** The pack in use, or null when there is none or when a file is missing or cut short (then it must be loaded again). */
@@ -94,8 +119,7 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
     @Synchronized
     fun waiting(): Pair<List<Int>, Int>? {
         val inUse = index()?.set
-        val dir = root.listFiles()?.firstOrNull { it.name.startsWith("set-") && it.name != "set-$inUse" } ?: return null
-        val set = dir.name.removePrefix("set-")
+        val set = sets().filter { it != inUse }.minByOrNull { if (it == current()) 1 else 0 } ?: return null
         val have = (1..MAX_PARTS).mapNotNull { part(set, it) }.filter { whole(it) }
         return if (have.isEmpty()) null else have.map { it.part } to have[0].parts
     }
@@ -165,6 +189,7 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
         private fun read(z: ZipFile, e: ZipEntry, max: Long): ByteArray = try {
             z.getInputStream(e).use { readBounded(it, max) }
         } catch (x: java.util.zip.ZipException) { throw IOException("This Blender pack part is damaged. Download it again.") }
+        catch (x: java.io.EOFException) { throw IOException("This Blender pack part is not complete. Download it again.") }
 
         fun readBounded(i: InputStream, max: Long): ByteArray {
             val out = java.io.ByteArrayOutputStream()

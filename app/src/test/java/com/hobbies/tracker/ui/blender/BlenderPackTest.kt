@@ -130,6 +130,32 @@ class BlenderPackTest {
         assertNotNull(box.index())
     }
 
+    @Test fun loadingAPartAgainRepairsWrongContentOfTheSameLength() {
+        loadA()
+        val f = File(root, "set-$a/p1/app/homes.json"); f.writeText("??")
+        assertTrue(box.install(part(a, 1, 2, one)).complete)
+        assertEquals("{}", f.readText())
+    }
+
+    @Test fun aRefusedPartKeepsAnotherUnfinishedImport() {
+        box.install(part(b, 1, 2, one))
+        refused(part(a, 1, 2, one, sha = { "0".repeat(64) }))
+        assertEquals(listOf(1) to 2, box.waiting())
+    }
+
+    @Test fun aKillAroundTheSwitchIsTidiedUp() {
+        loadA()
+        val old = File(dir, "old"); File(root, "set-$a").copyRecursively(old)
+        box.install(part(b, 1, 2, one)); box.install(part(b, 2, 2, two))
+        // Killed after the switch, before the old set was deleted.
+        old.copyRecursively(File(root, "set-$a")); File(root, "set-$a/p1/manifest.json").let { assertTrue(it.exists()) }
+        box.tidy()
+        assertEquals(b, box.index()!!.set); assertNull(box.waiting()); assertFalse(File(root, "set-$a").exists())
+        // Killed before the very first switch: the complete set is used.
+        File(root, "current").delete(); box.tidy()
+        assertEquals(b, box.index()!!.set)
+    }
+
     @Test fun removeLeavesNothing() {
         loadA(); box.remove()
         assertNull(box.index()); assertNull(box.waiting()); assertFalse(root.exists())

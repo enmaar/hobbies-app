@@ -18,11 +18,12 @@ adb shell am force-stop $PKG; timeout 60 adb shell am start -W -n $ACT > /dev/nu
 r=$(hook --es test_blenderpack get)
 bp "still there after a restart" "$(val "$r" BLENDER_SET)" "00000000000000aa"
 timeout 60 adb shell am start -W -n $ACT --es open_route settings/appearance > /dev/null; sleep 5
+BPW=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f1); BPH=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | cut -dx -f2)
 bp_seen=no
-for i in 1 2 3 4 5 6; do
+for i in 1 2 3 4 5 6 7 8 9 10; do
   dump_ui blender-pack > /dev/null
   if grep -q 'text="Look at the places"' smoke/blender-pack-ui.xml; then bp_seen=yes; break; fi
-  adb shell input swipe 500 1500 500 700 600; sleep 2
+  adb shell input swipe $((BPW / 2)) $((BPH * 70 / 100)) $((BPW / 2)) $((BPH * 35 / 100)) 700; sleep 2
 done
 bp "Settings shows the loaded pack" "$bp_seen" "yes"
 r=$(hook --es test_blenderpack remove)

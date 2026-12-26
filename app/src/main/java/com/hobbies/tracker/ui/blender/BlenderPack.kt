@@ -11,7 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -82,7 +83,7 @@ object BlenderPack {
     }
 
     private suspend fun publish(ctx: Context) {
-        val (i, w) = withContext(Dispatchers.IO) { files(ctx).let { it.index() to it.waiting() } }
+        val (i, w) = withContext(Dispatchers.IO) { files(ctx).let { it.tidy(); it.index() to it.waiting() } }
         withContext(Dispatchers.Main) { index = i; waiting = w }
     }
 
@@ -99,7 +100,8 @@ object BlenderPack {
                     if (r.complete) "The Blender pack is loaded." else "Part ${r.part} of ${r.parts} is in. Still needed: part ${r.missing.joinToString(" and ")}."
                 }
             } catch (e: java.io.IOException) {
-                throw java.io.IOException(e.message ?: "This file could not be read.")
+                // The phone's own words ("ENOSPC") are no help; the pack's own reasons are plain sentences.
+                throw java.io.IOException(if (e.message?.contains("ENOSPC") == true) "Not enough free space on the phone." else e.message ?: "This file could not be read.")
             } finally { tmp.delete() }
         }
         last
@@ -171,6 +173,7 @@ fun BlenderPackCard() {
 }
 
 /** One painted place at a time, full screen, to see that the pack arrived well (still pictures, no lights or movement). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Places(list: List<Pair<String, File>>, onClose: () -> Unit) {
     var at by remember { mutableIntStateOf(0) }
@@ -185,7 +188,7 @@ private fun Places(list: List<Pair<String, File>>, onClose: () -> Unit) {
             // At the top: a full-screen dialog can reach below the visible bottom on some phones (D937 phone test).
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0xCC0B0A12)).statusBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (list.isEmpty()) name else "$name (${at + 1} of ${list.size})", color = C.Text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryButton("Back", { at = (at + list.size - 1) % list.size }, enabled = list.size > 1)
                     SecondaryButton("Next", { at = (at + 1) % list.size }, enabled = list.size > 1)
                     SecondaryButton("Close", onClose)

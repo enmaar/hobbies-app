@@ -22,13 +22,15 @@ def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def collect(root, prefix=""):
+def collect(root, prefix="", need_sums=False):
     """{path: bytes} of a folder, refusing links, unknown file kinds and a wrong SHA256SUMS."""
     sums = {}
     if os.path.exists(os.path.join(root, "SHA256SUMS")):
         for line in open(os.path.join(root, "SHA256SUMS")):
             h, p = line.rstrip("\n").split(None, 1)
             sums[p.lstrip("*").removeprefix("./")] = h
+    elif need_sums:
+        sys.exit(f"refused: {root} has no SHA256SUMS")
     out, seen = {}, set()
     for d, _, names in os.walk(root):
         for n in names:
@@ -109,8 +111,11 @@ if __name__ == "__main__":
     else:
         if not a.name or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", a.name) or not 1 <= len(a.part) <= 4 or not a.out:
             ap.error("--name, 1 to 4 --part folders and --out are needed")
-        got = [collect(p) for p in a.part]
+        got = [collect(p, need_sums=True) for p in a.part]
         for x in a.extra:
             pre, d = x.split("=", 1)
-            got[0].update(collect(d, pre + "/"))
+            more = collect(d, pre + "/")
+            if set(more) & set(got[0]):
+                sys.exit(f"refused: {x} would replace a file of the pack")
+            got[0].update(more)
         build(a.name, got, a.out)

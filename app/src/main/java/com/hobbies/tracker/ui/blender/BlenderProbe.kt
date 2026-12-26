@@ -12,10 +12,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -222,6 +225,7 @@ object BlenderProbe {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun Stage(p: Pack, maxHz: Float, onClose: () -> Unit) {
         val stats = remember { FrameStats() }
@@ -318,16 +322,16 @@ object BlenderProbe {
             }
             val idle = testFrom == -1L
             // At the top, under the status bar: on some phones a full-screen dialog reaches below the visible bottom.
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0xCC0B0A12), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).statusBarsPadding().padding(12.dp),
+            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color(0xCC0B0A12), RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).statusBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(shown, color = C.Text, fontSize = 13.sp)
                 if (Build.VERSION.SDK_INT < 29) Text("This Android version draws these without the graphics chip: the real app would show still pictures here.", color = C.Muted, fontSize = 12.sp)
                 result?.let { Text(it, color = C.Text, fontSize = 13.sp) }
                 if (testFrom != -1L) Text("60 s test running… keep the phone still", color = C.Muted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0, 3, 6, 12).forEach { n -> SecondaryButton(if (n == count) "$n ✓" else "$n", { count = n; stats.clear() }, enabled = idle) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryButton(if (hero) "Hero on" else "Hero off", { hero = !hero; stats.clear() }, enabled = idle)
                     SecondaryButton(mode.label, { mode = Mode.entries[(mode.ordinal + 1) % Mode.entries.size]; stats.clear() }, enabled = idle)
                     SecondaryButton("60 s test", { stats.clear(); result = null; testFrom = -2L; if (mode == Mode.STILL) mode = Mode.FULL }, enabled = idle)
