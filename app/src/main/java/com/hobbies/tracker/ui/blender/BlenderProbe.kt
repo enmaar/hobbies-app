@@ -57,9 +57,9 @@ import kotlinx.coroutines.withContext
 object BlenderProbe {
     const val DIR = "blenderprobe"
 
-    /** True only on Hobbies Test with the private pack inside (public builds never have it). */
-    fun pack(ctx: Context): Boolean = BuildConfig.IS_TEST &&
-        runCatching { ctx.assets.open("$DIR/manifest.json").close(); true }.getOrDefault(false)
+    /** True only on Hobbies Test with the test's files, from the loaded Blender pack or inside the APK. */
+    fun pack(ctx: Context): Boolean = BuildConfig.IS_TEST && (BlenderPack.index?.files?.containsKey("$DIR/manifest.json") == true ||
+        runCatching { ctx.assets.open("$DIR/manifest.json").close(); true }.getOrDefault(false))
 
     /** Decoded bytes the probe may hold at once (place paint + front cut + all layer pictures). */
     private const val MAX_BYTES = 64L shl 20
@@ -97,7 +97,9 @@ object BlenderProbe {
     suspend fun load(ctx: Context): Pack = withContext(Dispatchers.IO) {
         val job = coroutineContext
         val am = ctx.assets
-        fun bytes(p: String) = am.open("$DIR/$p").use { it.readBytes() }
+        // One source for the whole test: the loaded pack when it has the test, else the APK (never a mix of the two).
+        val loaded = BlenderPack.index?.files?.takeIf { it.containsKey("$DIR/manifest.json") }
+        fun bytes(p: String) = if (loaded != null) (loaded["$DIR/$p"] ?: throw ProbeError("missing $p")).readBytes() else am.open("$DIR/$p").use { it.readBytes() }
         var held = 0L
         val made = ArrayList<Bitmap>()
         fun bitmap(p: String, w: Int, h: Int): Bitmap {

@@ -73,6 +73,8 @@ fun LazyListScope.appearanceItems() {
     item { LookMotion() }
     // Phase 8 F1 (D816): the three skins, Hobbies Test only until the owner's P1 gate.
     if (com.hobbies.tracker.ui.theme.Skins.canSwitch) item { LookSkin() }
+    // The private Blender pack (D938): loaded once from its part files; Hobbies Test only, pictures only.
+    if (com.hobbies.tracker.BuildConfig.IS_TEST) item { com.hobbies.tracker.ui.blender.BlenderPackCard() }
     item { LookColorAndStart() }
     item { LookReset() }
 }
@@ -192,7 +194,7 @@ private fun LookSkin() {
             com.hobbies.tracker.ui.bossmotion.BossMotion.on,
         ) { com.hobbies.tracker.ui.bossmotion.BossMotion.set(ctx, it) }
         // Blender speed test (D937): only with its private pack; opens a full-screen test, nothing is saved.
-        val probe = androidx.compose.runtime.remember { com.hobbies.tracker.ui.blender.BlenderProbe.pack(ctx) }
+        val probe = androidx.compose.runtime.remember(com.hobbies.tracker.ui.blender.BlenderPack.index) { com.hobbies.tracker.ui.blender.BlenderProbe.pack(ctx) }
         var probeOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         if (probe) {
             Note("Blender speed test: Blender pets and hero on the Arena place, to see if this phone plays them smoothly. Nothing is saved.")

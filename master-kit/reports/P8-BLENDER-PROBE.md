@@ -45,6 +45,12 @@ files, not in the repo); no package code runs on the phone. Walk speed = the bak
 - Fixed after this run (goes into the next private build): the last button row was below the visible screen, so the panel
   now sits at the top; the window asks for the fastest screen rate; the verdict uses the rate the screen really runs at.
 
-## Next (D938)
-If the phone passes: step 2 = the one-time private pack import route (D896/D934), because the 45.8 MB Blender packs
-can't go inside the APK.
+## Step 2: the pack import (D938, D939)
+- **Risk:** LOW-RISK (Hobbies Test only; app-private pictures; no save, backup format, sync, IDs, money or signing change).
+- **What:** `scripts/blender-pack.py` makes the private part files; `ui/blender/BlenderPackFiles.kt` checks and stores them;
+  `BlenderPack.kt` is the card in Settings › ⋯ › More appearance options, with a viewer for the painted places.
+- **Acceptance:** used only when complete; a bad, foreign or half part never changes the pack in use; crash-safe switch;
+  outside every backup; no program code accepted; works after a restart; can be removed.
+- **Evidence:** all unit tests 3125 run, 21 skipped, 0 failed (`BlenderPackTest` 9, `BlenderProbeTest` 7); script self-test; the real pack (2 parts, 47 MB,
+  623 files, 28 places) imported by the same code on the build machine. Emulator section `BLENDER-PACK` (made-up pack).
+- **Not done yet:** nothing in the app plays the pack except the speed test and the still place viewer. The mover (D933) is step 3.
