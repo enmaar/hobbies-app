@@ -31,6 +31,8 @@ def collect(root, prefix="", need_sums=False):
             sums[p.lstrip("*").removeprefix("./")] = h
     elif need_sums:
         sys.exit(f"refused: {root} has no SHA256SUMS")
+    if need_sums and not sums:
+        sys.exit(f"refused: {root} has an empty SHA256SUMS")
     out, seen = {}, set()
     for d, _, names in os.walk(root):
         for n in names:

@@ -137,6 +137,19 @@ class BlenderPackTest {
         assertEquals("{}", f.readText())
     }
 
+    @Test fun aPartThatClaimsToBelongToThePackInUseNeverTouchesIt() {
+        loadA()
+        refused(part(a, 1, 2, one, name = "Other")); refused(part(a, 1, 1, one)); refused(part(a, 1, 2, mapOf("app/x.json" to "x"))); refused(part(a, 3, 3, one))
+        assertEquals(one.keys + two.keys, box.index()!!.files.keys); assertEquals("R", box.index()!!.name)
+    }
+
+    @Test fun halfDeletedLeftoversAreSweptAndNeverWait() {
+        loadA()
+        File(root, "gone-$b/p2").mkdirs(); File(root, "set-$b").mkdirs()
+        assertNull(box.waiting()); box.tidy()
+        assertFalse(File(root, "gone-$b").exists()); assertEquals(a, box.index()!!.set)
+    }
+
     @Test fun aRefusedPartKeepsAnotherUnfinishedImport() {
         box.install(part(b, 1, 2, one))
         refused(part(a, 1, 2, one, sha = { "0".repeat(64) }))

@@ -52,13 +52,16 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
             val m = parse(text) ?: throw IOException("This isn't a Blender pack part (its list of contents can't be read).")
             problem(m)?.let { throw IOException(it) }
             if (names.toSet() != m.files.mapTo(hashSetOf(MANIFEST)) { it.path }) throw IOException("This Blender pack part is damaged (its files don't match its list).")
+            // Never let a part that only claims to belong to the pack in use touch it.
+            if (current() == m.set && index() != null && part(m.set, m.part) != m) throw IOException("The parts of this pack don't belong together. Load all parts again.")
             root.mkdirs()
+            val tmp = File(setDir(m.set), "p${m.part}.tmp")
+            tmp.deleteRecursively()
+            sweep()
             val need = m.files.sumOf { it.bytes }
             // Room is made from an unfinished other import only when it is needed; the pack in use always stays.
             if (root.usableSpace < need + SPARE) dropOthers(m.set)
             if (root.usableSpace < need + SPARE) throw IOException("Not enough free space on the phone (${need / 1_000_000 + 50} MB needed).")
-            val tmp = File(setDir(m.set), "p${m.part}.tmp")
-            tmp.deleteRecursively()
             try {
                 if (!tmp.mkdirs()) throw IOException("The phone could not make room for the pack.")
                 for (e in m.files) {
@@ -76,12 +79,12 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
                     if (!tmp.renameTo(to)) throw IOException("The phone could not store the pack.")
                 }
                 dropOthers(m.set)
-            } catch (t: Throwable) { tmp.deleteRecursively(); throw t }
+            } catch (t: Throwable) { tmp.deleteRecursively(); setDir(m.set).delete(); throw t } // delete(): only when empty
             m
         }
         val missing = (1..m.parts).filter { n -> part(m.set, n)?.takeIf { it.parts == m.parts && whole(it) } == null }
         if (missing.isEmpty()) {
-            build(m.set) ?: run { setDir(m.set).deleteRecursively(); throw IOException("The parts of this pack don't belong together. Load all parts again.") }
+            build(m.set) ?: run { drop(m.set); throw IOException("The parts of this pack don't belong together. Load all parts again.") }
             use(m.set)
         }
         return Result(m.part, m.parts, missing)
@@ -92,8 +95,16 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
 
     private fun sets() = root.listFiles().orEmpty().filter { it.name.startsWith("set-") }.map { it.name.removePrefix("set-") }
 
+    /** Takes a set away in one step (renamed first), so a kill halfway never leaves half a set that looks like an import. */
+    private fun drop(set: String) {
+        val gone = File(root, "gone-$set")
+        gone.deleteRecursively()
+        if (setDir(set).renameTo(gone)) gone.deleteRecursively() else setDir(set).deleteRecursively()
+    }
+    private fun sweep() = root.listFiles().orEmpty().filter { it.name.startsWith("gone-") }.forEach { it.deleteRecursively() }
+
     /** Deletes every set except [keep] and the pack in use. */
-    private fun dropOthers(keep: String) { val c = current(); sets().filter { it != keep && it != c }.forEach { setDir(it).deleteRecursively() } }
+    private fun dropOthers(keep: String) { val c = current(); sets().filter { it != keep && it != c }.forEach { drop(it) } }
 
     /** Switches to a complete set in one atomic step, then deletes the rest. */
     private fun use(set: String) {
@@ -106,9 +117,10 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
     /** Finishes what a kill interrupted: a leftover complete set is deleted, or used when there is no working pack. */
     @Synchronized
     fun tidy() {
+        sweep()
         val works = index() != null
         val whole = sets().filter { it != current() && build(it) != null }
-        if (works) whole.forEach { setDir(it).deleteRecursively() } else whole.firstOrNull()?.let { use(it) }
+        if (works) whole.forEach { drop(it) } else whole.firstOrNull()?.let { use(it) }
     }
 
     /** The pack in use, or null when there is none or when a file is missing or cut short (then it must be loaded again). */
@@ -119,7 +131,7 @@ class BlenderPackFiles(private val root: File, private val pictureOk: (ByteArray
     @Synchronized
     fun waiting(): Pair<List<Int>, Int>? {
         val inUse = index()?.set
-        val set = sets().filter { it != inUse }.minByOrNull { if (it == current()) 1 else 0 } ?: return null
+        val set = sets().filter { s -> s != inUse && (1..MAX_PARTS).any { n -> part(s, n)?.let { whole(it) } == true } }.minByOrNull { if (it == current()) 1 else 0 } ?: return null
         val have = (1..MAX_PARTS).mapNotNull { part(set, it) }.filter { whole(it) }
         return if (have.isEmpty()) null else have.map { it.part } to have[0].parts
     }

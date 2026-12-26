@@ -51,10 +51,14 @@ files, not in the repo); no package code runs on the phone. Walk speed = the bak
   `BlenderPack.kt` is the card in Settings › ⋯ › More appearance options, with a viewer for the painted places.
 - **Acceptance:** used only when complete; a bad, foreign or half part never changes the pack in use; crash-safe switch;
   outside every backup; no program code accepted; works after a restart; can be removed.
-- **Evidence:** all unit tests 3128 run, 21 skipped, 0 failed (`BlenderPackTest` 12, `BlenderProbeTest` 7); script self-test; the real pack (2 parts, 47 MB,
+- **Evidence:** all unit tests 3130 run, 21 skipped, 0 failed (`BlenderPackTest` 14, `BlenderProbeTest` 7); script self-test; the real pack (2 parts, 47 MB,
   623 files, 28 places) imported by the same code on the build machine. Emulator section `BLENDER-PACK` (made-up pack).
 - **Reviews (one LOW-RISK round, whole PR at eb5e92b):** A 9.0, B 8.7. Every finding was fixed afterwards: files synced
   before the switch, a damaged part repaired by loading it again, an unfinished import kept when another file is refused,
   leftovers of a kill tidied up, wrapping buttons and a scrolling panel for large text, the speed-test button right after
   a restart, script checks, and the smoke section's swipes.
+- **Verification of the fixes (83bf2ab): 8.7**, then its points were fixed too: a foreign part that claims to belong to the
+  pack in use is refused before anything is written, and sets are taken away in one step, so no half set is left.
+- **Emulator, first run (eb5e92b):** the import checks passed; "Settings shows the loaded pack" failed because the section
+  swiped outside the small screen. The swipes now follow the screen size.
 - **Not done yet:** nothing in the app plays the pack except the speed test and the still place viewer. The mover (D933) is step 3.
